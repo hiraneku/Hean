@@ -34,8 +34,8 @@ const RING_VERT = /* glsl */ `
 `;
 
 /**
- * Iconic pure-white stylized anime air-break shockwave ring with swirling wind-cloud cutouts!
- * Exact match to reference.mp4 @ 2.74s (f76)!
+ * Iconic pure-white stylized anime air-break shockwave disc that shatters into jagged radial wind-shards!
+ * Exact match to reference.mp4 f74->f76 AND f125->f128->f130!
  */
 const SONIC_RING_FRAG = /* glsl */ `
   uniform float uProgress;
@@ -62,26 +62,31 @@ const SONIC_RING_FRAG = /* glsl */ `
     if (r > 1.0) discard;
 
     float ang = atan(p.y, p.x);
-    // Swirling anime vapor modulation around the ring perimeter
-    float swirl = ang + r * 2.2 - uProgress * 2.4 + uSeed;
-    float w1 = noise1D(swirl * 3.8 + uSeed * 4.0);
-    float w2 = noise1D(swirl * 9.5 - uSeed * 7.0);
+    float swirl = ang + r * 2.1 - uProgress * 2.2 + uSeed;
+    float w1 = noise1D(swirl * 4.2 + uSeed * 4.0);
+    float w2 = noise1D(swirl * 10.5 - uSeed * 7.0);
     float cloudWobble = (w1 * 0.65 + w2 * 0.35);
 
-    // Expanding outer rim + thinning inner hollow + painterly wind-cutout holes!
-    float innerEdge = mix(0.28, 0.72, uProgress) + (cloudWobble - 0.5) * 0.24;
-    float outerEdge = mix(0.86, 0.98, uProgress) - (1.0 - cloudWobble) * 0.14;
+    // Stage 1 (f74, f125): Bold bright pure-white shock disc with subtle radial wind-rays
+    // Stage 2 (f76, f128-f130): Hollows out and tears into jagged radial anime wind-slashes!
+    float innerEdge = mix(0.04, 0.78, pow(uProgress, 0.85)) + (cloudWobble - 0.5) * 0.24;
+    float outerEdge = mix(0.90, 0.99, uProgress) - (1.0 - cloudWobble) * 0.12;
+    float ringMask = smoothstep(innerEdge, innerEdge + 0.04, r) * (1.0 - smoothstep(outerEdge - 0.035, outerEdge, r));
 
-    float ringMask = smoothstep(innerEdge, innerEdge + 0.045, r) * (1.0 - smoothstep(outerEdge - 0.035, outerEdge, r));
+    // Radial jagged anime wind-shard cutouts (reference.mp4 f125 -> f128 -> f130!)
+    float sector = (ang + 3.14159265) / 6.2831853 * 12.0;
+    float idx = floor(sector);
+    float localA = abs(fract(sector) - 0.5) * 2.0;
+    float rnd = hash11(idx + uSeed * 17.3);
+    float shardWidth = mix(0.92, 0.22 + rnd * 0.26, smoothstep(0.18, 0.88, uProgress));
+    float shardMask = 1.0 - smoothstep(shardWidth * 0.65, shardWidth, localA);
 
-    // Stylized oval vapor cutout streaks inside the white ring (reference.mp4 f76!)
     float cutoutNoise = sin(ang * 5.0 + r * 6.0 + uSeed) * cos(ang * 3.0 - r * 4.5 + uSeed * 2.0);
-    float cutout = smoothstep(0.18 + uProgress * 0.35, 0.42 + uProgress * 0.35, cutoutNoise);
-    float finalMask = ringMask * (1.0 - cutout * 0.85);
+    float cutout = smoothstep(0.22 + uProgress * 0.30, 0.48 + uProgress * 0.30, cutoutNoise);
+    float finalMask = ringMask * mix(1.0, shardMask, smoothstep(0.22, 0.75, uProgress)) * (1.0 - cutout * 0.72 * smoothstep(0.12, 0.6, uProgress));
 
-    // Subtle cool sky-blue rim shadow on inner edge for cel-shaded anime depth
-    vec3 col = mix(vec3(0.82, 0.90, 0.98), vec3(1.18, 1.20, 1.22), smoothstep(innerEdge, outerEdge, r));
-    float alpha = finalMask * (1.0 - smoothstep(0.55, 1.0, uProgress));
+    vec3 col = mix(vec3(0.86, 0.92, 0.99), vec3(1.24, 1.26, 1.28), smoothstep(innerEdge, max(innerEdge + 0.05, outerEdge), r));
+    float alpha = finalMask * (1.0 - smoothstep(0.62, 1.0, uProgress));
     if (alpha < 0.02) discard;
 
     gl_FragColor = vec4(col, alpha);

@@ -123,7 +123,8 @@ export class GameEngine {
           this.addCameraShake(1.1);
           this.post.addFlash(0.26);
         }
-      }
+      },
+      this.hexShields
     );
 
     this.player = new PlayerController(
@@ -274,6 +275,7 @@ export class GameEngine {
         if (simDt > 0) {
           this.player.update(simDt, this.input, this.camera, this.boss.pos, this.sandbox);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
+          this.player.interceptIncomingBeamsImmediate(this.sandbox);
           this.projectiles.update(simDt, this.camera.position, this.player.pos, this.boss.pos);
         }
 

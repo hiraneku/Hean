@@ -4,6 +4,7 @@ import type { ArenaWorld } from '../world/ArenaWorld';
 import type { DestructionSystem } from '../world/DestructionSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
+import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 
 export type BoltStyle = 'fireball' | 'arcane_lance' | 'pink_orb' | 'curved_arc' | 'cataclysm_orb';
@@ -38,6 +39,7 @@ export interface MagicBeam {
   origin: THREE.Vector3;
   dir: THREE.Vector3;
   length: number;
+  fullLength: number;
   radius: number;
   damagePerSecond: number;
   knockbackForce: number;
@@ -48,6 +50,7 @@ export interface MagicBeam {
   coreMesh: THREE.Mesh;
   outerMesh: THREE.Mesh;
   flareMesh: THREE.Mesh;
+  endFlareMesh: THREE.Mesh;
   muzzleRingMesh: THREE.Mesh;
   coreMat: THREE.MeshBasicMaterial;
   outerMat: THREE.ShaderMaterial;
@@ -56,6 +59,9 @@ export interface MagicBeam {
   endPoint: THREE.Vector3;
   hitGroundOrWall: boolean;
   hasTriggeredImpact: boolean;
+  blockedByShield: boolean;
+  shieldBlockAge: number;
+  shieldImpactTick: number;
 }
 
 export interface BoltSpawnOptions {
@@ -252,6 +258,7 @@ export class ProjectileSystem {
   private matOrbShell: THREE.ShaderMaterial;
 
   private onBeamImpact?: BeamHitCallback['onExplosion'];
+  private hexShields?: HexShieldSystem;
 
   constructor(
     scene: THREE.Scene,
@@ -259,7 +266,8 @@ export class ProjectileSystem {
     destruction: DestructionSystem,
     explosions: ExplosionSystem,
     audio: AudioSystem,
-    onBeamImpact?: BeamHitCallback['onExplosion']
+    onBeamImpact?: BeamHitCallback['onExplosion'],
+    hexShields?: HexShieldSystem
   ) {
     this.scene = scene;
     this.world = world;
@@ -267,6 +275,7 @@ export class ProjectileSystem {
     this.explosions = explosions;
     this.audio = audio;
     this.onBeamImpact = onBeamImpact;
+    this.hexShields = hexShields;
 
     // 1. Enemy Teardrop Fireball geometry (exact sleek anime teardrop from reference.mp4 f100 & reference2.mp4 f179!)
     this.teardropCoreGeo = new THREE.SphereGeometry(0.46, 12, 10);
@@ -504,8 +513,14 @@ export class ProjectileSystem {
   public spawnBeam(opts: BeamSpawnOptions): MagicBeam {
     const dir = opts.direction.clone().normalize();
     const maxLen = opts.maxLength ?? 380;
-    const hit = this.world.raycast(opts.origin, dir, maxLen);
-    const length = hit ? hit.distance : maxLen;
+    const envHit = this.world.raycast(opts.origin, dir, maxLen);
+    const fullLength = envHit ? envHit.distance : maxLen;
+
+    // Check immediately if an active opposing Hex Shield already sits in the beam's path (ZERO pierce on Frame 0!)
+    const oppositeTeam: Team = opts.team === 'boss' ? 'player' : 'boss';
+    const initialShieldHit = this.hexShields?.interceptBeam(opts.origin, dir, fullLength, oppositeTeam) ?? null;
+
+    const length = initialShieldHit ? initialShieldHit.distance : fullLength;
     const endPoint = opts.origin.clone().addScaledVector(dir, length);
 
     const radius = opts.radius ?? (opts.massive ? 2.8 : 1.35);
@@ -555,13 +570,16 @@ export class ProjectileSystem {
     const coreMesh = new THREE.Mesh(this.beamCylGeo, coreMat);
     const outerMesh = new THREE.Mesh(this.beamCylGeo, outerMat);
     const flareMesh = new THREE.Mesh(this.flareGeo, flareMat);
+    const endFlareMesh = new THREE.Mesh(this.flareGeo, flareMat);
     const muzzleRingMesh = new THREE.Mesh(this.muzzleRingGeo, muzzleMat);
     coreMesh.scale.set(radius * 0.54, radius * 0.54, length);
     outerMesh.scale.set(radius * 1.65, radius * 1.65, length);
-    flareMesh.scale.setScalar(radius * 2.1);
+    flareMesh.scale.setScalar(radius * 2.0);
+    endFlareMesh.scale.setScalar(radius * (initialShieldHit ? 2.6 : 1.7));
+    endFlareMesh.position.z = length;
     muzzleRingMesh.scale.setScalar(radius * 2.5);
     muzzleRingMesh.position.z = 0.6;
-    group.add(coreMesh, outerMesh, flareMesh, muzzleRingMesh);
+    group.add(coreMesh, outerMesh, flareMesh, endFlareMesh, muzzleRingMesh);
     group.position.copy(opts.origin);
     group.lookAt(endPoint);
     group.renderOrder = 11;
@@ -569,12 +587,16 @@ export class ProjectileSystem {
 
     this.audio.playBeamFire(opts.massive);
 
-    if (hit) {
+    if (initialShieldHit && this.hexShields) {
+      // Stopped dead on shield face — emit crisp cyan-white beam clash streaks right on the shield!
+      this.hexShields.pulseBarrierHit(initialShieldHit.barrierIndex, initialShieldHit.point, initialShieldHit.normal, 'beam');
+      this.audio.playHexDeflect(false);
+    } else if (envHit) {
       const expScale = opts.massive ? 12.5 : 5.6;
-      this.explosions.spawn(hit.point, expScale, opts.massive ? 0.98 : 0.62);
-      this.destruction.spawnCrater(hit.point, hit.normal, opts.massive ? 9.5 : 4.8);
+      this.explosions.spawn(envHit.point, expScale, opts.massive ? 0.98 : 0.62);
+      this.destruction.spawnCrater(envHit.point, envHit.normal, opts.massive ? 9.5 : 4.8);
       this.audio.playExplosion(opts.massive ? 1.7 : 0.95);
-      this.onBeamImpact?.(hit.point, hit.normal, expScale, !!opts.massive);
+      this.onBeamImpact?.(envHit.point, envHit.normal, expScale, !!opts.massive);
     }
 
     const beam: MagicBeam = {
@@ -583,6 +605,7 @@ export class ProjectileSystem {
       origin: opts.origin.clone(),
       dir,
       length,
+      fullLength,
       radius,
       damagePerSecond: opts.damagePerSecond ?? (opts.massive ? 56 : 34),
       knockbackForce: opts.knockbackForce ?? (opts.massive ? 195 : 145),
@@ -593,36 +616,43 @@ export class ProjectileSystem {
       coreMesh,
       outerMesh,
       flareMesh,
+      endFlareMesh,
       muzzleRingMesh,
       coreMat,
       outerMat,
       flareMat,
       muzzleMat,
       endPoint,
-      hitGroundOrWall: !!hit,
+      hitGroundOrWall: !!envHit && !initialShieldHit,
       hasTriggeredImpact: false,
+      blockedByShield: !!initialShieldHit,
+      shieldBlockAge: 0,
+      shieldImpactTick: 0.08,
     };
 
     this.beams.push(beam);
     return beam;
   }
 
+  /**
+   * Immediately clamps a beam's visual & physical endpoint right onto a blocking Hex Shield surface!
+   */
+  public truncateBeamAtShield(bm: MagicBeam, dist: number, hitPoint: THREE.Vector3): void {
+    const clamped = Math.max(0.5, Math.min(bm.fullLength, dist));
+    bm.length = clamped;
+    bm.endPoint.copy(hitPoint);
+    bm.blockedByShield = true;
+    bm.coreMesh.scale.z = clamped;
+    bm.outerMesh.scale.z = clamped;
+    bm.endFlareMesh.position.z = clamped;
+  }
+
   public absorbBoltOnShield(
     bolt: MagicBolt,
-    shieldPos: THREE.Vector3,
-    shieldNormal: THREE.Vector3
+    _shieldPos: THREE.Vector3,
+    _shieldNormal: THREE.Vector3
   ): void {
     bolt.dispersed = true;
-    this.destruction.spawnDust(
-      shieldPos.clone().addScaledVector(shieldNormal, 0.35),
-      shieldNormal.clone().multiplyScalar(2.6),
-      0.95,
-      2.6,
-      0.44,
-      0.34,
-      false,
-      0x585b64
-    );
     this.removeBoltByRef(bolt);
   }
 
@@ -724,6 +754,27 @@ export class ProjectileSystem {
         continue;
       }
 
+      // Live Hex Shield Beam Interception — beams STOP DEAD at the shield surface and NEVER pierce through!
+      if (this.hexShields) {
+        const oppositeTeam: Team = bm.team === 'boss' ? 'player' : 'boss';
+        const shieldHit = this.hexShields.interceptBeam(bm.origin, bm.dir, bm.fullLength, oppositeTeam);
+        if (shieldHit) {
+          bm.length = shieldHit.distance;
+          bm.endPoint.copy(shieldHit.point);
+          bm.blockedByShield = true;
+          bm.shieldBlockAge += dt;
+          bm.shieldImpactTick -= dt;
+          if (bm.shieldImpactTick <= 0) {
+            this.hexShields.pulseBarrierHit(shieldHit.barrierIndex, shieldHit.point, shieldHit.normal, 'beam');
+            bm.shieldImpactTick = 0.085;
+          }
+        } else {
+          bm.length = bm.fullLength;
+          bm.endPoint.copy(bm.origin).addScaledVector(bm.dir, bm.fullLength);
+          bm.blockedByShield = false;
+        }
+      }
+
       const t = bm.age / bm.maxAge;
       const punch = t < 0.12 ? 0.55 + (t / 0.12) * 0.95 : 1.5 - (t - 0.12) * 1.55;
       const pulse = 1 + Math.sin(bm.age * 78) * 0.11;
@@ -731,7 +782,9 @@ export class ProjectileSystem {
 
       bm.coreMesh.scale.set(bm.radius * 0.54 * rScale, bm.radius * 0.54 * rScale, bm.length);
       bm.outerMesh.scale.set(bm.radius * 1.68 * rScale, bm.radius * 1.68 * rScale, bm.length);
-      bm.flareMesh.scale.setScalar(bm.radius * 2.1 * rScale);
+      bm.flareMesh.scale.setScalar(bm.radius * 2.0 * rScale);
+      bm.endFlareMesh.position.z = bm.length;
+      bm.endFlareMesh.scale.setScalar(bm.radius * (bm.blockedByShield ? 2.65 : 1.75) * rScale);
       bm.muzzleRingMesh.scale.setScalar(bm.radius * (2.0 + t * 3.2));
 
       bm.coreMat.opacity = Math.max(0, 1 - Math.pow(t, 2.2));

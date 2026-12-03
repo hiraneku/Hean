@@ -156,6 +156,32 @@ export class PlayerController {
   }
 
   /**
+   * Called immediately after BossAI.update() and BEFORE ProjectileSystem.update() / render:
+   * Guarantees Frame-0 adaptive Hex Shield blocking & truncation of newly-fired Boss beams (ZERO single-frame pierce flicker!).
+   */
+  public interceptIncomingBeamsImmediate(sandbox: SandboxConfig): void {
+    const canAutoDefend =
+      sandbox.autoDefense && this.launchTimer <= 0 && (this.mana >= 4 || sandbox.infiniteMana);
+    if (!canAutoDefend) return;
+
+    for (const bm of this.projectiles.beams) {
+      if (!bm.active || bm.team !== 'boss' || bm.blockedByShield) continue;
+      const hit = this.hexShields.planDefenseForBeam(
+        this.pos,
+        bm.origin,
+        bm.dir,
+        bm.fullLength,
+        'player',
+        0x76e8ff
+      );
+      if (hit) {
+        this.projectiles.truncateBeamAtShield(bm, hit.distance, hit.point);
+        this.hexShields.pulseBarrierHit(hit.barrierIndex, hit.point, hit.normal, 'beam');
+      }
+    }
+  }
+
+  /**
    * Called on the EXACT frame hitstop freeze releases -> instantaneous supersonic snap-launch!
    * Matches reference.mp4 (f25->f26) & reference2.mp4 (f291->f292): freeze dead still during impact frame,
    * then BOOM — rocket away immediately!
@@ -518,9 +544,10 @@ export class PlayerController {
           this.hexShields.planDefenseForThreat(this.pos, b.id, b.pos, b.vel, 'player', 0x76e6ff);
         }
 
-        const shieldHit = this.hexShields.interceptBolt(b.pos, nextPos, b.radius, 'player');
+        const hitKind = b.style === 'curved_arc' ? 'heavy' : 'bolt';
+        const shieldHit = this.hexShields.interceptBolt(b.pos, nextPos, b.radius, 'player', hitKind);
         if (shieldHit) {
-          // 100% ABSORB ON SHIELD FACE — ZERO BOUNCE, ZERO EXPLOSION (exact reference2.mp4 hit VFX!)
+          // 100% ABSORB ON SHIELD FACE — ZERO BOUNCE, ZERO EXPLOSION (exact reference2.mp4 & reference.mp4 hit VFX!)
           this.projectiles.absorbBoltOnShield(b, shieldHit.point, shieldHit.normal);
           this.audio.playHexDeflect(false);
           this.autoDeflectCount++;
@@ -583,10 +610,57 @@ export class PlayerController {
       }
     }
 
-    // B) Check Boss Giant Charged Beams!
+    // B) Check Boss Beams — PROACTIVE HEX SHIELD BLOCKING & PHYSICAL BEAM TRUNCATION (ZERO PIERCE-THROUGH!)
     for (const bm of this.projectiles.beams) {
       if (!bm.active || bm.team !== 'boss') continue;
 
+      // 1. Proactively erect an adaptive Hex Shield panel across any Boss beam threatening the player (4.4m .. 12.2m)
+      if (canAutoDefend) {
+        this.hexShields.planDefenseForBeam(
+          this.pos,
+          bm.origin,
+          bm.dir,
+          bm.fullLength,
+          'player',
+          0x76e8ff
+        );
+      }
+
+      // 2. Check if an active player Hex Shield intercepts this beam -> STOP & TRUNCATE BEAM ON SHIELD FACE!
+      const shieldHit = this.hexShields.interceptBeam(bm.origin, bm.dir, bm.fullLength, 'player');
+      if (shieldHit) {
+        this.projectiles.truncateBeamAtShield(bm, shieldHit.distance, shieldHit.point);
+
+        if (!sandbox.infiniteMana) {
+          this.mana = Math.max(0, this.mana - (bm.massive ? 44 : 24) * dt);
+        }
+
+        if (this.beamShieldTick <= 0) {
+          this.hexShields.pulseBarrierHit(shieldHit.barrierIndex, shieldHit.point, shieldHit.normal, 'beam');
+          this.audio.playHexDeflect(false);
+          this.autoDeflectCount++;
+          this.hooks.onCameraShake(bm.massive ? 0.38 : 0.2);
+          this.beamShieldTick = 0.13;
+        }
+
+        // Subtle physical pushback from holding back a high-energy laser
+        this.vel.addScaledVector(bm.dir, (bm.massive ? 26 : 14) * dt);
+
+        // If player runs out of mana OR a massive Phase-3 Cataclysm Beam overwhelms the shield -> dramatic SHATTER!
+        const outOfMana = !sandbox.infiniteMana && this.mana <= 1.0;
+        const massiveBreak = bm.massive && bm.shieldBlockAge > 0.28 && !(sandbox.infiniteMana && sandbox.godMode);
+        if (outOfMana || massiveBreak) {
+          this.hexShields.shatterBarrierAt(shieldHit.barrierIndex);
+          this.audio.playShieldBreak();
+          bm.blockedByShield = false;
+          bm.length = bm.fullLength;
+        } else {
+          // 100% BLOCKED — Beam stopped dead at the shield face, player takes ZERO damage & ZERO pierce!
+          continue;
+        }
+      }
+
+      // 3. Direct Unblocked Beam Hit Check (uses TRUNCATED bm.length so blocked beams can NEVER hit player!)
       const toP = this.pos.clone().sub(bm.origin);
       const proj = THREE.MathUtils.clamp(toP.dot(bm.dir), 0, bm.length);
       const closest = bm.origin.clone().addScaledVector(bm.dir, proj);
@@ -594,61 +668,28 @@ export class PlayerController {
       const hitThreshold = bm.radius * 1.15 + this.radius;
 
       if (dist < hitThreshold) {
-        const canHoldShield =
-          !bm.massive &&
-          sandbox.autoDefense &&
-          this.launchTimer <= 0 &&
-          (this.mana > 8 || sandbox.infiniteMana);
-
-        if (canHoldShield) {
-          if (!sandbox.infiniteMana) {
-            this.mana = Math.max(0, this.mana - 55 * dt);
-          }
-          if (this.beamShieldTick <= 0) {
-            const shieldNormal = bm.dir.clone().negate();
-            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 6.2);
-            this.hexShields.spawnCluster(shieldPos, shieldNormal, {
+        if (!bm.hasTriggeredImpact) {
+          bm.hasTriggeredImpact = true;
+          this.audio.playShieldBreak();
+          this.hexShields.spawnCluster(
+            this.pos.clone().addScaledVector(bm.dir, -4.4),
+            bm.dir.clone().negate(),
+            {
               team: 'player',
-              anchorCenter: this.pos,
-              shellRadius: 6.2,
-              scale: 4.55,
-              duration: 0.52,
-              color: 0x8ef5ff,
-              shatter: this.mana < 22,
-              sparkCount: 16,
-              minSpacing: 4.4,
-            });
-            this.hexShields.spawnShieldHitVfx(shieldPos, shieldNormal, 14, false);
-            this.audio.playHexDeflect(false);
-            this.hooks.onCameraShake(0.42);
-            this.beamShieldTick = 0.16;
-          }
-          this.vel.addScaledVector(bm.dir, 50 * dt);
-        } else {
-          // SHIELD SHATTERED -> True Freeze Hit-Pause + 4-Stage Impact Frame + Instant 205 m/s Snap-Launch!
-          if (!bm.hasTriggeredImpact) {
-            bm.hasTriggeredImpact = true;
-            this.audio.playShieldBreak();
-            this.hexShields.spawnCluster(
-              this.pos.clone().addScaledVector(bm.dir, -4.8),
-              bm.dir.clone().negate(),
-              {
-                team: 'player',
-                scale: 4.8,
-                duration: 0.48,
-                shatter: true,
-                sparkCount: 24,
-              }
-            );
-            this.explosions.spawn(this.pos, bm.massive ? 12.5 : 8.5, 0.95);
-            this.audio.playExplosion(1.9);
-            this.hooks.onImpactFrame('halftone', 0.175, this.pos);
-            this.hooks.onHitstop(0.15);
-          }
-          const launchVel = bm.dir.clone().multiplyScalar(bm.knockbackForce);
-          launchVel.y = Math.min(launchVel.y + 2, -16);
-          this.launchPlayer(bm.damagePerSecond * 0.42, launchVel, bm.massive ? 1.55 : 1.15, true, sandbox, true);
+              scale: 4.8,
+              duration: 0.45,
+              shatter: true,
+              sparkCount: 22,
+            }
+          );
+          this.explosions.spawn(this.pos, bm.massive ? 12.5 : 8.5, 0.95);
+          this.audio.playExplosion(1.9);
+          this.hooks.onImpactFrame('halftone', 0.175, this.pos);
+          this.hooks.onHitstop(0.15);
         }
+        const launchVel = bm.dir.clone().multiplyScalar(bm.knockbackForce);
+        launchVel.y = Math.min(launchVel.y + 2, -16);
+        this.launchPlayer(bm.damagePerSecond * 0.42, launchVel, bm.massive ? 1.55 : 1.15, true, sandbox, true);
       }
     }
   }

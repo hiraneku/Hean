@@ -101,8 +101,9 @@ export class ExplosionSystem {
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.sphereGeo = new THREE.IcosahedronGeometry(1, 2);
-    this.ringGeo = new THREE.RingGeometry(0.72, 1.0, 28);
-    this.spikeGeo = new THREE.ConeGeometry(0.14, 1.0, 4);
+    this.ringGeo = new THREE.RingGeometry(0.76, 1.0, 28);
+    // Razor-thin long anime speed-needle rays (exact match to reference2.mp4 f276 & f280!)
+    this.spikeGeo = new THREE.ConeGeometry(0.055, 1.0, 4);
     this.spikeGeo.translate(0, 0.5, 0);
     this.smokeGeo = new THREE.IcosahedronGeometry(0.7, 1);
   }
@@ -154,7 +155,7 @@ export class ExplosionSystem {
     ringMesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
     group.add(ringMesh);
 
-    // Long dramatic white-gold radial blast rays (exact match to reference2.mp4 f276-f282!)
+    // Razor-thin dramatic white-gold radial blast needles + flying golden teardrop sparks (reference2.mp4 f14, f276-f280!)
     const spikesMesh = new THREE.Group();
     const spikeMat = new THREE.MeshBasicMaterial({
       color: 0xfffce0,
@@ -163,12 +164,19 @@ export class ExplosionSystem {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const spikeCount = 18;
+    const spikeCount = 22;
     for (let i = 0; i < spikeCount; i++) {
       const spike = new THREE.Mesh(this.spikeGeo, spikeMat);
       const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
       spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-      spike.scale.set(0.55 + Math.random() * 0.65, 2.4 + Math.random() * 3.4, 0.55);
+      const isLongNeedle = i < 12;
+      if (isLongNeedle) {
+        spike.scale.set(0.65 + Math.random() * 0.45, 3.2 + Math.random() * 3.0, 0.65);
+      } else {
+        // Detached golden droplet sparks shooting off the outer shell (reference2.mp4 f14, f16, f280!)
+        spike.position.copy(dir).multiplyScalar(1.3 + Math.random() * 1.1);
+        spike.scale.set(1.45, 0.65 + Math.random() * 0.55, 1.45);
+      }
       spikesMesh.add(spike);
     }
     group.add(spikesMesh);
