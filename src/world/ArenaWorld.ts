@@ -294,6 +294,43 @@ export class ArenaWorld {
     this.skyMat.uniforms.uTime.value += dt;
   }
 
+  /**
+   * Finds the highest walkable/skiddable horizontal surface (arena floor OR monolith rooftop!)
+   * within `maxDrop` meters below `pos`. Enables rooftop skidding & edge rubble cascades (reference2.mp4 f28-f68!).
+   */
+  public sampleGroundSurfaceHeight(
+    pos: THREE.Vector3,
+    maxDrop = 5.2
+  ): { y: number; onObstacleRoof: boolean } | null {
+    let bestY = -1;
+    let onRoof = false;
+
+    if (pos.y <= maxDrop) {
+      bestY = 0;
+    }
+
+    const margin = 1.35;
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const b = this.obstacles[i].box;
+      if (
+        pos.x >= b.min.x - margin &&
+        pos.x <= b.max.x + margin &&
+        pos.z >= b.min.z - margin &&
+        pos.z <= b.max.z + margin
+      ) {
+        const roofY = b.max.y;
+        const gap = pos.y - roofY;
+        if (gap >= -0.75 && gap <= maxDrop && roofY > bestY) {
+          bestY = roofY;
+          onRoof = true;
+        }
+      }
+    }
+
+    if (bestY < 0) return null;
+    return { y: bestY, onObstacleRoof: onRoof };
+  }
+
   public resolveSphereCollision(
     pos: THREE.Vector3,
     vel: THREE.Vector3,

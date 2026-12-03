@@ -48,8 +48,12 @@ export class PlayerController {
 
   // Anime Knockback / Launch ("Terhempas") State + Queued Snap-Launch after Hitstop Freeze!
   public launchTimer = 0;
-  private launchElapsed = 0;
-  private hasSlammedThisLaunch = false;
+  public launchElapsed = 0;
+  public launchHeavy = false;
+  public readonly launchOriginPos = new THREE.Vector3();
+  private slamCooldown = 0;
+  private wasWallSlammed = false;
+  private wallScrapeTimer = 0;
   private tumbleSpin = new THREE.Vector3();
   private pendingLaunchVel: THREE.Vector3 | null = null;
 
@@ -111,13 +115,13 @@ export class PlayerController {
     this.group.position.copy(this.pos);
     scene.add(this.group);
 
-    // Crisp luminous white flight ribbon trail (exact bold pure-white tape from reference.mp4!)
+    // Crisp luminous white flight ribbon trail (longer & higher resolution for sweeping curves & crisp wall-drop pivots!)
     this.ribbon = new RibbonTrail(scene, {
-      maxPoints: 96,
+      maxPoints: 120,
       width: 0.56,
-      maxAge: 1.08,
+      maxAge: 1.32,
       color: 0xffffff,
-      minSpacing: 0.62,
+      minSpacing: 0.44,
     });
 
     // Floating cyan/gold arcane casting circle (seen in reference.mp4 @ 3.61s-3.97s)
@@ -142,7 +146,10 @@ export class PlayerController {
     this.hurtInvuln = 0;
     this.launchTimer = 0;
     this.launchElapsed = 0;
-    this.hasSlammedThisLaunch = false;
+    this.launchHeavy = false;
+    this.slamCooldown = 0;
+    this.wasWallSlammed = false;
+    this.wallScrapeTimer = 0;
     this.pendingLaunchVel = null;
     this.autoDeflectCount = 0;
     this.ribbon.clear();
@@ -249,6 +256,8 @@ export class PlayerController {
     this.boltFireTimer = Math.max(0, this.boltFireTimer - dt);
     this.hurtInvuln = Math.max(0, this.hurtInvuln - dt);
     this.beamShieldTick = Math.max(0, this.beamShieldTick - dt);
+    this.slamCooldown = Math.max(0, this.slamCooldown - dt);
+    this.wallScrapeTimer = Math.max(0, this.wallScrapeTimer - dt);
 
     const forward = this.getCameraForward();
     const right = this.getCameraRight();
@@ -260,67 +269,90 @@ export class PlayerController {
     const inputMag = Math.min(1, moveInput.length());
     if (inputMag > 1e-4) moveInput.normalize();
 
-    // 2. Movement Physics: ULTRA-FAST KNOCKBACK / LAUNCH ("Terhempas") vs HIGH-SPEED ANIME FLIGHT
+    // Sample BOTH arena floor AND tall monolith rooftops underneath player (Section A2: reference2.mp4 f28-f68!)
+    const preSurf = this.world.sampleGroundSurfaceHeight(this.pos, 5.2);
+
+    // 2. Movement Physics: ULTRA-FAST KNOCKBACK / LAUNCH ("Terhempas") vs SILKY ARCING ANIME FLIGHT (Section A4!)
     if (this.launchTimer > 0) {
       this.launchTimer = Math.max(0, this.launchTimer - dt);
       this.launchElapsed += dt;
 
-      // Strong gravity pulls launched player cleanly down into ground skid / crater slam
-      this.vel.y -= 44 * dt;
+      // Strong gravity pulls launched player cleanly down into ground/rooftop skid or wall drop
+      this.vel.y -= 46 * dt;
 
       // Air-Dash Ukemi Recovery (after 0.42s stun, tap DASH to snap upright with huge Sonic Boom!)
       if (this.launchElapsed > 0.42 && input.wasDashPressed() && this.dashCooldown <= 0) {
         this.launchTimer = 0;
+        this.wasWallSlammed = false;
         const recoverDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
-        this.vel.copy(recoverDir).multiplyScalar(118);
+        this.vel.copy(recoverDir).multiplyScalar(126);
         this.dashCooldown = this.dashMaxCooldown;
-        this.dashBurstTimer = 0.25;
-        this.sonicBooms.spawn(this.pos.clone(), recoverDir, 10.5);
+        this.dashBurstTimer = 0.28;
+        this.sonicBooms.spawn(this.pos.clone(), recoverDir, 10.8);
         this.audio.playSonicDash();
         this.hooks.onCameraShake(0.55);
         this.hooks.onChroma(0.75);
       } else {
-        // Ultra-low air drag while rocketing through the air so you fly 80-130m!
-        // Ground friction decelerates you across a dramatic 50-80m rock trench!
-        const onFloor = this.pos.y <= this.radius + 1.0;
-        const drag = onFloor ? 1.85 : 0.26;
+        // Ultra-low air drag while rocketing through the sky so you fly 80-140m!
+        // Surface friction works identically on arena floor AND monolith rooftops!
+        const onSurface = preSurf !== null && this.pos.y - preSurf.y <= this.radius + 1.1;
+        const drag = onSurface ? 1.85 : 0.24;
         this.vel.multiplyScalar(Math.exp(-drag * dt));
       }
     } else {
-      // Blistering Anime 3D Flight + Supersonic Air-Dash (reference.mp4 speed!)
+      // Blistering Anime 3D Flight + Curved Supersonic Air-Dash (reference.mp4 f65-f155!)
       if (input.wasDashPressed() && this.dashCooldown <= 0) {
         const dashDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
-        this.vel.copy(dashDir).multiplyScalar(142);
+        this.vel.copy(dashDir).multiplyScalar(148);
         this.dashCooldown = this.dashMaxCooldown;
-        this.dashBurstTimer = 0.28;
-        this.sonicBooms.spawn(this.pos.clone(), dashDir, 11.2);
+        this.dashBurstTimer = 0.30;
+        this.sonicBooms.spawn(this.pos.clone(), dashDir, 11.4);
         this.audio.playSonicDash();
         this.hooks.onCameraShake(0.55);
         this.hooks.onChroma(0.8);
 
-        if (this.pos.y < 6.5) {
-          this.destruction.spawnSkimDebris(this.pos, this.vel, 1.55);
+        if (preSurf !== null) {
+          this.destruction.spawnSkimDebris(this.pos, this.vel, 1.55, preSurf.y);
         }
       }
 
-      const cruiseSpeed = 58;
-      if (this.dashBurstTimer > 0.06) {
-        // Silky high-speed dash glide with gentle exponential decay
-        this.vel.multiplyScalar(Math.exp(-1.55 * dt));
-        if (inputMag > 0.05) {
-          this.vel.addScaledVector(moveInput, 75 * inputMag * dt);
+      const cruiseSpeed = 66;
+      if (this.dashBurstTimer > 0.05) {
+        // Curved Supersonic Dash: preserves soaring speed while bending cleanly along player input!
+        this.vel.multiplyScalar(Math.exp(-1.45 * dt));
+        if (inputMag > 0.06) {
+          const curSpd = this.vel.length();
+          if (curSpd > 8) {
+            const curDir = this.vel.clone().divideScalar(curSpd);
+            const curveAlpha = 1 - Math.exp(-3.8 * dt);
+            curDir.lerp(moveInput, curveAlpha).normalize();
+            this.vel.copy(curDir).multiplyScalar(curSpd);
+          }
+        }
+      } else if (inputMag > 0.04) {
+        // Aerodynamic Momentum-Carving Flight: preserves sweeping orbital speed when curving around Boss (v1 f65-f155!)
+        const curSpd = this.vel.length();
+        const targetSpd = cruiseSpeed * inputMag;
+        if (curSpd > 14) {
+          const curDir = this.vel.clone().divideScalar(curSpd);
+          const turnAlpha = 1 - Math.exp(-7.4 * dt);
+          const newDir = curDir.lerp(moveInput, turnAlpha).normalize();
+          const spdAlpha = 1 - Math.exp(-6.2 * dt);
+          const newSpd = THREE.MathUtils.lerp(curSpd, Math.max(targetSpd, curSpd * 0.94), spdAlpha);
+          this.vel.copy(newDir).multiplyScalar(newSpd);
+        } else {
+          const desiredVel = moveInput.clone().multiplyScalar(targetSpd);
+          this.vel.lerp(desiredVel, 1 - Math.exp(-9.0 * dt));
         }
       } else {
-        // Framerate-independent smooth exponential aerial steering (zero jitter or stutter!)
-        const desiredVel = inputMag > 0.04 ? moveInput.clone().multiplyScalar(cruiseSpeed * inputMag) : new THREE.Vector3();
-        const steerRate = inputMag > 0.04 ? 8.2 : 5.4;
-        this.vel.lerp(desiredVel, 1 - Math.exp(-steerRate * dt));
+        // Smooth glide to hover when stick/keys released
+        this.vel.multiplyScalar(Math.exp(-5.2 * dt));
       }
 
-      const maxSpeed = this.dashBurstTimer > 0 ? 152 : cruiseSpeed;
+      const maxSpeed = this.dashBurstTimer > 0 ? 156 : cruiseSpeed;
       const curSpeed = this.vel.length();
       if (curSpeed > maxSpeed) {
-        const clampedSpeed = THREE.MathUtils.lerp(curSpeed, maxSpeed, 1 - Math.exp(-8.5 * dt));
+        const clampedSpeed = THREE.MathUtils.lerp(curSpeed, maxSpeed, 1 - Math.exp(-7.8 * dt));
         this.vel.multiplyScalar(clampedSpeed / curSpeed);
       }
     }
@@ -332,41 +364,81 @@ export class PlayerController {
     const hitNormal = new THREE.Vector3();
     const hitSurface = this.world.resolveSphereCollision(this.pos, this.vel, this.radius, hitNormal);
 
-    // High-speed SLAM CRATER & BOUNCE-SKID when knocked into floor or monolith wall (reference2.mp4 @ 10.82s-11.63s!)
+    // High-speed WALL SLAM + BOUNCE-DROP (v1 f162-f190) & FLOOR/ROOFTOP CRATER SKID (v2 f28-f68, f296-f312)!
     if (hitSurface && this.launchTimer > 0) {
+      const isWall = Math.abs(hitNormal.y) < 0.45;
       const impactIntoSurface = -velBeforeHit.dot(hitNormal);
-      if (impactIntoSurface > 22 && !this.hasSlammedThisLaunch) {
-        this.hasSlammedThisLaunch = true;
-        const craterRadius = THREE.MathUtils.clamp(impactIntoSurface * 0.14, 6.2, 11.2);
+
+      if (isWall) {
+        if (impactIntoSurface > 18 && this.slamCooldown <= 0) {
+          // Dramatic Vertical Monolith Wall Slam -> Crater + Cascading Boulders + Crisp Peel-Off Drop (v1 f172-f185!)
+          this.slamCooldown = 0.28;
+          this.wasWallSlammed = true;
+          const craterRadius = THREE.MathUtils.clamp(impactIntoSurface * 0.14, 5.8, 10.6);
+          const craterPos = this.pos.clone().addScaledVector(hitNormal, -this.radius * 0.65);
+          this.destruction.spawnCrater(craterPos, hitNormal, craterRadius);
+          this.destruction.spawnWallScrape(craterPos, hitNormal, velBeforeHit, 1.65);
+          this.audio.playExplosion(1.55);
+          this.hooks.onCameraShake(1.85);
+          this.hooks.onChroma(1.3);
+          if (impactIntoSurface > 38) {
+            this.hooks.onImpactFrame('silhouette', 0.135, craterPos);
+            this.hooks.onHitstop(0.095);
+          }
+
+          // Peel cleanly off wall face and drop sharply down toward ground (creating iconic v1 f185->f190 ribbon kink!)
+          const tangentVel = velBeforeHit.clone().addScaledVector(hitNormal, impactIntoSurface);
+          const peelOut = THREE.MathUtils.clamp(impactIntoSurface * 0.24, 11, 24);
+          this.vel.set(
+            hitNormal.x * peelOut + tangentVel.x * 0.32,
+            Math.min(tangentVel.y * 0.3, -22),
+            hitNormal.z * peelOut + tangentVel.z * 0.32
+          );
+        } else if (speedBeforeHit > 16 && this.wallScrapeTimer <= 0) {
+          this.destruction.spawnWallScrape(this.pos, hitNormal, velBeforeHit, 1.0);
+          this.wallScrapeTimer = 0.065;
+        }
+      } else if (impactIntoSurface > 20 && this.slamCooldown <= 0) {
+        // Floor OR Monolith Rooftop Slam!
+        this.slamCooldown = 0.28;
+        const craterRadius = THREE.MathUtils.clamp(impactIntoSurface * 0.14, 6.0, 11.2);
         const craterPos = this.pos.clone().addScaledVector(hitNormal, -this.radius * 0.65);
         this.destruction.spawnCrater(craterPos, hitNormal, craterRadius);
-        this.audio.playExplosion(1.55);
-        this.hooks.onCameraShake(1.85);
-        this.hooks.onChroma(1.25);
-        if (impactIntoSurface > 42) {
+        this.audio.playExplosion(1.5);
+        this.hooks.onCameraShake(1.75);
+        this.hooks.onChroma(1.2);
+        if (impactIntoSurface > 42 && !this.wasWallSlammed) {
           this.hooks.onImpactFrame('silhouette', 0.14, craterPos);
           this.hooks.onHitstop(0.10);
         }
 
-        // Keep strong tangential skid velocity along the ground so player gouges a huge rock trench!
         const tangentVel = velBeforeHit.clone().addScaledVector(hitNormal, impactIntoSurface);
-        this.vel.copy(tangentVel.multiplyScalar(0.88)).addScaledVector(hitNormal, Math.min(20, impactIntoSurface * 0.2));
+        if (this.wasWallSlammed) {
+          // Crisp landing pivot stop after falling from wall slam -> sharp 90° ribbon turn (v1 f185 -> f190!)
+          this.vel.copy(tangentVel.multiplyScalar(0.42));
+          this.vel.y = 0;
+          this.wasWallSlammed = false;
+        } else {
+          // Keep strong tangential skid velocity along ground OR monolith rooftop to carve a massive rock trench!
+          this.vel.copy(tangentVel.multiplyScalar(0.88)).addScaledVector(hitNormal, Math.min(18, impactIntoSurface * 0.18));
+        }
       } else if (speedBeforeHit > 18 && hitNormal.y > 0.7) {
         this.vel.y = Math.max(0, this.vel.y);
       }
     }
 
-    // Continuous Ground-Skim / Knockback-Skid Rock Trench + Sweeping Dust Plume (reference.mp4 @ 1.05s-1.91s!)
+    // Continuous Ground OR Monolith-Rooftop Skid Rock Trench + Sweeping Dust Plume (v1 f28-f42 & v2 f28-f68!)
+    const postSurf = this.world.sampleGroundSurfaceHeight(this.pos, 5.2);
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
-    if (this.pos.y < 5.0 && ((this.launchTimer > 0 && horizSpeed > 16) || horizSpeed > 40)) {
+    if (postSurf !== null && ((this.launchTimer > 0 && horizSpeed > 15) || horizSpeed > 40)) {
       this.skimTimer -= dt;
       if (this.skimTimer <= 0) {
         const isKnockSkid = this.launchTimer > 0;
         const intensity = isKnockSkid
-          ? THREE.MathUtils.clamp(horizSpeed / 48, 1.0, 2.0)
-          : THREE.MathUtils.clamp(horizSpeed / 70, 0.75, 1.45);
-        this.destruction.spawnSkimDebris(this.pos, this.vel, intensity);
-        this.skimTimer = isKnockSkid ? 0.022 : this.dashBurstTimer > 0 ? 0.032 : 0.06;
+          ? THREE.MathUtils.clamp(horizSpeed / 46, 1.0, 2.0)
+          : THREE.MathUtils.clamp(horizSpeed / 68, 0.75, 1.5);
+        this.destruction.spawnSkimDebris(this.pos, this.vel, intensity, postSurf.y);
+        this.skimTimer = isKnockSkid ? 0.022 : this.dashBurstTimer > 0 ? 0.03 : 0.055;
       }
     }
 
@@ -470,8 +542,8 @@ export class PlayerController {
     } else {
       const localVelRight = this.vel.dot(right);
       const localVelFwd = this.vel.dot(forward);
-      const targetRoll = THREE.MathUtils.clamp(-localVelRight * 0.012, -0.45, 0.45);
-      const targetPitch = THREE.MathUtils.clamp(-localVelFwd * 0.008, -0.35, 0.35);
+      const targetRoll = THREE.MathUtils.clamp(-localVelRight * 0.013, -0.52, 0.52);
+      const targetPitch = THREE.MathUtils.clamp(-localVelFwd * 0.0085, -0.38, 0.38);
 
       this.group.rotation.order = 'YXZ';
       this.group.rotation.y = this.yaw;
@@ -713,7 +785,10 @@ export class PlayerController {
     this.hurtInvuln = heavy ? 0.65 : 0.35;
     this.launchTimer = Math.max(this.launchTimer, stunDuration);
     this.launchElapsed = 0;
-    this.hasSlammedThisLaunch = false;
+    this.launchHeavy = heavy;
+    this.launchOriginPos.copy(this.pos);
+    this.slamCooldown = 0;
+    this.wasWallSlammed = false;
     this.isChargingBeam = false;
     this.beamCharge = 0;
 

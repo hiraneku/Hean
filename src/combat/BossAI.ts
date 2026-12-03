@@ -380,8 +380,9 @@ export class BossAI {
         }
       }
 
-      if (this.pos.y < 8.5 && this.vel.length() > 16) {
-        this.destruction.spawnSkimDebris(this.pos, this.vel, 1.75);
+      const bossSurf = this.world.sampleGroundSurfaceHeight(this.pos, 8.5);
+      if (bossSurf !== null && this.vel.length() > 16) {
+        this.destruction.spawnSkimDebris(this.pos, this.vel, 1.75, bossSurf.y);
       }
 
       this.bodyMesh.rotation.x += this.tumbleSpin.x * dt;

@@ -358,9 +358,10 @@ export class GameEngine {
     const launched = this.player.isLaunched();
     const isPortrait = this.camera.aspect < 0.95;
 
-    // Wide cinematic anime FOV + dynamic speed kick (framerate-independent exponential damping)
+    // Wide cinematic anime FOV + dynamic speed/launch stretch (framerate-independent exponential damping)
     const baseFov = isPortrait ? 76 : 70;
-    const targetFov = baseFov + THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18);
+    const launchFovKick = launched ? (this.player.launchHeavy ? 14 : 8) * Math.max(0, 1 - this.player.launchElapsed * 0.9) : 0;
+    const targetFov = baseFov + THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18) + launchFovKick;
     const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-8.5 * dt));
     if (Math.abs(nextFov - this.currentFov) > 0.01) {
       this.currentFov = nextFov;
@@ -371,35 +372,41 @@ export class GameEngine {
     const speedLineAmt = THREE.MathUtils.clamp((speed - 36) / 50, 0, 1);
     this.post.setSpeedLines(speedLineAmt);
 
-    // Wide third-person anime framing (matches reference.mp4 & reference2.mp4!)
+    // Wide third-person anime framing + CINEMATIC LAGGED LAUNCH CAMERA (matches v2 f286-f306 & v1 f28-f42!)
     const baseDist = isPortrait ? 25.0 : 21.5;
-    const speedPull = THREE.MathUtils.clamp((speed - 40) * 0.14, 0, 11.0);
-    const launchPull = launched ? 18.5 : 0;
+    const speedPull = THREE.MathUtils.clamp((speed - 42) * 0.14, 0, 11.5);
+    const launchProgress = launched ? THREE.MathUtils.clamp(this.player.launchElapsed / 0.72, 0, 1) : 1;
+    const launchPull = launched ? (this.player.launchHeavy ? 36.0 : 22.0) * (1 - launchProgress * 0.25) : 0;
     const targetDist = baseDist + speedPull + launchPull;
     this.currentCamDist = snap
       ? targetDist
-      : THREE.MathUtils.lerp(this.currentCamDist, targetDist, 1 - Math.exp(-(launched ? 5.5 : 5.2) * dt));
+      : THREE.MathUtils.lerp(this.currentCamDist, targetDist, 1 - Math.exp(-(launched ? 4.2 : 5.4) * dt));
 
-    const pivotHeight = launched ? 3.5 : 4.4;
+    const pivotHeight = launched ? 4.8 + (1 - launchProgress) * 4.2 : 4.4;
     const pivot = this.player.pos.clone().add(new THREE.Vector3(0, pivotHeight, 0)).addScaledVector(right, 0.35);
     const backDir = forward.clone().negate();
 
     const camHit = this.world.raycast(pivot, backDir, this.currentCamDist);
-    const safeDist = camHit ? Math.max(5.0, camHit.distance - 0.85) : this.currentCamDist;
+    const safeDist = camHit ? Math.max(5.5, camHit.distance - 0.85) : this.currentCamDist;
     const desiredCamPos = pivot.clone().addScaledVector(backDir, safeDist);
-    if (desiredCamPos.y < 2.2) desiredCamPos.y = 2.2;
+    if (desiredCamPos.y < 2.6) desiredCamPos.y = 2.6;
 
+    // During knockback launch: keep eyes locked squarely on the rocketing player so you watch yourself streak across the arena!
     const desiredLook = launched
-      ? this.player.pos.clone().add(new THREE.Vector3(0, 1.5, 0)).lerp(pivot.clone().addScaledVector(forward, 48), 0.35)
+      ? this.player.pos.clone().add(new THREE.Vector3(0, 1.4, 0)).lerp(pivot.clone().addScaledVector(forward, 32), launchProgress * 0.22)
       : pivot.clone().addScaledVector(forward, 58);
 
     if (snap) {
       this.currentCamPos.copy(desiredCamPos);
       this.currentLookTarget.copy(desiredLook);
     } else {
-      // Silky exponential camera damping (zero variable-FPS stutter!)
-      const followRate = launched ? 6.2 : 18.0;
-      const lookRate = launched ? 10.0 : 22.0;
+      // Dramatic cinematic blast-zone camera hang during first ~0.65s of heavy launch, then smooth catch-up glide!
+      let followRate = 18.0;
+      if (launched) {
+        const minLag = this.player.launchHeavy ? 1.55 : 2.6;
+        followRate = THREE.MathUtils.lerp(minLag, 6.8, launchProgress * launchProgress);
+      }
+      const lookRate = launched ? 18.0 : 22.0;
       this.currentCamPos.lerp(desiredCamPos, 1 - Math.exp(-followRate * dt));
       this.currentLookTarget.lerp(desiredLook, 1 - Math.exp(-lookRate * dt));
     }

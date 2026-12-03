@@ -291,23 +291,25 @@ export class DestructionSystem {
   }
 
   /**
-   * High-Speed Ground-Skid / Devastated Rock Trench (exact match to reference.mp4 f88, f92, f100, f108!):
-   * - Dense cohesive dark-charcoal crushed rock strip (BOTH center rubble bed AND jagged twin ridges!)
-   * - High-velocity outward dark rock chips & pebble spray
-   * - Wide low-hugging semi-transparent pale dusty floor clouds flanking the trench!
+   * High-Speed Ground OR Monolith-Rooftop Skid Trench (matches reference.mp4 f28-f42 & reference2.mp4 f28-f68!):
+   * - Supports ANY `surfaceY` (arena floor OR tall monolith rooftops!)
+   * - Dense cohesive dark-charcoal crushed rock strip (center bed + twin ridges)
+   * - High-velocity outward rock chunks (tumbling off rooftop ledges down to the floor below!)
+   * - Wide low-hugging pale dusty clouds flanking the skid path!
    */
-  public spawnSkimDebris(pos: THREE.Vector3, velocity: THREE.Vector3, intensity = 1): void {
+  public spawnSkimDebris(pos: THREE.Vector3, velocity: THREE.Vector3, intensity = 1, surfaceY = 0): void {
     const horiz = new THREE.Vector3(velocity.x, 0, velocity.z);
     if (horiz.lengthSq() < 1) return;
     const dir = horiz.normalize();
     const right = new THREE.Vector3(-dir.z, 0, dir.x);
     const clampedI = THREE.MathUtils.clamp(intensity, 0.5, 2.0);
+    const onRoof = surfaceY > 0.5;
 
-    // 1. Center crushed dark-charcoal rubble bed along the trench floor (reference.mp4 f88-f108!)
+    // 1. Center crushed dark-charcoal rubble bed along the trench floor / rooftop
     for (let c = 0; c < (clampedI > 1.0 ? 2 : 1); c++) {
       const centerPos = new THREE.Vector3(
         pos.x + right.x * (Math.random() - 0.5) * 1.9 - dir.x * (c * 1.3 + Math.random() * 0.9),
-        0.18 + Math.random() * 0.24,
+        surfaceY + 0.18 + Math.random() * 0.24,
         pos.z + right.z * (Math.random() - 0.5) * 1.9 - dir.z * (c * 1.3 + Math.random() * 0.9)
       );
       const centerQuat = new THREE.Quaternion().setFromEuler(
@@ -331,7 +333,7 @@ export class DestructionSystem {
         const backOff = -p * 1.35 - Math.random() * 1.3;
         const slabPos = new THREE.Vector3(
           pos.x + right.x * side * lateral + dir.x * backOff,
-          0.36 + Math.random() * 0.48,
+          surfaceY + 0.36 + Math.random() * 0.48,
           pos.z + right.z * side * lateral + dir.z * backOff
         );
 
@@ -353,47 +355,48 @@ export class DestructionSystem {
       }
     }
 
-    // 3. Flying boulders & tiny crisp dark rock chips erupting sideways off the skid trench
-    const chunkCount = Math.max(4, Math.floor(4.8 * clampedI));
+    // 3. Flying boulders & crisp dark rock chips (extra forward spill on rooftops so rocks cascade over ledges!)
+    const chunkCount = Math.max(4, Math.floor((onRoof ? 6.2 : 4.8) * clampedI));
     for (let i = 0; i < chunkCount; i++) {
       const side = i % 2 === 0 ? 1 : -1;
       const isTinyPebble = i >= chunkCount * 0.45;
       const spawnP = new THREE.Vector3(
         pos.x + right.x * side * (1.0 + Math.random() * 1.4),
-        0.4 + Math.random() * 0.6,
+        surfaceY + 0.45 + Math.random() * 0.65,
         pos.z + right.z * side * (1.0 + Math.random() * 1.4)
       );
+      const fwdPush = onRoof ? (4 + Math.random() * 14) : -(3 + Math.random() * 8);
       const launchVel = right
         .clone()
         .multiplyScalar(side * (9.5 + Math.random() * 16.5) * clampedI)
-        .addScaledVector(dir, -(3 + Math.random() * 8))
-        .add(new THREE.Vector3(0, (isTinyPebble ? 7.5 : 10.5) + Math.random() * 14 * clampedI, 0));
+        .addScaledVector(dir, fwdPush)
+        .add(new THREE.Vector3(0, (isTinyPebble ? 7.5 : 11.5) + Math.random() * 14 * clampedI, 0));
 
-      const s = isTinyPebble ? 0.25 + Math.random() * 0.32 : 0.68 + Math.random() * 0.85;
+      const s = isTinyPebble ? 0.28 + Math.random() * 0.36 : 0.78 + Math.random() * 0.95;
       this.spawnFlyingChunk(
         spawnP,
         launchVel,
-        new THREE.Vector3(s, s * (0.75 + Math.random() * 0.4), s * (0.85 + Math.random() * 0.4)),
-        1.5 + Math.random() * 1.1
+        new THREE.Vector3(s, s * (0.78 + Math.random() * 0.4), s * (0.85 + Math.random() * 0.4)),
+        onRoof ? 2.4 + Math.random() * 1.3 : 1.5 + Math.random() * 1.1
       );
     }
 
-    // 4. Low-hugging translucent dusty floor smoke clouds billowing smoothly off both trench edges (v1_f88-f108!)
+    // 4. Low-hugging translucent dusty smoke clouds billowing smoothly off both trench edges
     this.spawnDust(
-      new THREE.Vector3(pos.x, 0.95, pos.z),
+      new THREE.Vector3(pos.x, surfaceY + 0.95, pos.z),
       dir.clone().multiplyScalar(-4.5).add(new THREE.Vector3(0, 1.1, 0)),
       2.6 * clampedI,
-      7.2 * clampedI,
+      7.4 * clampedI,
       0.95 + Math.random() * 0.35,
       0.54,
-      true,
+      !onRoof,
       0xded8cf
     );
 
     for (const side of [-1, 1]) {
       const dustPos = new THREE.Vector3(
         pos.x + right.x * side * (2.3 + Math.random() * 1.7),
-        1.05 + Math.random() * 0.85,
+        surfaceY + 1.05 + Math.random() * 0.85,
         pos.z + right.z * side * (2.3 + Math.random() * 1.7)
       );
       const dustVel = right
@@ -409,8 +412,59 @@ export class DestructionSystem {
         12.4 * clampedI,
         1.2 + Math.random() * 0.65,
         0.48,
-        true,
+        !onRoof,
         0xcbc8c2
+      );
+    }
+  }
+
+  /**
+   * Vertical Monolith Wall Scrape & Drop Burst (matches reference.mp4 f172-f185!):
+   * Ejects outward tumbling rubble chunks & billowing pale dust off the wall face!
+   */
+  public spawnWallScrape(
+    pos: THREE.Vector3,
+    normal: THREE.Vector3,
+    velocity: THREE.Vector3,
+    intensity = 1
+  ): void {
+    const n = normal.clone().normalize();
+    const clampedI = THREE.MathUtils.clamp(intensity, 0.6, 2.0);
+    const upRef = Math.abs(n.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+    const tangent = new THREE.Vector3().crossVectors(n, upRef).normalize();
+
+    const chunkCount = Math.max(4, Math.floor(6 * clampedI));
+    for (let i = 0; i < chunkCount; i++) {
+      const side = (Math.random() - 0.5) * 2;
+      const launchVel = n
+        .clone()
+        .multiplyScalar((9 + Math.random() * 15) * clampedI)
+        .addScaledVector(tangent, side * (6 + Math.random() * 10))
+        .add(new THREE.Vector3(0, (Math.random() - 0.35) * 14 + velocity.y * 0.25, 0));
+      const s = 0.42 + Math.random() * 0.72;
+      this.spawnFlyingChunk(
+        pos.clone().addScaledVector(n, 0.35),
+        launchVel,
+        new THREE.Vector3(s, s * 0.85, s),
+        1.9 + Math.random() * 1.1
+      );
+    }
+
+    for (let d = 0; d < 3; d++) {
+      const dustVel = n
+        .clone()
+        .multiplyScalar(4.5 + Math.random() * 6.5)
+        .addScaledVector(tangent, (Math.random() - 0.5) * 8)
+        .add(new THREE.Vector3(0, 1.5 + Math.random() * 3.0, 0));
+      this.spawnDust(
+        pos.clone().addScaledVector(n, 0.6),
+        dustVel,
+        2.4 * clampedI,
+        8.2 * clampedI,
+        0.95 + Math.random() * 0.45,
+        0.52,
+        false,
+        0xd8d4cd
       );
     }
   }
