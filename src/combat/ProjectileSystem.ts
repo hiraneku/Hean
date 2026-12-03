@@ -253,10 +253,10 @@ export class ProjectileSystem {
     this.audio.playBeamFire(opts.massive);
 
     if (hit) {
-      const expScale = opts.massive ? 9.2 : 4.2;
-      this.explosions.spawn(hit.point, expScale, opts.massive ? 0.92 : 0.6);
-      this.destruction.spawnCrater(hit.point, hit.normal, opts.massive ? 7.2 : 3.2);
-      this.audio.playExplosion(opts.massive ? 1.5 : 0.85);
+      const expScale = opts.massive ? 12.0 : 5.2;
+      this.explosions.spawn(hit.point, expScale, opts.massive ? 0.96 : 0.6);
+      this.destruction.spawnCrater(hit.point, hit.normal, opts.massive ? 9.5 : 4.5);
+      this.audio.playExplosion(opts.massive ? 1.65 : 0.9);
       this.onBeamImpact?.(hit.point, hit.normal, expScale, !!opts.massive);
     }
 
@@ -287,45 +287,26 @@ export class ProjectileSystem {
   }
 
   /**
-   * Authentic Hex Shield Dispersion (reference2.mp4 @ 5.87s-7.67s):
-   * NEVER bounces the projectile back at the attacker!
-   * Either dissipates it right on the hex barrier with sparks & dark smoke puff,
-   * OR glances it sharply sideways/diagonally harmlessly away past the player!
+   * 100% ABSORB / DISINTEGRATE ON HEX SHIELD HIT (ZERO BOUNCE EVER!).
+   * Exact match to reference2.mp4 @ 6.53s-8.11s: bolts stop dead on the hex barrier,
+   * puffing into a crisp small fiery flash + soft dark smoke puff.
    */
-  public disperseBolt(bolt: MagicBolt, shieldNormal: THREE.Vector3): void {
+  public absorbBoltOnShield(
+    bolt: MagicBolt,
+    shieldPos: THREE.Vector3,
+    shieldNormal: THREE.Vector3
+  ): void {
     bolt.dispersed = true;
-    bolt.homingStrength = 0;
-
-    // 55% cleanly blocked/absorbed on shield face with small puff; 45% glancing sideways scatter
-    if (Math.random() < 0.55) {
-      this.destruction.spawnDust(
-        bolt.pos.clone(),
-        shieldNormal.clone().multiplyScalar(2.5),
-        0.55,
-        1.7,
-        0.48
-      );
-      this.removeBoltByRef(bolt);
-      return;
-    }
-
-    // Glancing tangential sideways scatter (never back at enemy!)
-    const n = shieldNormal.clone().normalize();
-    const upRef = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-    const tangent = new THREE.Vector3().crossVectors(upRef, n).normalize();
-    const bitangent = new THREE.Vector3().crossVectors(n, tangent).normalize();
-    const angle = Math.random() * Math.PI * 2;
-
-    // Strongly sideways along the shield tangent plane + slight forward graze past the defender
-    const scatterDir = new THREE.Vector3()
-      .addScaledVector(tangent, Math.cos(angle))
-      .addScaledVector(bitangent, Math.sin(angle))
-      .addScaledVector(n, -0.25 + Math.random() * 0.45)
-      .normalize();
-
-    bolt.vel.copy(scatterDir).multiplyScalar(bolt.speed * 0.95);
-    bolt.maxAge = Math.min(bolt.maxAge, bolt.age + 0.65);
-    bolt.mesh.lookAt(bolt.pos.clone().add(bolt.vel));
+    this.explosions.spawn(shieldPos, 1.35, 0.22);
+    this.destruction.spawnDust(
+      shieldPos.clone().addScaledVector(shieldNormal, 0.5),
+      shieldNormal.clone().multiplyScalar(3.5),
+      1.3,
+      3.8,
+      0.55,
+      0.42
+    );
+    this.removeBoltByRef(bolt);
   }
 
   public update(
@@ -360,21 +341,21 @@ export class ProjectileSystem {
 
       const envHit = this.world.raycast(b.pos, moveDir, stepDist + b.radius * 0.6);
       if (envHit) {
-        this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 0.95 : 0.36);
+        this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 0.98 : 0.36);
         if (b.heavyOrb) {
-          this.destruction.spawnCrater(envHit.point, envHit.normal, 7.6);
-          this.audio.playExplosion(1.65);
+          this.destruction.spawnCrater(envHit.point, envHit.normal, 10.2);
+          this.audio.playExplosion(1.8);
           this.onBeamImpact?.(envHit.point, envHit.normal, b.explosiveScale, true);
         } else if (b.explosiveScale >= 1.8) {
-          this.destruction.spawnCrater(envHit.point, envHit.normal, b.explosiveScale * 0.95);
-          this.audio.playExplosion(0.45);
+          this.destruction.spawnCrater(envHit.point, envHit.normal, b.explosiveScale * 1.45);
+          this.audio.playExplosion(0.5);
         } else {
           this.destruction.spawnDust(
-            envHit.point.clone().addScaledVector(envHit.normal, 0.4),
-            envHit.normal.clone().multiplyScalar(3.5),
-            0.7,
-            2.1,
-            0.55
+            envHit.point.clone().addScaledVector(envHit.normal, 0.5),
+            envHit.normal.clone().multiplyScalar(4.0),
+            1.4,
+            4.2,
+            0.65
           );
         }
         this.removeBoltAt(i);

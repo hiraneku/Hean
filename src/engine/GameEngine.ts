@@ -88,7 +88,7 @@ export class GameEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(72, width / height, 0.25, 800);
+    this.camera = new THREE.PerspectiveCamera(72, width / height, 0.3, 1500);
 
     this.post = new PostProcessor(
       this.renderer,
@@ -353,31 +353,29 @@ export class GameEngine {
     this.post.setSpeedLines(speedLineAmt);
 
     // Wide third-person anime framing (matches reference.mp4 & reference2.mp4!)
-    // Player sits cleanly in lower third; camera pulls dramatically back when knocked/launched!
-    const baseDist = isPortrait ? 24.5 : 21.0;
-    const speedPull = THREE.MathUtils.clamp((speed - 32) * 0.14, 0, 8.5);
-    const launchPull = launched ? 11.5 : 0;
+    // Player sits cleanly in lower third; camera pulls dramatically back up to 52m when launched!
+    const baseDist = isPortrait ? 25.0 : 21.5;
+    const speedPull = THREE.MathUtils.clamp((speed - 40) * 0.14, 0, 11.0);
+    const launchPull = launched ? 18.5 : 0;
     const targetDist = baseDist + speedPull + launchPull;
     this.currentCamDist = snap
       ? targetDist
-      : THREE.MathUtils.lerp(this.currentCamDist, targetDist, Math.min(1, dt * (launched ? 5.5 : 4.2)));
+      : THREE.MathUtils.lerp(this.currentCamDist, targetDist, Math.min(1, dt * (launched ? 5.2 : 4.5)));
 
-    // Elevated pivot places red player avatar cleanly in lower third of screen with wide sky above!
-    const pivotHeight = launched ? 3.2 : 4.2;
+    const pivotHeight = launched ? 3.5 : 4.4;
     const pivot = this.player.pos.clone().add(new THREE.Vector3(0, pivotHeight, 0)).addScaledVector(right, 0.35);
     const backDir = forward.clone().negate();
 
-    // Prevent camera clipping through monoliths/ground
     const camHit = this.world.raycast(pivot, backDir, this.currentCamDist);
-    const safeDist = camHit ? Math.max(4.5, camHit.distance - 0.85) : this.currentCamDist;
+    const safeDist = camHit ? Math.max(5.0, camHit.distance - 0.85) : this.currentCamDist;
     const desiredCamPos = pivot.clone().addScaledVector(backDir, safeDist);
-    if (desiredCamPos.y < 1.8) desiredCamPos.y = 1.8;
+    if (desiredCamPos.y < 2.2) desiredCamPos.y = 2.2;
 
-    // Slight elastic lag during knockback launches so player visibly rockets away across the ground!
     if (snap) {
       this.currentCamPos.copy(desiredCamPos);
     } else {
-      const followRate = launched ? 6.5 : 15.0;
+      // Dramatic elastic trail-lag during high-speed knockback so you watch yourself rocket across the arena!
+      const followRate = launched ? 5.2 : 16.0;
       this.currentCamPos.lerp(desiredCamPos, Math.min(1, dt * followRate));
     }
 

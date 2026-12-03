@@ -2,24 +2,24 @@ import * as THREE from 'three';
 import type { BoxObstacle, RayHit } from '../types/game';
 
 export class ArenaWorld {
-  public readonly arenaHalfSize = 140;
+  public readonly arenaHalfSize = 260;
   public readonly obstacles: BoxObstacle[] = [];
   private skyMesh: THREE.Mesh;
   private skyMat: THREE.ShaderMaterial;
 
   constructor(scene: THREE.Scene, isMobile = false) {
-    // 1. Directional Sun + Hemisphere Ambient matching reference crisp daylight
-    const hemi = new THREE.HemisphereLight(0xcde2ff, 0x6b7280, 0.92);
+    // 1. Crisp Daylight Lighting matching reference.mp4 & reference2.mp4
+    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x676f7d, 0.94);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff7eb, 1.55);
-    sun.position.set(68, 115, 52);
+    const sun = new THREE.DirectionalLight(0xfff7ec, 1.6);
+    sun.position.set(110, 185, 85);
     sun.castShadow = true;
     const shadowSize = isMobile ? 1024 : 2048;
     sun.shadow.mapSize.set(shadowSize, shadowSize);
-    sun.shadow.camera.near = 10;
-    sun.shadow.camera.far = 320;
-    const d = 125;
+    sun.shadow.camera.near = 15;
+    sun.shadow.camera.far = 560;
+    const d = 220;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
@@ -27,10 +27,9 @@ export class ArenaWorld {
     sun.shadow.bias = -0.0005;
     scene.add(sun);
 
-    // Subtle distance atmospheric fog matching anime sky horizon
-    scene.fog = new THREE.FogExp2(0x9ab5d4, 0.0021);
+    scene.fog = new THREE.FogExp2(0x9ab5d4, 0.00125);
 
-    // 2. Procedural Anime Cumulus Cloud Skybox Dome
+    // 2. Large Procedural Anime Cumulus Skybox Dome
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -81,7 +80,6 @@ export class ArenaWorld {
           vec3 dir = normalize(vWorldDir);
           float y = dir.y;
 
-          // Deep ocean-slate band below horizon (exact match to reference2.mp4)
           vec3 seaCol = vec3(0.24, 0.38, 0.54);
           vec3 horizonCol = vec3(0.68, 0.80, 0.93);
           vec3 midSky = vec3(0.28, 0.48, 0.76);
@@ -94,20 +92,17 @@ export class ArenaWorld {
             sky = mix(horizonCol, midSky, smoothstep(0.0, 0.28, y));
             sky = mix(sky, zenithCol, smoothstep(0.25, 0.85, y));
 
-            // Layered drifting anime cumulus clouds
             vec2 cloudUv = dir.xz / (y + 0.16) * 0.68 + vec2(uTime * 0.008, uTime * 0.004);
             float n1 = fbm(cloudUv * 1.45);
             float n2 = fbm(cloudUv * 2.9 - vec2(uTime * 0.012, 0.0));
             float cloudShape = n1 * 0.72 + n2 * 0.28;
             float cloudMask = smoothstep(0.50, 0.72, cloudShape) * smoothstep(0.02, 0.16, y);
 
-            // Bright sunlit tops, soft blue-grey anime underside shadows
             float shade = smoothstep(0.45, 0.80, n1);
             vec3 cloudCol = mix(vec3(0.70, 0.78, 0.88), vec3(0.98, 0.99, 1.0), shade);
             sky = mix(sky, cloudCol, cloudMask * 0.92);
           }
 
-          // Subtle sun glow
           vec3 sunDir = normalize(vec3(0.48, 0.76, 0.38));
           float sunDot = max(0.0, dot(dir, sunDir));
           sky += vec3(1.0, 0.96, 0.86) * pow(sunDot, 28.0) * 0.32;
@@ -117,10 +112,10 @@ export class ArenaWorld {
       `,
     });
 
-    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(520, 32, 20), this.skyMat);
+    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(950, 32, 20), this.skyMat);
     scene.add(this.skyMesh);
 
-    // 3. Clean Gridded Arena Floor (matching both reference videos)
+    // 3. Expansive 520m x 520m Clean Gridded Arena Floor
     const floorTex = this.createGridTexture();
     const floorGeo = new THREE.PlaneGeometry(this.arenaHalfSize * 2, this.arenaHalfSize * 2);
     const floorMat = new THREE.MeshStandardMaterial({
@@ -134,7 +129,7 @@ export class ArenaWorld {
     floor.receiveShadow = true;
     scene.add(floor);
 
-    // 4. Stylized Dark Slate Monolith Arena Layout
+    // 4. Grand-Scale Brutalist Monolith Arena Layout
     this.buildMonoliths(scene);
   }
 
@@ -145,18 +140,14 @@ export class ArenaWorld {
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#cfcfd3';
+    ctx.fillStyle = '#d1d2d6';
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle concrete grain
-    ctx.fillStyle = 'rgba(0,0,0,0.02)';
+    ctx.fillStyle = 'rgba(0,0,0,0.018)';
     for (let i = 0; i < 600; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      ctx.fillRect(x, y, 2, 2);
+      ctx.fillRect(Math.random() * size, Math.random() * size, 2, 2);
     }
 
-    // Crisp sub-grid (4x4 per tile)
     ctx.strokeStyle = 'rgba(70, 76, 88, 0.22)';
     ctx.lineWidth = 2;
     const step = size / 4;
@@ -173,7 +164,6 @@ export class ArenaWorld {
       ctx.stroke();
     }
 
-    // Slightly stronger major border
     ctx.strokeStyle = 'rgba(55, 62, 74, 0.34)';
     ctx.lineWidth = 4;
     ctx.strokeRect(0, 0, size, size);
@@ -181,128 +171,8 @@ export class ArenaWorld {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(36, 36);
+    tex.repeat.set(64, 64);
     tex.anisotropy = 8;
-    return tex;
-  }
-
-  private createDiagramTexture(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 1024;
-    const ctx = canvas.getContext('2d')!;
-
-    // Dark monolith slate background
-    ctx.fillStyle = '#404754';
-    ctx.fillRect(0, 0, 1024, 1024);
-
-    // Hand-drawn black ink homage to reference2.mp4 stickman hex-deflection diagram
-    ctx.strokeStyle = '#0d1015';
-    ctx.lineWidth = 14;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    const drawStickman = (cx: number, cy: number, angry: boolean, staffRight: boolean) => {
-      // Head
-      ctx.beginPath();
-      ctx.arc(cx, cy - 115, 42, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Eyes / eyebrows
-      ctx.fillStyle = '#0d1015';
-      ctx.beginPath();
-      ctx.arc(cx - 14, cy - 120, 5, 0, Math.PI * 2);
-      ctx.arc(cx + 14, cy - 120, 5, 0, Math.PI * 2);
-      ctx.fill();
-      if (angry) {
-        ctx.lineWidth = 8;
-        ctx.beginPath();
-        ctx.moveTo(cx - 26, cy - 138);
-        ctx.lineTo(cx - 5, cy - 126);
-        ctx.moveTo(cx + 26, cy - 138);
-        ctx.lineTo(cx + 5, cy - 126);
-        ctx.stroke();
-        ctx.lineWidth = 14;
-      }
-
-      // Body
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - 73);
-      ctx.lineTo(cx, cy + 55);
-      ctx.stroke();
-
-      // Legs
-      ctx.beginPath();
-      ctx.moveTo(cx, cy + 55);
-      ctx.lineTo(cx - 38, cy + 132);
-      ctx.moveTo(cx, cy + 55);
-      ctx.lineTo(cx + 38, cy + 132);
-      ctx.stroke();
-
-      // Arms + Staff
-      const sx = staffRight ? cx + 66 : cx - 66;
-      ctx.beginPath();
-      ctx.moveTo(cx - 42, cy - 22);
-      ctx.lineTo(sx, cy - 22);
-      ctx.moveTo(sx, cy - 118);
-      ctx.lineTo(sx, cy + 95);
-      ctx.stroke();
-    };
-
-    const drawHex = (hx: number, hy: number, r: number) => {
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = (Math.PI / 3) * i - Math.PI / 6;
-        const px = hx + Math.cos(a) * r;
-        const py = hy + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(130, 215, 255, 0.14)';
-      ctx.fill();
-      ctx.stroke();
-    };
-
-    // Defender stickman on left, angry caster on right
-    drawStickman(185, 515, false, true);
-    drawStickman(845, 515, true, false);
-
-    // 4-cell hexagonal barrier cluster in center
-    drawHex(435, 455, 64);
-    drawHex(545, 455, 64);
-    drawHex(490, 360, 64);
-    drawHex(490, 550, 64);
-
-    // Big incoming magic arrow from right
-    ctx.beginPath();
-    ctx.moveTo(745, 435);
-    ctx.lineTo(645, 435);
-    ctx.lineTo(645, 405);
-    ctx.lineTo(598, 460);
-    ctx.lineTo(645, 515);
-    ctx.lineTo(645, 485);
-    ctx.lineTo(745, 485);
-    ctx.closePath();
-    ctx.stroke();
-
-    // Deflection bounce arrows spraying off the hex shield
-    const drawSmallArrow = (x1: number, y1: number, x2: number, y2: number) => {
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      const ang = Math.atan2(y2 - y1, x2 - x1);
-      ctx.lineTo(x2 - Math.cos(ang - 0.55) * 26, y2 - Math.sin(ang - 0.55) * 26);
-      ctx.moveTo(x2, y2);
-      ctx.lineTo(x2 - Math.cos(ang + 0.55) * 26, y2 - Math.sin(ang + 0.55) * 26);
-      ctx.stroke();
-    };
-    drawSmallArrow(548, 365, 638, 305);
-    drawSmallArrow(548, 565, 638, 640);
-    drawSmallArrow(422, 560, 345, 635);
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.anisotropy = 4;
     return tex;
   }
 
@@ -313,7 +183,7 @@ export class ArenaWorld {
       metalness: 0.08,
     });
     const darkMat = new THREE.MeshStandardMaterial({
-      color: 0x363d48,
+      color: 0x343b46,
       roughness: 0.82,
       metalness: 0.06,
     });
@@ -343,57 +213,51 @@ export class ArenaWorld {
       return mesh;
     };
 
-    // Diagram Monolith (featured off to the front-left so it's a landmark & cover)
-    const diagramTex = this.createDiagramTexture();
-    const diagramFaceMat = new THREE.MeshStandardMaterial({
-      map: diagramTex,
-      roughness: 0.8,
-      metalness: 0.05,
-    });
-    const diagramMats = [baseMat, baseMat, baseMat, baseMat, diagramFaceMat, baseMat];
-    addBox(-34, 0, -14, 18, 20, 12, diagramMats as unknown as THREE.Material);
-    // Low ledge in front of diagram wall just like reference2.mp4
-    addBox(-34, 0, -3, 18, 5.5, 10, darkMat);
+    // Monumental signature towers & cantilevered overhang (matching reference2.mp4 scale!)
+    addBox(0, 0, -112, 26, 48, 22, baseMat);
+    addBox(-19, 36, -112, 22, 20, 22, darkMat); // Giant cantilevered cube overhang
+    addBox(64, 0, -96, 22, 76, 22, baseMat);
+    addBox(-68, 0, -84, 24, 62, 24, darkMat);
 
-    // Tall signature arena monolith towers & cantilevered overhang (inspired by reference2.mp4)
-    addBox(36, 0, -48, 13, 38, 13, baseMat);
-    addBox(0, 0, -68, 16, 26, 14, baseMat);
-    addBox(-11, 20, -68, 14, 12, 14, darkMat); // Cantilevered floating cube overhang!
-
-    // Perimeter & mid-field combat cover towers
+    // Wide open central combat floor (so player & boss can rocket 80-120m across ground!)
+    // Mid-perimeter & outer monumental towers + low stepped platforms
     const specs: [number, number, number, number, number, number, boolean][] = [
-      // Mid-arena low/medium platforms for skimming & verticality
-      [-18, 0, -34, 10, 14, 10, false],
-      [22, 0, -24, 9, 18, 9, true],
-      [14, 0, -6, 7, 6.5, 7, false],
-      [-14, 0, 16, 11, 9, 10, true],
-      [24, 0, 18, 12, 16, 12, false],
-      // Flanking high monolith clusters
-      [-58, 0, -42, 14, 34, 14, false],
-      [-46, 0, -56, 18, 19, 14, true],
-      [56, 0, -28, 16, 29, 16, true],
-      [62, 0, 8, 14, 22, 14, false],
-      [-60, 0, 12, 15, 25, 15, true],
-      [-52, 0, 48, 18, 32, 16, false],
-      [48, 0, 52, 16, 35, 16, true],
-      [0, 0, 62, 20, 20, 14, false],
-      [-26, 0, 54, 11, 14, 11, true],
-      [26, 0, 42, 10, 11, 10, false],
-      // Low stepped blocks
-      [18, 0, -44, 8, 5, 8, true],
-      [-28, 0, -48, 9, 7, 9, false],
-      [42, 0, -6, 8, 9, 8, false],
+      // Mid-flank towers & cover blocks
+      [-52, 0, -28, 24, 34, 20, darkMat === darkMat],
+      [-52, 0, -10, 24, 9, 16, true], // Low ledge in front of left monolith
+      [54, 0, -34, 18, 32, 18, false],
+      [34, 0, -64, 15, 14, 15, true],
+      [-34, 0, -68, 16, 18, 16, false],
+      [36, 0, 12, 16, 12, 16, true],
+      [-42, 0, 28, 18, 15, 18, false],
+      // Low stepped blocks for dramatic aerial skimming
+      [22, 0, -18, 11, 7.5, 11, false],
+      [-26, 0, 8, 12, 8, 12, true],
+      [18, 0, 44, 14, 10, 14, false],
+      // Grand outer skyline monoliths
+      [-115, 0, -72, 28, 68, 26, false],
+      [-122, 0, 16, 26, 52, 26, true],
+      [-98, 0, 92, 30, 64, 28, false],
+      [112, 0, -54, 28, 66, 28, true],
+      [120, 0, 32, 24, 48, 24, false],
+      [94, 0, 104, 28, 72, 26, true],
+      [0, 0, 122, 34, 38, 24, false],
+      [-48, 0, 108, 22, 28, 22, true],
+      [48, 0, 96, 20, 24, 20, false],
+      [-86, 0, -135, 32, 54, 26, true],
+      [88, 0, -140, 30, 58, 28, false],
     ];
 
     for (const [x, y, z, w, h, d, isDark] of specs) {
       addBox(x, y, z, w, h, d, isDark ? darkMat : baseMat);
     }
 
-    // Visual-only tilted monolith prisms on distant flanks for anime dynamism (reference.mp4)
+    // Visual-only giant tilted monoliths on distant horizon (reference.mp4 silhouette)
     const tiltedSpecs: [number, number, number, number, number, number, number][] = [
-      [-76, 11, -18, 12, 28, 12, 0.22],
-      [78, 13, -48, 12, 32, 12, -0.18],
-      [-32, 8, -82, 15, 20, 15, 0.35],
+      [-155, 22, -32, 24, 58, 24, 0.24],
+      [158, 26, -86, 24, 68, 24, -0.2],
+      [-58, 18, -162, 28, 42, 28, 0.34],
+      [62, 20, 152, 26, 48, 26, -0.26],
     ];
     for (const [x, y, z, w, h, d, rz] of tiltedSpecs) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), darkMat);
@@ -409,10 +273,6 @@ export class ArenaWorld {
     this.skyMat.uniforms.uTime.value += dt;
   }
 
-  /**
-   * Resolves sphere vs arena floor, walls, and all box monoliths.
-   * Returns true if a collision occurred and writes the dominant surface normal.
-   */
   public resolveSphereCollision(
     pos: THREE.Vector3,
     vel: THREE.Vector3,
@@ -422,7 +282,6 @@ export class ArenaWorld {
     let collided = false;
     const hitNormal = new THREE.Vector3();
 
-    // Arena floor
     if (pos.y < radius) {
       pos.y = radius;
       if (vel.y < 0) vel.y = 0;
@@ -430,28 +289,34 @@ export class ArenaWorld {
       collided = true;
     }
 
-    // Arena ceiling & horizontal bounds
-    const maxBound = this.arenaHalfSize - 10;
-    if (pos.y > 110) {
-      pos.y = 110;
+    const maxBound = this.arenaHalfSize - 14;
+    if (pos.y > 165) {
+      pos.y = 165;
       if (vel.y > 0) vel.y = 0;
     }
     if (pos.x < -maxBound) {
       pos.x = -maxBound;
       if (vel.x < 0) vel.x = 0;
+      hitNormal.set(1, 0, 0);
+      collided = true;
     } else if (pos.x > maxBound) {
       pos.x = maxBound;
       if (vel.x > 0) vel.x = 0;
+      hitNormal.set(-1, 0, 0);
+      collided = true;
     }
     if (pos.z < -maxBound) {
       pos.z = -maxBound;
       if (vel.z < 0) vel.z = 0;
+      hitNormal.set(0, 0, 1);
+      collided = true;
     } else if (pos.z > maxBound) {
       pos.z = maxBound;
       if (vel.z > 0) vel.z = 0;
+      hitNormal.set(0, 0, -1);
+      collided = true;
     }
 
-    // Monolith AABBs
     const closest = new THREE.Vector3();
     const diff = new THREE.Vector3();
     for (let i = 0; i < this.obstacles.length; i++) {
@@ -470,7 +335,6 @@ export class ArenaWorld {
           }
           hitNormal.copy(diff);
         } else {
-          // Inside box fallback: push out along shallowest axis
           const dxMin = Math.abs(pos.x - b.min.x);
           const dxMax = Math.abs(b.max.x - pos.x);
           const dyMax = Math.abs(b.max.y - pos.y);
@@ -504,15 +368,11 @@ export class ArenaWorld {
     return collided;
   }
 
-  /**
-   * Fast analytical raycast against floor (y=0) and all monolith AABBs.
-   */
   public raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): RayHit | null {
     let bestDist = maxDist;
     let hitNormal: THREE.Vector3 | null = null;
     let isGround = false;
 
-    // Ground plane y = 0
     if (dir.y < -1e-5 && origin.y >= 0) {
       const t = -origin.y / dir.y;
       if (t >= 0 && t < bestDist) {

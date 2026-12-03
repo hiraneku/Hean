@@ -29,7 +29,7 @@ const HEX_VERTEX = /* glsl */ `
   }
 `;
 
-// Crisp, distinct cyan hexagonal honeycomb plate shader (matches reference2.mp4 @ 5.43s-8.58s & reference.mp4 @ 4.40s!)
+// Crisp, neat hexagonal honeycomb plate shader (matches reference2.mp4 @ 5.43s-8.58s!)
 const HEX_FRAGMENT = /* glsl */ `
   uniform float uAge;
   uniform float uMaxAge;
@@ -61,20 +61,18 @@ const HEX_FRAGMENT = /* glsl */ `
   }
 
   void main() {
-    // Tight 4x4 honeycomb cluster (10-15 crisp individual hexagons per panel)
-    vec2 p = (vUv - 0.5) * 4.6;
+    vec2 p = (vUv - 0.5) * 4.5;
     vec4 hc = hexCoords(p);
     vec2 gv = hc.xy;
     vec2 id = hc.zw;
 
-    // Clean hexagonal cluster footprint (matches neat small clusters in reference2.mp4)
+    // Compact organic cluster of ~9-14 crisp hexagons (strictly bounded inside quad so zero clipping)
     float cellDist = length(id);
     float rnd = hash21(id + uSeed * 19.37);
-    float clusterLimit = 1.38 + rnd * 0.72;
+    float clusterLimit = 1.28 + rnd * 0.58;
     if (cellDist > clusterLimit) discard;
 
-    // Crisp per-cell pop-in and staggered fade-out
-    float spawnT = smoothstep(0.0, 0.055, uAge - cellDist * 0.015);
+    float spawnT = smoothstep(0.0, 0.05, uAge - cellDist * 0.014);
     float fadeT = 1.0 - smoothstep(uMaxAge - 0.28, uMaxAge, uAge + rnd * 0.16);
     float cellAlive = spawnT * fadeT;
 
@@ -85,25 +83,23 @@ const HEX_FRAGMENT = /* glsl */ `
     if (cellAlive < 0.02) discard;
 
     float d = hexDist(gv);
-    // Crisp gap between neighboring hex tiles + sharp luminous cyan border + subtle translucent ice fill
-    float outerCut = smoothstep(0.47, 0.43, d);
-    float border = smoothstep(0.28, 0.41, d) * outerCut;
-    float innerFill = smoothstep(0.42, 0.15, d) * 0.22;
+    float outerCut = smoothstep(0.46, 0.42, d);
+    float border = smoothstep(0.28, 0.40, d) * outerCut;
+    float innerFill = smoothstep(0.41, 0.14, d) * 0.22;
 
-    // Local impact flash & outward ripple ring when a projectile hits this panel
     float rippleR = uRippleAge * 8.5;
-    float ripple = exp(-abs(length(p) - rippleR) * 4.8) * exp(-uRippleAge * 5.2);
+    float ripple = exp(-abs(length(p) - rippleR) * 5.0) * exp(-uRippleAge * 5.5);
     float hitFlash = exp(-uRippleAge * 16.0);
 
-    vec3 edgeCol = mix(uColor, vec3(0.92, 0.99, 1.0), 0.55);
-    vec3 col = uColor * innerFill + edgeCol * (border * 1.35);
-    col += vec3(0.92, 0.99, 1.0) * (ripple * 0.95 + hitFlash * 0.95) * outerCut;
+    vec3 edgeCol = mix(uColor, vec3(0.95, 0.99, 1.0), 0.58);
+    vec3 col = uColor * innerFill + edgeCol * (border * 1.32);
+    col += vec3(0.95, 0.99, 1.0) * (ripple * 0.9 + hitFlash * 0.9) * outerCut;
 
     if (uShatter > 0.01) {
-      col = mix(col, vec3(1.0, 0.94, 0.88), uShatter * 0.55);
+      col = mix(col, vec3(1.0, 0.92, 0.86), uShatter * 0.55);
     }
 
-    float alpha = clamp((border * 0.94 + innerFill + ripple * 0.42 + hitFlash * 0.35) * cellAlive * outerCut, 0.0, 0.96);
+    float alpha = clamp((border * 0.94 + innerFill + ripple * 0.4 + hitFlash * 0.35) * cellAlive * outerCut, 0.0, 0.95);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -123,11 +119,11 @@ export class HexShieldSystem {
     this.scene = scene;
     this.sharedGeo = new THREE.PlaneGeometry(1, 1);
 
-    const sparkGeo = new THREE.OctahedronGeometry(0.14, 0);
+    const sparkGeo = new THREE.OctahedronGeometry(0.16, 0);
     const sparkMat = new THREE.MeshBasicMaterial({
-      color: 0xc8f8ff,
+      color: 0xd0f9ff,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -149,15 +145,27 @@ export class HexShieldSystem {
     }
   }
 
+  private isPositionClearOfAll(candidate: THREE.Vector3, minDistSq: number): boolean {
+    for (let i = 0; i < this.barriers.length; i++) {
+      if (this.barriers[i].pos.distanceToSquared(candidate) < minDistSq) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /**
-   * Spawns a NON-STACKING modular hexagonal barrier cluster facing `normal`.
-   * If an existing panel is already very close (within `minSpacing`), re-triggers its ripple
-   * or shifts cleanly sideways onto a clear spot on the shield shell so panels NEVER pile into a blob!
+   * STRICT ZERO-OVERLAP Hex Shield Placement on a Spherical Dome around `anchorCenter`.
+   * Checks distance against EVERY active barrier! If the direct hit point is near an active panel,
+   * searches clean non-overlapping slots around the curved dome; if all nearby slots are occupied,
+   * pulses the nearest existing panel cleanly instead of EVER stacking panels on top of each other!
    */
   public spawnCluster(
     position: THREE.Vector3,
     normal: THREE.Vector3,
     opts?: {
+      anchorCenter?: THREE.Vector3;
+      shellRadius?: number;
       scale?: number;
       duration?: number;
       color?: number;
@@ -166,56 +174,84 @@ export class HexShieldSystem {
       minSpacing?: number;
     }
   ): THREE.Vector3 {
-    const scale = opts?.scale ?? 3.4;
-    const duration = opts?.duration ?? 0.82;
+    const scale = opts?.scale ?? 3.5;
+    const duration = opts?.duration ?? 0.9;
     const shatter = opts?.shatter ?? false;
-    const minSpacing = opts?.minSpacing ?? 3.2;
+    // Strict minimum center-to-center distance strictly greater than visual cluster width (~3.5m -> minSpacing 4.6m!)
+    const minSpacing = opts?.minSpacing ?? Math.max(4.6, scale * 1.32);
+    const minSpacingSq = minSpacing * minSpacing;
     const n = normal.clone().normalize();
 
-    // Anti-stacking check: look for any active barrier too close to `position`
-    let closestExisting: HexBarrierInstance | null = null;
-    let closestDist = minSpacing;
-    for (const b of this.barriers) {
-      if (b.shattering) continue;
-      const d = b.pos.distanceTo(position);
-      if (d < closestDist) {
-        closestDist = d;
-        closestExisting = b;
+    let chosenPos: THREE.Vector3 | null = null;
+    let chosenNormal = n.clone();
+
+    if (shatter || this.isPositionClearOfAll(position, minSpacingSq)) {
+      chosenPos = position.clone();
+    } else {
+      // Build orthonormal tangent basis on the shield dome around `normal`
+      const upRef = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+      const tangent = new THREE.Vector3().crossVectors(upRef, n).normalize();
+      const bitangent = new THREE.Vector3().crossVectors(n, tangent).normalize();
+
+      const anchor = opts?.anchorCenter;
+      const shellR = opts?.shellRadius ?? (anchor ? position.distanceTo(anchor) : 8.0);
+
+      // Search 2 clean concentric rings of well-spaced dome slots (random starting angle for natural variety)
+      const baseAngle = Math.random() * Math.PI * 2;
+      const ringRadii = [minSpacing * 1.04, minSpacing * 1.92];
+
+      searchLoop: for (const ringR of ringRadii) {
+        for (let k = 0; k < 10; k++) {
+          const ang = baseAngle + (k / 10) * Math.PI * 2;
+          const cand = position
+            .clone()
+            .addScaledVector(tangent, Math.cos(ang) * ringR)
+            .addScaledVector(bitangent, Math.sin(ang) * ringR);
+
+          // Re-project cleanly onto the spherical dome shell around the defender!
+          if (anchor) {
+            const dir = cand.sub(anchor).normalize();
+            // Keep panels comfortably above ground level
+            if (anchor.y + dir.y * shellR < 1.8) continue;
+            cand.copy(anchor).addScaledVector(dir, shellR);
+            chosenNormal.copy(dir);
+          }
+
+          if (this.isPositionClearOfAll(cand, minSpacingSq)) {
+            chosenPos = cand;
+            break searchLoop;
+          }
+        }
       }
     }
 
-    // If a barrier is already right at the impact spot (< 1.8m) and not shattering,
-    // reuse & pulse that exact barrier instead of stacking a duplicate on top of it!
-    if (closestExisting && closestDist < 1.85 && !shatter) {
-      closestExisting.rippleAge = 0;
-      closestExisting.age = Math.min(closestExisting.age, closestExisting.maxAge * 0.35);
-      this.emitSparks(closestExisting.pos, n, opts?.sparkCount ?? 7, false);
-      return closestExisting.pos.clone();
-    }
-
-    // If nearby (1.85m..minSpacing), nudge cleanly along tangent plane so clusters sit neatly side-by-side!
-    const spawnPos = position.clone();
-    if (closestExisting && !shatter) {
-      const away = spawnPos.clone().sub(closestExisting.pos);
-      // Project away vector onto plane perpendicular to `n`
-      away.addScaledVector(n, -away.dot(n));
-      if (away.lengthSq() < 0.01) {
-        const upRef = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-        away.crossVectors(upRef, n).normalize();
-      } else {
-        away.normalize();
+    // If all surrounding slots on the dome are already occupied, pulse the closest existing panel cleanly (ZERO stacking!)
+    if (!chosenPos) {
+      let nearest: HexBarrierInstance | null = null;
+      let bestDistSq = Infinity;
+      for (const b of this.barriers) {
+        const dSq = b.pos.distanceToSquared(position);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          nearest = b;
+        }
       }
-      spawnPos.copy(closestExisting.pos).addScaledVector(away, minSpacing * 1.05);
+      if (nearest) {
+        nearest.rippleAge = 0;
+        nearest.age = Math.min(nearest.age, nearest.maxAge * 0.3);
+        this.emitSparks(nearest.pos, nearest.normal, opts?.sparkCount ?? 7, false);
+        return nearest.pos.clone();
+      }
+      chosenPos = position.clone();
     }
 
-    // Keep max active clusters crisp & uncluttered (matches ~10-16 visible clusters in reference2.mp4)
-    if (this.barriers.length >= 22) {
+    // Cap total concurrent panels to keep the sky clean and legible (reference2.mp4 has ~8-14 active panels)
+    if (this.barriers.length >= 16) {
       const oldest = this.barriers.shift()!;
       this.scene.remove(oldest.mesh);
       oldest.material.dispose();
     }
 
-    // NormalBlending keeps hex grid lines razor-sharp & readable without blinding white additive blow-out!
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -226,27 +262,26 @@ export class HexShieldSystem {
         uMaxAge: { value: duration },
         uRippleAge: { value: 0 },
         uSeed: { value: Math.random() * 100 },
-        uShatter: { value: shatter ? 0.12 : 0 },
-        uColor: { value: new THREE.Color(opts?.color ?? 0x72e2ff) },
+        uShatter: { value: shatter ? 0.14 : 0 },
+        uColor: { value: new THREE.Color(opts?.color ?? 0x74e4ff) },
       },
       vertexShader: HEX_VERTEX,
       fragmentShader: HEX_FRAGMENT,
     });
 
     const mesh = new THREE.Mesh(this.sharedGeo, mat);
-    mesh.position.copy(spawnPos);
-    mesh.lookAt(spawnPos.clone().add(n));
-    // Snap rotation to 60-degree increments so neighboring hex grids align pleasingly!
+    mesh.position.copy(chosenPos);
+    mesh.lookAt(chosenPos.clone().add(chosenNormal));
     mesh.rotateZ(Math.floor(Math.random() * 6) * (Math.PI / 3));
-    mesh.scale.setScalar(scale * 0.72);
+    mesh.scale.setScalar(scale * 0.7);
     mesh.renderOrder = 9;
     this.scene.add(mesh);
 
     this.barriers.push({
       mesh,
       material: mat,
-      pos: spawnPos.clone(),
-      normal: n,
+      pos: chosenPos.clone(),
+      normal: chosenNormal.clone(),
       age: 0,
       maxAge: duration,
       rippleAge: 0,
@@ -254,8 +289,8 @@ export class HexShieldSystem {
       targetScale: scale,
     });
 
-    this.emitSparks(spawnPos, n, opts?.sparkCount ?? (shatter ? 16 : 8), shatter);
-    return spawnPos;
+    this.emitSparks(chosenPos, chosenNormal, opts?.sparkCount ?? (shatter ? 18 : 8), shatter);
+    return chosenPos;
   }
 
   private emitSparks(pos: THREE.Vector3, normal: THREE.Vector3, count: number, shatter: boolean): void {
@@ -266,10 +301,9 @@ export class HexShieldSystem {
         Math.random() - 0.5,
         Math.random() - 0.5
       ).normalize();
-      // Spray sparks sideways across shield plane
       randDir.addScaledVector(n, -randDir.dot(n) * 0.55).normalize();
-      const vel = randDir.multiplyScalar(10 + Math.random() * 16).addScaledVector(n, 3 + Math.random() * 7);
-      this.spawnSpark(pos, vel, shatter ? 1.3 : 0.85, 0.22 + Math.random() * 0.22);
+      const vel = randDir.multiplyScalar(11 + Math.random() * 18).addScaledVector(n, 3 + Math.random() * 8);
+      this.spawnSpark(pos, vel, shatter ? 1.4 : 0.9, 0.22 + Math.random() * 0.22);
     }
   }
 
@@ -296,13 +330,13 @@ export class HexShieldSystem {
         continue;
       }
 
-      const pop = Math.min(1, b.age / 0.055);
+      const pop = Math.min(1, b.age / 0.05);
       const scale = THREE.MathUtils.lerp(b.targetScale * 0.68, b.targetScale, pop);
       b.mesh.scale.setScalar(scale);
       b.material.uniforms.uAge.value = b.age;
       b.material.uniforms.uRippleAge.value = b.rippleAge;
       if (b.shattering) {
-        b.material.uniforms.uShatter.value = Math.min(1, b.age / (b.maxAge * 0.72));
+        b.material.uniforms.uShatter.value = Math.min(1, b.age / (b.maxAge * 0.7));
       }
     }
 

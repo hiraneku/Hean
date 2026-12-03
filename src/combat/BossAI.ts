@@ -76,13 +76,13 @@ export class BossAI {
   private hooks: BossCombatHooks;
 
   private readonly vantagePoints: THREE.Vector3[] = [
-    new THREE.Vector3(0, 28, -36),
-    new THREE.Vector3(-32, 26, -24),
-    new THREE.Vector3(34, 34, -36),
-    new THREE.Vector3(0, 38, -58),
-    new THREE.Vector3(-42, 24, 6),
-    new THREE.Vector3(44, 26, 8),
-    new THREE.Vector3(0, 34, -12),
+    new THREE.Vector3(0, 38, -56),
+    new THREE.Vector3(-56, 36, -34),
+    new THREE.Vector3(58, 46, -52),
+    new THREE.Vector3(0, 56, -98),
+    new THREE.Vector3(-72, 34, 18),
+    new THREE.Vector3(74, 38, 16),
+    new THREE.Vector3(0, 44, -18),
   ];
 
   constructor(
@@ -165,7 +165,7 @@ export class BossAI {
   }
 
   public reset(): void {
-    this.pos.set(0, 26, -34);
+    this.pos.set(0, 38, -56);
     this.vel.set(0, 0, 0);
     this.targetPos.copy(this.pos);
     this.hp = this.maxHp;
@@ -258,9 +258,9 @@ export class BossAI {
       this.telegraphLine.visible = false;
       this.isTelegraphingBigAttack = false;
 
-      // Gravity + low air drag while Boss rockets backward through the air!
-      this.vel.y -= 24 * dt;
-      this.vel.multiplyScalar(Math.exp(-0.58 * dt));
+      // Gravity + ultra-low air drag while Boss rockets violently across the big arena!
+      this.vel.y -= 32 * dt;
+      this.vel.multiplyScalar(Math.exp(-0.34 * dt));
 
       const velBefore = this.vel.clone();
       this.pos.addScaledVector(this.vel, dt);
@@ -272,21 +272,19 @@ export class BossAI {
         if (impact > 18 && !this.hasSlammedThisLaunch) {
           this.hasSlammedThisLaunch = true;
           const craterPos = this.pos.clone().addScaledVector(hitNormal, -this.radius * 0.7);
-          const craterRad = THREE.MathUtils.clamp(impact * 0.12, 4.5, 8.2);
+          const craterRad = THREE.MathUtils.clamp(impact * 0.14, 6.5, 11.5);
           this.destruction.spawnCrater(craterPos, hitNormal, craterRad);
-          this.explosions.spawn(craterPos, 6.2, 0.68);
-          this.audio.playExplosion(1.3);
-          this.hooks.onCameraShake(1.25);
-          this.hooks.onImpactFrame('halftone', 0.085, craterPos);
-          this.hooks.onHitstop(0.055);
-          // Rebound slightly off the smashed monolith/floor
-          this.vel.copy(velBefore.reflect(hitNormal).multiplyScalar(0.38));
+          this.explosions.spawn(craterPos, 9.5, 0.85);
+          this.audio.playExplosion(1.65);
+          this.hooks.onCameraShake(1.65);
+          this.hooks.onImpactFrame('halftone', 0.11, craterPos);
+          this.hooks.onHitstop(0.07);
+          this.vel.copy(velBefore.reflect(hitNormal).multiplyScalar(0.36));
         }
       }
 
-      // Ground scrape debris if Boss skids near floor
-      if (this.pos.y < 6.5 && this.vel.length() > 16) {
-        this.destruction.spawnSkimDebris(this.pos, this.vel, 1.35);
+      if (this.pos.y < 8.5 && this.vel.length() > 16) {
+        this.destruction.spawnSkimDebris(this.pos, this.vel, 1.75);
       }
 
       this.bodyMesh.rotation.x += this.tumbleSpin.x * dt;
@@ -422,11 +420,11 @@ export class BossAI {
           (Math.random() - 0.5) * 3.0
         );
         const origin = this.pos.clone().add(spawnOff);
-        // Deliberate spread around player shield dome so distinct Hex Panels light up across the sky!
+        // Wide deliberate angular spread around player dome -> crisp constellation of non-overlapping Hex Panels!
         const aimOffset = new THREE.Vector3(
-          (Math.random() - 0.5) * 7.2,
-          (Math.random() - 0.5) * 5.8,
-          (Math.random() - 0.5) * 3.0
+          (Math.random() - 0.5) * 14.0,
+          (Math.random() - 0.5) * 10.5,
+          (Math.random() - 0.5) * 4.0
         );
         const dir = predicted.add(aimOffset).sub(origin).normalize();
 
@@ -434,12 +432,12 @@ export class BossAI {
           team: 'boss',
           origin,
           direction: dir,
-          speed: this.phase === 3 ? 98 : 84,
+          speed: this.phase === 3 ? 132 : 112,
           damage: 9,
-          knockbackForce: 54,
-          radius: 0.72,
+          knockbackForce: 118,
+          radius: 0.78,
           homingStrength: 0.35,
-          explosiveScale: 1.5,
+          explosiveScale: 1.8,
           withTrail: true,
         });
         this.audio.playMagicBolt(true);
@@ -513,18 +511,18 @@ export class BossAI {
       if (this.attackTimer <= 0) {
         const dir = this.beamAimPoint.clone().sub(sigilCenter).normalize();
         if (isOrb) {
-          // Colossal Glowing Golden Cataclysm Blast Orb (reference2.mp4 @ 10.01s -> 11.63s!)
+          // Blazing Colossal Glowing Golden Cataclysm Blast Orb (reference2.mp4 @ 10.01s -> 11.63s!)
           this.projectiles.spawnBolt({
             team: 'boss',
             origin: sigilCenter,
             direction: dir,
-            speed: 128,
+            speed: 175,
             damage: 24,
-            knockbackForce: 125,
-            radius: 3.1,
+            knockbackForce: 195,
+            radius: 3.4,
             heavyOrb: true,
             piercesDefense: true,
-            explosiveScale: 11.0,
+            explosiveScale: 13.0,
             withTrail: true,
           });
           this.audio.playBeamFire(true);
@@ -533,10 +531,11 @@ export class BossAI {
             team: 'boss',
             origin: sigilCenter,
             direction: dir,
-            radius: massive ? 3.2 : 1.85,
-            duration: massive ? 0.95 : 0.6,
+            maxLength: 360,
+            radius: massive ? 3.5 : 2.1,
+            duration: massive ? 0.95 : 0.62,
             damagePerSecond: massive ? 58 : 36,
-            knockbackForce: massive ? 128 : 92,
+            knockbackForce: massive ? 205 : 155,
             massive,
             colorCore: 0xfff8dc,
             colorOuter: massive ? 0xff3b14 : 0xff7b1a,
@@ -625,33 +624,37 @@ export class BossAI {
 
       const dist = b.pos.distanceTo(this.pos);
       if (dist < this.radius + b.radius + 1.2) {
-        // Boss occasionally blocks with its own non-stacking Hex Shield (dispersing player shot!)
+        // Boss occasionally blocks with its own non-stacking Hex Shield (100% absorbs player shot — ZERO bounce!)
         const canBossBlock = this.launchTimer <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle';
         if (canBossBlock) {
           const n = b.pos.clone().sub(this.pos).normalize();
-          const sp = this.pos.clone().addScaledVector(n, this.radius + 2.4);
-          this.hexShields.spawnCluster(sp, n, {
+          const sp = this.pos.clone().addScaledVector(n, this.radius + 3.2);
+          const finalPos = this.hexShields.spawnCluster(sp, n, {
+            anchorCenter: this.pos,
+            shellRadius: this.radius + 3.2,
             scale: 4.2,
-            duration: 0.65,
+            duration: 0.72,
             color: 0xffd066,
             sparkCount: 9,
-            minSpacing: 3.4,
+            minSpacing: 4.8,
           });
-          this.projectiles.disperseBolt(b, n);
+          this.projectiles.absorbBoltOnShield(b, finalPos, n);
           this.audio.playHexDeflect(false);
           this.shieldCooldown = 0.85;
           continue;
         }
 
-        // Direct hit on Boss! Accumulate stagger -> launches Boss flying across arena!
+        // Direct hit on Boss! Accumulate stagger -> blasts Boss 135 m/s backward across arena!
         const hitDir = b.vel.clone().normalize();
         this.applyDamage(b.damage, false);
-        this.staggerMeter += 14;
-        this.vel.addScaledVector(hitDir, 18);
+        this.staggerMeter += 16;
+        this.vel.addScaledVector(hitDir, 24);
 
-        if (this.staggerMeter >= 56 && this.launchTimer <= 0) {
+        if (this.staggerMeter >= 52 && this.launchTimer <= 0) {
           this.staggerMeter = 0;
-          this.launchBoss(hitDir.multiplyScalar(78).add(new THREE.Vector3(0, 8, 0)), 0.95);
+          this.hooks.onImpactFrame('silhouette', 0.085, this.pos);
+          this.hooks.onHitstop(0.055);
+          this.launchBoss(hitDir.multiplyScalar(135).add(new THREE.Vector3(0, 12, 0)), 1.25);
         }
 
         this.explosions.spawn(b.pos, 2.4, 0.42);
@@ -672,12 +675,12 @@ export class BossAI {
           this.beamDamageTick = 0.085;
           if (!bm.hasTriggeredImpact) {
             bm.hasTriggeredImpact = true;
-            this.explosions.spawn(this.pos, 8.2, 0.82);
-            this.hooks.onImpactFrame('halftone', 0.1, this.pos);
-            this.hooks.onHitstop(0.07);
-            this.hooks.onCameraShake(1.35);
+            this.explosions.spawn(this.pos, 10.5, 0.92);
+            this.hooks.onImpactFrame('halftone', 0.13, this.pos);
+            this.hooks.onHitstop(0.085);
+            this.hooks.onCameraShake(1.6);
             const away = this.pos.clone().sub(playerPos).normalize();
-            this.launchBoss(away.multiplyScalar(bm.knockbackForce).add(new THREE.Vector3(0, 10, 0)), 1.25);
+            this.launchBoss(away.multiplyScalar(bm.knockbackForce).add(new THREE.Vector3(0, 14, 0)), 1.5);
           }
         }
       }
