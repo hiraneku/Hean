@@ -173,20 +173,20 @@ export class ExplosionSystem {
     }
     group.add(spikesMesh);
 
-    // Dark violet-crimson cartoon smoke puffs popping around the blast (reference.mp4 @ 0.40s!)
+    // Stylized violet-indigo cel-shaded cartoon smoke clouds popping around the blast (reference.mp4 f10-f18!)
     const smokeGroup = new THREE.Group();
     const smokeMat = new THREE.MeshBasicMaterial({
-      color: 0x5d4c73,
+      color: 0x62447d,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       depthWrite: false,
     });
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 12; i++) {
       const puff = new THREE.Mesh(this.smokeGeo, smokeMat);
-      const a = (i / 8) * Math.PI * 2 + Math.random() * 0.4;
-      const el = (Math.random() - 0.2) * 1.1;
-      puff.position.set(Math.cos(a) * Math.cos(el) * 1.1, Math.sin(el) * 1.0, Math.sin(a) * Math.cos(el) * 1.1);
-      puff.scale.setScalar(0.5 + Math.random() * 0.45);
+      const a = (i / 12) * Math.PI * 2 + Math.random() * 0.4;
+      const el = (Math.random() - 0.25) * 1.15;
+      puff.position.set(Math.cos(a) * Math.cos(el) * 1.15, Math.sin(el) * 1.0, Math.sin(a) * Math.cos(el) * 1.15);
+      puff.scale.setScalar(0.52 + Math.random() * 0.5);
       smokeGroup.add(puff);
     }
     group.add(smokeGroup);

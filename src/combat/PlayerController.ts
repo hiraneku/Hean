@@ -457,11 +457,17 @@ export class PlayerController {
     this.castSigil.mesh.position.copy(sigilPos);
     this.castSigil.mesh.lookAt(aimPoint);
     if (!this.isChargingBeam && this.boltFireTimer <= 0) {
-      const curOp = (this.castSigil.mesh.material as THREE.ShaderMaterial).uniforms.uOpacity.value;
+      const curOp = this.castSigil.getOpacity();
       this.castSigil.setOpacity(Math.max(0, curOp - dt * 4.5));
     }
 
-    this.audio.updateWind(this.vel.length());
+    // Crisp 3D anime wind-streak lines streaking past during high-speed flight & dashes (reference.mp4 f72-f186!)
+    const speedNow = this.vel.length();
+    if (speedNow > 44 && Math.random() < Math.min(0.85, (speedNow - 38) * 0.015)) {
+      this.sonicBooms.spawnWindStreak(this.pos, this.vel);
+    }
+
+    this.audio.updateWind(speedNow);
   }
 
   private computeAimPoint(
@@ -538,13 +544,14 @@ export class PlayerController {
           // Iconic reference2.mp4 @ 10.01s -> 11.63s sequence!
           // Shatter shield -> Colossal Cel Explosion -> True Freeze Hit-Pause + 4-Stage Impact Frame -> Instant 200 m/s Snap-Launch!
           const n = hitDir.clone().negate();
-          this.hexShields.spawnCluster(this.pos.clone().addScaledVector(n, 4.5), n, {
+          this.hexShields.spawnCluster(this.pos.clone().addScaledVector(n, 3.6), n, {
             team: 'player',
-            scale: 4.8,
+            scale: 4.2,
             duration: 0.45,
             shatter: true,
             sparkCount: 24,
           });
+          this.sonicBooms.spawnClashStarburst(this.pos, this.pos.clone().addScaledVector(n, 20), 9.5);
           this.audio.playShieldBreak();
           this.explosions.spawn(this.pos, 13.5, 1.05);
           this.audio.playExplosion(2.0);
@@ -591,17 +598,17 @@ export class PlayerController {
           }
           if (this.beamShieldTick <= 0) {
             const shieldNormal = bm.dir.clone().negate();
-            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 6.0);
+            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 4.0);
             this.hexShields.spawnCluster(shieldPos, shieldNormal, {
               team: 'player',
               anchorCenter: this.pos,
-              shellRadius: 6.0,
-              scale: 3.8,
+              shellRadius: 4.0,
+              scale: 3.1,
               duration: 0.45,
               color: 0x8ef5ff,
               shatter: this.mana < 22,
               sparkCount: 14,
-              minSpacing: 3.8,
+              minSpacing: 2.8,
             });
             this.audio.playHexDeflect(false);
             this.hooks.onCameraShake(0.42);

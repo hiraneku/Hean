@@ -254,6 +254,25 @@ export class ArenaWorld {
       addBox(x, y, z, w, h, d, isDark ? darkMat : baseMat);
     }
 
+    // Iconic angled/pitched-roof concrete prism monoliths (reference.mp4 f76-f190 silhouette!)
+    const gableGeo = new THREE.CylinderGeometry(0, 1, 1, 4);
+    const gableSpecs: [number, number, number, number, number][] = [
+      [34, 14, -64, 15, 10],
+      [-42, 15, 28, 18, 12],
+      [48, 24, 96, 20, 14],
+      [-74, 0, -48, 20, 16],
+      [78, 0, -12, 22, 18],
+    ];
+    for (const [x, y, z, w, h] of gableSpecs) {
+      const roof = new THREE.Mesh(gableGeo, darkMat);
+      roof.position.set(x, y + h * 0.5, z);
+      roof.rotation.y = Math.PI * 0.25;
+      roof.scale.set(w * 0.72, h, w * 0.72);
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      scene.add(roof);
+    }
+
     // Visual-only giant tilted monoliths on distant horizon (reference.mp4 silhouette)
     const tiltedSpecs: [number, number, number, number, number, number, number][] = [
       [-155, 22, -32, 24, 58, 24, 0.24],

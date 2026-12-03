@@ -13,6 +13,8 @@ type BossAttackMode = 'idle' | 'barrage' | 'homing_volley' | 'heavy_orb_charge' 
 
 interface FunnelOrb {
   mesh: THREE.Mesh;
+  sigil: ArcaneSigil;
+  tether: THREE.Line;
   angle: number;
   orbitRadius: number;
   heightOffset: number;
@@ -145,20 +147,42 @@ export class BossAI {
 
     const funnelGeo = new THREE.OctahedronGeometry(0.95, 0);
     for (let i = 0; i < 4; i++) {
+      const isViolet = i % 2 === 0;
       const fMat = new THREE.MeshStandardMaterial({
-        color: i % 2 === 0 ? 0x8b4dff : 0x3f88ff,
-        emissive: i % 2 === 0 ? 0x6224cc : 0x1b52cc,
-        emissiveIntensity: 1.4,
-        roughness: 0.25,
+        color: isViolet ? 0x9b5cff : 0x3ec8ff,
+        emissive: isViolet ? 0x6b28dd : 0x1d7eff,
+        emissiveIntensity: 1.5,
+        roughness: 0.22,
       });
       const mesh = new THREE.Mesh(funnelGeo, fMat);
       mesh.visible = false;
       scene.add(mesh);
+
+      // Floating glowing magic portal circle on each Funnel (reference.mp4 f88-f100!)
+      const sigil = new ArcaneSigil(isViolet ? 'violet' : 'cyan', 2.4);
+      sigil.setOpacity(0.92);
+      sigil.setCharge(0.5);
+      sigil.mesh.visible = false;
+      scene.add(sigil.mesh);
+
+      // Fiery red-orange arcane tether linking Boss to each floating Funnel portal (reference.mp4 f88-f104!)
+      const tetherGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+      const tetherMat = new THREE.LineBasicMaterial({
+        color: 0xff5a2a,
+        transparent: true,
+        opacity: 0.65,
+      });
+      const tether = new THREE.Line(tetherGeo, tetherMat);
+      tether.visible = false;
+      scene.add(tether);
+
       this.funnels.push({
         mesh,
+        sigil,
+        tether,
         angle: (i / 4) * Math.PI * 2,
-        orbitRadius: 9.5 + (i % 2) * 3.5,
-        heightOffset: (i % 2 === 0 ? 1 : -1) * 2.8,
+        orbitRadius: 11.5 + (i % 2) * 4.5,
+        heightOffset: (i % 2 === 0 ? 1 : -1) * 3.4,
         fireTimer: 1.0 + i * 0.45,
         active: false,
       });
@@ -196,6 +220,8 @@ export class BossAI {
     for (const f of this.funnels) {
       f.active = false;
       f.mesh.visible = false;
+      f.sigil.mesh.visible = false;
+      f.tether.visible = false;
     }
     this.syncIdleVisuals(0.016, new THREE.Vector3(0, 6.5, 48));
   }
@@ -241,7 +267,11 @@ export class BossAI {
       this.mainSigil.setOpacity(0);
       this.outerSigil.setOpacity(0);
       this.telegraphLine.visible = false;
-      for (const f of this.funnels) f.mesh.visible = false;
+      for (const f of this.funnels) {
+        f.mesh.visible = false;
+        f.sigil.mesh.visible = false;
+        f.tether.visible = false;
+      }
       return;
     }
 
@@ -378,6 +408,8 @@ export class BossAI {
       for (const f of this.funnels) {
         f.active = true;
         f.mesh.visible = true;
+        f.sigil.mesh.visible = true;
+        f.tether.visible = true;
       }
     } else {
       this.stateLabel = 'CATACLYSM OVERDRIVE';
@@ -608,6 +640,16 @@ export class BossAI {
       f.mesh.position.lerp(desired, Math.min(1, dt * 6));
       f.mesh.rotation.y += dt * 4;
       f.mesh.rotation.x += dt * 2.5;
+
+      // Update floating funnel portal sigil & glowing arcane tether back to Boss (reference.mp4 f88-f104!)
+      f.sigil.update(dt);
+      f.sigil.mesh.position.copy(f.mesh.position);
+      f.sigil.mesh.lookAt(playerPos);
+
+      const posAttr = f.tether.geometry.attributes.position as THREE.BufferAttribute;
+      posAttr.setXYZ(0, this.pos.x, this.pos.y, this.pos.z);
+      posAttr.setXYZ(1, f.mesh.position.x, f.mesh.position.y, f.mesh.position.z);
+      posAttr.needsUpdate = true;
 
       f.fireTimer -= dt;
       if (f.fireTimer <= 0) {
