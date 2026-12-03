@@ -7,7 +7,7 @@ import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 
-export type BoltStyle = 'fireball' | 'arcane_lance' | 'pink_orb' | 'curved_arc' | 'cataclysm_orb';
+export type BoltStyle = 'fireball' | 'arcane_lance' | 'pink_orb' | 'curved_arc' | 'cataclysm_orb' | 'sky_meteor';
 
 export interface MagicBolt {
   active: boolean;
@@ -272,6 +272,30 @@ const ORB_SHELL_FRAG = /* glsl */ `
   }
 `;
 
+// 3B: Faceted Obsidian-Magma Skyfall Meteor Core Shader (dark charred crust split by blazing molten fissures!)
+const METEOR_ROCK_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+
+  void main() {
+    float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+    float f1 = abs(sin(vLocalPos.x * 5.2 + vLocalPos.y * 3.8) + cos(vLocalPos.z * 5.6 - vLocalPos.x * 2.9));
+    float f2 = abs(sin(vLocalPos.y * 7.4 - vLocalPos.z * 4.6 + 1.2));
+    float crack = (1.0 - smoothstep(0.06, 0.32, f1)) * 0.85 + (1.0 - smoothstep(0.05, 0.24, f2)) * 0.65;
+    float pulse = 0.88 + 0.12 * sin(uTime * 22.0 + vLocalPos.y * 4.0);
+
+    vec3 darkCrust = vec3(0.11, 0.07, 0.07) + vec3(0.18, 0.06, 0.03) * (1.0 - ndv);
+    vec3 magma = mix(vec3(1.55, 0.36, 0.05), vec3(1.98, 1.52, 0.42), smoothstep(0.35, 0.92, crack)) * pulse;
+    float heatRim = pow(1.0 - ndv, 2.2) * 1.15;
+
+    vec3 col = mix(darkCrust, magma, clamp(crack, 0.0, 1.0));
+    col += vec3(1.45, 0.48, 0.08) * heatRim;
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
 // Section 2.2: Swirling Violet-Indigo & Solar-Gold Mid-Air Beam Clash Sphere Shader (reference.mp4 f10-f18!)
 const CLASH_AURA_FRAG = /* glsl */ `
   uniform float uTime;
@@ -320,6 +344,9 @@ export class ProjectileSystem {
   private pinkOrbHaloGeo: THREE.SphereGeometry;
   private orbCoreGeo: THREE.SphereGeometry;
   private orbShellGeo: THREE.SphereGeometry;
+  private meteorRockGeo: THREE.IcosahedronGeometry;
+  private meteorFlameConeGeo: THREE.BufferGeometry;
+  private meteorMachRingGeo: THREE.TorusGeometry;
   private beamCylGeo: THREE.CylinderGeometry;
   private flareGeo: THREE.SphereGeometry;
   private muzzleRingGeo: THREE.RingGeometry;
@@ -341,6 +368,8 @@ export class ProjectileSystem {
   private matCurvedSheath: THREE.ShaderMaterial;
   private matOrbCore: THREE.ShaderMaterial;
   private matOrbShell: THREE.ShaderMaterial;
+  private matMeteorRock: THREE.ShaderMaterial;
+  private matMeteorRing: THREE.MeshBasicMaterial;
 
   private onBeamImpact?: BeamHitCallback['onExplosion'];
   private hexShields?: HexShieldSystem;
@@ -401,9 +430,12 @@ export class ProjectileSystem {
     this.pinkOrbCoreGeo = new THREE.SphereGeometry(0.55, 12, 10);
     this.pinkOrbHaloGeo = new THREE.SphereGeometry(1.05, 12, 10);
 
-    // 4. Giant Cataclysm Orb (reference2.mp4 f273!)
+    // 4. Giant Cataclysm Orb (reference2.mp4 f273!) & 3B Faceted Magma Skyfall Meteor
     this.orbCoreGeo = new THREE.SphereGeometry(1.0, 20, 14);
     this.orbShellGeo = new THREE.SphereGeometry(1.56, 20, 14);
+    this.meteorRockGeo = new THREE.IcosahedronGeometry(0.92, 1);
+    this.meteorFlameConeGeo = this.buildTeardropGeometry(1.36, 1.48, 5.1, 18);
+    this.meteorMachRingGeo = new THREE.TorusGeometry(1.52, 0.11, 8, 24);
 
     // 5. Volumetric Beams + Muzzle Ring
     this.beamCylGeo = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true);
@@ -462,6 +494,20 @@ export class ProjectileSystem {
       fragmentShader: ORB_SHELL_FRAG,
     });
     this.sharedShaderMats.push(this.matOrbCore, this.matOrbShell);
+
+    this.matMeteorRock = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: BOLT_VERT,
+      fragmentShader: METEOR_ROCK_FRAG,
+    });
+    this.matMeteorRing = new THREE.MeshBasicMaterial({
+      color: 0xffd27a,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.sharedShaderMats.push(this.matMeteorRock);
 
     // Section 2.2: Reusable Mid-Air Beam Clash Energy Orb (blazing yellow core + violet-gold plasma aura + slash rings!)
     this.clashGroup = new THREE.Group();
@@ -624,6 +670,29 @@ export class ProjectileSystem {
       trailWidth = radius * 0.85;
       trailAge = 0.52;
       trailPoints = 36;
+    } else if (style === 'sky_meteor') {
+      // 3B: Faceted Obsidian-Magma Meteor + Re-entry Fire Teardrop Cone + Glowing Atmospheric Shock Ring!
+      const rock = new THREE.Mesh(this.meteorRockGeo, this.matMeteorRock);
+      rock.name = 'meteor_rock';
+      group.add(rock);
+      const fireCone = new THREE.Mesh(this.meteorFlameConeGeo, this.matFireCel);
+      fireCone.scale.set(0.95, 0.95, 1.0);
+      group.add(fireCone);
+      const plasmaHalo = new THREE.Mesh(this.meteorFlameConeGeo, this.matFireSheath);
+      plasmaHalo.scale.set(1.22, 1.22, 1.24);
+      group.add(plasmaHalo);
+      const machRing = new THREE.Mesh(this.meteorMachRingGeo, this.matMeteorRing);
+      machRing.position.z = 0.35;
+      machRing.name = 'mach_ring';
+      group.add(machRing);
+      const machRing2 = new THREE.Mesh(this.meteorMachRingGeo, this.matMeteorRing);
+      machRing2.position.z = -1.2;
+      machRing2.scale.setScalar(0.82);
+      group.add(machRing2);
+      trailColor = 0xff7a1c;
+      trailWidth = radius * 1.48;
+      trailAge = 0.72;
+      trailPoints = 48;
     } else if (style === 'arcane_lance') {
       // High-Contrast Player Zoltraak Arcane Energy Spear (cel cobalt-cyan rim + blinding white core!)
       group.add(new THREE.Mesh(this.lanceCoreGeo, this.matArcaneCore));
@@ -1260,6 +1329,15 @@ export class ProjectileSystem {
       if (b.style === 'pink_orb') {
         b.mesh.rotation.y += dt * 7.0;
         b.mesh.rotation.x += dt * 4.5;
+      } else if (b.style === 'sky_meteor') {
+        b.mesh.lookAt(b.pos.clone().add(b.vel));
+        const rock = b.mesh.children[0];
+        if (rock) {
+          rock.rotation.x += dt * 5.2;
+          rock.rotation.y += dt * 7.4;
+        }
+        const pulse = 1 + Math.sin(b.age * 34) * 0.06;
+        b.mesh.scale.setScalar(b.radius * pulse);
       } else if (!b.heavyOrb) {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
       } else {

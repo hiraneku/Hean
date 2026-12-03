@@ -27,13 +27,23 @@ interface CageLaserNode {
   dir: THREE.Vector3;
 }
 
-interface SkyfallMarker {
-  ring: THREE.Mesh;
-  ringMat: THREE.MeshBasicMaterial;
+interface SkyfallSlot {
+  portalSigil: ArcaneSigil;
+  airRing: THREE.Mesh;
+  airRingMat: THREE.MeshBasicMaterial;
+  groundRing: THREE.Mesh;
+  groundRingMat: THREE.MeshBasicMaterial;
   beam: THREE.Line;
   beamMat: THREE.LineBasicMaterial;
+  spawnPos: THREE.Vector3;
+  interceptPt: THREE.Vector3;
+  impactPt: THREE.Vector3;
+  dir: THREE.Vector3;
   age: number;
-  maxAge: number;
+  telegraphDur: number;
+  totalDur: number;
+  fired: boolean;
+  isGrand: boolean;
   active: boolean;
 }
 
@@ -94,17 +104,19 @@ export class BossAI {
   private cageCenter = new THREE.Vector3();
   private cageBaseAngle = 0;
 
-  // 3B: Phase 3 Skyfall Meteor Rain (huge sky sigil + 6 sequential mini Cataclysm Orbs with ground target rings!)
+  // 3B: Phase 3 Skyfall Meteor Rain (3-layer dynamic overhead sky sigil + 7 telegraphed obsidian-magma meteors!)
   private skySigilMain: ArcaneSigil;
   private skySigilInner: ArcaneSigil;
-  private skyMarkers: SkyfallMarker[] = [];
+  private skySigilCore: ArcaneSigil;
+  private skySlots: SkyfallSlot[] = [];
   private skyPhase: 'inactive' | 'ascend' | 'rain' | 'fade' = 'inactive';
   private skyTimer = 0;
   private skyDropTimer = 0;
   private skyDropsRemaining = 0;
-  private readonly skyAscendDur = 0.92;
-  private readonly skyFadeDur = 0.75;
+  private readonly skyAscendDur = 0.88;
+  private readonly skyFadeDur = 0.85;
   private skySigilCenter = new THREE.Vector3();
+  private skySlantDir = new THREE.Vector2(1, 0);
 
   // Boss Knockback / Launch ("Terhempas") State + Queued Snap-Launch after Hitstop Freeze!
   private launchTimer = 0;
@@ -273,39 +285,64 @@ export class BossAI {
       });
     }
 
-    // 3B: Pre-allocate Huge Overhead Skyfall Sigils (facing straight down from high altitude!)
-    this.skySigilMain = new ArcaneSigil('crimson', 26.0);
+    // 3B: Pre-allocate 3-Layer Colossal Overhead Skyfall Sigils (ALWAYS positioned high ABOVE player's live altitude!)
+    this.skySigilMain = new ArcaneSigil('crimson', 34.0);
     this.skySigilMain.mesh.rotation.x = Math.PI / 2;
     this.skySigilMain.setOpacity(0);
     this.skySigilMain.mesh.visible = false;
     scene.add(this.skySigilMain.mesh);
 
-    this.skySigilInner = new ArcaneSigil('violet', 16.5);
+    this.skySigilInner = new ArcaneSigil('violet', 22.0);
     this.skySigilInner.mesh.rotation.x = Math.PI / 2;
     this.skySigilInner.setOpacity(0);
     this.skySigilInner.mesh.visible = false;
     scene.add(this.skySigilInner.mesh);
 
-    // 3B: Pre-allocate 7 Skyfall Ground-Drop Telegraph Target Rings + Vertical Drop Rays
-    const markerRingGeo = new THREE.RingGeometry(2.6, 4.3, 28);
-    markerRingGeo.rotateX(-Math.PI / 2);
+    this.skySigilCore = new ArcaneSigil('gold', 12.5);
+    this.skySigilCore.mesh.rotation.x = Math.PI / 2;
+    this.skySigilCore.setOpacity(0);
+    this.skySigilCore.mesh.visible = false;
+    scene.add(this.skySigilCore.mesh);
+
+    // 3B: Pre-allocate 7 Skyfall Meteor Slots (mini sky summon portal + 3D air intercept ring + ground ring + guide ray!)
+    const groundRingGeo = new THREE.RingGeometry(2.8, 4.6, 30);
+    groundRingGeo.rotateX(-Math.PI / 2);
+    const airRingGeo = new THREE.RingGeometry(2.2, 3.2, 28);
     for (let i = 0; i < 7; i++) {
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: 0xff5522,
+      const portalSigil = new ArcaneSigil('gold', 4.6);
+      portalSigil.setOpacity(0);
+      portalSigil.mesh.visible = false;
+      scene.add(portalSigil.mesh);
+
+      const airRingMat = new THREE.MeshBasicMaterial({
+        color: 0xffc84a,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const ring = new THREE.Mesh(markerRingGeo, ringMat);
-      ring.visible = false;
-      ring.renderOrder = 8;
-      scene.add(ring);
+      const airRing = new THREE.Mesh(airRingGeo, airRingMat);
+      airRing.visible = false;
+      airRing.renderOrder = 9;
+      scene.add(airRing);
+
+      const groundRingMat = new THREE.MeshBasicMaterial({
+        color: 0xff461a,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const groundRing = new THREE.Mesh(groundRingGeo, groundRingMat);
+      groundRing.visible = false;
+      groundRing.renderOrder = 8;
+      scene.add(groundRing);
 
       const bg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 50, 0)]);
       const beamMat = new THREE.LineBasicMaterial({
-        color: 0xff9a38,
+        color: 0xffaa38,
         transparent: true,
         opacity: 0,
       });
@@ -313,13 +350,23 @@ export class BossAI {
       beam.visible = false;
       scene.add(beam);
 
-      this.skyMarkers.push({
-        ring,
-        ringMat,
+      this.skySlots.push({
+        portalSigil,
+        airRing,
+        airRingMat,
+        groundRing,
+        groundRingMat,
         beam,
         beamMat,
+        spawnPos: new THREE.Vector3(),
+        interceptPt: new THREE.Vector3(),
+        impactPt: new THREE.Vector3(),
+        dir: new THREE.Vector3(0, -1, 0),
         age: 0,
-        maxAge: 0.9,
+        telegraphDur: 0.34,
+        totalDur: 1.05,
+        fired: false,
+        isGrand: false,
         active: false,
       });
     }
@@ -790,100 +837,51 @@ export class BossAI {
       this.isTelegraphingBigAttack = true;
       this.mainSigil.setCharge(0.95);
 
+      // CRITICAL FIX: ALWAYS position the 3-layer colossal sky sigil HIGH ABOVE player's live altitude
+      // (even when the player flies up to y=120..165, the circle NEVER spawns below them!)
+      const desiredSkyX = THREE.MathUtils.clamp(playerPos.x, -110, 110);
+      const desiredSkyZ = THREE.MathUtils.clamp(playerPos.z, -110, 110);
+      const desiredSkyY = Math.max(76, playerPos.y + 46);
+      const followXZ = 1 - Math.exp(-(this.skyPhase === 'ascend' ? 5.2 : 3.6) * dt);
+      const followY = 1 - Math.exp(-7.5 * dt);
+      this.skySigilCenter.x = THREE.MathUtils.lerp(this.skySigilCenter.x, desiredSkyX, followXZ);
+      this.skySigilCenter.z = THREE.MathUtils.lerp(this.skySigilCenter.z, desiredSkyZ, followXZ);
+      this.skySigilCenter.y = Math.max(
+        playerPos.y + 36,
+        THREE.MathUtils.lerp(this.skySigilCenter.y, desiredSkyY, followY)
+      );
+
+      // Keep Boss dramatically elevated right alongside the sky sigil
+      this.targetPos.set(
+        THREE.MathUtils.clamp(this.skySigilCenter.x - this.skySlantDir.x * 26, -110, 110),
+        Math.min(156, Math.max(66, playerPos.y + 28)),
+        THREE.MathUtils.clamp(this.skySigilCenter.z - this.skySlantDir.y * 26, -110, 110)
+      );
+
       if (this.skyPhase === 'ascend') {
         this.skyTimer -= dt;
         const t = THREE.MathUtils.clamp(1 - this.skyTimer / this.skyAscendDur, 0, 1);
+        const openScale = 0.14 + Math.pow(t, 0.7) * 0.86;
+        const op = Math.min(1, t * 1.9);
 
-        // Gently center the colossal overhead sky sigil above the duel zone
-        this.skySigilCenter.x = THREE.MathUtils.lerp(this.skySigilCenter.x, playerPos.x, 1 - Math.exp(-2.6 * dt));
-        this.skySigilCenter.z = THREE.MathUtils.lerp(this.skySigilCenter.z, playerPos.z, 1 - Math.exp(-2.6 * dt));
-        this.skySigilCenter.y = 86;
-
-        const openScale = 0.14 + Math.pow(t, 0.72) * 0.86;
-        this.skySigilMain.mesh.visible = true;
-        this.skySigilMain.mesh.position.copy(this.skySigilCenter);
-        this.skySigilMain.mesh.scale.setScalar(openScale);
-        this.skySigilMain.setOpacity(Math.min(1, t * 1.8) * 0.94);
-        this.skySigilMain.setCharge(0.45 + t * 0.55);
-        this.skySigilMain.update(dt * 1.4);
-
-        this.skySigilInner.mesh.visible = true;
-        this.skySigilInner.mesh.position.set(
-          this.skySigilCenter.x,
-          this.skySigilCenter.y - 3.5,
-          this.skySigilCenter.z
-        );
-        this.skySigilInner.mesh.scale.setScalar(openScale * 1.05);
-        this.skySigilInner.setOpacity(Math.min(1, t * 1.8) * 0.82);
-        this.skySigilInner.setCharge(0.5 + t * 0.5);
-        this.skySigilInner.update(-dt * 1.8);
+        this.syncSkySigilTransforms(openScale, op, 0.45 + t * 0.55, dt * 1.5);
 
         if (this.skyTimer <= 0) {
           this.skyPhase = 'rain';
-          this.skyDropTimer = 0.06;
+          this.skyDropTimer = 0.04;
         }
       } else if (this.skyPhase === 'rain') {
-        // Keep sky sigils blazing & spinning above the battlefield while raining mini Cataclysm Orbs!
-        this.skySigilMain.mesh.position.copy(this.skySigilCenter);
-        this.skySigilMain.setCharge(1.0);
-        this.skySigilMain.update(dt * 1.9);
-
-        this.skySigilInner.mesh.position.set(
-          this.skySigilCenter.x,
-          this.skySigilCenter.y - 3.5,
-          this.skySigilCenter.z
-        );
-        this.skySigilInner.setCharge(1.0);
-        this.skySigilInner.update(-dt * 2.2);
+        const pulse = 1.0 + Math.sin(this.elapsedTime * 11) * 0.03;
+        this.syncSkySigilTransforms(pulse, 1.0, 1.0, dt * 2.1);
 
         this.skyDropTimer -= dt;
         if (this.skyDropTimer <= 0 && this.skyDropsRemaining > 0) {
-          // Aim near / slightly ahead of player's flight path for thrilling dodges & monolith shattering!
-          const spreadR = this.skyDropsRemaining === 6 ? 6.0 : 12.0 + Math.random() * 14.0;
-          const ang = Math.random() * Math.PI * 2;
-          const leadPt = playerPos.clone().addScaledVector(playerVel, 0.42);
-          const impactX = THREE.MathUtils.clamp(leadPt.x + Math.cos(ang) * spreadR, -112, 112);
-          const impactZ = THREE.MathUtils.clamp(leadPt.z + Math.sin(ang) * spreadR, -112, 112);
-
-          // Sample actual ground or monolith rooftop height beneath drop point
-          const downHit = this.world.raycast(
-            new THREE.Vector3(impactX, 82, impactZ),
-            new THREE.Vector3(0, -1, 0),
-            90
-          );
-          const groundY = downHit ? downHit.point.y : 0;
-
-          // Spawn meteor from within the colossal sky sigil with slight diagonal angle for anime dynamism
-          const spawnAng = Math.random() * Math.PI * 2;
-          const spawnRad = Math.random() * 16.0;
-          const spawnPos = new THREE.Vector3(
-            this.skySigilCenter.x + Math.cos(spawnAng) * spawnRad,
-            this.skySigilCenter.y - 2.0,
-            this.skySigilCenter.z + Math.sin(spawnAng) * spawnRad
-          );
-          const targetPt = new THREE.Vector3(impactX, groundY, impactZ);
-          const meteorDir = targetPt.clone().sub(spawnPos).normalize();
-
-          this.projectiles.spawnBolt({
-            team: 'boss',
-            style: 'cataclysm_orb',
-            origin: spawnPos,
-            direction: meteorDir,
-            speed: 126,
-            damage: 18,
-            knockbackForce: 170,
-            radius: 2.35,
-            heavyOrb: true,
-            piercesDefense: true,
-            explosiveScale: 10.5,
-            withTrail: true,
-          });
-          this.spawnSkyfallMarker(spawnPos, targetPt);
-          this.audio.playBeamFire(false);
-          this.hooks.onCameraShake(0.45);
+          const isGrand = this.skyDropsRemaining === 1;
+          const isDirectAim = isGrand || this.skyDropsRemaining === 7 || this.skyDropsRemaining === 4;
+          this.scheduleSkyfallMeteor(playerPos, playerVel, isDirectAim, isGrand);
 
           this.skyDropsRemaining--;
-          this.skyDropTimer = 0.36;
+          this.skyDropTimer = this.skyDropsRemaining === 1 ? 0.52 : 0.34;
         }
 
         if (this.skyDropsRemaining <= 0) {
@@ -891,7 +889,7 @@ export class BossAI {
           this.skyTimer = this.skyFadeDur;
           this.isTelegraphingBigAttack = false;
           this.attackMode = 'idle';
-          this.attackTimer = 1.25;
+          this.attackTimer = 1.35;
         }
       }
       return;
@@ -1182,41 +1180,163 @@ export class BossAI {
     this.attackMode = 'skyfall_meteor_rain';
     this.skyPhase = 'ascend';
     this.skyTimer = this.skyAscendDur;
-    this.skyDropsRemaining = 6;
-    this.skyDropTimer = 0.1;
+    this.skyDropsRemaining = 7; // 6 rapid magma meteors + 1 Grand Cataclysm Meteor finale!
+    this.skyDropTimer = 0.08;
+
+    // Pick one consistent cosmic shower slant direction so ALL meteors rain down in dramatic parallel arcs!
+    const slantAng = Math.random() * Math.PI * 2;
+    this.skySlantDir.set(Math.cos(slantAng), Math.sin(slantAng));
+
+    // Spawn the colossal sky sigil IMMEDIATELY directly ABOVE player's current altitude (never below!)
     this.skySigilCenter.set(
-      THREE.MathUtils.clamp(playerPos.x, -75, 75),
-      86,
-      THREE.MathUtils.clamp(playerPos.z, -75, 75)
+      THREE.MathUtils.clamp(playerPos.x, -110, 110),
+      Math.max(76, playerPos.y + 46),
+      THREE.MathUtils.clamp(playerPos.z, -110, 110)
     );
-    // Boss ascends dramatically high above the arena!
+    // Boss ascends dramatically alongside the overhead sky sigil!
     this.targetPos.set(
-      THREE.MathUtils.clamp(this.skySigilCenter.x * 0.5, -55, 55),
-      72,
-      THREE.MathUtils.clamp(this.skySigilCenter.z - 28, -95, 55)
+      THREE.MathUtils.clamp(this.skySigilCenter.x - this.skySlantDir.x * 26, -110, 110),
+      Math.min(156, Math.max(66, playerPos.y + 28)),
+      THREE.MathUtils.clamp(this.skySigilCenter.z - this.skySlantDir.y * 26, -110, 110)
     );
     this.audio.playSkyfallSummon();
     this.hooks.onCameraShake(0.65);
     this.stateLabel = 'SKYFALL METEOR RAIN!';
   }
 
-  private spawnSkyfallMarker(spawnPos: THREE.Vector3, groundPt: THREE.Vector3): void {
-    const slot = this.skyMarkers.find((m) => !m.active) ?? this.skyMarkers[0];
+  private syncSkySigilTransforms(scale: number, opacity: number, charge: number, dt: number): void {
+    this.skySigilMain.mesh.visible = opacity > 0.01;
+    this.skySigilMain.mesh.position.copy(this.skySigilCenter);
+    this.skySigilMain.mesh.scale.setScalar(scale);
+    this.skySigilMain.setOpacity(opacity * 0.94);
+    this.skySigilMain.setCharge(charge);
+    this.skySigilMain.update(dt);
+
+    this.skySigilInner.mesh.visible = opacity > 0.01;
+    this.skySigilInner.mesh.position.set(
+      this.skySigilCenter.x,
+      this.skySigilCenter.y - 3.6,
+      this.skySigilCenter.z
+    );
+    this.skySigilInner.mesh.scale.setScalar(scale * 1.04);
+    this.skySigilInner.setOpacity(opacity * 0.85);
+    this.skySigilInner.setCharge(charge);
+    this.skySigilInner.update(-dt * 1.25);
+
+    this.skySigilCore.mesh.visible = opacity > 0.01;
+    this.skySigilCore.mesh.position.set(
+      this.skySigilCenter.x,
+      this.skySigilCenter.y - 6.8,
+      this.skySigilCenter.z
+    );
+    this.skySigilCore.mesh.scale.setScalar(scale * 0.98);
+    this.skySigilCore.setOpacity(opacity * 0.92);
+    this.skySigilCore.setCharge(Math.min(1, charge + 0.15));
+    this.skySigilCore.update(dt * 1.8);
+  }
+
+  /**
+   * 3B: Schedules a telegraphed Obsidian-Magma Meteor directly from the overhead sky sigil
+   * straight through the player's actual 3D flight altitude (interceptPt) down to the ground/monolith impactPt!
+   */
+  private scheduleSkyfallMeteor(
+    playerPos: THREE.Vector3,
+    playerVel: THREE.Vector3,
+    isDirectAim: boolean,
+    isGrand: boolean
+  ): void {
+    const slot = this.skySlots.find((s) => !s.active) ?? this.skySlots[0];
+
+    const telegraphDur = isGrand ? 0.48 : 0.34;
+    const meteorSpeed = isGrand ? 136 : 154;
+    const dropHeight = Math.max(36, this.skySigilCenter.y - 2.0 - playerPos.y);
+    const flightTimeToPlayer = dropHeight / meteorSpeed;
+    // Lead player smoothly along their true 3D flight path (capped so sudden reverses dodge cleanly!)
+    const leadT = Math.min(0.45, (telegraphDur + flightTimeToPlayer) * 0.55);
+
+    const spreadR = isGrand ? 1.5 : isDirectAim ? 3.0 : 8.5 + Math.random() * 8.5;
+    const ang = Math.random() * Math.PI * 2;
+    const interceptX = THREE.MathUtils.clamp(
+      playerPos.x + playerVel.x * leadT + Math.cos(ang) * spreadR,
+      -122,
+      122
+    );
+    const interceptZ = THREE.MathUtils.clamp(
+      playerPos.z + playerVel.z * leadT + Math.sin(ang) * spreadR,
+      -122,
+      122
+    );
+    const interceptY = Math.max(
+      1.8,
+      Math.min(this.skySigilCenter.y - 30, playerPos.y + playerVel.y * leadT * 0.35)
+    );
+    slot.interceptPt.set(interceptX, interceptY, interceptZ);
+
+    // Spawn inside the overhead sky sigil directly ABOVE interceptPt with a cohesive anime meteor-shower slant!
+    const slantDist = isGrand ? 5.5 : 9.0 + Math.random() * 4.5;
+    let offX = slot.interceptPt.x + this.skySlantDir.x * slantDist - this.skySigilCenter.x;
+    let offZ = slot.interceptPt.z + this.skySlantDir.y * slantDist - this.skySigilCenter.z;
+    const maxSigilRad = isGrand ? 10.0 : 25.0;
+    const horizLen = Math.hypot(offX, offZ);
+    if (horizLen > maxSigilRad) {
+      offX = (offX / horizLen) * maxSigilRad;
+      offZ = (offZ / horizLen) * maxSigilRad;
+    }
+    slot.spawnPos.set(
+      this.skySigilCenter.x + offX,
+      Math.max(slot.interceptPt.y + 34, this.skySigilCenter.y - 2.2),
+      this.skySigilCenter.z + offZ
+    );
+
+    // Exact 3D direction straight from overhead portal -> through player's altitude -> down to arena surface!
+    slot.dir.copy(slot.interceptPt).sub(slot.spawnPos).normalize();
+    const envHit = this.world.raycast(slot.spawnPos, slot.dir, 360);
+    if (envHit) {
+      slot.impactPt.copy(envHit.point);
+    } else {
+      const tGround = slot.dir.y < -0.05 ? -slot.spawnPos.y / slot.dir.y : 220;
+      slot.impactPt.copy(slot.spawnPos).addScaledVector(slot.dir, Math.min(320, Math.max(40, tGround)));
+      slot.impactPt.y = Math.max(0, slot.impactPt.y);
+    }
+
     slot.active = true;
+    slot.fired = false;
+    slot.isGrand = isGrand;
     slot.age = 0;
-    slot.maxAge = 0.85;
+    slot.telegraphDur = telegraphDur;
+    slot.totalDur = telegraphDur + 0.72;
 
-    slot.ring.visible = true;
-    slot.ring.position.set(groundPt.x, groundPt.y + 0.22, groundPt.z);
-    slot.ring.scale.setScalar(1.8);
-    slot.ringMat.opacity = 0.92;
+    // 1. Mini golden summon portal inside the colossal sky sigil, aimed down along meteorDir!
+    slot.portalSigil.mesh.visible = true;
+    slot.portalSigil.mesh.position.copy(slot.spawnPos);
+    slot.portalSigil.mesh.lookAt(slot.interceptPt);
+    slot.portalSigil.mesh.scale.setScalar(isGrand ? 1.55 : 0.95);
+    slot.portalSigil.setOpacity(0.95);
+    slot.portalSigil.setCharge(0.5);
 
+    // 2. 3D Air Intercept Lock-On Ring right at player's flying height (so airborne players see exact path!)
+    slot.airRing.visible = slot.interceptPt.y > slot.impactPt.y + 4.5;
+    slot.airRing.position.copy(slot.interceptPt);
+    slot.airRing.lookAt(slot.spawnPos);
+    slot.airRing.scale.setScalar(isGrand ? 2.4 : 1.65);
+    slot.airRingMat.color.setHex(isGrand ? 0xff4822 : 0xffcc48);
+    slot.airRingMat.opacity = 0.88;
+
+    // 3. Ground / Rooftop Impact Ring directly on the exact raycast landing point!
+    slot.groundRing.visible = true;
+    slot.groundRing.position.set(slot.impactPt.x, slot.impactPt.y + 0.24, slot.impactPt.z);
+    slot.groundRing.scale.setScalar(isGrand ? 2.6 : 1.85);
+    slot.groundRingMat.color.setHex(isGrand ? 0xff2214 : 0xff5a22);
+    slot.groundRingMat.opacity = 0.94;
+
+    // 4. Crisp trajectory guide laser straight from overhead portal -> through interceptPt -> to impactPt!
     slot.beam.visible = true;
     const posAttr = slot.beam.geometry.attributes.position as THREE.BufferAttribute;
-    posAttr.setXYZ(0, spawnPos.x, spawnPos.y, spawnPos.z);
-    posAttr.setXYZ(1, groundPt.x, groundPt.y + 0.2, groundPt.z);
+    posAttr.setXYZ(0, slot.spawnPos.x, slot.spawnPos.y, slot.spawnPos.z);
+    posAttr.setXYZ(1, slot.impactPt.x, slot.impactPt.y + 0.2, slot.impactPt.z);
     posAttr.needsUpdate = true;
-    slot.beamMat.opacity = 0.72;
+    slot.beamMat.color.setHex(isGrand ? 0xff3b18 : 0xffaa38);
+    slot.beamMat.opacity = 0.78;
   }
 
   private updateSpecialVfx(dt: number): void {
@@ -1236,36 +1356,100 @@ export class BossAI {
       }
     }
 
-    // Fade 3B Overhead Skyfall Sigils after meteor rain completes
+    // Fade 3B Overhead Skyfall 3-Layer Sigils after meteor rain completes
     if (this.skyPhase === 'fade') {
       this.skyTimer -= dt;
       const alpha = THREE.MathUtils.clamp(this.skyTimer / this.skyFadeDur, 0, 1);
-      this.skySigilMain.setOpacity(alpha * 0.92);
-      this.skySigilMain.update(dt);
-      this.skySigilInner.setOpacity(alpha * 0.8);
-      this.skySigilInner.update(-dt);
+      this.syncSkySigilTransforms(1.0 + (1 - alpha) * 0.14, alpha, alpha * 0.85, dt);
       if (this.skyTimer <= 0) {
         this.skySigilMain.mesh.visible = false;
         this.skySigilInner.mesh.visible = false;
+        this.skySigilCore.mesh.visible = false;
         this.skyPhase = 'inactive';
       }
     }
 
-    // Animate 3B ground target rings & drop beams
-    for (const m of this.skyMarkers) {
-      if (!m.active) continue;
-      m.age += dt;
-      const t = Math.min(1, m.age / m.maxAge);
-      // Contract sharply like an anime lock-on ring as the meteor descends!
-      const s = THREE.MathUtils.lerp(2.1, 0.55, t);
-      m.ring.scale.setScalar(s);
-      m.ring.rotation.y += dt * 4.5;
-      m.ringMat.opacity = (1 - t) * 0.92;
-      m.beamMat.opacity = Math.max(0, (1 - t * 1.45) * 0.72);
-      if (t >= 1) {
-        m.active = false;
-        m.ring.visible = false;
-        m.beam.visible = false;
+    // Animate 3B Telegraphed Skyfall Meteor Slots & Fire Exact-Trajectory Obsidian-Magma Meteors!
+    for (const s of this.skySlots) {
+      if (!s.active) continue;
+      s.age += dt;
+
+      if (!s.fired) {
+        const preT = Math.min(1, s.age / s.telegraphDur);
+        const portalScale = (s.isGrand ? 1.55 : 0.95) * (0.45 + preT * 0.72);
+        s.portalSigil.mesh.scale.setScalar(portalScale);
+        s.portalSigil.setCharge(0.4 + preT * 0.6);
+        s.portalSigil.setOpacity(0.96);
+        s.portalSigil.update(dt * 2.4);
+
+        // Contracting glowing target rings & intensifying guide ray before release
+        const ringShrink = THREE.MathUtils.lerp(s.isGrand ? 2.6 : 1.9, s.isGrand ? 1.15 : 0.85, preT);
+        s.groundRing.scale.setScalar(ringShrink);
+        s.groundRing.rotation.y += dt * 5.2;
+        s.groundRingMat.opacity = 0.65 + preT * 0.35;
+
+        if (s.airRing.visible) {
+          s.airRing.scale.setScalar(THREE.MathUtils.lerp(s.isGrand ? 2.4 : 1.7, s.isGrand ? 1.05 : 0.75, preT));
+          s.airRing.rotation.z += dt * 6.0;
+          s.airRingMat.opacity = 0.55 + preT * 0.42;
+        }
+
+        const flicker = 0.55 + 0.45 * Math.sin(this.elapsedTime * 52);
+        s.beamMat.opacity = (0.42 + preT * 0.56) * flicker;
+        if (preT > 0.72) {
+          s.beamMat.color.setHex(0xff2a14);
+        }
+
+        if (s.age >= s.telegraphDur) {
+          s.fired = true;
+          // Burst flare right at the overhead portal mouth + launch blazing obsidian-magma sky_meteor!
+          this.explosions.spawn(s.spawnPos, s.isGrand ? 7.8 : 4.6, 0.36, 'energy_clash');
+          this.projectiles.spawnBolt({
+            team: 'boss',
+            style: 'sky_meteor',
+            origin: s.spawnPos.clone(),
+            direction: s.dir.clone(),
+            speed: s.isGrand ? 136 : 154,
+            damage: s.isGrand ? 26 : 18,
+            knockbackForce: s.isGrand ? 210 : 172,
+            radius: s.isGrand ? 3.35 : 2.25,
+            heavyOrb: true,
+            piercesDefense: true,
+            explosiveScale: s.isGrand ? 15.0 : 10.8,
+            withTrail: true,
+          });
+          this.audio.playBeamFire(s.isGrand);
+          this.hooks.onCameraShake(s.isGrand ? 0.95 : 0.48);
+          if (s.isGrand) {
+            this.hooks.onFlash(0.24);
+          }
+        }
+      } else {
+        // Post-fire smooth fadeout of portal & impact rings while the meteor streaks straight along the path!
+        const postT = Math.min(1, (s.age - s.telegraphDur) / Math.max(0.01, s.totalDur - s.telegraphDur));
+        const fade = 1 - postT;
+        s.portalSigil.setOpacity(fade * 0.9);
+        s.portalSigil.mesh.scale.setScalar((s.isGrand ? 1.85 : 1.15) * (1 + postT * 0.35));
+        s.portalSigil.update(dt * 1.4);
+
+        s.groundRing.scale.setScalar((s.isGrand ? 1.15 : 0.85) * (1 - postT * 0.45));
+        s.groundRing.rotation.y += dt * 7.0;
+        s.groundRingMat.opacity = fade * 0.9;
+
+        if (s.airRing.visible) {
+          s.airRing.scale.setScalar((s.isGrand ? 1.05 : 0.75) * (1 + postT * 0.4));
+          s.airRingMat.opacity = Math.max(0, (1 - postT * 1.8) * 0.85);
+        }
+
+        s.beamMat.opacity = Math.max(0, (1 - postT * 2.2) * 0.8);
+
+        if (postT >= 1) {
+          s.active = false;
+          s.portalSigil.mesh.visible = false;
+          s.airRing.visible = false;
+          s.groundRing.visible = false;
+          s.beam.visible = false;
+        }
       }
     }
   }
@@ -1286,10 +1470,16 @@ export class BossAI {
     this.skySigilMain.mesh.visible = false;
     this.skySigilInner.setOpacity(0);
     this.skySigilInner.mesh.visible = false;
-    for (const m of this.skyMarkers) {
-      m.active = false;
-      m.ring.visible = false;
-      m.beam.visible = false;
+    this.skySigilCore.setOpacity(0);
+    this.skySigilCore.mesh.visible = false;
+    for (const s of this.skySlots) {
+      s.active = false;
+      s.fired = false;
+      s.portalSigil.setOpacity(0);
+      s.portalSigil.mesh.visible = false;
+      s.airRing.visible = false;
+      s.groundRing.visible = false;
+      s.beam.visible = false;
     }
   }
 
@@ -1454,6 +1644,12 @@ export class BossAI {
       this.skyPhase = 'fade';
       this.skyTimer = this.skyFadeDur * 0.6;
       this.skyDropsRemaining = 0;
+      for (const s of this.skySlots) {
+        if (s.active && !s.fired) {
+          s.fired = true;
+          s.age = s.telegraphDur;
+        }
+      }
     }
     if (waitForHitstop) {
       this.vel.set(0, 0, 0);
