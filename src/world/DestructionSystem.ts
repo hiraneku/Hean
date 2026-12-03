@@ -137,11 +137,13 @@ function createAnimeDustTexture(): THREE.CanvasTexture {
 export class DestructionSystem {
   private readonly maxStaticSlabs = 560;
   private readonly maxFlyingChunks = 260;
+  private readonly maxEdgeBlocks = 48;
   private readonly maxDustPuffs = 240;
 
   private scene: THREE.Scene;
   private staticMesh: THREE.InstancedMesh;
   private flyingMesh: THREE.InstancedMesh;
+  private edgeBlockMesh: THREE.InstancedMesh;
   private dustSprites: THREE.Sprite[] = [];
   private dustTex: THREE.CanvasTexture;
   private ringGeo: THREE.PlaneGeometry;
@@ -149,6 +151,7 @@ export class DestructionSystem {
 
   private staticSlabs: StaticSlab[] = [];
   private flyingChunks: FlyingChunk[] = [];
+  private edgeBlocks: FlyingChunk[] = [];
   private dustPuffs: DustPuff[] = [];
 
   private dummy = new THREE.Object3D();
@@ -181,6 +184,20 @@ export class DestructionSystem {
     this.flyingMesh.receiveShadow = false;
     this.flyingMesh.frustumCulled = false;
     scene.add(this.flyingMesh);
+
+    // Section 2.3B: Heavy architectural falling monolith edge slabs (matches arena concrete monolith color!)
+    const edgeBlockGeo = new THREE.BoxGeometry(1.9, 1.48, 1.9);
+    const edgeBlockMat = new THREE.MeshStandardMaterial({
+      color: 0x3b424f,
+      roughness: 0.8,
+      metalness: 0.08,
+      flatShading: true,
+    });
+    this.edgeBlockMesh = new THREE.InstancedMesh(edgeBlockGeo, edgeBlockMat, this.maxEdgeBlocks);
+    this.edgeBlockMesh.castShadow = !isMobile;
+    this.edgeBlockMesh.receiveShadow = true;
+    this.edgeBlockMesh.frustumCulled = false;
+    scene.add(this.edgeBlockMesh);
 
     this.ringGeo = new THREE.PlaneGeometry(2, 2);
     this.ringGeo.rotateX(-Math.PI / 2);
@@ -235,6 +252,21 @@ export class DestructionSystem {
       this.flyingMesh.setMatrixAt(i, this.zeroScaleMatrix);
     }
     this.flyingMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < this.maxEdgeBlocks; i++) {
+      this.edgeBlocks.push({
+        active: false,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        rot: new THREE.Euler(),
+        angVel: new THREE.Vector3(),
+        scale: new THREE.Vector3(1, 1, 1),
+        age: 0,
+        maxAge: 6.0,
+      });
+      this.edgeBlockMesh.setMatrixAt(i, this.zeroScaleMatrix);
+    }
+    this.edgeBlockMesh.instanceMatrix.needsUpdate = true;
   }
 
   /**
@@ -360,6 +392,66 @@ export class DestructionSystem {
     // 4. Wide flat floor-creeping dust shockwave ring on ground/rooftop impacts (Section B4: reference.mp4 f32-f42!)
     if (!isWall) {
       this.spawnGroundDustRing(point, Math.max(0, point.y), Math.max(16, radius * 3.1));
+    }
+
+    // 5. Section 2.3B: Heavy falling monolith edge concrete blocks when blasts shear monolith walls or elevated rooftops!
+    if (radius >= 4.5 && (isWall || point.y >= 4.0)) {
+      const blockCount = Math.min(7, Math.max(3, Math.floor(radius * 0.72)));
+      this.spawnMonolithEdgeCollapse(point, n, blockCount);
+    }
+  }
+
+  /**
+   * Section 2.3B: Shears chunky architectural monolith concrete blocks off impacted walls/rooftop edges,
+   * sending them tumbling downward with heavy gravity & ground-impact dust bursts!
+   */
+  public spawnMonolithEdgeCollapse(point: THREE.Vector3, normal: THREE.Vector3, count = 5): void {
+    const n = normal.clone().normalize();
+    const isWall = Math.abs(n.y) < 0.45;
+    const upRef = Math.abs(n.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+    const tangent = new THREE.Vector3().crossVectors(n, upRef).normalize();
+
+    for (let k = 0; k < count; k++) {
+      let slot: FlyingChunk | null = null;
+      let oldest = this.edgeBlocks[0];
+      for (const b of this.edgeBlocks) {
+        if (!b.active) {
+          slot = b;
+          break;
+        }
+        if (b.age > oldest.age) oldest = b;
+      }
+      const target = slot ?? oldest;
+
+      const sideSpread = (Math.random() - 0.5) * 6.5;
+      const vertSpread = isWall ? (Math.random() - 0.35) * 5.0 : Math.random() * 1.4;
+      target.active = true;
+      target.pos
+        .copy(point)
+        .addScaledVector(n, 0.9 + Math.random() * 1.1)
+        .addScaledVector(tangent, sideSpread)
+        .add(new THREE.Vector3(0, vertSpread, 0));
+
+      const outSpd = isWall ? 8 + Math.random() * 15 : 6 + Math.random() * 12;
+      target.vel
+        .copy(n)
+        .multiplyScalar(outSpd)
+        .addScaledVector(tangent, (Math.random() - 0.5) * 11)
+        .add(new THREE.Vector3(0, isWall ? 2 + Math.random() * 8 : 8 + Math.random() * 10, 0));
+
+      target.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+      target.angVel.set(
+        (Math.random() - 0.5) * 4.8,
+        (Math.random() - 0.5) * 4.8,
+        (Math.random() - 0.5) * 4.8
+      );
+      target.scale.set(
+        0.95 + Math.random() * 1.05,
+        0.78 + Math.random() * 0.85,
+        0.95 + Math.random() * 1.05
+      );
+      target.age = 0;
+      target.maxAge = 5.4 + Math.random() * 2.2;
     }
   }
 
@@ -708,6 +800,60 @@ export class DestructionSystem {
     }
     this.flyingMesh.instanceMatrix.needsUpdate = true;
 
+    // 2B. Heavy falling monolith edge concrete blocks (Section 2.3B!)
+    let activeEdge = 0;
+    for (let i = 0; i < this.edgeBlocks.length; i++) {
+      const b = this.edgeBlocks[i];
+      if (!b.active) continue;
+
+      b.age += dt;
+      if (b.age >= b.maxAge) {
+        b.active = false;
+        continue;
+      }
+
+      const prevVy = b.vel.y;
+      b.vel.y -= 42 * dt;
+      b.pos.addScaledVector(b.vel, dt);
+
+      const floorY = b.scale.y * 0.74;
+      if (b.pos.y < floorY) {
+        b.pos.y = floorY;
+        if (prevVy < -14) {
+          this.spawnDust(
+            new THREE.Vector3(b.pos.x, 0.7, b.pos.z),
+            new THREE.Vector3((Math.random() - 0.5) * 5, 2.2, (Math.random() - 0.5) * 5),
+            1.8,
+            5.8,
+            0.95,
+            0.46,
+            true,
+            0xc8c3bb
+          );
+        }
+        b.vel.y = Math.abs(b.vel.y) * 0.22;
+        if (b.vel.y < 1.8) b.vel.y = 0;
+        b.vel.x *= 0.58;
+        b.vel.z *= 0.58;
+        b.angVel.multiplyScalar(0.55);
+      }
+
+      b.rot.x += b.angVel.x * dt;
+      b.rot.y += b.angVel.y * dt;
+      b.rot.z += b.angVel.z * dt;
+
+      const fade = b.age > b.maxAge - 0.8 ? Math.max(0, (b.maxAge - b.age) / 0.8) : 1;
+      this.dummy.position.copy(b.pos);
+      this.dummy.rotation.copy(b.rot);
+      this.dummy.scale.copy(b.scale).multiplyScalar(fade);
+      this.dummy.updateMatrix();
+      this.edgeBlockMesh.setMatrixAt(activeEdge++, this.dummy.matrix);
+    }
+    for (let i = activeEdge; i < this.maxEdgeBlocks; i++) {
+      this.edgeBlockMesh.setMatrixAt(i, this.zeroScaleMatrix);
+    }
+    this.edgeBlockMesh.instanceMatrix.needsUpdate = true;
+
     // 3. Soft billowing anime dust & smoke sprites
     for (let i = 0; i < this.dustPuffs.length; i++) {
       const d = this.dustPuffs[i];
@@ -782,6 +928,12 @@ export class DestructionSystem {
       this.flyingMesh.setMatrixAt(i, this.zeroScaleMatrix);
     }
     this.flyingMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < this.maxEdgeBlocks; i++) {
+      this.edgeBlocks[i].active = false;
+      this.edgeBlockMesh.setMatrixAt(i, this.zeroScaleMatrix);
+    }
+    this.edgeBlockMesh.instanceMatrix.needsUpdate = true;
 
     for (let i = 0; i < this.maxDustPuffs; i++) {
       this.dustPuffs[i].active = false;

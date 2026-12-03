@@ -15,6 +15,9 @@ const bossPhaseEl = document.getElementById('boss-phase')!;
 const bossStateEl = document.getElementById('boss-state')!;
 const beamWarningEl = document.getElementById('beam-warning')!;
 const launchWarningEl = document.getElementById('launch-warning')!;
+const perfectDodgeBadgeEl = document.getElementById('perfect-dodge-badge')!;
+const clashBarWrapEl = document.getElementById('clash-bar-wrap')!;
+const clashFillPlayerEl = document.getElementById('clash-fill-player')!;
 
 const reticleChargeEl = document.getElementById('reticle-charge')!;
 
@@ -78,8 +81,27 @@ function updateHud(state: HudState): void {
   bossPhaseEl.textContent = PHASE_ROMAN[state.bossPhase];
   bossStateEl.textContent = state.bossStateLabel;
 
-  beamWarningEl.classList.toggle('hidden', !state.bossTelegraphWarning || state.matchStatus !== 'playing');
+  beamWarningEl.classList.toggle('hidden', !state.bossTelegraphWarning || state.beamClashActive || state.matchStatus !== 'playing');
   launchWarningEl.classList.toggle('hidden', !state.playerLaunched || state.matchStatus !== 'playing');
+  if (state.playerLaunched) {
+    launchWarningEl.textContent = state.nearWallForKick
+      ? 'DEKAT DINDING — TEKAN DASH UNTUK WALL-KICK!'
+      : 'TERHEMPAS — TEKAN DASH UNTUK RECOVERY!';
+  }
+
+  perfectDodgeBadgeEl.classList.toggle(
+    'hidden',
+    state.perfectDodgeTimer <= 0 || state.beamClashActive || state.matchStatus !== 'playing'
+  );
+  tbtnBeam.classList.toggle('overcharged', state.perfectDodgeTimer > 0);
+  clashBarWrapEl.classList.toggle(
+    'hidden',
+    !state.beamClashActive || state.matchStatus !== 'playing'
+  );
+  if (state.beamClashActive) {
+    const pct = Math.max(0, Math.min(100, state.beamClashProgress * 100));
+    clashFillPlayerEl.style.width = `${pct.toFixed(1)}%`;
+  }
 
   const hpPct = Math.max(0, Math.min(100, (state.playerHp / state.playerMaxHp) * 100));
   playerHpFill.style.width = `${hpPct.toFixed(1)}%`;
@@ -344,6 +366,7 @@ function setupMobileTouchControls(): void {
     fireLastX = e.clientX;
     fireLastY = e.clientY;
     engine.input.virtualFire = true;
+    engine.input.triggerVirtualClashTap();
     tbtnFire.classList.add('pressed');
   });
 
@@ -396,6 +419,7 @@ function setupMobileTouchControls(): void {
     tbtnBeam,
     () => {
       engine.input.virtualBeam = true;
+      engine.input.triggerVirtualClashTap();
     },
     () => {
       engine.input.virtualBeam = false;

@@ -27,6 +27,7 @@ export class InputManager {
   public virtualFire = false;
   public virtualBeam = false;
   private virtualDashQueued = false;
+  private virtualClashTapQueued = false;
 
   private lastClientX: number | null = null;
   private lastClientY: number | null = null;
@@ -125,6 +126,7 @@ export class InputManager {
     this.virtualFire = false;
     this.virtualBeam = false;
     this.virtualDashQueued = false;
+    this.virtualClashTapQueued = false;
   }
 
   public addTouchLookDelta(dxPixels: number, dyPixels: number): void {
@@ -138,6 +140,12 @@ export class InputManager {
   public triggerVirtualDash(): void {
     if (!this.isPlayActive) return;
     this.virtualDashQueued = true;
+    this.virtualClashTapQueued = true;
+  }
+
+  public triggerVirtualClashTap(): void {
+    if (!this.isPlayActive) return;
+    this.virtualClashTapQueued = true;
   }
 
   public isKeyDown(code: string): boolean {
@@ -170,6 +178,17 @@ export class InputManager {
       this.justPressedKeys.has('ShiftLeft') ||
       this.justPressedKeys.has('ShiftRight') ||
       this.virtualDashQueued
+    );
+  }
+
+  public wasClashTapPressed(): boolean {
+    return (
+      this.justPressedButtons.has(0) ||
+      this.justPressedButtons.has(2) ||
+      this.justPressedKeys.has('KeyF') ||
+      this.justPressedKeys.has('KeyQ') ||
+      this.justPressedKeys.has('Space') ||
+      this.virtualClashTapQueued
     );
   }
 
@@ -206,6 +225,7 @@ export class InputManager {
     this.justPressedKeys.clear();
     this.justPressedButtons.clear();
     this.virtualDashQueued = false;
+    this.virtualClashTapQueued = false;
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {

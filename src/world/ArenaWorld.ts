@@ -331,6 +331,48 @@ export class ArenaWorld {
     return { y: bestY, onObstacleRoof: onRoof };
   }
 
+  /**
+   * Section 2.3A: Finds the nearest vertical monolith wall face within `maxDist` meters of `pos`.
+   * Powers responsive Wall-Kick Recovery Dashes off monolith walls!
+   */
+  public findNearestWall(
+    pos: THREE.Vector3,
+    maxDist = 4.0
+  ): { point: THREE.Vector3; normal: THREE.Vector3; distance: number } | null {
+    let bestDist = maxDist;
+    let bestPoint: THREE.Vector3 | null = null;
+    let bestNormal: THREE.Vector3 | null = null;
+
+    const closest = new THREE.Vector3();
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const b = this.obstacles[i].box;
+      // Only consider vertical walls alongside the player's altitude
+      if (pos.y < b.min.y - 0.5 || pos.y > b.max.y + 0.8) continue;
+
+      b.clampPoint(pos, closest);
+      const dx = pos.x - closest.x;
+      const dz = pos.z - closest.z;
+      const horizDist = Math.hypot(dx, dz);
+      // Skip if directly above roof or too far
+      if (horizDist < 0.001 || horizDist >= bestDist) continue;
+      if (Math.abs(pos.y - closest.y) > 1.6) continue;
+
+      // Determine crisp cardinal face normal
+      const n = new THREE.Vector3();
+      if (Math.abs(dx) >= Math.abs(dz)) {
+        n.set(dx > 0 ? 1 : -1, 0, 0);
+      } else {
+        n.set(0, 0, dz > 0 ? 1 : -1);
+      }
+      bestDist = horizDist;
+      bestPoint = closest.clone();
+      bestNormal = n;
+    }
+
+    if (!bestPoint || !bestNormal) return null;
+    return { point: bestPoint, normal: bestNormal, distance: bestDist };
+  }
+
   public resolveSphereCollision(
     pos: THREE.Vector3,
     vel: THREE.Vector3,

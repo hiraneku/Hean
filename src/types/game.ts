@@ -37,6 +37,10 @@ export interface HudState {
   dashCooldownRatio: number; // 0 = ready, 1 = just used
   beamChargeRatio: number; // 0..1
   playerLaunched: boolean;
+  nearWallForKick: boolean;
+  perfectDodgeTimer: number; // > 0 while Instant Zoltraak overcharge is active
+  beamClashActive: boolean;
+  beamClashProgress: number; // 0 (Boss winning) .. 1 (Player winning)
   autoDeflectCount: number;
   speed: number;
   bossHp: number;

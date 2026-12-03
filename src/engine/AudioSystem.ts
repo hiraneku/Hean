@@ -376,4 +376,122 @@ export class AudioSystem {
     osc.start(t);
     osc.stop(t + 0.2);
   }
+
+  /**
+   * Section 2.1: Iconic anime time-dilation bass drop + shimmering crystalline just-evade chime!
+   */
+  public playPerfectDodge(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // Smooth time-warp sub dive
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(165, t);
+    sub.frequency.exponentialRampToValueAtTime(34, t + 0.34);
+    subG.gain.setValueAtTime(0.55, t);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+    sub.connect(subG);
+    subG.connect(this.masterGain);
+    sub.start(t);
+    sub.stop(t + 0.4);
+
+    // Rising crystalline dual-harmonic chime (signals Instant Zoltraak ready!)
+    const freqs = [980, 1480, 1975];
+    freqs.forEach((f, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = idx === 2 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(f, t + idx * 0.032);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.12, t + 0.38);
+      g.gain.setValueAtTime(0.001, t + idx * 0.032);
+      g.gain.linearRampToValueAtTime(0.24 - idx * 0.04, t + idx * 0.032 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.44);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t + idx * 0.032);
+      osc.stop(t + 0.46);
+    });
+  }
+
+  /**
+   * Section 2.3A: Heavy concrete kick-off punch + crisp supersonic snap!
+   */
+  public playWallKick(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+
+    const thud = this.ctx.createOscillator();
+    const thudG = this.ctx.createGain();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(145, t);
+    thud.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+    thudG.gain.setValueAtTime(0.7, t);
+    thudG.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    thud.connect(thudG);
+    thudG.connect(this.masterGain);
+    thud.start(t);
+    thud.stop(t + 0.2);
+
+    const crack = this.ctx.createBufferSource();
+    crack.buffer = this.noiseBuffer;
+    const bpf = this.ctx.createBiquadFilter();
+    bpf.type = 'bandpass';
+    bpf.frequency.setValueAtTime(1400, t);
+    bpf.frequency.exponentialRampToValueAtTime(420, t + 0.18);
+    bpf.Q.value = 1.2;
+    const nG = this.ctx.createGain();
+    nG.gain.setValueAtTime(0.5, t);
+    nG.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    crack.connect(bpf);
+    bpf.connect(nG);
+    nG.connect(this.masterGain);
+    crack.start(t);
+    crack.stop(t + 0.22);
+  }
+
+  /**
+   * Section 2.2: Rhythmic plasma tug-of-war crackle pitched dynamically by clash momentum!
+   */
+  public playBeamClashPulse(progress: number): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+    const pitch = 210 + Math.max(0, Math.min(1, progress)) * 340;
+
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(pitch, t);
+    osc.frequency.exponentialRampToValueAtTime(pitch * 1.32, t + 0.11);
+    const lpf = this.ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.value = 1900;
+    g.gain.setValueAtTime(0.24, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    osc.connect(lpf);
+    lpf.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.15);
+  }
+
+  public playBeamClashFinish(playerWon: boolean): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    this.playExplosion(1.9);
+
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = playerWon ? 'triangle' : 'sawtooth';
+    osc.frequency.setValueAtTime(playerWon ? 520 : 180, t);
+    osc.frequency.exponentialRampToValueAtTime(playerWon ? 1240 : 38, t + 0.36);
+    g.gain.setValueAtTime(0.36, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.44);
+  }
 }

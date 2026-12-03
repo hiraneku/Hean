@@ -65,6 +65,15 @@ export interface MagicBeam {
   blockedByShield: boolean;
   shieldBlockAge: number;
   shieldImpactTick: number;
+  inClash: boolean;
+}
+
+export interface BeamClashStepResult {
+  active: boolean;
+  justStarted: boolean;
+  outcome: 'none' | 'player_win' | 'boss_win' | 'draw';
+  clashPoint: THREE.Vector3;
+  progress: number;
 }
 
 export interface BoltSpawnOptions {
@@ -261,6 +270,31 @@ const ORB_SHELL_FRAG = /* glsl */ `
   }
 `;
 
+// Section 2.2: Swirling Violet-Indigo & Solar-Gold Mid-Air Beam Clash Sphere Shader (reference.mp4 f10-f18!)
+const CLASH_AURA_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uProgress;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+
+  void main() {
+    float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+    float rim = pow(1.0 - ndv, 1.65);
+    float swirl = sin(vLocalPos.x * 7.0 + uTime * 18.0) * cos(vLocalPos.y * 7.0 - uTime * 15.0) * sin(vLocalPos.z * 7.0 + uTime * 16.0);
+    float band = smoothstep(-0.35, 0.65, swirl);
+
+    vec3 violetRim = vec3(0.72, 0.28, 1.48);
+    vec3 cyanGold = mix(vec3(1.65, 0.72, 0.24), vec3(0.45, 1.55, 1.95), uProgress);
+    vec3 hotCore = vec3(1.95, 1.90, 1.25);
+
+    vec3 col = mix(violetRim, cyanGold, band * 0.6 + rim * 0.35);
+    col = mix(col, hotCore, smoothstep(0.42, 0.88, ndv));
+    float alpha = clamp(0.32 + rim * 0.65 + band * 0.25, 0.0, 0.96);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
 export class ProjectileSystem {
   private scene: THREE.Scene;
   private world: ArenaWorld;
@@ -308,6 +342,21 @@ export class ProjectileSystem {
 
   private onBeamImpact?: BeamHitCallback['onExplosion'];
   private hexShields?: HexShieldSystem;
+
+  // Section 2.2: Mid-Air Beam Clash Tug-of-War State & Reusable 3D Clash Sphere
+  private clashActive = false;
+  private clashPlayerBeam: MagicBeam | null = null;
+  private clashBossBeam: MagicBeam | null = null;
+  private clashProgress = 0.5;
+  private clashElapsed = 0;
+  private readonly clashMaxDuration = 2.6;
+  private clashPulseTimer = 0;
+  public readonly clashPoint = new THREE.Vector3();
+  private clashGroup: THREE.Group;
+  private clashAuraMat: THREE.ShaderMaterial;
+  private clashRing1: THREE.Mesh;
+  private clashRing2: THREE.Mesh;
+  private clashSpikes: THREE.Group;
 
   constructor(
     scene: THREE.Scene,
@@ -411,6 +460,76 @@ export class ProjectileSystem {
       fragmentShader: ORB_SHELL_FRAG,
     });
     this.sharedShaderMats.push(this.matOrbCore, this.matOrbShell);
+
+    // Section 2.2: Reusable Mid-Air Beam Clash Energy Orb (blazing yellow core + violet-gold plasma aura + slash rings!)
+    this.clashGroup = new THREE.Group();
+    this.clashGroup.visible = false;
+    this.clashGroup.renderOrder = 15;
+
+    const clashCore = new THREE.Mesh(
+      new THREE.SphereGeometry(2.1, 18, 14),
+      new THREE.MeshBasicMaterial({ color: 0xfff8a6 })
+    );
+    this.clashGroup.add(clashCore);
+
+    this.clashAuraMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uProgress: { value: 0.5 },
+      },
+      vertexShader: BOLT_VERT,
+      fragmentShader: CLASH_AURA_FRAG,
+    });
+    const clashAura = new THREE.Mesh(new THREE.SphereGeometry(3.75, 20, 14), this.clashAuraMat);
+    this.clashGroup.add(clashAura);
+
+    const ringGeo1 = new THREE.TorusGeometry(4.4, 0.2, 8, 32);
+    this.clashRing1 = new THREE.Mesh(
+      ringGeo1,
+      new THREE.MeshBasicMaterial({
+        color: 0xe6cbff,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.clashRing2 = new THREE.Mesh(
+      ringGeo1,
+      new THREE.MeshBasicMaterial({
+        color: 0xffe478,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.clashRing2.rotation.x = Math.PI * 0.5;
+    this.clashGroup.add(this.clashRing1, this.clashRing2);
+
+    this.clashSpikes = new THREE.Group();
+    const spikeGeo = new THREE.ConeGeometry(0.16, 8.8, 4);
+    spikeGeo.translate(0, 4.4, 0);
+    const spikeMat = new THREE.MeshBasicMaterial({
+      color: 0xf4ebff,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 16; i++) {
+      const sp = new THREE.Mesh(spikeGeo, spikeMat);
+      const d = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+      sp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+      sp.scale.set(0.8 + Math.random() * 0.6, 0.75 + Math.random() * 0.75, 0.8 + Math.random() * 0.6);
+      this.clashSpikes.add(sp);
+    }
+    this.clashGroup.add(this.clashSpikes);
+    scene.add(this.clashGroup);
   }
 
   private buildTeardropGeometry(
@@ -734,10 +853,252 @@ export class ProjectileSystem {
       blockedByShield: !!initialShieldHit,
       shieldBlockAge: 0,
       shieldImpactTick: 0.08,
+      inClash: false,
     };
 
     this.beams.push(beam);
     return beam;
+  }
+
+  public isBeamClashActive(): boolean {
+    return this.clashActive;
+  }
+
+  public getBeamClashProgress(): number {
+    return this.clashProgress;
+  }
+
+  /**
+   * Computes closest approach between two 3D line segments (A0->A1 and B0->B1) and the midpoint.
+   */
+  private closestBetweenSegments(
+    a0: THREE.Vector3,
+    a1: THREE.Vector3,
+    b0: THREE.Vector3,
+    b1: THREE.Vector3
+  ): { dist: number; mid: THREE.Vector3 } {
+    const u = a1.clone().sub(a0);
+    const v = b1.clone().sub(b0);
+    const w = a0.clone().sub(b0);
+    const a = u.dot(u);
+    const b = u.dot(v);
+    const c = v.dot(v);
+    const d = u.dot(w);
+    const e = v.dot(w);
+    const denom = a * c - b * b;
+
+    let sc = 0;
+    let tc = 0;
+    if (denom < 1e-5) {
+      sc = 0;
+      tc = b > c ? d / b : e / c;
+    } else {
+      sc = (b * e - c * d) / denom;
+      tc = (a * e - b * d) / denom;
+    }
+    sc = THREE.MathUtils.clamp(sc, 0, 1);
+    tc = THREE.MathUtils.clamp(tc, 0, 1);
+
+    const pA = a0.clone().addScaledVector(u, sc);
+    const pB = b0.clone().addScaledVector(v, tc);
+    return {
+      dist: pA.distanceTo(pB),
+      mid: pA.add(pB).multiplyScalar(0.5),
+    };
+  }
+
+  /**
+   * Section 2.2: Detects & simulates Mid-Air Beam Clash tug-of-war when Player Zoltraak meets Boss Beam!
+   */
+  public stepBeamClash(
+    dt: number,
+    playerHoldPush: boolean,
+    playerTapPush: boolean,
+    bossPhase: 1 | 2 | 3,
+    playerPos: THREE.Vector3,
+    bossPos: THREE.Vector3
+  ): BeamClashStepResult {
+    let justStarted = false;
+
+    if (!this.clashActive) {
+      let bestP: MagicBeam | null = null;
+      let bestB: MagicBeam | null = null;
+      let bestMid: THREE.Vector3 | null = null;
+
+      for (const pb of this.beams) {
+        if (!pb.active || pb.team !== 'player' || pb.inClash) continue;
+        const pEnd = pb.origin.clone().addScaledVector(pb.dir, pb.fullLength);
+        for (const bb of this.beams) {
+          if (!bb.active || bb.team !== 'boss' || bb.inClash) continue;
+          // Beams must oppose each other head-on / diagonally
+          if (pb.dir.dot(bb.dir) > -0.38) continue;
+          const bEnd = bb.origin.clone().addScaledVector(bb.dir, bb.fullLength);
+          const { dist, mid } = this.closestBetweenSegments(pb.origin, pEnd, bb.origin, bEnd);
+          const clashRadius = pb.radius + bb.radius + 6.5;
+          if (dist <= clashRadius) {
+            bestP = pb;
+            bestB = bb;
+            bestMid = mid;
+            break;
+          }
+        }
+        if (bestP) break;
+      }
+
+      if (bestP && bestB && bestMid) {
+        this.clashActive = true;
+        this.clashPlayerBeam = bestP;
+        this.clashBossBeam = bestB;
+        bestP.inClash = true;
+        bestB.inClash = true;
+        bestP.blockedByShield = false;
+        bestB.blockedByShield = false;
+        this.clashProgress = 0.5;
+        this.clashElapsed = 0;
+        this.clashPulseTimer = 0;
+        this.clashPoint.copy(bestMid);
+        this.clashGroup.visible = true;
+        this.clashGroup.position.copy(bestMid);
+        this.explosions.spawn(bestMid, 7.2, 0.55, 'energy_clash');
+        this.audio.playBeamClashPulse(0.5);
+        justStarted = true;
+      } else {
+        return {
+          active: false,
+          justStarted: false,
+          outcome: 'none',
+          clashPoint: this.clashPoint,
+          progress: 0.5,
+        };
+      }
+    }
+
+    const pb = this.clashPlayerBeam;
+    const bb = this.clashBossBeam;
+    if (!pb || !bb || !this.beams.includes(pb) || !this.beams.includes(bb)) {
+      this.endBeamClash();
+      return {
+        active: false,
+        justStarted: false,
+        outcome: 'draw',
+        clashPoint: this.clashPoint.clone(),
+        progress: this.clashProgress,
+      };
+    }
+
+    this.clashElapsed += dt;
+
+    // Tug-of-war momentum: holding FIRE/BEAM steadily pushes + rapid taps surge forward!
+    const playerHoldForce = playerHoldPush ? 0.44 : 0.04;
+    const playerTapBurst = playerTapPush ? 0.095 : 0;
+    const bossResist = 0.25 + (bossPhase - 1) * 0.08 + Math.sin(this.clashElapsed * 7.5) * 0.045;
+    this.clashProgress = THREE.MathUtils.clamp(
+      this.clashProgress + (playerHoldForce - bossResist) * dt + playerTapBurst,
+      0,
+      1
+    );
+
+    // Anchor both beams cleanly between player & boss right onto the roaring clash sphere!
+    const toBoss = bossPos.clone().sub(playerPos);
+    const totalDist = Math.max(10, toBoss.length());
+    const axis = toBoss.divideScalar(totalDist);
+    const pOrigin = playerPos.clone().addScaledVector(axis, 2.8);
+    const bOrigin = bossPos.clone().addScaledVector(axis, -3.2);
+
+    const tClamped = THREE.MathUtils.clamp(this.clashProgress, 0.08, 0.92);
+    this.clashPoint.lerpVectors(pOrigin, bOrigin, tClamped);
+
+    const pLen = Math.max(1.5, pOrigin.distanceTo(this.clashPoint));
+    const bLen = Math.max(1.5, bOrigin.distanceTo(this.clashPoint));
+
+    pb.origin.copy(pOrigin);
+    pb.dir.copy(axis);
+    pb.length = pLen;
+    pb.endPoint.copy(this.clashPoint);
+    pb.group.position.copy(pOrigin);
+    pb.group.lookAt(this.clashPoint);
+    pb.age = Math.min(pb.age, pb.maxAge * 0.16);
+
+    bb.origin.copy(bOrigin);
+    bb.dir.copy(axis).negate();
+    bb.length = bLen;
+    bb.endPoint.copy(this.clashPoint);
+    bb.group.position.copy(bOrigin);
+    bb.group.lookAt(this.clashPoint);
+    bb.age = Math.min(bb.age, bb.maxAge * 0.16);
+
+    // Animate swirling yellow-violet clash orb & shockwave rings
+    this.clashGroup.visible = true;
+    this.clashGroup.position.copy(this.clashPoint);
+    const clashScale = 0.92 + Math.sin(this.clashElapsed * 38) * 0.14 + Math.abs(this.clashProgress - 0.5) * 0.55;
+    this.clashGroup.scale.setScalar(clashScale);
+    this.clashAuraMat.uniforms.uTime.value = this.globalTime;
+    this.clashAuraMat.uniforms.uProgress.value = this.clashProgress;
+    this.clashRing1.rotation.z += dt * 9.5;
+    this.clashRing1.rotation.x += dt * 4.2;
+    this.clashRing2.rotation.y -= dt * 11.2;
+    this.clashSpikes.rotation.y += dt * 14.0;
+    this.clashSpikes.rotation.z -= dt * 8.5;
+
+    this.clashPulseTimer -= dt;
+    if (this.clashPulseTimer <= 0) {
+      this.audio.playBeamClashPulse(this.clashProgress);
+      this.clashPulseTimer = 0.16;
+    }
+
+    // Check decisive outcome or time limit
+    let outcome: 'none' | 'player_win' | 'boss_win' | 'draw' = 'none';
+    if (this.clashProgress >= 0.98) {
+      outcome = 'player_win';
+    } else if (this.clashProgress <= 0.02) {
+      outcome = 'boss_win';
+    } else if (this.clashElapsed >= this.clashMaxDuration) {
+      if (this.clashProgress >= 0.58) outcome = 'player_win';
+      else if (this.clashProgress <= 0.42) outcome = 'boss_win';
+      else outcome = 'draw';
+    }
+
+    if (outcome !== 'none') {
+      const finalPoint = this.clashPoint.clone();
+      const finalProg = this.clashProgress;
+      this.endBeamClash();
+      return {
+        active: false,
+        justStarted,
+        outcome,
+        clashPoint: finalPoint,
+        progress: finalProg,
+      };
+    }
+
+    return {
+      active: true,
+      justStarted,
+      outcome: 'none',
+      clashPoint: this.clashPoint,
+      progress: this.clashProgress,
+    };
+  }
+
+  private endBeamClash(): void {
+    const removeBeam = (target: MagicBeam | null) => {
+      if (!target) return;
+      const idx = this.beams.indexOf(target);
+      if (idx !== -1) {
+        this.scene.remove(target.group);
+        target.coreMat.dispose();
+        target.outerMat.dispose();
+        target.flareMat.dispose();
+        target.muzzleMat.dispose();
+        this.beams.splice(idx, 1);
+      }
+    };
+    removeBeam(this.clashPlayerBeam);
+    removeBeam(this.clashBossBeam);
+    this.clashPlayerBeam = null;
+    this.clashBossBeam = null;
+    this.clashActive = false;
+    this.clashGroup.visible = false;
   }
 
   /**
@@ -885,55 +1246,61 @@ export class ProjectileSystem {
 
     for (let i = this.beams.length - 1; i >= 0; i--) {
       const bm = this.beams[i];
-      bm.age += dt;
-      if (bm.age >= bm.maxAge) {
-        this.scene.remove(bm.group);
-        bm.coreMat.dispose();
-        bm.outerMat.dispose();
-        bm.flareMat.dispose();
-        bm.muzzleMat.dispose();
-        this.beams.splice(i, 1);
-        continue;
-      }
+      if (!bm.inClash) {
+        bm.age += dt;
+        if (bm.age >= bm.maxAge) {
+          this.scene.remove(bm.group);
+          bm.coreMat.dispose();
+          bm.outerMat.dispose();
+          bm.flareMat.dispose();
+          bm.muzzleMat.dispose();
+          this.beams.splice(i, 1);
+          continue;
+        }
 
-      // Live Hex Shield Beam Interception — beams STOP DEAD at the shield surface and NEVER pierce through!
-      if (this.hexShields) {
-        const oppositeTeam: Team = bm.team === 'boss' ? 'player' : 'boss';
-        const shieldHit = this.hexShields.interceptBeam(bm.origin, bm.dir, bm.fullLength, oppositeTeam);
-        if (shieldHit) {
-          bm.length = shieldHit.distance;
-          bm.endPoint.copy(shieldHit.point);
-          bm.blockedByShield = true;
-          bm.shieldBlockAge += dt;
-          bm.shieldImpactTick -= dt;
-          if (bm.shieldImpactTick <= 0) {
-            this.hexShields.pulseBarrierHit(shieldHit.barrierIndex, shieldHit.point, shieldHit.normal, 'beam');
-            bm.shieldImpactTick = 0.085;
+        // Live Hex Shield Beam Interception — beams STOP DEAD at the shield surface and NEVER pierce through!
+        if (this.hexShields) {
+          const oppositeTeam: Team = bm.team === 'boss' ? 'player' : 'boss';
+          const shieldHit = this.hexShields.interceptBeam(bm.origin, bm.dir, bm.fullLength, oppositeTeam);
+          if (shieldHit) {
+            bm.length = shieldHit.distance;
+            bm.endPoint.copy(shieldHit.point);
+            bm.blockedByShield = true;
+            bm.shieldBlockAge += dt;
+            bm.shieldImpactTick -= dt;
+            if (bm.shieldImpactTick <= 0) {
+              this.hexShields.pulseBarrierHit(shieldHit.barrierIndex, shieldHit.point, shieldHit.normal, 'beam');
+              bm.shieldImpactTick = 0.085;
+            }
+          } else {
+            bm.length = bm.fullLength;
+            bm.endPoint.copy(bm.origin).addScaledVector(bm.dir, bm.fullLength);
+            bm.blockedByShield = false;
           }
-        } else {
-          bm.length = bm.fullLength;
-          bm.endPoint.copy(bm.origin).addScaledVector(bm.dir, bm.fullLength);
-          bm.blockedByShield = false;
         }
       }
 
-      const t = bm.age / bm.maxAge;
-      const punch = t < 0.12 ? 0.55 + (t / 0.12) * 0.95 : 1.5 - (t - 0.12) * 1.55;
-      const pulse = 1 + Math.sin(bm.age * 78) * 0.11;
+      const t = bm.inClash ? 0.14 : bm.age / bm.maxAge;
+      const punch = bm.inClash
+        ? 1.48
+        : t < 0.12
+          ? 0.55 + (t / 0.12) * 0.95
+          : 1.5 - (t - 0.12) * 1.55;
+      const pulse = 1 + Math.sin((bm.inClash ? this.globalTime : bm.age) * 78) * 0.11;
       const rScale = Math.max(0.02, punch * pulse);
 
       bm.coreMesh.scale.set(bm.radius * 0.54 * rScale, bm.radius * 0.54 * rScale, bm.length);
       bm.outerMesh.scale.set(bm.radius * 1.68 * rScale, bm.radius * 1.68 * rScale, bm.length);
       bm.flareMesh.scale.setScalar(bm.radius * 2.0 * rScale);
       bm.endFlareMesh.position.z = bm.length;
-      bm.endFlareMesh.scale.setScalar(bm.radius * (bm.blockedByShield ? 2.65 : 1.75) * rScale);
+      bm.endFlareMesh.scale.setScalar(bm.radius * (bm.blockedByShield || bm.inClash ? 2.65 : 1.75) * rScale);
       bm.muzzleRingMesh.scale.setScalar(bm.radius * (2.0 + t * 3.2));
 
-      bm.coreMat.opacity = Math.max(0, 1 - Math.pow(t, 2.2));
-      bm.flareMat.opacity = Math.max(0, (1 - t) * 0.95);
-      bm.muzzleMat.opacity = Math.max(0, (1 - t) * 0.88);
-      bm.outerMat.uniforms.uTime.value = bm.age;
-      bm.outerMat.uniforms.uOpacity.value = Math.max(0, (1 - t) * 0.94);
+      bm.coreMat.opacity = bm.inClash ? 1.0 : Math.max(0, 1 - Math.pow(t, 2.2));
+      bm.flareMat.opacity = bm.inClash ? 0.98 : Math.max(0, (1 - t) * 0.95);
+      bm.muzzleMat.opacity = bm.inClash ? 0.9 : Math.max(0, (1 - t) * 0.88);
+      bm.outerMat.uniforms.uTime.value = bm.inClash ? this.globalTime : bm.age;
+      bm.outerMat.uniforms.uOpacity.value = bm.inClash ? 0.96 : Math.max(0, (1 - t) * 0.94);
     }
   }
 
@@ -953,6 +1320,10 @@ export class ProjectileSystem {
   }
 
   public reset(): void {
+    this.clashActive = false;
+    this.clashPlayerBeam = null;
+    this.clashBossBeam = null;
+    this.clashGroup.visible = false;
     while (this.bolts.length > 0) {
       this.removeBoltAt(0);
     }

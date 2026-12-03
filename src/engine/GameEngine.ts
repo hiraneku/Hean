@@ -36,6 +36,7 @@ export class GameEngine {
   private rafId = 0;
   private lastTime = 0;
   private hitstopTimer = 0;
+  private perfectDodgeSlowTimer = 0;
   private cameraShake = 0;
   private currentFov = 72;
   private currentCamPos = new THREE.Vector3(0, 12, 70);
@@ -142,6 +143,9 @@ export class GameEngine {
         onHitstop: (dur) => this.triggerHitstop(dur),
         onChroma: (a) => this.post.addChromaPunch(a),
         onFlash: (a) => this.post.addFlash(a),
+        onPerfectDodge: () => {
+          this.perfectDodgeSlowTimer = 0.38;
+        },
       }
     );
 
@@ -179,6 +183,7 @@ export class GameEngine {
   public resetMatch(): void {
     this.matchStatus = 'playing';
     this.hitstopTimer = 0;
+    this.perfectDodgeSlowTimer = 0;
     this.cameraShake = 0;
     this.destruction.reset();
     this.hexShields.reset();
@@ -262,6 +267,9 @@ export class GameEngine {
         this.boss.releaseQueuedLaunch();
         simDt = rawDt;
       }
+    } else if (this.perfectDodgeSlowTimer > 0) {
+      this.perfectDodgeSlowTimer = Math.max(0, this.perfectDodgeSlowTimer - rawDt);
+      simDt = rawDt * 0.28;
     } else if (this.sandbox.slowMo) {
       simDt = rawDt * 0.34;
     }
@@ -275,6 +283,32 @@ export class GameEngine {
         if (simDt > 0) {
           this.player.update(simDt, this.input, this.camera, this.boss.pos, this.sandbox);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
+
+          // Section 2.2: Mid-Air Beam Clash takes priority over auto-shield truncation when both beams collide!
+          const clashHold = this.input.isFireHeld() || this.input.isBeamChargeHeld();
+          const clashTap = this.input.wasClashTapPressed();
+          const clashStep = this.projectiles.stepBeamClash(
+            simDt,
+            clashHold,
+            clashTap,
+            this.boss.phase,
+            this.player.pos,
+            this.boss.pos
+          );
+          if (clashStep.justStarted) {
+            this.addCameraShake(1.15);
+            this.post.addChromaPunch(1.1);
+            this.post.addFlash(0.24);
+          }
+          if (clashStep.active) {
+            this.cameraShake = Math.max(this.cameraShake, 0.32);
+          }
+          if (clashStep.outcome !== 'none') {
+            this.audio.playBeamClashFinish(clashStep.outcome === 'player_win');
+            this.player.onBeamClashOutcome(clashStep.outcome, clashStep.clashPoint, this.boss.pos, this.sandbox);
+            this.boss.onBeamClashOutcome(clashStep.outcome, clashStep.clashPoint, this.player.pos);
+          }
+
           this.player.interceptIncomingBeamsImmediate(this.sandbox);
           this.projectiles.update(simDt, this.camera.position, this.player.pos, this.boss.pos);
         }
@@ -335,6 +369,10 @@ export class GameEngine {
       dashCooldownRatio: this.player.getDashCooldownRatio(),
       beamChargeRatio: this.player.beamCharge,
       playerLaunched: this.player.isLaunched(),
+      nearWallForKick: this.player.nearWallForKick,
+      perfectDodgeTimer: this.player.perfectDodgeTimer,
+      beamClashActive: this.projectiles.isBeamClashActive(),
+      beamClashProgress: this.projectiles.getBeamClashProgress(),
       autoDeflectCount: this.player.autoDeflectCount,
       speed: Math.round(this.player.vel.length()),
       bossHp: this.boss.hp,
@@ -356,12 +394,14 @@ export class GameEngine {
     const right = this.player.getCameraRight();
     const speed = this.player.vel.length();
     const launched = this.player.isLaunched();
+    const clashActive = this.projectiles.isBeamClashActive();
     const isPortrait = this.camera.aspect < 0.95;
 
     // Wide cinematic anime FOV + dynamic speed/launch stretch (framerate-independent exponential damping)
     const baseFov = isPortrait ? 76 : 70;
     const launchFovKick = launched ? (this.player.launchHeavy ? 14 : 8) * Math.max(0, 1 - this.player.launchElapsed * 0.9) : 0;
-    const targetFov = baseFov + THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18) + launchFovKick;
+    const clashFovKick = clashActive ? 6 : 0;
+    const targetFov = baseFov + THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18) + launchFovKick + clashFovKick;
     const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-8.5 * dt));
     if (Math.abs(nextFov - this.currentFov) > 0.01) {
       this.currentFov = nextFov;
@@ -369,10 +409,10 @@ export class GameEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    const speedLineAmt = THREE.MathUtils.clamp((speed - 36) / 50, 0, 1);
+    const speedLineAmt = clashActive ? 0.62 : THREE.MathUtils.clamp((speed - 36) / 50, 0, 1);
     this.post.setSpeedLines(speedLineAmt);
 
-    // Wide third-person anime framing + CINEMATIC LAGGED LAUNCH CAMERA (matches v2 f286-f306 & v1 f28-f42!)
+    // Wide third-person anime framing + CINEMATIC LAGGED LAUNCH CAMERA + HEROIC BEAM CLASH SIDE-ANGLE!
     const baseDist = isPortrait ? 25.0 : 21.5;
     const speedPull = THREE.MathUtils.clamp((speed - 42) * 0.14, 0, 11.5);
     const launchProgress = launched ? THREE.MathUtils.clamp(this.player.launchElapsed / 0.72, 0, 1) : 1;
@@ -386,27 +426,51 @@ export class GameEngine {
     const pivot = this.player.pos.clone().add(new THREE.Vector3(0, pivotHeight, 0)).addScaledVector(right, 0.35);
     const backDir = forward.clone().negate();
 
-    const camHit = this.world.raycast(pivot, backDir, this.currentCamDist);
-    const safeDist = camHit ? Math.max(5.5, camHit.distance - 0.85) : this.currentCamDist;
-    const desiredCamPos = pivot.clone().addScaledVector(backDir, safeDist);
-    if (desiredCamPos.y < 2.6) desiredCamPos.y = 2.6;
+    let desiredCamPos: THREE.Vector3;
+    let desiredLook: THREE.Vector3;
 
-    // During knockback launch: keep eyes locked squarely on the rocketing player so you watch yourself streak across the arena!
-    const desiredLook = launched
-      ? this.player.pos.clone().add(new THREE.Vector3(0, 1.4, 0)).lerp(pivot.clone().addScaledVector(forward, 32), launchProgress * 0.22)
-      : pivot.clone().addScaledVector(forward, 58);
+    if (clashActive) {
+      // Heroic anime side-angle framing BOTH combatants & the roaring yellow-violet Beam Clash sphere!
+      const axis = this.boss.pos.clone().sub(this.player.pos);
+      const axisDist = Math.max(12, axis.length());
+      axis.divideScalar(axisDist);
+      const side = new THREE.Vector3().crossVectors(axis, new THREE.Vector3(0, 1, 0));
+      if (side.lengthSq() < 0.01) side.set(1, 0, 0);
+      side.normalize();
+      const midPoint = this.projectiles.clashPoint.clone();
+      const camAnchor = this.player.pos.clone().lerp(midPoint, 0.36);
+      const sidePull = THREE.MathUtils.clamp(axisDist * 0.36, 18, 34);
+      const backPull = isPortrait ? 20 : 16;
+      desiredCamPos = camAnchor
+        .clone()
+        .addScaledVector(side, sidePull)
+        .addScaledVector(axis, -backPull)
+        .add(new THREE.Vector3(0, 6.5, 0));
+      if (desiredCamPos.y < 3.5) desiredCamPos.y = 3.5;
+      desiredLook = midPoint.clone();
+    } else {
+      const camHit = this.world.raycast(pivot, backDir, this.currentCamDist);
+      const safeDist = camHit ? Math.max(5.5, camHit.distance - 0.85) : this.currentCamDist;
+      desiredCamPos = pivot.clone().addScaledVector(backDir, safeDist);
+      if (desiredCamPos.y < 2.6) desiredCamPos.y = 2.6;
+
+      // During knockback launch: keep eyes locked squarely on the rocketing player so you watch yourself streak across the arena!
+      desiredLook = launched
+        ? this.player.pos.clone().add(new THREE.Vector3(0, 1.4, 0)).lerp(pivot.clone().addScaledVector(forward, 32), launchProgress * 0.22)
+        : pivot.clone().addScaledVector(forward, 58);
+    }
 
     if (snap) {
       this.currentCamPos.copy(desiredCamPos);
       this.currentLookTarget.copy(desiredLook);
     } else {
       // Dramatic cinematic blast-zone camera hang during first ~0.65s of heavy launch, then smooth catch-up glide!
-      let followRate = 18.0;
+      let followRate = clashActive ? 7.5 : 18.0;
       if (launched) {
         const minLag = this.player.launchHeavy ? 1.55 : 2.6;
         followRate = THREE.MathUtils.lerp(minLag, 6.8, launchProgress * launchProgress);
       }
-      const lookRate = launched ? 18.0 : 22.0;
+      const lookRate = clashActive ? 14.0 : launched ? 18.0 : 22.0;
       this.currentCamPos.lerp(desiredCamPos, 1 - Math.exp(-followRate * dt));
       this.currentLookTarget.lerp(desiredLook, 1 - Math.exp(-lookRate * dt));
     }

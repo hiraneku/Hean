@@ -17,6 +17,7 @@ export interface PlayerCombatHooks {
   onHitstop: (duration: number) => void;
   onChroma: (amount: number) => void;
   onFlash: (amount: number) => void;
+  onPerfectDodge: (worldPos: THREE.Vector3) => void;
 }
 
 export class PlayerController {
@@ -39,6 +40,13 @@ export class PlayerController {
   private readonly dashMaxCooldown = 0.72;
   private dashBurstTimer = 0;
   private boltFireTimer = 0;
+
+  // Section 2.1: Perfect Dodge / Air-Parry ("Just Evade") Overcharge State
+  public perfectDodgeTimer = 0;
+  private perfectDodgeCooldown = 0;
+
+  // Section 2.3A: Wall-Kick Proximity State
+  public nearWallForKick = false;
 
   // Charged Beam state (F / Q / Mobile BEAM)
   private isChargingBeam = false;
@@ -166,6 +174,9 @@ export class PlayerController {
     this.dashCooldown = 0;
     this.dashBurstTimer = 0;
     this.boltFireTimer = 0;
+    this.perfectDodgeTimer = 0;
+    this.perfectDodgeCooldown = 0;
+    this.nearWallForKick = false;
     this.isChargingBeam = false;
     this.beamCharge = 0;
     this.beamChargeSoundPlayed = false;
@@ -202,7 +213,7 @@ export class PlayerController {
     if (!canAutoDefend) return;
 
     for (const bm of this.projectiles.beams) {
-      if (!bm.active || bm.team !== 'boss' || bm.blockedByShield) continue;
+      if (!bm.active || bm.team !== 'boss' || bm.blockedByShield || bm.inClash) continue;
       const hit = this.hexShields.planDefenseForBeam(
         this.pos,
         bm.origin,
@@ -288,6 +299,8 @@ export class PlayerController {
     this.beamShieldTick = Math.max(0, this.beamShieldTick - dt);
     this.slamCooldown = Math.max(0, this.slamCooldown - dt);
     this.wallScrapeTimer = Math.max(0, this.wallScrapeTimer - dt);
+    this.perfectDodgeTimer = Math.max(0, this.perfectDodgeTimer - dt);
+    this.perfectDodgeCooldown = Math.max(0, this.perfectDodgeCooldown - dt);
 
     const forward = this.getCameraForward();
     const right = this.getCameraRight();
@@ -299,19 +312,59 @@ export class PlayerController {
     const inputMag = Math.min(1, moveInput.length());
     if (inputMag > 1e-4) moveInput.normalize();
 
-    // Sample BOTH arena floor AND tall monolith rooftops underneath player (Section A2: reference2.mp4 f28-f68!)
+    // Sample BOTH arena floor/monolith rooftops AND nearby vertical walls (Section A2 + Section 2.3A!)
     const preSurf = this.world.sampleGroundSurfaceHeight(this.pos, 5.2);
+    const nearWall = this.world.findNearestWall(this.pos, 4.0);
+    this.nearWallForKick = nearWall !== null;
 
-    // 2. Movement Physics: ULTRA-FAST KNOCKBACK / LAUNCH ("Terhempas") vs SILKY ARCING ANIME FLIGHT (Section A4!)
-    if (this.launchTimer > 0) {
+    const inBeamClash = this.projectiles.isBeamClashActive();
+
+    // 2. Movement Physics: BEAM CLASH STABILIZE / KNOCKBACK LAUNCH / SILKY ARCING ANIME FLIGHT
+    if (inBeamClash) {
+      // Lock cleanly hovering facing Boss during dramatic Mid-Air Beam Clash tug-of-war!
+      this.vel.multiplyScalar(Math.exp(-9.0 * dt));
+      const toBoss = bossPos.clone().sub(this.pos);
+      const horiz = Math.hypot(toBoss.x, toBoss.z);
+      if (horiz > 1.0) {
+        const desiredYaw = Math.atan2(-toBoss.x, -toBoss.z);
+        const desiredPitch = THREE.MathUtils.clamp(Math.atan2(toBoss.y - 0.5, horiz), -1.0, 1.0);
+        let diffYaw = desiredYaw - this.yaw;
+        while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+        while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+        const rate = 1 - Math.exp(-12 * dt);
+        this.yaw += diffYaw * rate;
+        this.pitch = THREE.MathUtils.lerp(this.pitch, desiredPitch, rate);
+      }
+    } else if (this.launchTimer > 0) {
       this.launchTimer = Math.max(0, this.launchTimer - dt);
       this.launchElapsed += dt;
 
       // Strong gravity pulls launched player cleanly down into ground/rooftop skid or wall drop
       this.vel.y -= 46 * dt;
 
-      // Air-Dash Ukemi Recovery (after 0.42s stun, tap DASH to snap upright with huge Sonic Boom!)
-      if (this.launchElapsed > 0.42 && input.wasDashPressed() && this.dashCooldown <= 0) {
+      const dashPressed = input.wasDashPressed();
+      // Section 2.3A: WALL-KICK RECOVERY DASH — kick straight off nearby monolith walls way faster than mid-air Ukemi!
+      if (nearWall && this.launchElapsed > 0.14 && dashPressed) {
+        this.launchTimer = 0;
+        this.wasWallSlammed = false;
+        const kickDir = nearWall.normal
+          .clone()
+          .multiplyScalar(0.82)
+          .add(new THREE.Vector3(0, 0.44, 0))
+          .addScaledVector(inputMag > 0.08 ? moveInput : forward, 0.36)
+          .normalize();
+        this.vel.copy(kickDir).multiplyScalar(144);
+        this.dashCooldown = this.dashMaxCooldown * 0.58; // 42% faster cooldown on Wall-Kick!
+        this.dashBurstTimer = 0.32;
+        this.hurtInvuln = Math.max(this.hurtInvuln, 0.36);
+        this.energyStripFlash = 1.0;
+        this.destruction.spawnCrater(nearWall.point, nearWall.normal, 3.4);
+        this.sonicBooms.spawn(this.pos.clone(), kickDir, 11.6);
+        this.audio.playWallKick();
+        this.hooks.onCameraShake(0.62);
+        this.hooks.onChroma(0.9);
+      } else if (this.launchElapsed > 0.42 && dashPressed && this.dashCooldown <= 0) {
+        // Air-Dash Ukemi Recovery (after 0.42s stun, tap DASH to snap upright with huge Sonic Boom!)
         this.launchTimer = 0;
         this.wasWallSlammed = false;
         const recoverDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
@@ -330,16 +383,47 @@ export class PlayerController {
         this.vel.multiplyScalar(Math.exp(-drag * dt));
       }
     } else {
-      // Blistering Anime 3D Flight + Curved Supersonic Air-Dash (reference.mp4 f65-f155!)
+      // Blistering Anime 3D Flight + Curved Supersonic Air-Dash + Perfect Dodge + Wall-Kick Boost!
       if (input.wasDashPressed() && this.dashCooldown <= 0) {
-        const dashDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
-        this.vel.copy(dashDir).multiplyScalar(148);
-        this.dashCooldown = this.dashMaxCooldown;
+        let dashDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
+        let dashSpd = 148;
+        let usedWallKick = false;
+
+        // Section 2.3A: Stylish Free-Flight Wall-Kick Boost when skimming beside a monolith wall!
+        if (nearWall && nearWall.distance < 3.5 && dashDir.dot(nearWall.normal) > -0.35) {
+          usedWallKick = true;
+          dashDir = dashDir
+            .clone()
+            .addScaledVector(nearWall.normal, 0.58)
+            .add(new THREE.Vector3(0, 0.22, 0))
+            .normalize();
+          dashSpd = 158;
+          this.destruction.spawnCrater(nearWall.point, nearWall.normal, 3.0);
+          this.audio.playWallKick();
+        } else {
+          this.audio.playSonicDash();
+        }
+
+        this.vel.copy(dashDir).multiplyScalar(dashSpd);
+        this.dashCooldown = usedWallKick ? this.dashMaxCooldown * 0.65 : this.dashMaxCooldown;
         this.dashBurstTimer = 0.30;
-        this.sonicBooms.spawn(this.pos.clone(), dashDir, 11.4);
-        this.audio.playSonicDash();
-        this.hooks.onCameraShake(0.55);
+        this.sonicBooms.spawn(this.pos.clone(), dashDir, usedWallKick ? 12.2 : 11.4);
+        this.hooks.onCameraShake(usedWallKick ? 0.64 : 0.55);
         this.hooks.onChroma(0.8);
+
+        // Section 2.1: PERFECT DODGE / AIR-PARRY — last-second dash through imminent Boss bolt or beam!
+        if (this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat()) {
+          this.perfectDodgeTimer = 3.4;
+          this.perfectDodgeCooldown = 1.25;
+          this.hurtInvuln = Math.max(this.hurtInvuln, 0.45);
+          this.mana = Math.min(this.maxMana, this.mana + 35);
+          this.energyStripFlash = 1.0;
+          this.sonicBooms.spawn(this.pos.clone(), dashDir.clone().negate(), 13.8);
+          this.audio.playPerfectDodge();
+          this.hooks.onPerfectDodge(this.pos.clone());
+          this.hooks.onChroma(1.3);
+          this.hooks.onFlash(0.22);
+        }
 
         if (preSurf !== null) {
           this.destruction.spawnSkimDebris(this.pos, this.vel, 1.55, preSurf.y);
@@ -487,7 +571,7 @@ export class PlayerController {
     const castOrigin = this.pos.clone().addScaledVector(right, 1.2).addScaledVector(forward, 1.6);
     const aimDir = aimPoint.clone().sub(castOrigin).normalize();
 
-    const canCast = this.launchTimer <= 0.15;
+    const canCast = this.launchTimer <= 0.15 && !inBeamClash;
 
     // Rapid Zoltraak Bolts (LMB / Mobile FIRE) — High-Quality Crystalline Energy Spears with Dual Collar Rings!
     if (canCast && input.isFireHeld() && !this.isChargingBeam && this.boltFireTimer <= 0) {
@@ -514,9 +598,11 @@ export class PlayerController {
       this.castSigil.mesh.scale.setScalar(0.56);
     }
 
-    // Charged Giant Piercing Beam (F / Q / Mobile BEAM) — sends Boss flying into monoliths!
+    // Charged Giant Piercing Beam (F / Q / Mobile BEAM) — Instant Overcharge after Perfect Dodge!
     const wantsCharge = canCast && input.isBeamChargeHeld();
-    if (wantsCharge && (this.mana >= 24 || sandbox.infiniteMana || this.isChargingBeam)) {
+    const isInstantOvercharge = this.perfectDodgeTimer > 0;
+    const manaCost = isInstantOvercharge ? 12 : 30;
+    if (wantsCharge && (this.mana >= (isInstantOvercharge ? 10 : 24) || sandbox.infiniteMana || this.isChargingBeam)) {
       if (!this.isChargingBeam) {
         this.isChargingBeam = true;
         this.beamCharge = 0;
@@ -526,11 +612,12 @@ export class PlayerController {
         this.audio.playBeamCharge();
         this.beamChargeSoundPlayed = true;
       }
-      this.beamCharge = Math.min(1, this.beamCharge + dt / this.beamChargeTime);
+      const chargeTime = isInstantOvercharge ? 0.12 : this.beamChargeTime;
+      this.beamCharge = Math.min(1, this.beamCharge + dt / chargeTime);
       this.castSigil.setPalette('cyan');
       this.castSigil.setOpacity(0.96);
       this.castSigil.setCharge(this.beamCharge);
-      this.castSigil.mesh.scale.setScalar(0.65 + this.beamCharge * 1.2);
+      this.castSigil.mesh.scale.setScalar(0.65 + this.beamCharge * (isInstantOvercharge ? 1.55 : 1.2));
 
       if (this.beamCharge >= 1) {
         const beamOrigin = this.pos.clone().addScaledVector(forward, 2.8);
@@ -540,21 +627,24 @@ export class PlayerController {
           origin: beamOrigin,
           direction: beamDir,
           maxLength: 360,
-          radius: 2.3,
-          duration: 0.65,
-          damagePerSecond: 155,
-          knockbackForce: 155,
+          radius: isInstantOvercharge ? 2.85 : 2.3,
+          duration: isInstantOvercharge ? 0.82 : 0.65,
+          damagePerSecond: isInstantOvercharge ? 195 : 155,
+          knockbackForce: isInstantOvercharge ? 185 : 155,
           massive: true,
           colorCore: 0xffffff,
-          colorOuter: 0x35d6ff,
+          colorOuter: isInstantOvercharge ? 0x6ef8ff : 0x35d6ff,
         });
         if (!sandbox.infiniteMana) {
-          this.mana = Math.max(0, this.mana - 30);
+          this.mana = Math.max(0, this.mana - manaCost);
+        }
+        if (isInstantOvercharge) {
+          this.perfectDodgeTimer = 0;
         }
         this.vel.addScaledVector(beamDir, -22);
-        this.hooks.onCameraShake(1.05);
-        this.hooks.onChroma(1.0);
-        this.hooks.onFlash(0.24);
+        this.hooks.onCameraShake(isInstantOvercharge ? 1.28 : 1.05);
+        this.hooks.onChroma(isInstantOvercharge ? 1.25 : 1.0);
+        this.hooks.onFlash(isInstantOvercharge ? 0.3 : 0.24);
         this.isChargingBeam = false;
         this.beamCharge = 0;
       }
@@ -593,7 +683,10 @@ export class PlayerController {
     this.energyBarMesh.scale.y = THREE.MathUtils.lerp(this.energyBarMesh.scale.y, targetBarY, barSmooth);
     this.energyBarMesh.scale.x = 1 + this.energyStripFlash * 0.28 + (this.isChargingBeam ? this.beamCharge * 0.22 : 0);
 
-    if (this.isChargingBeam) {
+    if (this.perfectDodgeTimer > 0) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.energyPulseTime * 22);
+      this.energyBarMat.color.setRGB(0.62 + 0.38 * pulse, 0.96, 0.72 + 0.28 * (1 - pulse));
+    } else if (this.isChargingBeam) {
       const pulse = 0.5 + 0.5 * Math.sin(this.energyPulseTime * 28);
       this.energyBarMat.color.setRGB(0.68 + 0.32 * pulse, 0.96, 1.0);
     } else if (this.energyStripFlash > 0.05) {
@@ -738,7 +831,7 @@ export class PlayerController {
 
     // B) Check Boss Beams — PROACTIVE HEX SHIELD BLOCKING & PHYSICAL BEAM TRUNCATION (ZERO PIERCE-THROUGH!)
     for (const bm of this.projectiles.beams) {
-      if (!bm.active || bm.team !== 'boss') continue;
+      if (!bm.active || bm.team !== 'boss' || bm.inClash) continue;
 
       // 1. Proactively erect an adaptive Hex Shield panel across any Boss beam threatening the player (4.4m .. 12.2m)
       if (canAutoDefend) {
@@ -863,5 +956,73 @@ export class PlayerController {
     this.hooks.onCameraShake(heavy ? 1.75 : 0.85);
     this.hooks.onChroma(heavy ? 1.65 : 0.85);
     this.hooks.onFlash(heavy ? 0.36 : 0.16);
+  }
+
+  /**
+   * Section 2.1: Checks if any hostile Boss bolt or beam is critically close on the frame DASH is pressed.
+   */
+  private checkPerfectDodgeThreat(): boolean {
+    for (const b of this.projectiles.bolts) {
+      if (!b.active || b.team !== 'boss' || b.dispersed) continue;
+      const threshold = b.heavyOrb ? 20.0 : 12.0;
+      const dist = b.pos.distanceTo(this.pos);
+      if (dist <= threshold) {
+        return true;
+      }
+    }
+
+    for (const bm of this.projectiles.beams) {
+      if (!bm.active || bm.team !== 'boss' || bm.inClash) continue;
+      const toP = this.pos.clone().sub(bm.origin);
+      const proj = THREE.MathUtils.clamp(toP.dot(bm.dir), 0, bm.length);
+      const closest = bm.origin.clone().addScaledVector(bm.dir, proj);
+      if (closest.distanceTo(this.pos) <= bm.radius + 8.0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Section 2.2: Handles Player reaction when a Mid-Air Beam Clash finishes!
+   */
+  public onBeamClashOutcome(
+    outcome: 'player_win' | 'boss_win' | 'draw',
+    clashPoint: THREE.Vector3,
+    bossPos: THREE.Vector3,
+    sandbox: SandboxConfig
+  ): void {
+    const awayFromBoss = this.pos.clone().sub(bossPos);
+    if (awayFromBoss.lengthSq() < 0.01) awayFromBoss.set(0, 0, 1);
+    awayFromBoss.normalize();
+
+    if (outcome === 'player_win') {
+      this.mana = Math.min(this.maxMana, this.mana + 25);
+      this.energyStripFlash = 1.0;
+      this.vel.copy(awayFromBoss).multiplyScalar(28);
+      this.hurtInvuln = Math.max(this.hurtInvuln, 0.5);
+    } else if (outcome === 'boss_win') {
+      const n = awayFromBoss.clone().negate();
+      this.hexShields.spawnCluster(this.pos.clone().addScaledVector(n, 3.6), n, {
+        team: 'player',
+        scale: 4.8,
+        duration: 0.45,
+        shatter: true,
+        sparkCount: 24,
+      });
+      this.audio.playShieldBreak();
+      this.explosions.spawn(this.pos, 13.0, 1.05, 'energy_clash');
+      this.hooks.onImpactFrame('halftone', 0.175, this.pos);
+      this.hooks.onHitstop(0.145);
+      const launchVel = awayFromBoss.multiplyScalar(175);
+      launchVel.y = Math.min(launchVel.y, -18);
+      this.launchPlayer(24, launchVel, 1.45, true, sandbox, true);
+    } else {
+      // Neutral mid-air draw: dramatic recoil pushback without heavy damage
+      this.explosions.spawn(clashPoint, 10.5, 0.92, 'energy_clash');
+      this.vel.copy(awayFromBoss).multiplyScalar(58).add(new THREE.Vector3(0, 10, 0));
+      this.hooks.onCameraShake(1.1);
+      this.hooks.onFlash(0.28);
+    }
   }
 }

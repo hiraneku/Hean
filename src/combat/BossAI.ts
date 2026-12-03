@@ -349,8 +349,13 @@ export class BossAI {
       this.enterPhase(3);
     }
 
-    // 3. Movement: LAUNCHED ("Terhempas" flying into monoliths/ground!) vs Silky-Smooth Exponential Hover AI
-    if (this.launchTimer > 0) {
+    // 3. Movement: BEAM CLASH FOCUS / LAUNCHED ("Terhempas") / Silky-Smooth Exponential Hover AI
+    if (this.projectiles.isBeamClashActive()) {
+      this.vel.multiplyScalar(Math.exp(-8.5 * dt));
+      this.telegraphLine.visible = false;
+      this.isTelegraphingBigAttack = false;
+      this.stateLabel = 'BEAM CLASH!';
+    } else if (this.launchTimer > 0) {
       this.launchTimer = Math.max(0, this.launchTimer - dt);
       this.stateLabel = 'STAGGERED / LAUNCHED!';
       this.telegraphLine.visible = false;
@@ -931,7 +936,7 @@ export class BossAI {
 
     // 2. Player Giant Charged Beams -> Hit-pause freeze + Impact Frame + INSTANT VIOLENT SNAP-LAUNCH!
     for (const bm of this.projectiles.beams) {
-      if (!bm.active || bm.team !== 'player') continue;
+      if (!bm.active || bm.team !== 'player' || bm.inClash) continue;
       const toB = this.pos.clone().sub(bm.origin);
       const proj = THREE.MathUtils.clamp(toB.dot(bm.dir), 0, bm.length);
       const closest = bm.origin.clone().addScaledVector(bm.dir, proj);
@@ -998,6 +1003,39 @@ export class BossAI {
       this.hooks.onHitstop(0.12);
       this.hooks.onCameraShake(2.2);
       this.hooks.onFlash(0.65);
+    }
+  }
+
+  /**
+   * Section 2.2: Handles Boss reaction when a Mid-Air Beam Clash finishes!
+   */
+  public onBeamClashOutcome(
+    outcome: 'player_win' | 'boss_win' | 'draw',
+    _clashPoint: THREE.Vector3,
+    playerPos: THREE.Vector3
+  ): void {
+    const away = this.pos.clone().sub(playerPos);
+    if (away.lengthSq() < 0.01) away.set(0, 0, -1);
+    away.normalize();
+
+    if (outcome === 'player_win') {
+      this.explosions.spawn(this.pos, 15.5, 1.15, 'energy_clash');
+      this.hooks.onImpactFrame('halftone', 0.185, this.pos);
+      this.hooks.onHitstop(0.16);
+      this.hooks.onCameraShake(2.2);
+      this.hooks.onFlash(0.5);
+      this.applyDamage(185, true);
+      if (this.hp > 0) {
+        this.launchBoss(away.multiplyScalar(195).add(new THREE.Vector3(0, 18, 0)), 1.7, true);
+      }
+    } else if (outcome === 'draw') {
+      this.vel.copy(away).multiplyScalar(55).add(new THREE.Vector3(0, 8, 0));
+      this.attackMode = 'idle';
+      this.attackTimer = 0.8;
+    } else {
+      this.vel.copy(away).multiplyScalar(20);
+      this.attackMode = 'idle';
+      this.attackTimer = 0.7;
     }
   }
 }
