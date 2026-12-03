@@ -765,14 +765,32 @@ body,
     grid-template-columns: 1fr;
   }
 
-  .hud-top {
-    top: calc(max(10px, env(safe-area-inset-top)) + 68px);
-    width: calc(100vw - 24px);
-    max-width: 380px;
+  .hud-vitals {
+    width: 146px;
+    padding: 5px 6px;
+    gap: 3px;
   }
 
-  .hud-vitals {
-    width: 168px;
+  .vital-row {
+    grid-template-columns: 32px 1fr 22px;
+    gap: 4px;
+  }
+
+  .hud-top-actions {
+    gap: 4px;
+  }
+
+  .hud-chip {
+    min-width: 28px;
+    height: 30px;
+    padding: 0 7px;
+    font-size: 9.5px;
+  }
+
+  .hud-top {
+    top: calc(max(10px, env(safe-area-inset-top)) + 92px);
+    width: calc(100vw - 24px);
+    max-width: 380px;
   }
 
   .joy-base {

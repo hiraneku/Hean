@@ -25,6 +25,7 @@ export interface MagicBolt {
   explosiveScale: number;
   mesh: THREE.Group;
   materials: THREE.Material[];
+  shaderMats: THREE.ShaderMaterial[];
   trail: RibbonTrail | null;
 }
 
@@ -87,7 +88,7 @@ export interface BeamHitCallback {
   onExplosion: (pos: THREE.Vector3, normal: THREE.Vector3, scale: number, massive: boolean) => void;
 }
 
-// High-Quality Scrolling Helical Plasma Beam Shader (reference.mp4 f20 & f92!)
+// 1. High-Quality Scrolling Helical Plasma Beam Shader (100% mobile-safe GLSL!)
 const BEAM_OUTER_VERT = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vNormalView;
@@ -110,28 +111,80 @@ const BEAM_OUTER_FRAG = /* glsl */ `
   varying vec3 vViewDir;
 
   void main() {
-    // Scroll helical lightning/plasma ribbons fiercely along beam axis
     float fresnel = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.65);
     float spiral1 = sin(vUv.y * 42.0 - uTime * 38.0 + vUv.x * 12.566);
     float spiral2 = sin(vUv.y * 22.0 - uTime * 26.0 - vUv.x * 18.849);
     float bands = smoothstep(0.15, 0.92, spiral1 * 0.6 + spiral2 * 0.4);
 
-    // Hot luminous inner sheath + electric helical streaks
     vec3 col = mix(uColor * 1.15, vec3(1.6, 1.7, 1.85), bands * 0.58 + fresnel * 0.32);
     float alpha = (0.38 + bands * 0.52) * fresnel * uOpacity;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
   }
 `;
 
-// High-Quality Cataclysm Orb Fresnel Pink-Magenta Energy Shell (reference2.mp4 @ 10.01s f273!)
-const ORB_SHELL_VERT = /* glsl */ `
+// 2. High-Quality Animated Arcane / Plasma Projectile Envelope Shader (Player & Boss bolts!)
+const BOLT_PLASMA_VERT = /* glsl */ `
+  varying vec2 vUv;
   varying vec3 vNormalView;
   varying vec3 vViewDir;
+  varying vec3 vLocalPos;
   void main() {
+    vUv = uv;
+    vLocalPos = position;
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     vNormalView = normalize(normalMatrix * normal);
     vViewDir = normalize(-mvPos.xyz);
     gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const BOLT_PLASMA_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform vec3 uCoreColor;
+  uniform vec3 uOuterColor;
+  uniform float uSpeed;
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+
+  void main() {
+    float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+    float fresnel = pow(1.0 - ndv, 1.55);
+
+    // Scrolling turbulent plasma / helical energy ripples rushing back along the projectile
+    float w1 = sin(vLocalPos.z * 7.5 + uTime * uSpeed + atan(vLocalPos.y, vLocalPos.x) * 3.0);
+    float w2 = cos(vLocalPos.z * 13.0 + uTime * (uSpeed * 1.45) - atan(vLocalPos.y, vLocalPos.x) * 2.0);
+    float plasma = smoothstep(-0.35, 0.85, w1 * 0.55 + w2 * 0.45);
+
+    // Bright front nose fading cleanly into fiery/electric plasma tail
+    float noseBoost = smoothstep(-1.8, 1.2, vLocalPos.z);
+
+    vec3 col = mix(uOuterColor * 1.35, uCoreColor * 1.65, clamp(ndv * 0.72 + plasma * 0.35 + noseBoost * 0.25, 0.0, 1.0));
+    col += uOuterColor * fresnel * 0.9;
+
+    float alpha = clamp((0.46 + plasma * 0.42 + fresnel * 0.32) * (0.35 + noseBoost * 0.65), 0.0, 0.96);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+// 3. High-Quality Cataclysm Orb Swirling Solar-Magma Core + Fresnel Pink-Magenta Shell!
+const ORB_CORE_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+
+  void main() {
+    float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+    float swirl = sin(vLocalPos.x * 6.0 + uTime * 9.0) * cos(vLocalPos.y * 6.0 - uTime * 7.5) * sin(vLocalPos.z * 6.0 + uTime * 8.0);
+    float hot = clamp(ndv * 0.78 + swirl * 0.28 + 0.22, 0.0, 1.0);
+    vec3 rimCol = vec3(1.35, 0.42, 0.08);
+    vec3 midCol = vec3(1.55, 1.05, 0.25);
+    vec3 coreCol = vec3(1.85, 1.80, 1.45);
+    vec3 col = mix(rimCol, midCol, smoothstep(0.05, 0.55, hot));
+    col = mix(col, coreCol, smoothstep(0.48, 0.92, hot));
+    gl_FragColor = vec4(col, 1.0);
   }
 `;
 
@@ -142,10 +195,10 @@ const ORB_SHELL_FRAG = /* glsl */ `
   varying vec3 vViewDir;
   void main() {
     float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
-    float rim = pow(1.0 - ndv, 2.2);
+    float rim = pow(1.0 - ndv, 2.1);
     float pulse = 0.88 + 0.12 * sin(uTime * 34.0);
-    vec3 col = mix(uRimColor * 0.85, vec3(1.5, 0.95, 1.25), rim) * pulse;
-    float alpha = clamp(0.16 + rim * 0.78, 0.0, 0.92);
+    vec3 col = mix(uRimColor * 0.88, vec3(1.55, 0.98, 1.3), rim) * pulse;
+    float alpha = clamp(0.18 + rim * 0.78, 0.0, 0.92);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -162,10 +215,10 @@ export class ProjectileSystem {
   private nextId = 1;
 
   private coreGeo: THREE.BufferGeometry;
-  private glowGeo: THREE.BufferGeometry;
-  private finGeo: THREE.BufferGeometry;
+  private plasmaSheathGeo: THREE.BufferGeometry;
+  private wakeConeGeo: THREE.BufferGeometry;
+  private lanceRingGeo: THREE.TorusGeometry;
   private orbCoreGeo: THREE.SphereGeometry;
-  private orbHaloGeo: THREE.SphereGeometry;
   private orbShellGeo: THREE.SphereGeometry;
   private beamCylGeo: THREE.CylinderGeometry;
   private flareGeo: THREE.SphereGeometry;
@@ -187,22 +240,25 @@ export class ProjectileSystem {
     this.audio = audio;
     this.onBeamImpact = onBeamImpact;
 
-    // Stylized fiery teardrop bolt elongated cleanly along +Z (reference2.mp4 f159-f179!)
-    this.coreGeo = new THREE.SphereGeometry(0.45, 12, 10);
-    this.coreGeo.scale(0.62, 0.62, 2.65);
+    // Sleek incandescent core teardrop elongated cleanly along +Z
+    this.coreGeo = new THREE.SphereGeometry(0.42, 14, 10);
+    this.coreGeo.scale(0.58, 0.58, 2.75);
 
-    this.glowGeo = new THREE.SphereGeometry(0.74, 12, 10);
-    this.glowGeo.scale(0.84, 0.84, 3.25);
+    // Outer volumetric animated plasma/fire sheath wrapping the teardrop
+    this.plasmaSheathGeo = new THREE.SphereGeometry(0.76, 16, 12);
+    this.plasmaSheathGeo.scale(0.84, 0.84, 3.65);
 
-    // Sleek arcane lance energy tail cone for high-quality player shots
-    this.finGeo = new THREE.ConeGeometry(0.42, 3.2, 6, 1, true);
-    this.finGeo.rotateX(-Math.PI / 2);
-    this.finGeo.translate(0, 0, -1.2);
+    // Tapered glowing energy wake tail cone trailing smoothly behind every bolt
+    this.wakeConeGeo = new THREE.ConeGeometry(0.62, 4.2, 10, 1, true);
+    this.wakeConeGeo.rotateX(-Math.PI / 2);
+    this.wakeConeGeo.translate(0, 0, -1.65);
 
-    // Colossal glowing golden Cataclysm energy sphere + iconic pink-magenta outer shell (reference2.mp4 f273!)
-    this.orbCoreGeo = new THREE.SphereGeometry(1.0, 20, 16);
-    this.orbHaloGeo = new THREE.SphereGeometry(1.24, 18, 14);
-    this.orbShellGeo = new THREE.SphereGeometry(1.58, 20, 16);
+    // Subtle crisp spinning energy collar around player Zoltraak lances
+    this.lanceRingGeo = new THREE.TorusGeometry(0.62, 0.06, 8, 20);
+
+    // High-detail Cataclysm Orb
+    this.orbCoreGeo = new THREE.SphereGeometry(1.0, 22, 16);
+    this.orbShellGeo = new THREE.SphereGeometry(1.56, 22, 16);
 
     this.beamCylGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);
     this.beamCylGeo.rotateX(Math.PI / 2);
@@ -213,35 +269,28 @@ export class ProjectileSystem {
 
   public spawnBolt(opts: BoltSpawnOptions): MagicBolt {
     const dir = opts.direction.clone().normalize();
-    const speed = opts.speed ?? 92;
-    const radius = opts.radius ?? 0.65;
+    const speed = opts.speed ?? 96;
+    const radius = opts.radius ?? 0.68;
     const heavyOrb = !!opts.heavyOrb;
 
-    const defaultCore = heavyOrb ? 0xfffde6 : opts.team === 'player' ? 0xf2feff : 0xfffce2;
-    const defaultGlow = heavyOrb ? 0xff9b36 : opts.team === 'player' ? 0x2ec8ff : 0xff6224;
+    const defaultCore = heavyOrb ? 0xfffee8 : opts.team === 'player' ? 0xf5feff : 0xfffce0;
+    const defaultGlow = heavyOrb ? 0xff9b36 : opts.team === 'player' ? 0x26ceff : 0xff5a1f;
+
+    const coreHex = opts.colorCore ?? defaultCore;
+    const glowHex = opts.colorGlow ?? defaultGlow;
 
     const materials: THREE.Material[] = [];
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: opts.colorCore ?? defaultCore,
-    });
-    const glowMat = new THREE.MeshBasicMaterial({
-      color: opts.colorGlow ?? defaultGlow,
-      transparent: true,
-      opacity: heavyOrb ? 0.56 : 0.76,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    materials.push(coreMat, glowMat);
-
+    const shaderMats: THREE.ShaderMaterial[] = [];
     const group = new THREE.Group();
-    const core = new THREE.Mesh(heavyOrb ? this.orbCoreGeo : this.coreGeo, coreMat);
-    const glow = new THREE.Mesh(heavyOrb ? this.orbHaloGeo : this.glowGeo, glowMat);
-    group.add(core);
-    group.add(glow);
 
     if (heavyOrb) {
-      // Iconic glowing translucent pink-magenta shockwave shell around Cataclysm Orb (reference2.mp4 f273!)
-      const shellMat = new THREE.ShaderMaterial({
+      // High-quality swirling solar-magma Cataclysm Orb + Fresnel pink-magenta shockwave shell (reference2.mp4!)
+      const coreShader = new THREE.ShaderMaterial({
+        uniforms: { uTime: { value: 0 } },
+        vertexShader: BOLT_PLASMA_VERT,
+        fragmentShader: ORB_CORE_FRAG,
+      });
+      const shellShader = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
@@ -250,25 +299,65 @@ export class ProjectileSystem {
           uRimColor: { value: new THREE.Color(0xff5fa8) },
           uTime: { value: 0 },
         },
-        vertexShader: ORB_SHELL_VERT,
+        vertexShader: BOLT_PLASMA_VERT,
         fragmentShader: ORB_SHELL_FRAG,
       });
-      const shell = new THREE.Mesh(this.orbShellGeo, shellMat);
-      group.add(shell);
-      materials.push(shellMat);
-    } else if (opts.team === 'player') {
-      // Crisp arcane tail shroud on player Zoltraak bolts
-      const finMat = new THREE.MeshBasicMaterial({
-        color: opts.colorGlow ?? defaultGlow,
+      group.add(new THREE.Mesh(this.orbCoreGeo, coreShader));
+      group.add(new THREE.Mesh(this.orbShellGeo, shellShader));
+      materials.push(coreShader, shellShader);
+      shaderMats.push(coreShader, shellShader);
+    } else {
+      // High-Quality Custom-Shader Magic Bolt (for BOTH Player Zoltraak Lances & Boss Plasma Fireballs!)
+      const coreMat = new THREE.MeshBasicMaterial({ color: coreHex });
+      const sheathMat = new THREE.ShaderMaterial({
         transparent: true,
-        opacity: 0.42,
-        blending: THREE.AdditiveBlending,
         depthWrite: false,
-        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        side: THREE.FrontSide,
+        uniforms: {
+          uTime: { value: Math.random() * 10 },
+          uCoreColor: { value: new THREE.Color(coreHex) },
+          uOuterColor: { value: new THREE.Color(glowHex) },
+          uSpeed: { value: opts.team === 'player' ? 28.0 : 22.0 },
+        },
+        vertexShader: BOLT_PLASMA_VERT,
+        fragmentShader: BOLT_PLASMA_FRAG,
       });
-      const fin = new THREE.Mesh(this.finGeo, finMat);
-      group.add(fin);
-      materials.push(finMat);
+      const wakeMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uTime: { value: Math.random() * 10 },
+          uCoreColor: { value: new THREE.Color(coreHex) },
+          uOuterColor: { value: new THREE.Color(glowHex) },
+          uSpeed: { value: 32.0 },
+        },
+        vertexShader: BOLT_PLASMA_VERT,
+        fragmentShader: BOLT_PLASMA_FRAG,
+      });
+
+      group.add(new THREE.Mesh(this.coreGeo, coreMat));
+      group.add(new THREE.Mesh(this.plasmaSheathGeo, sheathMat));
+      group.add(new THREE.Mesh(this.wakeConeGeo, wakeMat));
+      materials.push(coreMat, sheathMat, wakeMat);
+      shaderMats.push(sheathMat, wakeMat);
+
+      if (opts.team === 'player') {
+        // Crisp glowing arcane energy collar ring around player Zoltraak lances
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0xa8f8ff,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const ring = new THREE.Mesh(this.lanceRingGeo, ringMat);
+        ring.position.z = 0.25;
+        group.add(ring);
+        materials.push(ringMat);
+      }
     }
 
     group.position.copy(opts.origin);
@@ -279,10 +368,10 @@ export class ProjectileSystem {
     let trail: RibbonTrail | null = null;
     if (opts.withTrail) {
       trail = new RibbonTrail(this.scene, {
-        maxPoints: heavyOrb ? 30 : 20,
-        width: heavyOrb ? radius * 0.72 : radius * 0.44,
-        maxAge: heavyOrb ? 0.42 : 0.24,
-        color: heavyOrb ? 0xffd266 : (opts.colorGlow ?? defaultGlow),
+        maxPoints: heavyOrb ? 34 : 24,
+        width: heavyOrb ? radius * 0.78 : radius * 0.52,
+        maxAge: heavyOrb ? 0.48 : 0.28,
+        color: heavyOrb ? 0xffd266 : glowHex,
         minSpacing: heavyOrb ? 0.85 : 0.55,
       });
       trail.addPoint(opts.origin);
@@ -299,18 +388,20 @@ export class ProjectileSystem {
       knockbackForce: opts.knockbackForce ?? (heavyOrb ? 195 : 118),
       radius,
       age: 0,
-      maxAge: heavyOrb ? 5.0 : 3.8,
+      // Long projectile lifetime so shots persist across the entire arena until hitting something!
+      maxAge: 18.0,
       homingStrength: opts.homingStrength ?? 0,
       dispersed: false,
       piercesDefense: !!opts.piercesDefense || heavyOrb,
       heavyOrb,
-      explosiveScale: opts.explosiveScale ?? (heavyOrb ? 13.0 : 1.7),
+      explosiveScale: opts.explosiveScale ?? (heavyOrb ? 13.0 : 1.75),
       mesh: group,
       materials,
+      shaderMats,
       trail,
     };
 
-    if (this.bolts.length > 90) {
+    if (this.bolts.length > 180) {
       this.removeBoltAt(0);
     }
     this.bolts.push(bolt);
@@ -319,13 +410,13 @@ export class ProjectileSystem {
 
   public spawnBeam(opts: BeamSpawnOptions): MagicBeam {
     const dir = opts.direction.clone().normalize();
-    const maxLen = opts.maxLength ?? 360;
+    const maxLen = opts.maxLength ?? 380;
     const hit = this.world.raycast(opts.origin, dir, maxLen);
     const length = hit ? hit.distance : maxLen;
     const endPoint = opts.origin.clone().addScaledVector(dir, length);
 
     const radius = opts.radius ?? (opts.massive ? 2.8 : 1.3);
-    const duration = opts.duration ?? (opts.massive ? 0.85 : 0.52);
+    const duration = opts.duration ?? (opts.massive ? 0.88 : 0.54);
 
     const coreColor = opts.colorCore ?? (opts.team === 'player' ? 0xffffff : 0xfff8dc);
     const outerColor = opts.colorOuter ?? (opts.team === 'player' ? 0x2cd8ff : 0xff6218);
@@ -345,7 +436,7 @@ export class ProjectileSystem {
       side: THREE.DoubleSide,
       uniforms: {
         uTime: { value: 0 },
-        uOpacity: { value: 0.9 },
+        uOpacity: { value: 0.92 },
         uColor: { value: new THREE.Color(outerColor) },
       },
       vertexShader: BEAM_OUTER_VERT,
@@ -412,9 +503,6 @@ export class ProjectileSystem {
     return beam;
   }
 
-  /**
-   * 100% ABSORB / DISINTEGRATE ON HEX SHIELD HIT (ZERO BOUNCE, ZERO FIREBALL EXPLOSION!).
-   */
   public absorbBoltOnShield(
     bolt: MagicBolt,
     shieldPos: THREE.Vector3,
@@ -448,7 +536,8 @@ export class ProjectileSystem {
       }
 
       b.age += dt;
-      if (b.age >= b.maxAge) {
+      // Only despawn when maxAge (18s) expires OR bolt flies completely outside the 750m sky dome!
+      if (b.age >= b.maxAge || b.pos.lengthSq() > 750 * 750) {
         this.removeBoltAt(i);
         continue;
       }
@@ -489,16 +578,18 @@ export class ProjectileSystem {
 
       b.pos.addScaledVector(b.vel, dt);
       b.mesh.position.copy(b.pos);
+
+      for (const sm of b.shaderMats) {
+        if (sm.uniforms.uTime) {
+          sm.uniforms.uTime.value += dt;
+        }
+      }
+
       if (!b.heavyOrb) {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
       } else {
         const pulse = 1 + Math.sin(b.age * 38) * 0.08;
         b.mesh.scale.setScalar(b.radius * pulse);
-        for (const m of b.materials) {
-          if ((m as THREE.ShaderMaterial).uniforms?.uTime) {
-            (m as THREE.ShaderMaterial).uniforms.uTime.value = b.age;
-          }
-        }
       }
 
       if (b.trail) {

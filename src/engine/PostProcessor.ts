@@ -367,7 +367,7 @@ export class PostProcessor {
             col = col / (col + vec3(0.84));
             col = pow(clamp(col, 0.0, 1.0), vec3(0.95));
             col = mix(col, vec3(1.0), clamp(uFlash, 0.0, 0.85));
-            float vig = smoothstep(1.38, 0.56, distCenter);
+            float vig = 1.0 - smoothstep(0.56, 1.38, distCenter);
             col *= mix(0.88, 1.0, vig);
           }
 

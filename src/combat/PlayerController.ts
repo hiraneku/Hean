@@ -598,17 +598,17 @@ export class PlayerController {
           }
           if (this.beamShieldTick <= 0) {
             const shieldNormal = bm.dir.clone().negate();
-            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 4.0);
+            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 5.6);
             this.hexShields.spawnCluster(shieldPos, shieldNormal, {
               team: 'player',
               anchorCenter: this.pos,
-              shellRadius: 4.0,
-              scale: 3.1,
-              duration: 0.45,
+              shellRadius: 5.6,
+              scale: 3.3,
+              duration: 0.48,
               color: 0x8ef5ff,
               shatter: this.mana < 22,
               sparkCount: 14,
-              minSpacing: 2.8,
+              minSpacing: 3.2,
             });
             this.audio.playHexDeflect(false);
             this.hooks.onCameraShake(0.42);

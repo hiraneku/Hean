@@ -34,8 +34,8 @@ export class BossAI {
   public readonly vel = new THREE.Vector3();
   public readonly radius = 3.2;
 
-  public hp = 650;
-  public readonly maxHp = 650;
+  public hp = 2400;
+  public readonly maxHp = 2400;
   public phase: 1 | 2 | 3 = 1;
   public stateLabel = 'ARCANE SKIRMISH';
   public isTelegraphingBigAttack = false;

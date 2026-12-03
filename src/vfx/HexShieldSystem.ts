@@ -65,17 +65,12 @@ const HEX_VERT = /* glsl */ `
 `;
 
 /**
- * High-Quality Video-Faithful Honeycomb Hex Shield Shader (matches reference2.mp4 & reference.mp4!):
- * - Uses EXACT cube/axial hex grid rounding so EVERY hex cell is 100% crisp and complete (zero clipped borders!)
- * - 6 DISTINCT honeycomb cell layout PATTERNS (uPattern = 0..5):
- *     0: 4x4 Compact Staggered Block (classic square-diamond cluster)
- *     1: Wide 2-Row Strip / Wing Bar (5-7 hexes across)
- *     2: Diagonal Chevron / L-Wing Cluster
- *     3: Stepped Asymmetric 3-Row Staircase
- *     4: Compact 7-Hex Rosette / Petal Cluster (5-7 hexes)
- *     5: Tall Vertical Shield Pillar (3x4 staggered)
- * - Individual hex cells ripple open (0 -> 1) on spawn and shrink individually in-place (1 -> 0) on fade!
- * - High-quality luminous icy-cyan crystal glass, subtle internal specular sheen, crisp HDR white-cyan hex rims & soft bloom halo!
+ * Exact 100% Mobile-Safe Regular Honeycomb Hex Shield Shader (matches reference2.mp4 & reference.mp4!):
+ * - Mathematically exact pointy-top regular hexagon SDF (`max(dot(abs(p), vec2(0.5, 0.8660254)), abs(p.x))`)
+ *   paired with exact axial hex tiling (`center = vec2(q + 0.5*r, r * 0.8660254)`).
+ * - Strictly spec-compliant WebGL smoothstep(lo, hi, x) with lo < hi EVERYWHERE (fixes ARM Mali/Adreno GPU bugs!).
+ * - 6 DISTINCT honeycomb cell layout PATTERNS (uPattern = 0..5) using crisp regular hexagons!
+ * - Staggered per-hex pop-in (0 -> 1) on spawn and per-hex in-place shrink (1 -> 0) on fade!
  */
 const HEX_FRAG = /* glsl */ `
   uniform float uAge;
@@ -93,12 +88,11 @@ const HEX_FRAG = /* glsl */ `
     return fract(p.x * p.y);
   }
 
-  // Convert 2D plane point to exact axial hex coordinates (q, r) + local offset inside that hex!
+  // Exact pointy-top axial hex tiling with flat-to-flat unit spacing = 1.0
   void axialHex(vec2 p, out vec2 qr, out vec2 local) {
-    // Pointy-top hex with unit distance = 1.0 between centers
     const float SQRT3 = 1.7320508;
-    float qf = (SQRT3 / 3.0 * p.x - 1.0 / 3.0 * p.y) * SQRT3;
-    float rf = (2.0 / 3.0 * p.y) * SQRT3;
+    float rf = p.y * (2.0 / SQRT3);
+    float qf = p.x - rf * 0.5;
     float sf = -qf - rf;
 
     float q = floor(qf + 0.5);
@@ -116,18 +110,17 @@ const HEX_FRAG = /* glsl */ `
     }
 
     qr = vec2(q, r);
-    // Exact world center of hex (q, r)
     vec2 center = vec2(q + r * 0.5, r * (SQRT3 * 0.5));
     local = p - center;
   }
 
-  // Exact pointy-top unit hex distance (0 at center, 0.5 at flat edge)
+  // Exact regular pointy-top hexagon SDF: 0.0 at center, 0.5 at all 6 straight edges & all 6 vertices!
   float hexDist(vec2 p) {
     p = abs(p);
-    return max(dot(p, vec2(0.8660254, 0.5)), p.x);
+    return max(dot(p, vec2(0.5, 0.8660254)), p.x);
   }
 
-  // 6 DISTINCT video-authentic honeycomb cell layout patterns!
+  // 6 DISTINCT video-authentic honeycomb cell layout patterns (all made of crisp regular hexagons!)
   bool isCellInPattern(vec2 qr, float pat, float seed) {
     float q = qr.x;
     float r = qr.y;
@@ -135,16 +128,13 @@ const HEX_FRAG = /* glsl */ `
     float hexRing = max(max(abs(q), abs(r)), abs(s));
     if (hexRing > 2.5) return false;
 
-    // Offset row-column coords for intuitive block/strip/staircase shapes
     float col = q + floor(r * 0.5);
     float row = r;
-
     float rnd = hash21(qr + vec2(seed * 7.3, pat * 19.1));
 
     if (pat < 0.5) {
-      // Pattern 0: Classic 4x3 / 4x4 staggered honeycomb block (zoom_v2_f179 bottom-left!)
+      // Pattern 0: Classic 4x4 staggered honeycomb block (zoom_v2_f179 bottom-left!)
       bool box = (col >= -1.5 && col <= 1.5 && row >= -1.5 && row <= 1.5);
-      // Optionally trim 1 corner cell for organic variation
       if (box && abs(col) > 0.9 && abs(row) > 0.9 && rnd < 0.35) return false;
       return box;
     } else if (pat < 1.5) {
@@ -178,7 +168,6 @@ const HEX_FRAG = /* glsl */ `
   }
 
   void main() {
-    // Map UV cleanly to hex plane (plenty of margin so outer glow never clips at quad border!)
     vec2 p = (vUv - 0.5) * 6.2;
     vec2 qr, local;
     axialHex(p, qr, local);
@@ -189,13 +178,13 @@ const HEX_FRAG = /* glsl */ `
     float cellDist = length(cellCenter);
     float cellRand = hash21(qr + uSeed * 11.7);
 
-    // Staggered SPAWN (individual hexes pop open 0 -> 1!) & DESPAWN (individual hexes shrink in-place 1 -> 0!)
+    // Individual-cell SPAWN (0 -> 1) & DESPAWN (1 -> 0 in-place shrink!)
     float spawnDuration = 0.12;
     float fadeDuration = 0.25;
 
     float spawnDelay = clamp(cellDist * 0.028 + cellRand * 0.022, 0.0, 0.068);
     float spawnT = clamp((uAge - spawnDelay) / spawnDuration, 0.0, 1.0);
-    float spawnScale = smoothstep(0.0, 0.72, spawnT) * (1.0 + sin(spawnT * 3.14159) * 0.07);
+    float spawnScale = smoothstep(0.0, 0.72, spawnT) * (1.0 + sin(spawnT * 3.14159) * 0.06);
 
     float timeLeft = uMaxAge - uAge;
     float fadeDelay = cellRand * 0.085;
@@ -211,32 +200,32 @@ const HEX_FRAG = /* glsl */ `
       localP += normalize(cellCenter + vec2(0.001)) * t * 0.62;
     }
 
-    float d = hexDist(localP); // 0 at center, 0.5 at hex boundary
+    // Exact regular hexagon distance: 0 at center, 0.5 at outer edge (small 0.04 gap between neighbor hexes!)
+    float d = hexDist(localP);
+    if (d > 0.495) discard;
 
-    // 1. Soft glowing outer cyan bloom aura around each hex border
-    float outerHalo = smoothstep(0.56, 0.46, d) * smoothstep(0.30, 0.46, d);
-    // 2. Razor-crisp incandescent cyan-white hexagonal wireframe edge
-    float crispRim = smoothstep(0.375, 0.445, d) * smoothstep(0.495, 0.460, d);
-    // 3. Crystalline glass interior with subtle inner bevel highlight & diagonal sheen
-    float interior = smoothstep(0.455, 0.395, d);
-    float innerBevel = smoothstep(0.28, 0.42, d) * interior;
+    // 100% mobile-safe ascending smoothsteps ONLY (lo < hi everywhere!)
+    float outerCut = 1.0 - smoothstep(0.455, 0.490, d);
+    float crispRim = smoothstep(0.355, 0.415, d) * outerCut;
+    float interior = 1.0 - smoothstep(0.365, 0.415, d);
+    float innerBevel = smoothstep(0.24, 0.37, d) * interior;
+    float outerHalo = smoothstep(0.30, 0.43, d) * (1.0 - smoothstep(0.45, 0.495, d));
+
     float diagSheen = smoothstep(0.5, 0.95, sin((cellCenter.x + cellCenter.y) * 1.4 - uAge * 7.5 + uSeed));
+    float cellGlow = 0.88 + 0.14 * sin(uAge * 13.0 + cellRand * 6.2831);
 
-    // Per-cell subtle luminance variation so the honeycomb looks alive & crystalline
-    float cellGlow = 0.88 + 0.16 * sin(uAge * 13.0 + cellRand * 6.2831);
-
-    // High-quality HDR palette so PostProcessor bloom makes the edges softly glow against clouds!
-    vec3 rimCol = mix(vec3(0.92, 1.08, 1.18), vec3(1.75, 1.85, 2.0), uHitFlash);
-    vec3 fillCol = mix(uColor * 0.86, vec3(1.35, 1.55, 1.8), uHitFlash * 0.72);
-    vec3 haloCol = uColor * 1.25;
+    // Luminous icy-cyan crystal glass + bright pure-white-cyan glowing hexagonal edges!
+    vec3 rimCol = mix(vec3(0.95, 1.12, 1.24), vec3(1.80, 1.90, 2.0), uHitFlash);
+    vec3 fillCol = mix(uColor * 0.88, vec3(1.38, 1.58, 1.85), uHitFlash * 0.72);
+    vec3 haloCol = uColor * 1.3;
 
     vec3 col =
-      fillCol * interior * (0.42 + innerBevel * 0.35 + diagSheen * 0.22) +
-      rimCol * crispRim * (1.38 + uHitFlash * 0.95) +
-      haloCol * outerHalo * 0.62;
+      fillCol * interior * (0.44 + innerBevel * 0.36 + diagSheen * 0.20) +
+      rimCol * crispRim * (1.42 + uHitFlash * 0.95) +
+      haloCol * outerHalo * 0.55;
     col *= cellGlow;
 
-    float alpha = (interior * 0.32 + crispRim * 0.96 + outerHalo * 0.38) * smoothstep(0.08, 0.24, cellScale);
+    float alpha = (interior * 0.34 + crispRim * 0.96 + outerHalo * 0.32) * smoothstep(0.08, 0.24, cellScale);
     if (uShatter > 0.5) {
       float t = clamp(uAge / max(0.01, uMaxAge), 0.0, 1.0);
       alpha *= (1.0 - t);
@@ -305,9 +294,6 @@ export class HexShieldSystem {
     this.brightSpeckMesh.instanceMatrix.needsUpdate = true;
   }
 
-  /**
-   * Picks a fresh honeycomb pattern (0..5) guaranteed NOT to repeat the previous panel's pattern!
-   */
   private pickNextPattern(): number {
     let pat = Math.floor(Math.random() * 6);
     if (pat === this.lastPattern) {
@@ -318,12 +304,11 @@ export class HexShieldSystem {
   }
 
   /**
-   * Smart & Adaptive Close-Range Proactive Defense Planner:
-   * - Places glowing multi-pattern honeycomb panels CLOSE to the defender (`3.0m - 5.4m` away!),
-   *   matching the tight protective envelope seen in reference.mp4 (f108-f144) & reference2.mp4 (f148-f232)!
-   * - Only reacts to bolts genuinely threatening the defender (`missDist <= 6.2m`).
-   * - Reuses existing panels already covering the threat's line of travel.
-   * - Guarantees ZERO overlap & varied hex cell patterns across panels!
+   * Smart & Adaptive Safety-Perimeter Proactive Defense Planner:
+   * - Shield dome sits at the sweet-spot medium distance (`5.2m - 8.2m` around the defender!).
+   * - Blocks ALL enemy attacks entering the defender's protective safety perimeter (`threatRadius = 11.5m`),
+   *   even shots skimming near the player's safety zone, creating a vibrant multi-panel honeycomb array!
+   * - Reuses existing panels when already covering a shot's ray, guarantees ZERO overlap & varied patterns!
    */
   public planDefenseForThreat(
     defenderPos: THREE.Vector3,
@@ -341,47 +326,49 @@ export class HexShieldSystem {
     const toDefender = defenderPos.clone().sub(boltPos);
     const distToDefender = toDefender.length();
 
-    // React when bolt enters close-to-mid intercept range (5.5m..32m) and is heading toward defender
-    if (distToDefender > 32 || distToDefender < 2.8) return false;
+    // Smart anticipation window (5.0m..40m away)
+    if (distToDefender > 40 || distToDefender < 4.0) return false;
     const along = toDefender.dot(dir);
     if (along <= 0) return false;
 
     const closestPt = boltPos.clone().addScaledVector(dir, along);
     const missDist = closestPt.distanceTo(defenderPos);
 
-    // Wide misses (> 6.2m from player center) fly past naturally untouched!
-    const threatRadius = 6.2;
+    // Wide protective safety zone (`11.5m`): blocks nearby attacks around player's safe boundary!
+    const threatRadius = 11.5;
     if (missDist > threatRadius) return false;
 
     // 1. Reuse if an active panel ALREADY covers this bolt's flight ray!
     for (const b of this.barriers) {
       if (b.shatter || b.team !== team) continue;
-      if (this.rayHitsPanel(boltPos, dir, distToDefender + 4, b)) {
+      if (this.rayHitsPanel(boltPos, dir, distToDefender + 6, b)) {
         this.plannedBoltIds.add(boltId);
-        b.maxAge = Math.max(b.maxAge, b.age + 0.55);
+        b.maxAge = Math.max(b.maxAge, b.age + 0.58);
         return false;
       }
     }
 
-    // 2. Place compact panel CLOSE around the defender (`3.0m - 5.4m` from defenderPos) directly on the bolt's ray!
-    // Exact distance along ray where ray intersects protective close shell around defender:
-    const desiredShellDist = 3.2 + Math.random() * 2.1; // 3.2m .. 5.3m from player!
-    const rayBack = Math.sqrt(Math.max(1.0, desiredShellDist * desiredShellDist - Math.min(missDist * missDist, desiredShellDist * desiredShellDist * 0.75)));
-    const baseT = Math.max(1.5, along - rayBack);
+    // 2. Place compact hexagonal panel on a clean medium dome (`5.2m - 8.2m` around defender)
+    //    directly along the incoming bolt's flight ray!
+    const desiredShellDist = 5.4 + Math.random() * 2.8; // 5.4m .. 8.2m sweet spot!
+    const shellSq = desiredShellDist * desiredShellDist;
+    const perpSq = Math.min(missDist * missDist, shellSq * 0.72);
+    const rayBack = Math.sqrt(Math.max(1.2, shellSq - perpSq));
+    const baseT = Math.max(2.0, along - rayBack);
 
-    const panelSize = 2.65 + (Math.random() - 0.5) * 0.5; // crisp ~2.4-2.9m compact patch!
-    const minSpacing = Math.max(2.55, panelSize * 0.96);
+    const panelSize = 3.05 + (Math.random() - 0.5) * 0.55; // crisp ~2.8-3.3m hexagonal cluster!
+    const minSpacing = Math.max(3.15, panelSize * 1.02);
 
-    // Search tight offsets along the bolt's exact ray (keeping shield CLOSE: 2.6m..6.2m from player!)
-    const candidateOffsets = [0, -1.1, 1.1, -2.0, 2.0, -2.8];
+    // Search along bolt's actual ray (keeping panel comfortably within 4.5m..10.5m around defender!)
+    const candidateOffsets = [0, -1.6, 1.6, -3.0, 3.0, -4.5];
     let chosenPos: THREE.Vector3 | null = null;
     for (const off of candidateOffsets) {
       const t = baseT + off;
-      if (t < 1.2 || t > along - 2.2) continue;
+      if (t < 1.5 || t > along - 1.5) continue;
       const cand = boltPos.clone().addScaledVector(dir, t);
-      if (cand.y < 1.4) cand.y = 1.4;
+      if (cand.y < 1.6) cand.y = 1.6;
       const dDef = cand.distanceTo(defenderPos);
-      if (dDef < 2.5 || dDef > 6.4) continue;
+      if (dDef < 4.4 || dDef > 11.5) continue;
       if (this.isClearOfActivePanels(cand, minSpacing, team)) {
         chosenPos = cand;
         break;
@@ -389,16 +376,15 @@ export class HexShieldSystem {
     }
 
     if (!chosenPos) {
-      // Subtle tangent nudge within panel hitbox so it still intercepts the bolt cleanly with zero overlap
-      const basePt = boltPos.clone().addScaledVector(dir, Math.max(1.5, along - 3.8));
+      const basePt = boltPos.clone().addScaledVector(dir, Math.max(2.0, along - 5.8));
       const upRef = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
       const t1 = new THREE.Vector3().crossVectors(dir, upRef).normalize();
       const t2 = new THREE.Vector3().crossVectors(dir, t1).normalize();
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
-        const cand = basePt.clone().addScaledVector(t1, Math.cos(a) * 0.85).addScaledVector(t2, Math.sin(a) * 0.85);
-        if (cand.y < 1.4) cand.y = 1.4;
-        if (this.isClearOfActivePanels(cand, minSpacing * 0.9, team)) {
+        const cand = basePt.clone().addScaledVector(t1, Math.cos(a) * 1.05).addScaledVector(t2, Math.sin(a) * 1.05);
+        if (cand.y < 1.6) cand.y = 1.6;
+        if (this.isClearOfActivePanels(cand, minSpacing * 0.92, team)) {
           chosenPos = cand;
           break;
         }
@@ -411,17 +397,16 @@ export class HexShieldSystem {
     this.createPanel(chosenPos, panelNormal, {
       team,
       scale: panelSize,
-      duration: 0.98 + Math.random() * 0.34,
+      duration: 1.05 + Math.random() * 0.35,
       color,
       shatter: false,
       pattern: this.pickNextPattern(),
     });
     this.plannedBoltIds.add(boltId);
 
-    // Adaptive close-orbit flank panel during barrages so multiple DIFFERENT honeycomb patterns light up
-    // tightly around the character like reference.mp4 (f108-f124) & reference2.mp4 (f179-f193)!
+    // Adaptive constellation flank panel so multiple different hex patterns guard the safety perimeter!
     const teamCount = this.countTeamPanels(team);
-    if (teamCount < 4) {
+    if (teamCount < 5) {
       const flankNormal = chosenPos.clone().sub(defenderPos).normalize();
       const upRef = Math.abs(flankNormal.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
       const right = new THREE.Vector3().crossVectors(flankNormal, upRef).normalize();
@@ -429,16 +414,16 @@ export class HexShieldSystem {
       const side = Math.random() > 0.5 ? 1 : -1;
       const flankDir = flankNormal
         .clone()
-        .addScaledVector(right, side * (0.48 + Math.random() * 0.28))
-        .addScaledVector(up, (Math.random() - 0.3) * 0.42)
+        .addScaledVector(right, side * (0.46 + Math.random() * 0.28))
+        .addScaledVector(up, (Math.random() - 0.32) * 0.42)
         .normalize();
-      const flankDist = 3.2 + Math.random() * 2.0; // Close to player (3.2m..5.2m)!
+      const flankDist = 5.4 + Math.random() * 2.8;
       const flankPos = defenderPos.clone().addScaledVector(flankDir, flankDist);
-      if (flankPos.y > 1.6 && this.isClearOfActivePanels(flankPos, minSpacing, team)) {
+      if (flankPos.y > 1.8 && this.isClearOfActivePanels(flankPos, minSpacing, team)) {
         this.createPanel(flankPos, panelNormal, {
           team,
           scale: panelSize * (0.86 + Math.random() * 0.22),
-          duration: 0.9 + Math.random() * 0.3,
+          duration: 0.95 + Math.random() * 0.32,
           color,
           shatter: false,
           pattern: this.pickNextPattern(),
@@ -451,7 +436,7 @@ export class HexShieldSystem {
 
   /**
    * TRUE 3D PHYSICAL INTERCEPT CHECK:
-   * Blocks a bolt ONLY when its swept segment [prevPos -> nextPos] physically hits an active panel!
+   * Blocks a bolt when its swept segment [prevPos -> nextPos] hits an active Hex Shield panel!
    */
   public interceptBolt(
     prevPos: THREE.Vector3,
@@ -481,7 +466,7 @@ export class HexShieldSystem {
       const hitPt = prevPos.clone().addScaledVector(dir, THREE.MathUtils.clamp(t, 0, segLen));
       const radialDist = hitPt.distanceTo(b.pos);
 
-      if (radialDist <= b.radius + boltRadius * 0.75 && t < bestT) {
+      if (radialDist <= b.radius + boltRadius * 0.85 && t < bestT) {
         bestT = t;
         hitBarrier = b;
         bestHit = {
@@ -494,7 +479,7 @@ export class HexShieldSystem {
 
     if (hitBarrier && bestHit) {
       hitBarrier.hitFlash = 1.0;
-      hitBarrier.maxAge = Math.max(hitBarrier.maxAge, hitBarrier.age + 0.42);
+      hitBarrier.maxAge = Math.max(hitBarrier.maxAge, hitBarrier.age + 0.45);
       this.spawnShieldHitVfx(bestHit.point, bestHit.normal);
       return bestHit;
     }
@@ -508,16 +493,16 @@ export class HexShieldSystem {
     opts: SpawnBarrierOptions = {}
   ): THREE.Vector3 {
     const team: Team = opts.team ?? 'player';
-    const scale = opts.scale ?? 2.85;
-    const duration = opts.duration ?? 0.9;
+    const scale = opts.scale ?? 3.1;
+    const duration = opts.duration ?? 0.95;
     const shatter = !!opts.shatter;
-    const minSpacing = opts.minSpacing ?? Math.max(2.6, scale * 0.96);
+    const minSpacing = opts.minSpacing ?? Math.max(3.1, scale * 1.02);
     const n = normal.clone().normalize();
     let finalPos = position.clone();
 
     if (!shatter && !this.isClearOfActivePanels(finalPos, minSpacing, team)) {
       const anchor = opts.anchorCenter;
-      const shellR = opts.shellRadius ?? (anchor ? position.distanceTo(anchor) : 4.2);
+      const shellR = opts.shellRadius ?? (anchor ? position.distanceTo(anchor) : 6.2);
       const upRef = Math.abs(n.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
       const t1 = new THREE.Vector3().crossVectors(n, upRef).normalize();
       const t2 = new THREE.Vector3().crossVectors(n, t1).normalize();
@@ -536,7 +521,7 @@ export class HexShieldSystem {
                   .multiplyScalar(shellR)
               )
           : position.clone().addScaledVector(t1, Math.cos(a) * minSpacing).addScaledVector(t2, Math.sin(a) * minSpacing);
-        if (cand.y < 1.5) cand.y = 1.5;
+        if (cand.y < 1.6) cand.y = 1.6;
         if (this.isClearOfActivePanels(cand, minSpacing, team)) {
           finalPos = cand;
           break;
@@ -663,10 +648,8 @@ export class HexShieldSystem {
 
     const mesh = new THREE.Mesh(this.quadGeo, mat);
     mesh.position.copy(pos);
-    // Quad slightly larger than visual pattern so outer hex glow never clips
     mesh.scale.setScalar(opts.scale * 1.18);
     mesh.lookAt(pos.clone().add(normal));
-    // Crisp 60-degree hex-aligned rotation steps so honeycomb lines stay sharp & varied!
     mesh.rotateZ(Math.floor(Math.random() * 6) * (Math.PI / 3));
     mesh.renderOrder = 12;
     this.scene.add(mesh);
@@ -676,7 +659,7 @@ export class HexShieldSystem {
       mat,
       pos: pos.clone(),
       normal: normal.clone().normalize(),
-      radius: opts.scale * 0.46,
+      radius: opts.scale * 0.48,
       team: opts.team,
       age: 0,
       maxAge: opts.duration,
@@ -687,7 +670,7 @@ export class HexShieldSystem {
       pattern: opts.pattern,
     });
 
-    if (this.barriers.length > 16) {
+    if (this.barriers.length > 18) {
       const oldest = this.barriers.shift()!;
       this.scene.remove(oldest.mesh);
       oldest.mat.dispose();
@@ -747,7 +730,7 @@ export class HexShieldSystem {
       }
     }
 
-    if (this.plannedBoltIds.size > 200) {
+    if (this.plannedBoltIds.size > 300) {
       this.plannedBoltIds.clear();
     }
 

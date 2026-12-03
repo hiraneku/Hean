@@ -49,7 +49,7 @@ const SIGIL_FRAG = /* glsl */ `
   }
 
   float ring(float r, float radius, float width) {
-    return smoothstep(width, width * 0.15, abs(r - radius));
+    return 1.0 - smoothstep(width * 0.15, width, abs(r - radius));
   }
 
   float polygonDist(vec2 p, int n) {
@@ -58,7 +58,7 @@ const SIGIL_FRAG = /* glsl */ `
     return cos(floor(0.5 + a / seg) * seg - a) * length(p);
   }
 
-  // Crisp procedural calligraphic rune glyph inside each angular cell
+  // Crisp procedural calligraphic rune glyph inside each angular cell (mobile-safe smoothstep!)
   float runeGlyph(vec2 cellUv, float id) {
     float h1 = hash11(id * 1.37 + 3.1);
     float h2 = hash11(id * 2.91 + 7.7);
@@ -67,16 +67,16 @@ const SIGIL_FRAG = /* glsl */ `
     vec2 c = cellUv * 2.0 - 1.0; // -1..1
     float g = 0.0;
     // Vertical spine stroke
-    g = max(g, smoothstep(0.16, 0.05, abs(c.x - (h1 - 0.5) * 0.5)) * step(abs(c.y), 0.78));
+    g = max(g, (1.0 - smoothstep(0.05, 0.16, abs(c.x - (h1 - 0.5) * 0.5))) * step(abs(c.y), 0.78));
     // Diagonal slash
     float d1 = abs((c.x * (h2 > 0.5 ? 1.0 : -1.0)) + c.y * 0.85 - (h3 - 0.5) * 0.45);
-    g = max(g, smoothstep(0.16, 0.05, d1) * step(length(c), 0.84));
+    g = max(g, (1.0 - smoothstep(0.05, 0.16, d1)) * step(length(c), 0.84));
     // Horizontal cross-bar or serif
     float barY = (h2 - 0.5) * 0.9;
-    g = max(g, smoothstep(0.15, 0.05, abs(c.y - barY)) * step(abs(c.x), 0.65));
+    g = max(g, (1.0 - smoothstep(0.05, 0.15, abs(c.y - barY))) * step(abs(c.x), 0.65));
     // Secondary arc/dot accent
     if (h3 > 0.45) {
-      g = max(g, smoothstep(0.18, 0.06, abs(length(c - vec2(0.0, (h1 - 0.5) * 0.6)) - 0.34)));
+      g = max(g, 1.0 - smoothstep(0.06, 0.18, abs(length(c - vec2(0.0, (h1 - 0.5) * 0.6)) - 0.34)));
     }
     return g;
   }
@@ -121,12 +121,12 @@ const SIGIL_FRAG = /* glsl */ `
       frame += innerBand * runeGlyph(cell2, id2) * 0.85;
     }
 
-    // 4. Interlocking Double Hexagram + 12-point Celestial Star (crisp razor geometry!)
-    float tri1 = smoothstep(0.016, 0.003, abs(polygonDist(p1, 3) - 0.34));
-    float tri2 = smoothstep(0.016, 0.003, abs(polygonDist(rot2(PI) * p1, 3) - 0.34));
-    float sq1  = smoothstep(0.013, 0.003, abs(polygonDist(p2, 4) - 0.47));
-    float sq2  = smoothstep(0.013, 0.003, abs(polygonDist(rot2(PI * 0.25) * p2, 4) - 0.47));
-    float hex  = smoothstep(0.014, 0.003, abs(polygonDist(p3, 6) - 0.56));
+    // 4. Interlocking Double Hexagram + 12-point Celestial Star (mobile-safe ascending smoothsteps!)
+    float tri1 = 1.0 - smoothstep(0.003, 0.016, abs(polygonDist(p1, 3) - 0.34));
+    float tri2 = 1.0 - smoothstep(0.003, 0.016, abs(polygonDist(rot2(PI) * p1, 3) - 0.34));
+    float sq1  = 1.0 - smoothstep(0.003, 0.013, abs(polygonDist(p2, 4) - 0.47));
+    float sq2  = 1.0 - smoothstep(0.003, 0.013, abs(polygonDist(rot2(PI * 0.25) * p2, 4) - 0.47));
+    float hex  = 1.0 - smoothstep(0.003, 0.014, abs(polygonDist(p3, 6) - 0.56));
     frame += (tri1 + tri2) * 1.1 * step(r, 0.70);
     frame += (sq1 + sq2) * 0.75 * step(r, 0.68);
     frame += hex * 0.65 * step(r, 0.68);
@@ -136,8 +136,8 @@ const SIGIL_FRAG = /* glsl */ `
     float nodeAngle = nodeSector * (TAU / 6.0) - PI;
     vec2 nodeCenter = vec2(cos(nodeAngle), sin(nodeAngle)) * 0.66;
     float dNode = length(p2 - nodeCenter);
-    float miniRing = smoothstep(0.014, 0.003, abs(dNode - 0.055));
-    float miniDot = smoothstep(0.028, 0.005, dNode);
+    float miniRing = 1.0 - smoothstep(0.003, 0.014, abs(dNode - 0.055));
+    float miniDot = 1.0 - smoothstep(0.005, 0.028, dNode);
     frame += (miniRing * 1.2 + miniDot * 1.4);
 
     // 6. Outer compass degree ticks (r: 0.87..0.91)
