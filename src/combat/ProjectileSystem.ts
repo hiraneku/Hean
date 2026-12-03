@@ -6,10 +6,13 @@ import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 
+export type BoltStyle = 'fireball' | 'arcane_lance' | 'pink_orb' | 'curved_arc' | 'cataclysm_orb';
+
 export interface MagicBolt {
   active: boolean;
   id: number;
   team: Team;
+  style: BoltStyle;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   speed: number;
@@ -19,13 +22,13 @@ export interface MagicBolt {
   age: number;
   maxAge: number;
   homingStrength: number;
+  curveAxis: THREE.Vector3;
+  curveStrength: number;
   dispersed: boolean;
   piercesDefense: boolean;
   heavyOrb: boolean;
   explosiveScale: number;
   mesh: THREE.Group;
-  materials: THREE.Material[];
-  shaderMats: THREE.ShaderMaterial[];
   trail: RibbonTrail | null;
 }
 
@@ -45,9 +48,11 @@ export interface MagicBeam {
   coreMesh: THREE.Mesh;
   outerMesh: THREE.Mesh;
   flareMesh: THREE.Mesh;
+  muzzleRingMesh: THREE.Mesh;
   coreMat: THREE.MeshBasicMaterial;
   outerMat: THREE.ShaderMaterial;
   flareMat: THREE.MeshBasicMaterial;
+  muzzleMat: THREE.MeshBasicMaterial;
   endPoint: THREE.Vector3;
   hitGroundOrWall: boolean;
   hasTriggeredImpact: boolean;
@@ -55,6 +60,7 @@ export interface MagicBeam {
 
 export interface BoltSpawnOptions {
   team: Team;
+  style?: BoltStyle;
   origin: THREE.Vector3;
   direction: THREE.Vector3;
   speed?: number;
@@ -62,6 +68,8 @@ export interface BoltSpawnOptions {
   knockbackForce?: number;
   radius?: number;
   homingStrength?: number;
+  curveAxis?: THREE.Vector3;
+  curveStrength?: number;
   piercesDefense?: boolean;
   heavyOrb?: boolean;
   explosiveScale?: number;
@@ -88,7 +96,7 @@ export interface BeamHitCallback {
   onExplosion: (pos: THREE.Vector3, normal: THREE.Vector3, scale: number, massive: boolean) => void;
 }
 
-// 1. High-Quality Scrolling Helical Plasma Beam Shader (100% mobile-safe GLSL!)
+// High-Quality Scrolling Helical Plasma Beam Shader (100% mobile-safe GLSL!)
 const BEAM_OUTER_VERT = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vNormalView;
@@ -112,24 +120,21 @@ const BEAM_OUTER_FRAG = /* glsl */ `
 
   void main() {
     float fresnel = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.65);
-    float spiral1 = sin(vUv.y * 42.0 - uTime * 38.0 + vUv.x * 12.566);
-    float spiral2 = sin(vUv.y * 22.0 - uTime * 26.0 - vUv.x * 18.849);
-    float bands = smoothstep(0.15, 0.92, spiral1 * 0.6 + spiral2 * 0.4);
+    float spiral1 = sin(vUv.y * 44.0 - uTime * 42.0 + vUv.x * 12.566);
+    float spiral2 = sin(vUv.y * 24.0 - uTime * 28.0 - vUv.x * 18.849);
+    float bands = smoothstep(0.12, 0.92, spiral1 * 0.6 + spiral2 * 0.4);
 
-    vec3 col = mix(uColor * 1.15, vec3(1.6, 1.7, 1.85), bands * 0.58 + fresnel * 0.32);
-    float alpha = (0.38 + bands * 0.52) * fresnel * uOpacity;
+    vec3 col = mix(uColor * 1.25, vec3(1.75, 1.85, 2.0), bands * 0.62 + fresnel * 0.34);
+    float alpha = (0.42 + bands * 0.52) * fresnel * uOpacity;
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
   }
 `;
 
-// 2. High-Quality Animated Arcane / Plasma Projectile Envelope Shader (Player & Boss bolts!)
-const BOLT_PLASMA_VERT = /* glsl */ `
-  varying vec2 vUv;
+const BOLT_VERT = /* glsl */ `
   varying vec3 vNormalView;
   varying vec3 vViewDir;
   varying vec3 vLocalPos;
   void main() {
-    vUv = uv;
     vLocalPos = position;
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     vNormalView = normalize(normalMatrix * normal);
@@ -138,37 +143,38 @@ const BOLT_PLASMA_VERT = /* glsl */ `
   }
 `;
 
+// Stylized Cel-Plasma Fireball / Arcane Lance Sheath Shader (SHARED across bolts -> ZERO GC/compile stutter!)
 const BOLT_PLASMA_FRAG = /* glsl */ `
   uniform float uTime;
   uniform vec3 uCoreColor;
-  uniform vec3 uOuterColor;
+  uniform vec3 uMidColor;
+  uniform vec3 uRimColor;
   uniform float uSpeed;
-  varying vec2 vUv;
   varying vec3 vNormalView;
   varying vec3 vViewDir;
   varying vec3 vLocalPos;
 
   void main() {
     float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
-    float fresnel = pow(1.0 - ndv, 1.55);
+    float fresnel = pow(1.0 - ndv, 1.8);
 
-    // Scrolling turbulent plasma / helical energy ripples rushing back along the projectile
-    float w1 = sin(vLocalPos.z * 7.5 + uTime * uSpeed + atan(vLocalPos.y, vLocalPos.x) * 3.0);
-    float w2 = cos(vLocalPos.z * 13.0 + uTime * (uSpeed * 1.45) - atan(vLocalPos.y, vLocalPos.x) * 2.0);
-    float plasma = smoothstep(-0.35, 0.85, w1 * 0.55 + w2 * 0.45);
+    float ang = atan(vLocalPos.y, vLocalPos.x);
+    float w1 = sin(vLocalPos.z * 6.5 + uTime * uSpeed + ang * 3.0);
+    float w2 = cos(vLocalPos.z * 11.5 + uTime * (uSpeed * 1.4) - ang * 2.0);
+    float ripple = smoothstep(-0.3, 0.85, w1 * 0.55 + w2 * 0.45);
+    float nose = smoothstep(-2.0, 1.1, vLocalPos.z);
 
-    // Bright front nose fading cleanly into fiery/electric plasma tail
-    float noseBoost = smoothstep(-1.8, 1.2, vLocalPos.z);
+    // Crisp multi-band anime plasma heat gradient: incandescent core -> saturated mid -> glowing rim
+    vec3 col = mix(uRimColor * 1.35, uMidColor * 1.45, smoothstep(0.15, 0.68, ndv + ripple * 0.25));
+    col = mix(col, uCoreColor * 1.85, smoothstep(0.55, 0.92, ndv * 0.85 + nose * 0.35));
+    col += uRimColor * fresnel * 1.05;
 
-    vec3 col = mix(uOuterColor * 1.35, uCoreColor * 1.65, clamp(ndv * 0.72 + plasma * 0.35 + noseBoost * 0.25, 0.0, 1.0));
-    col += uOuterColor * fresnel * 0.9;
-
-    float alpha = clamp((0.46 + plasma * 0.42 + fresnel * 0.32) * (0.35 + noseBoost * 0.65), 0.0, 0.96);
+    float alpha = clamp((0.52 + ripple * 0.38 + fresnel * 0.28) * (0.32 + nose * 0.68), 0.0, 0.98);
     gl_FragColor = vec4(col, alpha);
   }
 `;
 
-// 3. High-Quality Cataclysm Orb Swirling Solar-Magma Core + Fresnel Pink-Magenta Shell!
+// Swirling Solar-Magma Cataclysm Orb Core & Fresnel Pink-Magenta Shell (reference2.mp4 @ 10.01s!)
 const ORB_CORE_FRAG = /* glsl */ `
   uniform float uTime;
   varying vec3 vNormalView;
@@ -178,10 +184,10 @@ const ORB_CORE_FRAG = /* glsl */ `
   void main() {
     float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
     float swirl = sin(vLocalPos.x * 6.0 + uTime * 9.0) * cos(vLocalPos.y * 6.0 - uTime * 7.5) * sin(vLocalPos.z * 6.0 + uTime * 8.0);
-    float hot = clamp(ndv * 0.78 + swirl * 0.28 + 0.22, 0.0, 1.0);
-    vec3 rimCol = vec3(1.35, 0.42, 0.08);
-    vec3 midCol = vec3(1.55, 1.05, 0.25);
-    vec3 coreCol = vec3(1.85, 1.80, 1.45);
+    float hot = clamp(ndv * 0.78 + swirl * 0.28 + 0.24, 0.0, 1.0);
+    vec3 rimCol = vec3(1.4, 0.4, 0.08);
+    vec3 midCol = vec3(1.6, 1.08, 0.25);
+    vec3 coreCol = vec3(1.9, 1.85, 1.5);
     vec3 col = mix(rimCol, midCol, smoothstep(0.05, 0.55, hot));
     col = mix(col, coreCol, smoothstep(0.48, 0.92, hot));
     gl_FragColor = vec4(col, 1.0);
@@ -195,10 +201,10 @@ const ORB_SHELL_FRAG = /* glsl */ `
   varying vec3 vViewDir;
   void main() {
     float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
-    float rim = pow(1.0 - ndv, 2.1);
+    float rim = pow(1.0 - ndv, 2.0);
     float pulse = 0.88 + 0.12 * sin(uTime * 34.0);
-    vec3 col = mix(uRimColor * 0.88, vec3(1.55, 0.98, 1.3), rim) * pulse;
-    float alpha = clamp(0.18 + rim * 0.78, 0.0, 0.92);
+    vec3 col = mix(uRimColor * 0.9, vec3(1.6, 1.02, 1.35), rim) * pulse;
+    float alpha = clamp(0.18 + rim * 0.8, 0.0, 0.94);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -213,15 +219,37 @@ export class ProjectileSystem {
   public bolts: MagicBolt[] = [];
   public beams: MagicBeam[] = [];
   private nextId = 1;
+  private globalTime = 0;
 
-  private coreGeo: THREE.BufferGeometry;
-  private plasmaSheathGeo: THREE.BufferGeometry;
+  // Shared Geometries
+  private teardropCoreGeo: THREE.BufferGeometry;
+  private teardropSheathGeo: THREE.BufferGeometry;
+  private lanceCoreGeo: THREE.BufferGeometry;
+  private lanceSheathGeo: THREE.BufferGeometry;
   private wakeConeGeo: THREE.BufferGeometry;
-  private lanceRingGeo: THREE.TorusGeometry;
+  private collarRingGeo: THREE.TorusGeometry;
+  private pinkOrbCoreGeo: THREE.SphereGeometry;
+  private pinkOrbHaloGeo: THREE.SphereGeometry;
   private orbCoreGeo: THREE.SphereGeometry;
   private orbShellGeo: THREE.SphereGeometry;
   private beamCylGeo: THREE.CylinderGeometry;
   private flareGeo: THREE.SphereGeometry;
+  private muzzleRingGeo: THREE.RingGeometry;
+
+  // Pre-compiled SHARED Materials (ZERO runtime shader compiles -> silky 60 FPS on mobile!)
+  private sharedShaderMats: THREE.ShaderMaterial[] = [];
+  private matFireCore: THREE.MeshBasicMaterial;
+  private matFireSheath: THREE.ShaderMaterial;
+  private matArcaneCore: THREE.MeshBasicMaterial;
+  private matArcaneSheath: THREE.ShaderMaterial;
+  private matArcaneRing: THREE.MeshBasicMaterial;
+  private matPinkCore: THREE.MeshBasicMaterial;
+  private matPinkSheath: THREE.ShaderMaterial;
+  private matPinkRing: THREE.MeshBasicMaterial;
+  private matCurvedCore: THREE.MeshBasicMaterial;
+  private matCurvedSheath: THREE.ShaderMaterial;
+  private matOrbCore: THREE.ShaderMaterial;
+  private matOrbShell: THREE.ShaderMaterial;
 
   private onBeamImpact?: BeamHitCallback['onExplosion'];
 
@@ -240,164 +268,229 @@ export class ProjectileSystem {
     this.audio = audio;
     this.onBeamImpact = onBeamImpact;
 
-    // Sleek incandescent core teardrop elongated cleanly along +Z
-    this.coreGeo = new THREE.SphereGeometry(0.42, 14, 10);
-    this.coreGeo.scale(0.58, 0.58, 2.75);
+    // 1. Enemy Teardrop Fireball geometry (exact sleek anime teardrop from reference.mp4 f100 & reference2.mp4 f179!)
+    this.teardropCoreGeo = new THREE.SphereGeometry(0.46, 12, 10);
+    this.teardropCoreGeo.scale(0.66, 0.66, 2.35);
 
-    // Outer volumetric animated plasma/fire sheath wrapping the teardrop
-    this.plasmaSheathGeo = new THREE.SphereGeometry(0.76, 16, 12);
-    this.plasmaSheathGeo.scale(0.84, 0.84, 3.65);
+    this.teardropSheathGeo = new THREE.SphereGeometry(0.84, 14, 10);
+    this.teardropSheathGeo.scale(0.9, 0.9, 3.2);
 
-    // Tapered glowing energy wake tail cone trailing smoothly behind every bolt
-    this.wakeConeGeo = new THREE.ConeGeometry(0.62, 4.2, 10, 1, true);
+    // 2. Player Zoltraak Arcane Spear/Lance geometry (sharp crystalline energy lance!)
+    this.lanceCoreGeo = new THREE.OctahedronGeometry(0.44, 1);
+    this.lanceCoreGeo.scale(0.48, 0.48, 3.4);
+
+    this.lanceSheathGeo = new THREE.ConeGeometry(0.68, 4.4, 8, 1, true);
+    this.lanceSheathGeo.rotateX(Math.PI / 2);
+    this.lanceSheathGeo.translate(0, 0, -0.4);
+
+    // Tapered glowing plasma tail wake
+    this.wakeConeGeo = new THREE.ConeGeometry(0.68, 4.5, 8, 1, true);
     this.wakeConeGeo.rotateX(-Math.PI / 2);
-    this.wakeConeGeo.translate(0, 0, -1.65);
+    this.wakeConeGeo.translate(0, 0, -1.9);
 
-    // Subtle crisp spinning energy collar around player Zoltraak lances
-    this.lanceRingGeo = new THREE.TorusGeometry(0.62, 0.06, 8, 20);
+    this.collarRingGeo = new THREE.TorusGeometry(0.72, 0.065, 6, 18);
 
-    // High-detail Cataclysm Orb
-    this.orbCoreGeo = new THREE.SphereGeometry(1.0, 22, 16);
-    this.orbShellGeo = new THREE.SphereGeometry(1.56, 22, 16);
+    // 3. Pink/Violet Sparkling Funnel Orbs (reference.mp4 f88-f100!)
+    this.pinkOrbCoreGeo = new THREE.SphereGeometry(0.55, 12, 10);
+    this.pinkOrbHaloGeo = new THREE.SphereGeometry(1.05, 12, 10);
 
-    this.beamCylGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);
+    // 4. Giant Cataclysm Orb (reference2.mp4 f273!)
+    this.orbCoreGeo = new THREE.SphereGeometry(1.0, 20, 14);
+    this.orbShellGeo = new THREE.SphereGeometry(1.56, 20, 14);
+
+    // 5. Volumetric Beams + Muzzle Ring
+    this.beamCylGeo = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true);
     this.beamCylGeo.rotateX(Math.PI / 2);
     this.beamCylGeo.translate(0, 0, 0.5);
 
-    this.flareGeo = new THREE.SphereGeometry(1, 14, 10);
+    this.flareGeo = new THREE.SphereGeometry(1, 12, 10);
+    this.muzzleRingGeo = new THREE.RingGeometry(0.75, 1.05, 24);
+
+    // Pre-compile ALL shared bolt materials ONCE at startup -> zero runtime GPU stalls!
+    this.matFireCore = new THREE.MeshBasicMaterial({ color: 0xfffee6 });
+    this.matFireSheath = this.makePlasmaMat(0xfffce0, 0xffaa26, 0xff4514, 24.0);
+
+    this.matArcaneCore = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.matArcaneSheath = this.makePlasmaMat(0xf0feff, 0x3ae0ff, 0x1874ff, 34.0);
+    this.matArcaneRing = new THREE.MeshBasicMaterial({
+      color: 0xb6faff,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    this.matPinkCore = new THREE.MeshBasicMaterial({ color: 0xfff0ff });
+    this.matPinkSheath = this.makePlasmaMat(0xffd6ff, 0xe84cff, 0x6f28ff, 26.0);
+    this.matPinkRing = new THREE.MeshBasicMaterial({
+      color: 0xff80ea,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    this.matCurvedCore = new THREE.MeshBasicMaterial({ color: 0xfffbe0 });
+    this.matCurvedSheath = this.makePlasmaMat(0xfff6b8, 0xff881c, 0xff3010, 28.0);
+
+    this.matOrbCore = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: BOLT_VERT,
+      fragmentShader: ORB_CORE_FRAG,
+    });
+    this.matOrbShell = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.FrontSide,
+      uniforms: {
+        uRimColor: { value: new THREE.Color(0xff5fa8) },
+        uTime: { value: 0 },
+      },
+      vertexShader: BOLT_VERT,
+      fragmentShader: ORB_SHELL_FRAG,
+    });
+    this.sharedShaderMats.push(this.matOrbCore, this.matOrbShell);
+  }
+
+  private makePlasmaMat(core: number, mid: number, rim: number, speed: number): THREE.ShaderMaterial {
+    const m = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uCoreColor: { value: new THREE.Color(core) },
+        uMidColor: { value: new THREE.Color(mid) },
+        uRimColor: { value: new THREE.Color(rim) },
+        uSpeed: { value: speed },
+      },
+      vertexShader: BOLT_VERT,
+      fragmentShader: BOLT_PLASMA_FRAG,
+    });
+    this.sharedShaderMats.push(m);
+    return m;
   }
 
   public spawnBolt(opts: BoltSpawnOptions): MagicBolt {
     const dir = opts.direction.clone().normalize();
-    const speed = opts.speed ?? 96;
-    const radius = opts.radius ?? 0.68;
+    const speed = opts.speed ?? 100;
+    const radius = opts.radius ?? 0.72;
     const heavyOrb = !!opts.heavyOrb;
+    const style: BoltStyle =
+      opts.style ??
+      (heavyOrb ? 'cataclysm_orb' : opts.team === 'player' ? 'arcane_lance' : 'fireball');
 
-    const defaultCore = heavyOrb ? 0xfffee8 : opts.team === 'player' ? 0xf5feff : 0xfffce0;
-    const defaultGlow = heavyOrb ? 0xff9b36 : opts.team === 'player' ? 0x26ceff : 0xff5a1f;
-
-    const coreHex = opts.colorCore ?? defaultCore;
-    const glowHex = opts.colorGlow ?? defaultGlow;
-
-    const materials: THREE.Material[] = [];
-    const shaderMats: THREE.ShaderMaterial[] = [];
     const group = new THREE.Group();
+    let trailColor = opts.colorGlow ?? (opts.team === 'player' ? 0x35d6ff : 0xff7b22);
+    let trailWidth = radius * 0.62;
+    let trailAge = 0.34;
+    let trailPoints = 26;
 
-    if (heavyOrb) {
-      // High-quality swirling solar-magma Cataclysm Orb + Fresnel pink-magenta shockwave shell (reference2.mp4!)
-      const coreShader = new THREE.ShaderMaterial({
-        uniforms: { uTime: { value: 0 } },
-        vertexShader: BOLT_PLASMA_VERT,
-        fragmentShader: ORB_CORE_FRAG,
-      });
-      const shellShader = new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.FrontSide,
-        uniforms: {
-          uRimColor: { value: new THREE.Color(0xff5fa8) },
-          uTime: { value: 0 },
-        },
-        vertexShader: BOLT_PLASMA_VERT,
-        fragmentShader: ORB_SHELL_FRAG,
-      });
-      group.add(new THREE.Mesh(this.orbCoreGeo, coreShader));
-      group.add(new THREE.Mesh(this.orbShellGeo, shellShader));
-      materials.push(coreShader, shellShader);
-      shaderMats.push(coreShader, shellShader);
+    if (style === 'cataclysm_orb') {
+      group.add(new THREE.Mesh(this.orbCoreGeo, this.matOrbCore));
+      group.add(new THREE.Mesh(this.orbShellGeo, this.matOrbShell));
+      trailColor = 0xffc84a;
+      trailWidth = radius * 0.85;
+      trailAge = 0.52;
+      trailPoints = 36;
+    } else if (style === 'arcane_lance') {
+      // High-Quality Player Zoltraak Arcane Energy Spear!
+      group.add(new THREE.Mesh(this.lanceCoreGeo, this.matArcaneCore));
+      group.add(new THREE.Mesh(this.lanceSheathGeo, this.matArcaneSheath));
+      group.add(new THREE.Mesh(this.wakeConeGeo, this.matArcaneSheath));
+      const r1 = new THREE.Mesh(this.collarRingGeo, this.matArcaneRing);
+      r1.position.z = 0.35;
+      const r2 = new THREE.Mesh(this.collarRingGeo, this.matArcaneRing);
+      r2.position.z = -0.55;
+      r2.scale.setScalar(0.75);
+      group.add(r1, r2);
+      trailColor = 0x56e4ff;
+      trailWidth = radius * 0.68;
+      trailAge = 0.32;
+    } else if (style === 'pink_orb') {
+      // Sparkling Pink-Violet Orbiting Funnel Plasma Orb (reference.mp4 f88-f100!)
+      group.add(new THREE.Mesh(this.pinkOrbCoreGeo, this.matPinkCore));
+      group.add(new THREE.Mesh(this.pinkOrbHaloGeo, this.matPinkSheath));
+      const haloRing = new THREE.Mesh(this.collarRingGeo, this.matPinkRing);
+      haloRing.scale.setScalar(1.35);
+      haloRing.rotation.x = Math.PI * 0.35;
+      const haloRing2 = new THREE.Mesh(this.collarRingGeo, this.matPinkRing);
+      haloRing2.scale.setScalar(1.15);
+      haloRing2.rotation.y = Math.PI * 0.45;
+      group.add(haloRing, haloRing2);
+      trailColor = 0xea5cff;
+      trailWidth = radius * 0.72;
+      trailAge = 0.45;
+      trailPoints = 32;
+    } else if (style === 'curved_arc') {
+      // Sweeping Glowing Orange-Gold Curved Homing Ribbon Bolt (reference.mp4 f19-f20!)
+      group.add(new THREE.Mesh(this.teardropCoreGeo, this.matCurvedCore));
+      group.add(new THREE.Mesh(this.teardropSheathGeo, this.matCurvedSheath));
+      group.add(new THREE.Mesh(this.wakeConeGeo, this.matCurvedSheath));
+      trailColor = 0xff8c2b;
+      trailWidth = radius * 1.15;
+      trailAge = 0.75;
+      trailPoints = 48;
     } else {
-      // High-Quality Custom-Shader Magic Bolt (for BOTH Player Zoltraak Lances & Boss Plasma Fireballs!)
-      const coreMat = new THREE.MeshBasicMaterial({ color: coreHex });
-      const sheathMat = new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.FrontSide,
-        uniforms: {
-          uTime: { value: Math.random() * 10 },
-          uCoreColor: { value: new THREE.Color(coreHex) },
-          uOuterColor: { value: new THREE.Color(glowHex) },
-          uSpeed: { value: opts.team === 'player' ? 28.0 : 22.0 },
-        },
-        vertexShader: BOLT_PLASMA_VERT,
-        fragmentShader: BOLT_PLASMA_FRAG,
-      });
-      const wakeMat = new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-        uniforms: {
-          uTime: { value: Math.random() * 10 },
-          uCoreColor: { value: new THREE.Color(coreHex) },
-          uOuterColor: { value: new THREE.Color(glowHex) },
-          uSpeed: { value: 32.0 },
-        },
-        vertexShader: BOLT_PLASMA_VERT,
-        fragmentShader: BOLT_PLASMA_FRAG,
-      });
-
-      group.add(new THREE.Mesh(this.coreGeo, coreMat));
-      group.add(new THREE.Mesh(this.plasmaSheathGeo, sheathMat));
-      group.add(new THREE.Mesh(this.wakeConeGeo, wakeMat));
-      materials.push(coreMat, sheathMat, wakeMat);
-      shaderMats.push(sheathMat, wakeMat);
-
-      if (opts.team === 'player') {
-        // Crisp glowing arcane energy collar ring around player Zoltraak lances
-        const ringMat = new THREE.MeshBasicMaterial({
-          color: 0xa8f8ff,
-          transparent: true,
-          opacity: 0.72,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
-        const ring = new THREE.Mesh(this.lanceRingGeo, ringMat);
-        ring.position.z = 0.25;
-        group.add(ring);
-        materials.push(ringMat);
-      }
+      // High-Quality Blazing Teardrop Solar Fireball (reference.mp4 f92-f100 & reference2.mp4 f159-f179!)
+      group.add(new THREE.Mesh(this.teardropCoreGeo, this.matFireCore));
+      group.add(new THREE.Mesh(this.teardropSheathGeo, this.matFireSheath));
+      group.add(new THREE.Mesh(this.wakeConeGeo, this.matFireSheath));
+      trailColor = 0xff6e24;
+      trailWidth = radius * 0.65;
+      trailAge = 0.34;
     }
 
     group.position.copy(opts.origin);
-    group.scale.setScalar(heavyOrb ? radius : radius / 0.65);
+    group.scale.setScalar(heavyOrb ? radius : radius / 0.62);
     group.lookAt(opts.origin.clone().add(dir));
     this.scene.add(group);
 
     let trail: RibbonTrail | null = null;
-    if (opts.withTrail) {
+    if (opts.withTrail !== false) {
       trail = new RibbonTrail(this.scene, {
-        maxPoints: heavyOrb ? 34 : 24,
-        width: heavyOrb ? radius * 0.78 : radius * 0.52,
-        maxAge: heavyOrb ? 0.48 : 0.28,
-        color: heavyOrb ? 0xffd266 : glowHex,
-        minSpacing: heavyOrb ? 0.85 : 0.55,
+        maxPoints: trailPoints,
+        width: trailWidth,
+        maxAge: trailAge,
+        color: trailColor,
+        minSpacing: heavyOrb ? 0.85 : 0.6,
       });
       trail.addPoint(opts.origin);
+    }
+
+    // Perpendicular swirl axis for sweeping curved anime missile arcs (reference.mp4 f19!)
+    let curveAxis: THREE.Vector3;
+    if (opts.curveAxis && opts.curveAxis.lengthSq() > 0.001) {
+      curveAxis = opts.curveAxis.clone().normalize();
+    } else {
+      const randUp = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+      curveAxis = new THREE.Vector3().crossVectors(dir, randUp).normalize();
+      if (curveAxis.lengthSq() < 0.01) curveAxis.set(0, 1, 0);
     }
 
     const bolt: MagicBolt = {
       active: true,
       id: this.nextId++,
       team: opts.team,
+      style,
       pos: opts.origin.clone(),
       vel: dir.multiplyScalar(speed),
       speed,
-      damage: opts.damage ?? (heavyOrb ? 26 : 8),
+      damage: opts.damage ?? (heavyOrb ? 26 : 9),
       knockbackForce: opts.knockbackForce ?? (heavyOrb ? 195 : 118),
       radius,
       age: 0,
-      // Long projectile lifetime so shots persist across the entire arena until hitting something!
-      maxAge: 18.0,
+      maxAge: 18.0, // Persists long across entire arena until hitting something!
       homingStrength: opts.homingStrength ?? 0,
+      curveAxis,
+      curveStrength: opts.curveStrength ?? 0,
       dispersed: false,
       piercesDefense: !!opts.piercesDefense || heavyOrb,
       heavyOrb,
-      explosiveScale: opts.explosiveScale ?? (heavyOrb ? 13.0 : 1.75),
+      explosiveScale: opts.explosiveScale ?? (heavyOrb ? 13.0 : 1.9),
       mesh: group,
-      materials,
-      shaderMats,
       trail,
     };
 
@@ -415,8 +508,8 @@ export class ProjectileSystem {
     const length = hit ? hit.distance : maxLen;
     const endPoint = opts.origin.clone().addScaledVector(dir, length);
 
-    const radius = opts.radius ?? (opts.massive ? 2.8 : 1.3);
-    const duration = opts.duration ?? (opts.massive ? 0.88 : 0.54);
+    const radius = opts.radius ?? (opts.massive ? 2.8 : 1.35);
+    const duration = opts.duration ?? (opts.massive ? 0.88 : 0.56);
 
     const coreColor = opts.colorCore ?? (opts.team === 'player' ? 0xffffff : 0xfff8dc);
     const outerColor = opts.colorOuter ?? (opts.team === 'player' ? 0x2cd8ff : 0xff6218);
@@ -436,7 +529,7 @@ export class ProjectileSystem {
       side: THREE.DoubleSide,
       uniforms: {
         uTime: { value: 0 },
-        uOpacity: { value: 0.92 },
+        uOpacity: { value: 0.94 },
         uColor: { value: new THREE.Color(outerColor) },
       },
       vertexShader: BEAM_OUTER_VERT,
@@ -445,21 +538,30 @@ export class ProjectileSystem {
     const flareMat = new THREE.MeshBasicMaterial({
       color: coreColor,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.95,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+    });
+    const muzzleMat = new THREE.MeshBasicMaterial({
+      color: outerColor,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
     });
 
     const group = new THREE.Group();
     const coreMesh = new THREE.Mesh(this.beamCylGeo, coreMat);
     const outerMesh = new THREE.Mesh(this.beamCylGeo, outerMat);
     const flareMesh = new THREE.Mesh(this.flareGeo, flareMat);
-    coreMesh.scale.set(radius * 0.52, radius * 0.52, length);
-    outerMesh.scale.set(radius * 1.6, radius * 1.6, length);
-    flareMesh.scale.setScalar(radius * 1.9);
-    group.add(coreMesh);
-    group.add(outerMesh);
-    group.add(flareMesh);
+    const muzzleRingMesh = new THREE.Mesh(this.muzzleRingGeo, muzzleMat);
+    coreMesh.scale.set(radius * 0.54, radius * 0.54, length);
+    outerMesh.scale.set(radius * 1.65, radius * 1.65, length);
+    flareMesh.scale.setScalar(radius * 2.1);
+    muzzleRingMesh.scale.setScalar(radius * 2.5);
+    muzzleRingMesh.position.z = 0.6;
+    group.add(coreMesh, outerMesh, flareMesh, muzzleRingMesh);
     group.position.copy(opts.origin);
     group.lookAt(endPoint);
     group.renderOrder = 11;
@@ -468,10 +570,10 @@ export class ProjectileSystem {
     this.audio.playBeamFire(opts.massive);
 
     if (hit) {
-      const expScale = opts.massive ? 12.5 : 5.4;
+      const expScale = opts.massive ? 12.5 : 5.6;
       this.explosions.spawn(hit.point, expScale, opts.massive ? 0.98 : 0.62);
-      this.destruction.spawnCrater(hit.point, hit.normal, opts.massive ? 9.5 : 4.6);
-      this.audio.playExplosion(opts.massive ? 1.7 : 0.9);
+      this.destruction.spawnCrater(hit.point, hit.normal, opts.massive ? 9.5 : 4.8);
+      this.audio.playExplosion(opts.massive ? 1.7 : 0.95);
       this.onBeamImpact?.(hit.point, hit.normal, expScale, !!opts.massive);
     }
 
@@ -482,8 +584,8 @@ export class ProjectileSystem {
       dir,
       length,
       radius,
-      damagePerSecond: opts.damagePerSecond ?? (opts.massive ? 56 : 32),
-      knockbackForce: opts.knockbackForce ?? (opts.massive ? 195 : 140),
+      damagePerSecond: opts.damagePerSecond ?? (opts.massive ? 56 : 34),
+      knockbackForce: opts.knockbackForce ?? (opts.massive ? 195 : 145),
       age: 0,
       maxAge: duration,
       massive: !!opts.massive,
@@ -491,9 +593,11 @@ export class ProjectileSystem {
       coreMesh,
       outerMesh,
       flareMesh,
+      muzzleRingMesh,
       coreMat,
       outerMat,
       flareMat,
+      muzzleMat,
       endPoint,
       hitGroundOrWall: !!hit,
       hasTriggeredImpact: false,
@@ -511,13 +615,13 @@ export class ProjectileSystem {
     bolt.dispersed = true;
     this.destruction.spawnDust(
       shieldPos.clone().addScaledVector(shieldNormal, 0.35),
-      shieldNormal.clone().multiplyScalar(2.4),
-      0.8,
-      2.2,
-      0.4,
-      0.32,
+      shieldNormal.clone().multiplyScalar(2.6),
+      0.95,
+      2.6,
+      0.44,
+      0.34,
       false,
-      0x5a5d66
+      0x585b64
     );
     this.removeBoltByRef(bolt);
   }
@@ -528,6 +632,11 @@ export class ProjectileSystem {
     playerPos: THREE.Vector3,
     bossPos: THREE.Vector3
   ): void {
+    this.globalTime += dt;
+    for (const sm of this.sharedShaderMats) {
+      sm.uniforms.uTime.value = this.globalTime;
+    }
+
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i];
       if (!b.active) {
@@ -536,17 +645,24 @@ export class ProjectileSystem {
       }
 
       b.age += dt;
-      // Only despawn when maxAge (18s) expires OR bolt flies completely outside the 750m sky dome!
       if (b.age >= b.maxAge || b.pos.lengthSq() > 750 * 750) {
         this.removeBoltAt(i);
         continue;
       }
 
-      if (b.homingStrength > 0 && !b.dispersed) {
-        const target = b.team === 'boss' ? playerPos : bossPos;
-        const desired = target.clone().sub(b.pos).normalize();
+      // Sweeping anime curved arc steering (reference.mp4 f19!) + smooth homing
+      if ((b.homingStrength > 0 || b.curveStrength > 0) && !b.dispersed) {
         const curDir = b.vel.clone().normalize();
-        curDir.lerp(desired, Math.min(1, b.homingStrength * dt)).normalize();
+        if (b.curveStrength > 0 && b.age < 0.75) {
+          // Sweep cleanly outward in an anime arc before curving sharply into target
+          curDir.applyAxisAngle(b.curveAxis, b.curveStrength * dt).normalize();
+        }
+        if (b.homingStrength > 0) {
+          const target = b.team === 'boss' ? playerPos : bossPos;
+          const desired = target.clone().sub(b.pos).normalize();
+          const blend = 1 - Math.exp(-b.homingStrength * dt);
+          curDir.lerp(desired, blend).normalize();
+        }
         b.vel.copy(curDir).multiplyScalar(b.speed);
       }
 
@@ -555,13 +671,13 @@ export class ProjectileSystem {
 
       const envHit = this.world.raycast(b.pos, moveDir, stepDist + b.radius * 0.6);
       if (envHit) {
-        this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : 0.38);
+        this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : 0.4);
         if (b.heavyOrb) {
-          this.destruction.spawnCrater(envHit.point, envHit.normal, 10.2);
+          this.destruction.spawnCrater(envHit.point, envHit.normal, 10.5);
           this.audio.playExplosion(1.85);
           this.onBeamImpact?.(envHit.point, envHit.normal, b.explosiveScale, true);
         } else if (b.explosiveScale >= 1.8) {
-          this.destruction.spawnCrater(envHit.point, envHit.normal, b.explosiveScale * 1.45);
+          this.destruction.spawnCrater(envHit.point, envHit.normal, b.explosiveScale * 1.55);
           this.audio.playExplosion(0.5);
         } else {
           this.destruction.spawnDust(
@@ -579,13 +695,10 @@ export class ProjectileSystem {
       b.pos.addScaledVector(b.vel, dt);
       b.mesh.position.copy(b.pos);
 
-      for (const sm of b.shaderMats) {
-        if (sm.uniforms.uTime) {
-          sm.uniforms.uTime.value += dt;
-        }
-      }
-
-      if (!b.heavyOrb) {
+      if (b.style === 'pink_orb') {
+        b.mesh.rotation.y += dt * 7.0;
+        b.mesh.rotation.x += dt * 4.5;
+      } else if (!b.heavyOrb) {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
       } else {
         const pulse = 1 + Math.sin(b.age * 38) * 0.08;
@@ -606,6 +719,7 @@ export class ProjectileSystem {
         bm.coreMat.dispose();
         bm.outerMat.dispose();
         bm.flareMat.dispose();
+        bm.muzzleMat.dispose();
         this.beams.splice(i, 1);
         continue;
       }
@@ -616,13 +730,15 @@ export class ProjectileSystem {
       const rScale = Math.max(0.02, punch * pulse);
 
       bm.coreMesh.scale.set(bm.radius * 0.54 * rScale, bm.radius * 0.54 * rScale, bm.length);
-      bm.outerMesh.scale.set(bm.radius * 1.65 * rScale, bm.radius * 1.65 * rScale, bm.length);
-      bm.flareMesh.scale.setScalar(bm.radius * 1.95 * rScale);
+      bm.outerMesh.scale.set(bm.radius * 1.68 * rScale, bm.radius * 1.68 * rScale, bm.length);
+      bm.flareMesh.scale.setScalar(bm.radius * 2.1 * rScale);
+      bm.muzzleRingMesh.scale.setScalar(bm.radius * (2.0 + t * 3.2));
 
       bm.coreMat.opacity = Math.max(0, 1 - Math.pow(t, 2.2));
-      bm.flareMat.opacity = Math.max(0, (1 - t) * 0.92);
+      bm.flareMat.opacity = Math.max(0, (1 - t) * 0.95);
+      bm.muzzleMat.opacity = Math.max(0, (1 - t) * 0.88);
       bm.outerMat.uniforms.uTime.value = bm.age;
-      bm.outerMat.uniforms.uOpacity.value = Math.max(0, (1 - t) * 0.92);
+      bm.outerMat.uniforms.uOpacity.value = Math.max(0, (1 - t) * 0.94);
     }
   }
 
@@ -630,9 +746,6 @@ export class ProjectileSystem {
     const b = this.bolts[index];
     if (!b) return;
     this.scene.remove(b.mesh);
-    for (const m of b.materials) {
-      m.dispose();
-    }
     if (b.trail) {
       b.trail.dispose(this.scene);
     }
@@ -653,6 +766,7 @@ export class ProjectileSystem {
       bm.coreMat.dispose();
       bm.outerMat.dispose();
       bm.flareMat.dispose();
+      bm.muzzleMat.dispose();
     }
     this.beams.length = 0;
   }

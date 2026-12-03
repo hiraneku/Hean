@@ -9,16 +9,24 @@ import type { ProjectileSystem } from './ProjectileSystem';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 
-type BossAttackMode = 'idle' | 'barrage' | 'homing_volley' | 'heavy_orb_charge' | 'beam_charge';
+type BossAttackMode =
+  | 'idle'
+  | 'barrage'
+  | 'curved_homing_volley'
+  | 'funnel_beam_salvo'
+  | 'heavy_orb_charge'
+  | 'beam_charge';
 
 interface FunnelOrb {
   mesh: THREE.Mesh;
   sigil: ArcaneSigil;
   tether: THREE.Line;
+  kind: 'blue_beam' | 'pink_orb';
   angle: number;
   orbitRadius: number;
   heightOffset: number;
   fireTimer: number;
+  beamCooldown: number;
   active: boolean;
 }
 
@@ -30,24 +38,28 @@ export interface BossCombatHooks {
 }
 
 export class BossAI {
-  public readonly pos = new THREE.Vector3(0, 26, -34);
+  public readonly pos = new THREE.Vector3(0, 34, -52);
   public readonly vel = new THREE.Vector3();
   public readonly radius = 3.2;
 
   public hp = 2400;
   public readonly maxHp = 2400;
   public phase: 1 | 2 | 3 = 1;
-  public stateLabel = 'ARCANE SKIRMISH';
+  public stateLabel = 'ARCANE SOVEREIGN';
   public isTelegraphingBigAttack = false;
 
-  // Waypoint & attack AI timers
-  private targetPos = new THREE.Vector3(0, 26, -34);
-  private repositionTimer = 2.0;
+  // Smooth waypoint & attack AI timers
+  private targetPos = new THREE.Vector3(0, 34, -52);
+  private smoothTarget = new THREE.Vector3(0, 34, -52);
+  private repositionTimer = 3.2;
+  private elapsedTime = 0;
   private attackMode: BossAttackMode = 'idle';
-  private attackTimer = 1.4;
+  private attackTimer = 0.85;
   private subTimer = 0;
   private shotsRemaining = 0;
+  private lastAttack: BossAttackMode = 'idle';
   private beamAimPoint = new THREE.Vector3();
+  private beamIsCyan = false;
   private hurtFlash = 0;
   private shieldCooldown = 0;
   private beamDamageTick = 0;
@@ -58,6 +70,11 @@ export class BossAI {
   private hasSlammedThisLaunch = false;
   private tumbleSpin = new THREE.Vector3();
   private pendingLaunchVel: THREE.Vector3 | null = null;
+
+  // Smooth orientation helpers
+  private lookMatrix = new THREE.Matrix4();
+  private targetQuat = new THREE.Quaternion();
+  private readonly upVec = new THREE.Vector3(0, 1, 0);
 
   // Visuals
   public readonly group: THREE.Group;
@@ -79,13 +96,13 @@ export class BossAI {
   private hooks: BossCombatHooks;
 
   private readonly vantagePoints: THREE.Vector3[] = [
-    new THREE.Vector3(0, 38, -56),
-    new THREE.Vector3(-56, 36, -34),
-    new THREE.Vector3(58, 46, -52),
-    new THREE.Vector3(0, 56, -98),
-    new THREE.Vector3(-72, 34, 18),
-    new THREE.Vector3(74, 38, 16),
-    new THREE.Vector3(0, 44, -18),
+    new THREE.Vector3(0, 36, -54),
+    new THREE.Vector3(-54, 34, -34),
+    new THREE.Vector3(56, 42, -48),
+    new THREE.Vector3(0, 50, -86),
+    new THREE.Vector3(-68, 32, 14),
+    new THREE.Vector3(70, 36, 12),
+    new THREE.Vector3(0, 40, -18),
   ];
 
   constructor(
@@ -123,8 +140,8 @@ export class BossAI {
     this.mainSigil = new ArcaneSigil('gold', 5.2);
     scene.add(this.mainSigil.mesh);
 
-    this.outerSigil = new ArcaneSigil('crimson', 9.0);
-    this.outerSigil.setOpacity(0);
+    this.outerSigil = new ArcaneSigil('crimson', 9.2);
+    this.outerSigil.setOpacity(0.32);
     scene.add(this.outerSigil.mesh);
 
     this.trail = new RibbonTrail(scene, {
@@ -145,62 +162,65 @@ export class BossAI {
     this.telegraphLine.visible = false;
     scene.add(this.telegraphLine);
 
-    const funnelGeo = new THREE.OctahedronGeometry(0.95, 0);
-    for (let i = 0; i < 4; i++) {
-      const isViolet = i % 2 === 0;
+    // 6 Orbiting Blue-Beam & Pink-Plasma Magic Circle Funnels (4 active RIGHT FROM PHASE 1, 6 in Phase 2/3!)
+    // Matches reference.mp4 f88, f92, f100, f108: glowing cyan magic circles + orbiting pink-violet orbs + glowing fiery tethers!
+    const funnelGeo = new THREE.OctahedronGeometry(1.0, 0);
+    for (let i = 0; i < 6; i++) {
+      const kind: 'blue_beam' | 'pink_orb' = i % 2 === 0 ? 'blue_beam' : 'pink_orb';
+      const isPink = kind === 'pink_orb';
       const fMat = new THREE.MeshStandardMaterial({
-        color: isViolet ? 0x9b5cff : 0x3ec8ff,
-        emissive: isViolet ? 0x6b28dd : 0x1d7eff,
-        emissiveIntensity: 1.5,
-        roughness: 0.22,
+        color: isPink ? 0xff7be8 : 0x56d8ff,
+        emissive: isPink ? 0xd938ff : 0x1688ff,
+        emissiveIntensity: 1.85,
+        roughness: 0.18,
       });
       const mesh = new THREE.Mesh(funnelGeo, fMat);
-      mesh.visible = false;
       scene.add(mesh);
 
-      // Floating glowing magic portal circle on each Funnel (reference.mp4 f88-f100!)
-      const sigil = new ArcaneSigil(isViolet ? 'violet' : 'cyan', 2.4);
-      sigil.setOpacity(0.92);
-      sigil.setCharge(0.5);
-      sigil.mesh.visible = false;
+      const sigil = new ArcaneSigil(isPink ? 'violet' : 'cyan', isPink ? 2.6 : 3.2);
+      sigil.setOpacity(0.95);
+      sigil.setCharge(0.6);
       scene.add(sigil.mesh);
 
-      // Fiery red-orange arcane tether linking Boss to each floating Funnel portal (reference.mp4 f88-f104!)
       const tetherGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
       const tetherMat = new THREE.LineBasicMaterial({
-        color: 0xff5a2a,
+        color: isPink ? 0xff4ea8 : 0xff6b2b,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.72,
       });
       const tether = new THREE.Line(tetherGeo, tetherMat);
-      tether.visible = false;
       scene.add(tether);
 
       this.funnels.push({
         mesh,
         sigil,
         tether,
-        angle: (i / 4) * Math.PI * 2,
-        orbitRadius: 11.5 + (i % 2) * 4.5,
-        heightOffset: (i % 2 === 0 ? 1 : -1) * 3.4,
-        fireTimer: 1.0 + i * 0.45,
-        active: false,
+        kind,
+        angle: (i / 6) * Math.PI * 2,
+        orbitRadius: 11.0 + (i % 3) * 3.8,
+        heightOffset: (i % 2 === 0 ? 1 : -1) * (3.2 + (i % 3) * 1.1),
+        fireTimer: 0.9 + i * 0.42,
+        beamCooldown: 2.2 + i * 0.7,
+        active: i < 4, // 4 funnels IMMEDIATELY active in Phase 1!
       });
     }
   }
 
   public reset(): void {
-    this.pos.set(0, 38, -56);
+    this.pos.set(0, 36, -54);
     this.vel.set(0, 0, 0);
     this.targetPos.copy(this.pos);
+    this.smoothTarget.copy(this.pos);
+    this.elapsedTime = 0;
     this.hp = this.maxHp;
     this.phase = 1;
-    this.stateLabel = 'ARCANE SKIRMISH';
+    this.stateLabel = 'ARCANE SOVEREIGN';
     this.attackMode = 'idle';
-    this.attackTimer = 1.1;
+    this.lastAttack = 'idle';
+    this.attackTimer = 0.75;
     this.subTimer = 0;
     this.shotsRemaining = 0;
-    this.repositionTimer = 2.6;
+    this.repositionTimer = 3.2;
     this.isTelegraphingBigAttack = false;
     this.hurtFlash = 0;
     this.shieldCooldown = 0;
@@ -209,25 +229,42 @@ export class BossAI {
     this.hasSlammedThisLaunch = false;
     this.pendingLaunchVel = null;
     this.telegraphLine.visible = false;
-    this.outerSigil.setOpacity(0);
+    this.outerSigil.setOpacity(0.28);
+    this.outerSigil.setCharge(0.35);
     this.mainSigil.setPalette('gold');
-    this.mainSigil.setCharge(0.2);
+    this.mainSigil.setCharge(0.25);
     this.mainSigil.mesh.scale.setScalar(1);
     this.trail.clear();
     this.group.visible = true;
     this.mainSigil.setOpacity(1.0);
     this.mainSigil.mesh.visible = true;
-    for (const f of this.funnels) {
-      f.active = false;
-      f.mesh.visible = false;
-      f.sigil.mesh.visible = false;
-      f.tether.visible = false;
+
+    // 4 Orbiting Blue-Beam + Pink-Orb Magic Circle Funnels active IMMEDIATELY in Phase 1!
+    for (let i = 0; i < this.funnels.length; i++) {
+      const f = this.funnels[i];
+      const active = i < 4;
+      f.active = active;
+      f.angle = (i / 4) * Math.PI * 2;
+      f.fireTimer = 0.85 + i * 0.45;
+      f.beamCooldown = 1.9 + i * 0.75;
+      const startPos = new THREE.Vector3(
+        this.pos.x + Math.cos(f.angle) * f.orbitRadius,
+        this.pos.y + f.heightOffset,
+        this.pos.z + Math.sin(f.angle) * f.orbitRadius
+      );
+      f.mesh.position.copy(startPos);
+      f.sigil.mesh.position.copy(startPos);
+      f.mesh.visible = active;
+      f.sigil.mesh.visible = active;
+      f.tether.visible = active;
     }
+
     this.syncIdleVisuals(0.016, new THREE.Vector3(0, 6.5, 48));
   }
 
   public syncIdleVisuals(dt: number, lookAtPos: THREE.Vector3): void {
     if (this.hp <= 0) return;
+    this.elapsedTime += dt;
     this.group.position.copy(this.pos);
     this.group.lookAt(lookAtPos);
     this.bodyMesh.rotation.z += dt * 0.45;
@@ -240,6 +277,25 @@ export class BossAI {
     this.outerSigil.update(dt);
     this.outerSigil.mesh.position.copy(this.pos).addScaledVector(toLook, 2.2);
     this.outerSigil.mesh.lookAt(lookAtPos);
+
+    // Keep orbiting funnels alive smoothly on title screen too!
+    for (const f of this.funnels) {
+      if (!f.active) continue;
+      f.angle += dt * 0.85;
+      const desired = new THREE.Vector3(
+        this.pos.x + Math.cos(f.angle) * f.orbitRadius,
+        this.pos.y + f.heightOffset + Math.sin(f.angle * 2) * 1.8,
+        this.pos.z + Math.sin(f.angle) * f.orbitRadius
+      );
+      f.mesh.position.lerp(desired, 1 - Math.exp(-7 * dt));
+      f.sigil.update(dt);
+      f.sigil.mesh.position.copy(f.mesh.position);
+      f.sigil.mesh.lookAt(lookAtPos);
+      const posAttr = f.tether.geometry.attributes.position as THREE.BufferAttribute;
+      posAttr.setXYZ(0, this.pos.x, this.pos.y, this.pos.z);
+      posAttr.setXYZ(1, f.mesh.position.x, f.mesh.position.y, f.mesh.position.z);
+      posAttr.needsUpdate = true;
+    }
   }
 
   public isDefeated(): boolean {
@@ -275,6 +331,7 @@ export class BossAI {
       return;
     }
 
+    this.elapsedTime += dt;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     this.shieldCooldown = Math.max(0, this.shieldCooldown - dt);
     this.beamDamageTick = Math.max(0, this.beamDamageTick - dt);
@@ -284,7 +341,7 @@ export class BossAI {
     this.processIncomingHits(dt, playerPos);
     if (this.hp <= 0) return;
 
-    // 2. Phase Transitions
+    // 2. Phase Transitions (escalate funnel count & aggression — full arsenal already unlocked from Phase 1!)
     const hpRatio = this.hp / this.maxHp;
     if (this.phase === 1 && hpRatio <= 0.65) {
       this.enterPhase(2);
@@ -292,14 +349,13 @@ export class BossAI {
       this.enterPhase(3);
     }
 
-    // 3. Movement: LAUNCHED ("Terhempas" flying into monoliths/ground!) vs Normal Hover AI
+    // 3. Movement: LAUNCHED ("Terhempas" flying into monoliths/ground!) vs Silky-Smooth Exponential Hover AI
     if (this.launchTimer > 0) {
       this.launchTimer = Math.max(0, this.launchTimer - dt);
       this.stateLabel = 'STAGGERED / LAUNCHED!';
       this.telegraphLine.visible = false;
       this.isTelegraphingBigAttack = false;
 
-      // Gravity + ultra-low air drag while Boss rockets violently across the big arena!
       this.vel.y -= 32 * dt;
       this.vel.multiplyScalar(Math.exp(-0.34 * dt));
 
@@ -341,36 +397,49 @@ export class BossAI {
         const pick = this.vantagePoints[Math.floor(Math.random() * this.vantagePoints.length)];
         this.targetPos.copy(pick);
         if (this.phase === 3) {
-          this.targetPos.y += 8;
+          this.targetPos.y += 7;
         }
-        this.repositionTimer = this.phase === 3 ? 3.2 : 4.6;
+        this.repositionTimer = this.phase === 3 ? 3.5 : 4.8;
       }
 
-      const hoverOffset = Math.sin(performance.now() * 0.0022) * 1.6;
-      const desired = this.targetPos.clone();
-      desired.y += hoverOffset;
+      // Framerate-independent critically-damped smooth steering (zero stuttering or jerky waypoint snaps!)
+      const hoverX = Math.cos(this.elapsedTime * 0.85) * 3.6;
+      const hoverY = Math.sin(this.elapsedTime * 1.45) * 2.2;
+      const goal = new THREE.Vector3(
+        this.targetPos.x + hoverX,
+        this.targetPos.y + hoverY,
+        this.targetPos.z
+      );
 
-      const toTarget = desired.sub(this.pos);
-      this.vel.lerp(toTarget.multiplyScalar(2.4), Math.min(1, dt * 3.5));
-      if (this.vel.length() > 38) this.vel.setLength(38);
+      this.smoothTarget.lerp(goal, 1 - Math.exp(-2.8 * dt));
+      const desiredVel = this.smoothTarget.clone().sub(this.pos).multiplyScalar(2.35);
+      const maxSpeed = this.phase === 3 ? 42 : 34;
+      if (desiredVel.length() > maxSpeed) desiredVel.setLength(maxSpeed);
+
+      const velSmooth = 1 - Math.exp(-5.5 * dt);
+      this.vel.lerp(desiredVel, velSmooth);
       this.pos.addScaledVector(this.vel, dt);
       this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
 
       this.updateAttacks(dt, playerPos, playerVel);
-      this.updateFunnels(dt, playerPos);
+      this.updateFunnels(dt, playerPos, playerVel);
     } else {
       this.telegraphLine.visible = false;
       this.isTelegraphingBigAttack = false;
       this.stateLabel = 'STANDBY (SANDBOX)';
     }
 
-    // 4. Update Visuals
+    // 4. Update Visuals with silky-smooth quaternion slerp (zero rotation snap!)
     this.group.position.copy(this.pos);
     if (this.launchTimer <= 0) {
-      this.group.lookAt(playerPos);
-      this.bodyMesh.rotation.x = THREE.MathUtils.lerp(this.bodyMesh.rotation.x, 0, Math.min(1, dt * 6));
-      this.bodyMesh.rotation.y = THREE.MathUtils.lerp(this.bodyMesh.rotation.y, 0, Math.min(1, dt * 6));
-      this.bodyMesh.rotation.z += dt * (0.45 + this.phase * 0.3);
+      this.lookMatrix.lookAt(playerPos, this.pos, this.upVec);
+      this.targetQuat.setFromRotationMatrix(this.lookMatrix);
+      this.group.quaternion.slerp(this.targetQuat, 1 - Math.exp(-8.5 * dt));
+
+      const rotDamp = 1 - Math.exp(-7.5 * dt);
+      this.bodyMesh.rotation.x = THREE.MathUtils.lerp(this.bodyMesh.rotation.x, 0, rotDamp);
+      this.bodyMesh.rotation.y = THREE.MathUtils.lerp(this.bodyMesh.rotation.y, 0, rotDamp);
+      this.bodyMesh.rotation.z += dt * (0.45 + this.phase * 0.28);
     }
     this.bodyMat.emissive.setHex(
       this.hurtFlash > 0 ? 0xffbb77 : this.phase === 3 ? 0x5c1808 : 0x2a1408
@@ -392,33 +461,46 @@ export class BossAI {
   private enterPhase(next: 2 | 3): void {
     this.phase = next;
     this.attackMode = 'idle';
-    this.attackTimer = 0.85;
+    this.attackTimer = 0.75;
     this.telegraphLine.visible = false;
     this.isTelegraphingBigAttack = false;
 
-    this.explosions.spawn(this.pos, next === 3 ? 11.0 : 7.5, 0.9);
-    this.audio.playExplosion(1.4);
+    this.explosions.spawn(this.pos, next === 3 ? 11.5 : 8.0, 0.9);
+    this.audio.playExplosion(1.45);
     this.hooks.onImpactFrame('halftone', 0.11, this.pos);
     this.hooks.onHitstop(0.085);
     this.hooks.onCameraShake(1.45);
     this.hooks.onFlash(0.42);
 
     if (next === 2) {
-      this.stateLabel = 'FUNNEL ASSAULT';
-      for (const f of this.funnels) {
+      this.stateLabel = 'SIX-CIRCLE FUNNEL STORM';
+      // Unlock all 6 orbiting Blue-Beam & Pink-Orb Magic Circles in Phase 2!
+      for (let i = 0; i < this.funnels.length; i++) {
+        const f = this.funnels[i];
         f.active = true;
+        f.angle = (i / this.funnels.length) * Math.PI * 2;
         f.mesh.visible = true;
         f.sigil.mesh.visible = true;
         f.tether.visible = true;
       }
+      this.outerSigil.setOpacity(0.58);
     } else {
       this.stateLabel = 'CATACLYSM OVERDRIVE';
       this.mainSigil.setPalette('crimson');
-      this.outerSigil.setOpacity(0.88);
-      this.outerSigil.setCharge(0.85);
+      this.outerSigil.setOpacity(0.92);
+      this.outerSigil.setCharge(0.9);
     }
   }
 
+  /**
+   * FULL UN-NERFED BOSS ARSENAL RIGHT FROM PHASE 1!
+   * Cycles cleanly across ALL iconic attacks from reference.mp4 & reference2.mp4:
+   * - Sweeping Curved Orange Homing Arcs (v1_f19)
+   * - Orbiting Blue Magic Circle Cyan-Blue Laser Beams + Pink-Violet Orbs (v1_f88-f108)
+   * - Giant Cyan-White / Solar Boss Zoltraak Laser Beams (v1_f19)
+   * - Rapid Flaming Teardrop Barrages (reference2.mp4)
+   * - Colossal Cataclysm Blast Orbs (reference2.mp4)
+   */
   private updateAttacks(dt: number, playerPos: THREE.Vector3, playerVel: THREE.Vector3): void {
     const toPlayer = playerPos.clone().sub(this.pos);
     const dist = Math.max(1, toPlayer.length());
@@ -426,25 +508,34 @@ export class BossAI {
     if (this.attackMode === 'idle') {
       this.isTelegraphingBigAttack = false;
       this.telegraphLine.visible = false;
-      this.mainSigil.setCharge(0.2);
-      this.mainSigil.mesh.scale.lerp(new THREE.Vector3(1, 1, 1), Math.min(1, dt * 6));
+      this.mainSigil.setCharge(0.25);
+      const scaleSmooth = 1 - Math.exp(-7 * dt);
+      this.mainSigil.mesh.scale.lerp(new THREE.Vector3(1, 1, 1), scaleSmooth);
 
       this.attackTimer -= dt;
       if (this.attackTimer <= 0) {
-        const roll = Math.random();
-        if (this.phase === 1) {
-          if (roll < 0.58) this.startBarrage(14);
-          else this.startHeavyOrbCharge();
-        } else if (this.phase === 2) {
-          if (roll < 0.36) this.startBarrage(18);
-          else if (roll < 0.62) this.startHomingVolley(7);
-          else if (roll < 0.82) this.startHeavyOrbCharge();
-          else this.startBeamCharge(false);
+        const choices: BossAttackMode[] = [
+          'barrage',
+          'curved_homing_volley',
+          'funnel_beam_salvo',
+          'beam_charge',
+          'heavy_orb_charge',
+        ];
+        // Avoid repeating the same attack twice in a row for rich variety!
+        const pool = choices.filter((m) => m !== this.lastAttack);
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        this.lastAttack = pick;
+
+        if (pick === 'barrage') {
+          this.startBarrage(this.phase === 1 ? 14 : this.phase === 2 ? 18 : 22);
+        } else if (pick === 'curved_homing_volley') {
+          this.startCurvedHomingVolley(this.phase === 1 ? 8 : this.phase === 2 ? 11 : 14);
+        } else if (pick === 'funnel_beam_salvo') {
+          this.startFunnelBeamSalvo(this.phase === 1 ? 4 : this.phase === 2 ? 6 : 8);
+        } else if (pick === 'beam_charge') {
+          this.startBeamCharge(this.phase === 3);
         } else {
-          if (roll < 0.30) this.startBarrage(22);
-          else if (roll < 0.52) this.startHomingVolley(9);
-          else if (roll < 0.78) this.startHeavyOrbCharge();
-          else this.startBeamCharge(true);
+          this.startHeavyOrbCharge();
         }
       }
       return;
@@ -452,22 +543,19 @@ export class BossAI {
 
     if (this.attackMode === 'barrage') {
       this.subTimer -= dt;
-      this.mainSigil.setCharge(0.55);
+      this.mainSigil.setCharge(0.58);
       if (this.subTimer <= 0 && this.shotsRemaining > 0) {
-        // Fan shots cleanly across player's intercept cone -> produces non-stacking spaced Hex Shields like reference2.mp4!
-        const leadTime = Math.min(0.6, dist / 95);
-        const predicted = playerPos.clone().addScaledVector(playerVel, leadTime * 0.4);
+        const leadTime = Math.min(0.55, dist / 100);
+        const predicted = playerPos.clone().addScaledVector(playerVel, leadTime * 0.42);
         const spawnOff = new THREE.Vector3(
-          (Math.random() - 0.5) * 8.0,
+          (Math.random() - 0.5) * 8.5,
           (Math.random() - 0.5) * 6.5,
           (Math.random() - 0.5) * 3.0
         );
         const origin = this.pos.clone().add(spawnOff);
-        // Smart volley spread: ~70% aimed cleanly into player's defense dome (spawning crisp multi-panel hex shields),
-        // ~30% aimed slightly wider so stray bolts dramatically whiz past like reference2.mp4!
-        const wideMiss = Math.random() < 0.28;
-        const spreadXZ = wideMiss ? 26.0 : 12.5;
-        const spreadY = wideMiss ? 18.0 : 9.2;
+        const wideMiss = Math.random() < 0.25;
+        const spreadXZ = wideMiss ? 24.0 : 12.0;
+        const spreadY = wideMiss ? 16.0 : 8.8;
         const aimOffset = new THREE.Vector3(
           (Math.random() - 0.5) * spreadXZ,
           (Math.random() - 0.5) * spreadY,
@@ -477,56 +565,133 @@ export class BossAI {
 
         this.projectiles.spawnBolt({
           team: 'boss',
+          style: 'fireball',
           origin,
           direction: dir,
-          speed: this.phase === 3 ? 132 : 112,
+          speed: this.phase === 3 ? 132 : 114,
           damage: 9,
           knockbackForce: 118,
-          radius: 0.78,
-          homingStrength: 0.35,
-          explosiveScale: 1.8,
+          radius: 0.85,
+          homingStrength: 0.38,
+          explosiveScale: 1.9,
           withTrail: true,
         });
         this.audio.playMagicBolt(true);
         this.shotsRemaining--;
-        this.subTimer = this.phase === 3 ? 0.085 : 0.115;
+        this.subTimer = this.phase === 3 ? 0.08 : 0.11;
       }
 
       if (this.shotsRemaining <= 0) {
         this.attackMode = 'idle';
-        this.attackTimer = this.phase === 3 ? 0.95 : 1.4;
+        this.attackTimer = this.phase === 3 ? 0.85 : 1.15;
       }
       return;
     }
 
-    if (this.attackMode === 'homing_volley') {
+    // Sweeping Curved Bright Orange Ribbon Homing Arcs (matches reference.mp4 f19!)
+    if (this.attackMode === 'curved_homing_volley') {
       this.subTimer -= dt;
-      this.mainSigil.setCharge(0.7);
+      this.mainSigil.setCharge(0.75);
       if (this.subTimer <= 0 && this.shotsRemaining > 0) {
-        const ang = (this.shotsRemaining / 8) * Math.PI * 2;
-        const sideLaunch = new THREE.Vector3(Math.cos(ang), 0.35 + Math.sin(ang) * 0.5, Math.sin(ang)).normalize();
-        const origin = this.pos.clone().addScaledVector(sideLaunch, 4.5);
+        const ang = (this.shotsRemaining / 8) * Math.PI * 2 + this.elapsedTime;
+        const forward = toPlayer.clone().normalize();
+        const upRef = Math.abs(forward.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+        const right = new THREE.Vector3().crossVectors(forward, upRef).normalize();
+        const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+
+        const sideVec = right
+          .clone()
+          .multiplyScalar(Math.cos(ang))
+          .addScaledVector(up, Math.sin(ang) * 0.85 + 0.25)
+          .normalize();
+        const launchDir = forward.clone().multiplyScalar(0.42).addScaledVector(sideVec, 0.9).normalize();
+        const origin = this.pos.clone().addScaledVector(sideVec, 4.8);
+
         this.projectiles.spawnBolt({
           team: 'boss',
+          style: 'curved_arc',
           origin,
-          direction: sideLaunch.lerp(toPlayer.clone().normalize(), 0.35).normalize(),
-          speed: 74,
+          direction: launchDir,
+          speed: this.phase === 3 ? 102 : 88,
           damage: 11,
-          knockbackForce: 62,
-          radius: 0.85,
-          homingStrength: 3.1,
-          explosiveScale: 2.1,
+          knockbackForce: 92,
+          radius: 0.88,
+          homingStrength: 3.4,
+          curveAxis: sideVec,
+          curveStrength: 24,
+          explosiveScale: 2.2,
           withTrail: true,
-          colorCore: 0xfff0d4,
-          colorGlow: 0xff3c7a,
+          colorCore: 0xfff8dc,
+          colorGlow: 0xff8e24,
         });
         this.audio.playMagicBolt(true);
         this.shotsRemaining--;
-        this.subTimer = 0.15;
+        this.subTimer = this.phase === 3 ? 0.095 : 0.13;
       }
       if (this.shotsRemaining <= 0) {
         this.attackMode = 'idle';
-        this.attackTimer = 1.3;
+        this.attackTimer = this.phase === 3 ? 0.9 : 1.2;
+      }
+      return;
+    }
+
+    // Coordinated Orbiting Blue-Beam Magic Circles + Sparkling Pink-Violet Orbs (reference.mp4 f88-f108!)
+    if (this.attackMode === 'funnel_beam_salvo') {
+      this.subTimer -= dt;
+      this.mainSigil.setCharge(0.72);
+      if (this.subTimer <= 0 && this.shotsRemaining > 0) {
+        const activeFunnels = this.funnels.filter((f) => f.active);
+        const f = activeFunnels[this.shotsRemaining % activeFunnels.length];
+        if (f) {
+          const lead = playerPos.clone().addScaledVector(playerVel, 0.24);
+          const aimJitter = new THREE.Vector3(
+            (Math.random() - 0.5) * 7.0,
+            (Math.random() - 0.5) * 4.5,
+            (Math.random() - 0.5) * 4.0
+          );
+          const dir = lead.add(aimJitter).sub(f.mesh.position).normalize();
+
+          if (f.kind === 'blue_beam') {
+            // Iconic Blazing White-Core Electric Cyan-Blue Beam from orbiting Blue Magic Circle!
+            this.projectiles.spawnBeam({
+              team: 'boss',
+              origin: f.mesh.position.clone(),
+              direction: dir,
+              maxLength: 320,
+              radius: 1.45,
+              duration: 0.44,
+              damagePerSecond: 32,
+              knockbackForce: 135,
+              massive: false,
+              colorCore: 0xffffff,
+              colorOuter: 0x1ca8ff,
+            });
+          } else {
+            // Sparkling Double-Ringed Pink-Violet Energy Orb!
+            this.projectiles.spawnBolt({
+              team: 'boss',
+              style: 'pink_orb',
+              origin: f.mesh.position.clone(),
+              direction: dir,
+              speed: 96,
+              damage: 10,
+              knockbackForce: 85,
+              radius: 0.92,
+              homingStrength: 1.5,
+              explosiveScale: 2.0,
+              withTrail: true,
+              colorCore: 0xfff0ff,
+              colorGlow: 0xff46c8,
+            });
+            this.audio.playMagicBolt(true);
+          }
+        }
+        this.shotsRemaining--;
+        this.subTimer = this.phase === 3 ? 0.16 : 0.22;
+      }
+      if (this.shotsRemaining <= 0) {
+        this.attackMode = 'idle';
+        this.attackTimer = this.phase === 3 ? 0.9 : 1.2;
       }
       return;
     }
@@ -534,16 +699,16 @@ export class BossAI {
     if (this.attackMode === 'heavy_orb_charge' || this.attackMode === 'beam_charge') {
       const isOrb = this.attackMode === 'heavy_orb_charge';
       const massive = this.phase === 3 || isOrb;
-      const totalDur = isOrb ? 1.2 : massive ? 1.3 : 1.05;
+      const totalDur = isOrb ? 1.15 : massive ? 1.25 : 0.98;
       this.attackTimer -= dt;
       const charge = THREE.MathUtils.clamp(1 - this.attackTimer / totalDur, 0, 1);
 
       this.isTelegraphingBigAttack = true;
       this.mainSigil.setCharge(charge);
-      this.mainSigil.mesh.scale.setScalar(1.0 + charge * (isOrb ? 1.25 : 1.4));
+      this.mainSigil.mesh.scale.setScalar(1.0 + charge * (isOrb ? 1.25 : 1.45));
 
-      if (charge < 0.75) {
-        this.beamAimPoint.lerp(playerPos, Math.min(1, dt * 8.5));
+      if (charge < 0.76) {
+        this.beamAimPoint.lerp(playerPos, 1 - Math.exp(-9.0 * dt));
       }
 
       const sigilCenter = this.pos.clone().addScaledVector(this.beamAimPoint.clone().sub(this.pos).normalize(), 3.6);
@@ -553,17 +718,25 @@ export class BossAI {
       const farPt = sigilCenter.clone().addScaledVector(this.beamAimPoint.clone().sub(sigilCenter).normalize(), 180);
       posAttr.setXYZ(1, farPt.x, farPt.y, farPt.z);
       posAttr.needsUpdate = true;
-      this.telegraphMat.color.setHex(charge > 0.75 ? 0xff2a14 : 0xffbe3b);
+      this.telegraphMat.color.setHex(
+        this.beamIsCyan && !isOrb
+          ? charge > 0.75
+            ? 0x62e8ff
+            : 0x269eff
+          : charge > 0.75
+          ? 0xff2a14
+          : 0xffbe3b
+      );
 
       if (this.attackTimer <= 0) {
         const dir = this.beamAimPoint.clone().sub(sigilCenter).normalize();
         if (isOrb) {
-          // Blazing Colossal Glowing Golden Cataclysm Blast Orb (reference2.mp4 @ 10.01s -> 11.63s!)
           this.projectiles.spawnBolt({
             team: 'boss',
+            style: 'cataclysm_orb',
             origin: sigilCenter,
             direction: dir,
-            speed: 175,
+            speed: 172,
             damage: 24,
             knockbackForce: 195,
             radius: 3.4,
@@ -579,20 +752,20 @@ export class BossAI {
             origin: sigilCenter,
             direction: dir,
             maxLength: 360,
-            radius: massive ? 3.5 : 2.1,
-            duration: massive ? 0.95 : 0.62,
-            damagePerSecond: massive ? 58 : 36,
-            knockbackForce: massive ? 205 : 155,
+            radius: massive ? 3.5 : 2.35,
+            duration: massive ? 0.95 : 0.68,
+            damagePerSecond: massive ? 58 : 38,
+            knockbackForce: massive ? 205 : 160,
             massive,
-            colorCore: 0xfff8dc,
-            colorOuter: massive ? 0xff3b14 : 0xff7b1a,
+            colorCore: 0xffffff,
+            colorOuter: this.beamIsCyan ? 0x1eaaff : massive ? 0xff3b14 : 0xff7b1a,
           });
         }
-        this.hooks.onCameraShake(massive ? 1.25 : 0.75);
+        this.hooks.onCameraShake(massive ? 1.25 : 0.8);
         this.telegraphLine.visible = false;
         this.isTelegraphingBigAttack = false;
         this.attackMode = 'idle';
-        this.attackTimer = 1.5;
+        this.attackTimer = this.phase === 3 ? 1.0 : 1.3;
       }
     }
   }
@@ -604,44 +777,58 @@ export class BossAI {
     this.stateLabel = 'ZOLTRAAK BARRAGE';
   }
 
-  private startHomingVolley(count: number): void {
-    this.attackMode = 'homing_volley';
+  private startCurvedHomingVolley(count: number): void {
+    this.attackMode = 'curved_homing_volley';
+    this.shotsRemaining = count;
+    this.subTimer = 0.06;
+    this.stateLabel = 'CURVED SOLAR ARCS';
+  }
+
+  private startFunnelBeamSalvo(count: number): void {
+    this.attackMode = 'funnel_beam_salvo';
     this.shotsRemaining = count;
     this.subTimer = 0.08;
-    this.stateLabel = 'HOMING ARCANA';
+    this.stateLabel = 'BLUE & PINK FUNNEL BARRAGE';
   }
 
   private startHeavyOrbCharge(): void {
     this.attackMode = 'heavy_orb_charge';
-    this.attackTimer = 1.2;
-    this.beamAimPoint.copy(this.pos).add(new THREE.Vector3(0, -10, 40));
+    this.attackTimer = 1.15;
+    this.beamAimPoint.copy(this.pos).add(new THREE.Vector3(0, -8, 40));
     this.audio.playBeamCharge();
     this.stateLabel = 'CATACLYSM BLAST!';
   }
 
   private startBeamCharge(massive: boolean): void {
     this.attackMode = 'beam_charge';
-    this.attackTimer = massive ? 1.3 : 1.05;
-    this.beamAimPoint.copy(this.pos).add(new THREE.Vector3(0, -10, 40));
+    this.beamIsCyan = !massive && Math.random() < 0.65;
+    this.attackTimer = massive ? 1.25 : 0.98;
+    this.beamAimPoint.copy(this.pos).add(new THREE.Vector3(0, -8, 40));
     this.audio.playBeamCharge();
-    this.stateLabel = massive ? 'CATACLYSM BEAM!' : 'CHARGING ZOLTRAAK';
+    this.stateLabel = massive
+      ? 'CATACLYSM SOLAR BEAM!'
+      : this.beamIsCyan
+      ? 'AZURE ZOLTRAAK BEAM!'
+      : 'SOLAR ZOLTRAAK BEAM!';
   }
 
-  private updateFunnels(dt: number, playerPos: THREE.Vector3): void {
+  private updateFunnels(dt: number, playerPos: THREE.Vector3, playerVel: THREE.Vector3): void {
+    const smoothPos = 1 - Math.exp(-7.5 * dt);
     for (let i = 0; i < this.funnels.length; i++) {
       const f = this.funnels[i];
       if (!f.active) continue;
-      f.angle += dt * (1.25 + (this.phase === 3 ? 0.5 : 0));
+
+      f.angle += dt * (1.28 + (this.phase - 1) * 0.25);
       const desired = new THREE.Vector3(
         this.pos.x + Math.cos(f.angle) * f.orbitRadius,
-        this.pos.y + f.heightOffset + Math.sin(f.angle * 2) * 2.0,
+        this.pos.y + f.heightOffset + Math.sin(f.angle * 2) * 2.1,
         this.pos.z + Math.sin(f.angle) * f.orbitRadius
       );
-      f.mesh.position.lerp(desired, Math.min(1, dt * 6));
-      f.mesh.rotation.y += dt * 4;
-      f.mesh.rotation.x += dt * 2.5;
+      f.mesh.position.lerp(desired, smoothPos);
+      f.mesh.rotation.y += dt * 4.0;
+      f.mesh.rotation.x += dt * 2.4;
 
-      // Update floating funnel portal sigil & glowing arcane tether back to Boss (reference.mp4 f88-f104!)
+      // Floating glowing magic portal circle & glowing tether back to Boss (reference.mp4 f88-f108!)
       f.sigil.update(dt);
       f.sigil.mesh.position.copy(f.mesh.position);
       f.sigil.mesh.lookAt(playerPos);
@@ -652,23 +839,49 @@ export class BossAI {
       posAttr.needsUpdate = true;
 
       f.fireTimer -= dt;
-      if (f.fireTimer <= 0) {
-        const dir = playerPos.clone().sub(f.mesh.position).normalize();
-        this.projectiles.spawnBolt({
+      f.beamCooldown -= dt;
+
+      if (f.kind === 'blue_beam' && f.beamCooldown <= 0 && this.attackMode !== 'funnel_beam_salvo') {
+        const predicted = playerPos.clone().addScaledVector(playerVel, 0.2);
+        const dir = predicted.sub(f.mesh.position).normalize();
+        this.projectiles.spawnBeam({
           team: 'boss',
           origin: f.mesh.position.clone(),
           direction: dir,
-          speed: 78,
-          damage: 7,
-          knockbackForce: 48,
-          radius: 0.56,
-          homingStrength: 0.6,
-          explosiveScale: 1.3,
-          withTrail: true,
-          colorCore: 0xf4e8ff,
-          colorGlow: i % 2 === 0 ? 0x9b5cff : 0x3fa8ff,
+          maxLength: 310,
+          radius: 1.35,
+          duration: 0.42,
+          damagePerSecond: 30,
+          knockbackForce: 130,
+          massive: false,
+          colorCore: 0xffffff,
+          colorOuter: 0x1ea8ff,
         });
-        f.fireTimer = this.phase === 3 ? 1.35 : 2.1 + Math.random() * 0.6;
+        f.beamCooldown = this.phase === 3 ? 3.2 : 4.4 + Math.random() * 1.4;
+        f.fireTimer = Math.max(f.fireTimer, 1.3);
+      } else if (f.fireTimer <= 0) {
+        const dir = playerPos
+          .clone()
+          .add(new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 4, 0))
+          .sub(f.mesh.position)
+          .normalize();
+
+        this.projectiles.spawnBolt({
+          team: 'boss',
+          style: f.kind === 'pink_orb' ? 'pink_orb' : 'arcane_lance',
+          origin: f.mesh.position.clone(),
+          direction: dir,
+          speed: f.kind === 'pink_orb' ? 88 : 104,
+          damage: 8,
+          knockbackForce: 68,
+          radius: f.kind === 'pink_orb' ? 0.88 : 0.72,
+          homingStrength: f.kind === 'pink_orb' ? 1.45 : 0.55,
+          explosiveScale: 1.6,
+          withTrail: true,
+          colorCore: f.kind === 'pink_orb' ? 0xfff0ff : 0xffffff,
+          colorGlow: f.kind === 'pink_orb' ? 0xff46c8 : 0x26b4ff,
+        });
+        f.fireTimer = this.phase === 3 ? 1.55 : 2.25 + Math.random() * 0.75;
       }
     }
   }
@@ -683,7 +896,6 @@ export class BossAI {
 
       const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
 
-      // Smart adaptive Boss Hex Shield (golden honeycomb panel) — only blocks shots hitting the actual panel!
       if (canBossDefend) {
         this.hexShields.planDefenseForThreat(this.pos, b.id, b.pos, b.vel, 'boss', 0xffd066);
       }
@@ -698,7 +910,6 @@ export class BossAI {
 
       const dist = b.pos.distanceTo(this.pos);
       if (dist < this.radius + b.radius + 1.2) {
-        // Direct hit on Boss! Accumulate stagger -> Hit-pause freeze + 4-stage Impact Frame + Instant 155 m/s Snap-Launch!
         const hitDir = b.vel.clone().normalize();
         this.applyDamage(b.damage, false);
         this.staggerMeter += 16;

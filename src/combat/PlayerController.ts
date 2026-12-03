@@ -210,7 +210,7 @@ export class PlayerController {
         let diffYaw = desiredYaw - this.yaw;
         while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
         while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
-        const lockRate = Math.min(1, dt * 6.5);
+        const lockRate = 1 - Math.exp(-6.5 * dt);
         this.yaw += diffYaw * lockRate;
         this.pitch = THREE.MathUtils.lerp(this.pitch, desiredPitch, lockRate);
       }
@@ -275,19 +275,25 @@ export class PlayerController {
         }
       }
 
-      const cruiseSpeed = 56;
-      const accel = 245;
-      if (inputMag > 0.05 && this.dashBurstTimer <= 0.07) {
-        this.vel.addScaledVector(moveInput, accel * inputMag * dt);
+      const cruiseSpeed = 58;
+      if (this.dashBurstTimer > 0.06) {
+        // Silky high-speed dash glide with gentle exponential decay
+        this.vel.multiplyScalar(Math.exp(-1.55 * dt));
+        if (inputMag > 0.05) {
+          this.vel.addScaledVector(moveInput, 75 * inputMag * dt);
+        }
+      } else {
+        // Framerate-independent smooth exponential aerial steering (zero jitter or stutter!)
+        const desiredVel = inputMag > 0.04 ? moveInput.clone().multiplyScalar(cruiseSpeed * inputMag) : new THREE.Vector3();
+        const steerRate = inputMag > 0.04 ? 8.2 : 5.4;
+        this.vel.lerp(desiredVel, 1 - Math.exp(-steerRate * dt));
       }
-
-      const drag = this.dashBurstTimer > 0 ? 1.55 : 4.4;
-      this.vel.multiplyScalar(Math.exp(-drag * dt));
 
       const maxSpeed = this.dashBurstTimer > 0 ? 152 : cruiseSpeed;
       const curSpeed = this.vel.length();
       if (curSpeed > maxSpeed) {
-        this.vel.multiplyScalar(THREE.MathUtils.lerp(curSpeed, maxSpeed, Math.min(1, dt * 8)) / curSpeed);
+        const clampedSpeed = THREE.MathUtils.lerp(curSpeed, maxSpeed, 1 - Math.exp(-8.5 * dt));
+        this.vel.multiplyScalar(clampedSpeed / curSpeed);
       }
     }
 
@@ -353,16 +359,17 @@ export class PlayerController {
 
     const canCast = this.launchTimer <= 0.15;
 
-    // Rapid Zoltraak Bolts (LMB / Mobile FIRE)
+    // Rapid Zoltraak Bolts (LMB / Mobile FIRE) — High-Quality Crystalline Energy Spears with Dual Collar Rings!
     if (canCast && input.isFireHeld() && !this.isChargingBeam && this.boltFireTimer <= 0) {
       this.projectiles.spawnBolt({
         team: 'player',
+        style: 'arcane_lance',
         origin: castOrigin,
         direction: aimDir,
         speed: 162,
         damage: 11,
         knockbackForce: 32,
-        radius: 0.65,
+        radius: 0.72,
         homingStrength: sandbox.targetLock ? 3.5 : 2.4,
         explosiveScale: 1.75,
         withTrail: true,
@@ -440,8 +447,9 @@ export class PlayerController {
 
       this.group.rotation.order = 'YXZ';
       this.group.rotation.y = this.yaw;
-      this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, targetRoll, Math.min(1, dt * 11));
-      this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, Math.min(1, dt * 11));
+      const bankSmooth = 1 - Math.exp(-11.5 * dt);
+      this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, targetRoll, bankSmooth);
+      this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, bankSmooth);
     }
 
     this.bodyMat.emissive.setHex(this.hurtInvuln > 0 ? 0xffffff : 0x3b0800);
@@ -598,18 +606,19 @@ export class PlayerController {
           }
           if (this.beamShieldTick <= 0) {
             const shieldNormal = bm.dir.clone().negate();
-            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 5.6);
+            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 6.2);
             this.hexShields.spawnCluster(shieldPos, shieldNormal, {
               team: 'player',
               anchorCenter: this.pos,
-              shellRadius: 5.6,
-              scale: 3.3,
-              duration: 0.48,
+              shellRadius: 6.2,
+              scale: 4.55,
+              duration: 0.52,
               color: 0x8ef5ff,
               shatter: this.mana < 22,
-              sparkCount: 14,
-              minSpacing: 3.2,
+              sparkCount: 16,
+              minSpacing: 4.4,
             });
+            this.hexShields.spawnShieldHitVfx(shieldPos, shieldNormal, 14, false);
             this.audio.playHexDeflect(false);
             this.hooks.onCameraShake(0.42);
             this.beamShieldTick = 0.16;

@@ -39,6 +39,7 @@ export class GameEngine {
   private cameraShake = 0;
   private currentFov = 72;
   private currentCamPos = new THREE.Vector3(0, 12, 70);
+  private currentLookTarget = new THREE.Vector3(0, 12, 0);
   private currentCamDist = 22;
   private matchStatus: 'playing' | 'victory' | 'defeat' = 'playing';
   private demoOrbitTime = 0;
@@ -79,8 +80,8 @@ export class GameEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height);
-    // Cap DPR at 1.5 on phones to keep 60 FPS silky on mid-range mobile GPUs
-    const maxDpr = this.isMobile ? 1.5 : 2.0;
+    // Cap DPR at 1.15 on mobile phones (cuts fill-rate ~42% for silky 55-60 FPS while staying super crisp!)
+    const maxDpr = this.isMobile ? 1.15 : 2.0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -221,7 +222,7 @@ export class GameEngine {
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
 
-    const rawDt = Math.min(0.05, Math.max(0.0005, (now - this.lastTime) / 1000));
+    const rawDt = Math.min(0.04, Math.max(0.0005, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
     // FPS counter
@@ -355,25 +356,27 @@ export class GameEngine {
     const launched = this.player.isLaunched();
     const isPortrait = this.camera.aspect < 0.95;
 
-    // Wide cinematic anime FOV + dynamic speed kick
+    // Wide cinematic anime FOV + dynamic speed kick (framerate-independent exponential damping)
     const baseFov = isPortrait ? 76 : 70;
     const targetFov = baseFov + THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18);
-    this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, Math.min(1, dt * 8));
-    this.camera.fov = this.currentFov;
-    this.camera.updateProjectionMatrix();
+    const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-8.5 * dt));
+    if (Math.abs(nextFov - this.currentFov) > 0.01) {
+      this.currentFov = nextFov;
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
 
     const speedLineAmt = THREE.MathUtils.clamp((speed - 36) / 50, 0, 1);
     this.post.setSpeedLines(speedLineAmt);
 
     // Wide third-person anime framing (matches reference.mp4 & reference2.mp4!)
-    // Player sits cleanly in lower third; camera pulls dramatically back up to 52m when launched!
     const baseDist = isPortrait ? 25.0 : 21.5;
     const speedPull = THREE.MathUtils.clamp((speed - 40) * 0.14, 0, 11.0);
     const launchPull = launched ? 18.5 : 0;
     const targetDist = baseDist + speedPull + launchPull;
     this.currentCamDist = snap
       ? targetDist
-      : THREE.MathUtils.lerp(this.currentCamDist, targetDist, Math.min(1, dt * (launched ? 5.2 : 4.5)));
+      : THREE.MathUtils.lerp(this.currentCamDist, targetDist, 1 - Math.exp(-(launched ? 5.5 : 5.2) * dt));
 
     const pivotHeight = launched ? 3.5 : 4.4;
     const pivot = this.player.pos.clone().add(new THREE.Vector3(0, pivotHeight, 0)).addScaledVector(right, 0.35);
@@ -384,12 +387,19 @@ export class GameEngine {
     const desiredCamPos = pivot.clone().addScaledVector(backDir, safeDist);
     if (desiredCamPos.y < 2.2) desiredCamPos.y = 2.2;
 
+    const desiredLook = launched
+      ? this.player.pos.clone().add(new THREE.Vector3(0, 1.5, 0)).lerp(pivot.clone().addScaledVector(forward, 48), 0.35)
+      : pivot.clone().addScaledVector(forward, 58);
+
     if (snap) {
       this.currentCamPos.copy(desiredCamPos);
+      this.currentLookTarget.copy(desiredLook);
     } else {
-      // Dramatic elastic trail-lag during high-speed knockback so you watch yourself rocket across the arena!
-      const followRate = launched ? 5.2 : 16.0;
-      this.currentCamPos.lerp(desiredCamPos, Math.min(1, dt * followRate));
+      // Silky exponential camera damping (zero variable-FPS stutter!)
+      const followRate = launched ? 6.2 : 18.0;
+      const lookRate = launched ? 10.0 : 22.0;
+      this.currentCamPos.lerp(desiredCamPos, 1 - Math.exp(-followRate * dt));
+      this.currentLookTarget.lerp(desiredLook, 1 - Math.exp(-lookRate * dt));
     }
 
     const finalPos = this.currentCamPos.clone();
@@ -401,10 +411,7 @@ export class GameEngine {
     }
 
     this.camera.position.copy(finalPos);
-    const lookTarget = launched
-      ? this.player.pos.clone().add(new THREE.Vector3(0, 1.5, 0)).lerp(pivot.clone().addScaledVector(forward, 48), 0.35)
-      : pivot.clone().addScaledVector(forward, 58);
-    this.camera.lookAt(lookTarget);
+    this.camera.lookAt(this.currentLookTarget);
   }
 
   public dispose(): void {

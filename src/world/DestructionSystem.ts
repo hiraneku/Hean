@@ -35,7 +35,7 @@ interface StaticSlab {
 }
 
 /**
- * Generates a soft layered anime smoke/dust cloud texture (matching v1_skid_particles & v2_impact_slam!).
+ * Generates a soft layered anime smoke/dust cloud texture (matching reference.mp4 f88-f108 & reference2.mp4!).
  */
 function createAnimeDustTexture(): THREE.CanvasTexture {
   const size = 256;
@@ -46,21 +46,21 @@ function createAnimeDustTexture(): THREE.CanvasTexture {
   ctx.clearRect(0, 0, size, size);
 
   const puffs: [number, number, number, number][] = [
-    [128, 126, 94, 0.44],
-    [88, 118, 68, 0.36],
-    [168, 122, 70, 0.36],
-    [126, 90, 62, 0.32],
-    [114, 160, 66, 0.30],
-    [156, 154, 58, 0.26],
-    [84, 150, 52, 0.25],
-    [128, 128, 52, 0.34],
+    [128, 126, 98, 0.42],
+    [84, 118, 72, 0.36],
+    [172, 122, 74, 0.36],
+    [126, 86, 66, 0.32],
+    [112, 164, 70, 0.30],
+    [158, 158, 62, 0.28],
+    [82, 154, 56, 0.26],
+    [128, 128, 56, 0.34],
   ];
 
   for (const [cx, cy, r, alpha] of puffs) {
     const grad = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
     grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-    grad.addColorStop(0.55, `rgba(232, 228, 222, ${alpha * 0.65})`);
-    grad.addColorStop(1, 'rgba(205, 200, 194, 0)');
+    grad.addColorStop(0.55, `rgba(232, 230, 226, ${alpha * 0.65})`);
+    grad.addColorStop(1, 'rgba(205, 202, 198, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -73,9 +73,9 @@ function createAnimeDustTexture(): THREE.CanvasTexture {
 }
 
 export class DestructionSystem {
-  private readonly maxStaticSlabs = 540;
-  private readonly maxFlyingChunks = 280;
-  private readonly maxDustPuffs = 260;
+  private readonly maxStaticSlabs = 560;
+  private readonly maxFlyingChunks = 260;
+  private readonly maxDustPuffs = 240;
 
   private staticMesh: THREE.InstancedMesh;
   private flyingMesh: THREE.InstancedMesh;
@@ -90,26 +90,30 @@ export class DestructionSystem {
   private zeroScaleMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
   constructor(scene: THREE.Scene) {
-    // Irregular faceted dark-slate rocky boulders for craters & ground-skid trenches (v1_skid_particles & v2_impact_slam!)
+    const isMobile =
+      typeof window !== 'undefined' &&
+      (window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
+
+    // Rich dark-charcoal angular faceted rock material (matches reference.mp4 f88-f108!)
     const boulderGeo = new THREE.DodecahedronGeometry(0.68, 0);
     const boulderMat = new THREE.MeshStandardMaterial({
-      color: 0x1d2027,
-      roughness: 0.92,
-      metalness: 0.06,
+      color: 0x1a1d24,
+      roughness: 0.9,
+      metalness: 0.08,
       flatShading: true,
     });
 
     this.staticMesh = new THREE.InstancedMesh(boulderGeo, boulderMat, this.maxStaticSlabs);
-    this.staticMesh.castShadow = true;
+    // Keep crisp shadow reception on terrain; skip heavy instanced shadow-casting on mobile for smooth 60 FPS!
+    this.staticMesh.castShadow = !isMobile;
     this.staticMesh.receiveShadow = true;
     this.staticMesh.frustumCulled = false;
     scene.add(this.staticMesh);
 
-    // Crisp angular flying rock chunks & tumbling sky pebbles (reference2.mp4 @ 10.90s-11.63s!)
     const chunkGeo = new THREE.DodecahedronGeometry(0.62, 0);
     this.flyingMesh = new THREE.InstancedMesh(chunkGeo, boulderMat, this.maxFlyingChunks);
-    this.flyingMesh.castShadow = true;
-    this.flyingMesh.receiveShadow = true;
+    this.flyingMesh.castShadow = !isMobile;
+    this.flyingMesh.receiveShadow = false;
     this.flyingMesh.frustumCulled = false;
     scene.add(this.flyingMesh);
 
@@ -166,94 +170,131 @@ export class DestructionSystem {
   }
 
   /**
-   * Compact jagged dark boulder crater mound + warm pale billowing dust ring +
-   * dark rock chips rocketing straight up into the sky (exact match to reference2.mp4 @ 10.82s-11.63s!)
+   * Video-faithful Wall & Ground Impact Crater:
+   * - WALL IMPACTS (`abs(n.y) < 0.45`): Jagged embedded dark stone blast pocket + cascading outward/downward boulder burst + billowing wall dust!
+   * - GROUND IMPACTS: Compact dark-charcoal crushed rock crater mound + high-launching rock chips + wide pale anime dust ring!
    */
   public spawnCrater(point: THREE.Vector3, normal: THREE.Vector3, radius = 7.5): void {
     const n = normal.clone().normalize();
+    const isWall = Math.abs(n.y) < 0.45;
     const upRef = Math.abs(n.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
     const tangent = new THREE.Vector3().crossVectors(n, upRef).normalize();
     const bitangent = new THREE.Vector3().crossVectors(n, tangent).normalize();
 
-    // 1. Tight outer mound of faceted dark boulders tilted sharply outward
-    const slabCount = Math.min(28, Math.max(14, Math.floor(radius * 2.5)));
+    // 1. Dense jagged dark-charcoal crater rim & embedded center rubble slabs
+    const slabCount = Math.min(30, Math.max(12, Math.floor(radius * (isWall ? 2.4 : 2.8))));
     for (let i = 0; i < slabCount; i++) {
-      const angle = (i / slabCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+      const isInnerRubble = i < slabCount * 0.25;
+      const angle = (i / slabCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
       const radialDir = tangent
         .clone()
         .multiplyScalar(Math.cos(angle))
         .addScaledVector(bitangent, Math.sin(angle));
 
-      const dist = radius * (0.42 + Math.random() * 0.52);
-      const pos = point.clone().addScaledVector(radialDir, dist).addScaledVector(n, 0.35 + Math.random() * 0.65);
+      const dist = isInnerRubble
+        ? radius * (0.08 + Math.random() * 0.32)
+        : radius * (0.42 + Math.random() * 0.54);
+      const outOff = isWall ? 0.18 + Math.random() * 0.52 : 0.28 + Math.random() * 0.65;
+      const pos = point.clone().addScaledVector(radialDir, dist).addScaledVector(n, outOff);
 
       const tiltAxis = new THREE.Vector3().crossVectors(n, radialDir).normalize();
       const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
-      const tiltQ = new THREE.Quaternion().setFromAxisAngle(tiltAxis, 0.35 + Math.random() * 0.7);
+      const tiltQ = new THREE.Quaternion().setFromAxisAngle(tiltAxis, 0.32 + Math.random() * 0.72);
       const spinQ = new THREE.Quaternion().setFromAxisAngle(n, Math.random() * Math.PI * 2);
       quat.premultiply(tiltQ).multiply(spinQ);
 
-      const baseSize = 1.05 + Math.random() * 1.65;
+      const baseSize = isInnerRubble ? 0.75 + Math.random() * 0.9 : 1.05 + Math.random() * 1.65;
       const scale = new THREE.Vector3(
-        baseSize * (0.85 + Math.random() * 0.55),
-        baseSize * (0.65 + Math.random() * 0.5),
-        baseSize * (0.85 + Math.random() * 0.55)
+        baseSize * (0.85 + Math.random() * 0.6),
+        baseSize * (isWall ? 0.48 + Math.random() * 0.42 : 0.65 + Math.random() * 0.52),
+        baseSize * (0.85 + Math.random() * 0.6)
       );
 
       this.addStaticSlab({ pos, quat, scale, age: 0, maxAge: 28 + Math.random() * 12 });
     }
 
-    // 2. Small-to-medium dark rock chips & boulders rocketing HIGH into the sky (v2_impact_slam f296-f317!)
-    const flyCount = Math.min(36, Math.max(18, Math.floor(radius * 3.4)));
+    // 2. Flying rock chunks & cascading pebbles
+    const flyCount = Math.min(34, Math.max(14, Math.floor(radius * 3.2)));
     for (let i = 0; i < flyCount; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const isSkyChip = i < flyCount * 0.45; // Almost half shoot high nearly vertical like v2_impact_slam!
-      const spread = isSkyChip ? 0.14 + Math.random() * 0.25 : 0.45 + Math.random() * 0.55;
-      const launchDir = n
-        .clone()
-        .multiplyScalar(isSkyChip ? 1.0 : 0.6 + Math.random() * 0.45)
-        .addScaledVector(tangent, Math.cos(angle) * spread)
-        .addScaledVector(bitangent, Math.sin(angle) * spread)
-        .normalize();
-
-      const speed = isSkyChip ? 24 + Math.random() * 26 : 14 + Math.random() * 24;
-      const s = isSkyChip ? 0.38 + Math.random() * 0.55 : 0.75 + Math.random() * 1.15;
-      this.spawnFlyingChunk(
-        point.clone().addScaledVector(n, 0.5 + Math.random() * 0.9),
-        launchDir.multiplyScalar(speed),
-        new THREE.Vector3(s * (0.8 + Math.random() * 0.45), s * (0.75 + Math.random() * 0.45), s * (0.8 + Math.random() * 0.45)),
-        2.6 + Math.random() * 1.8
-      );
+      if (isWall) {
+        // Wall blast: boulders erupt sharply OUTWARD from wall face and cascade downward with gravity!
+        const spread = 0.35 + Math.random() * 0.65;
+        const launchDir = n
+          .clone()
+          .multiplyScalar(0.85 + Math.random() * 0.5)
+          .addScaledVector(tangent, Math.cos(angle) * spread)
+          .addScaledVector(bitangent, Math.sin(angle) * spread)
+          .add(new THREE.Vector3(0, 0.15 + Math.random() * 0.45, 0))
+          .normalize();
+        const speed = 15 + Math.random() * 28;
+        const isShard = i < flyCount * 0.5;
+        const s = isShard ? 0.32 + Math.random() * 0.45 : 0.72 + Math.random() * 1.05;
+        this.spawnFlyingChunk(
+          point.clone().addScaledVector(n, 0.6 + Math.random() * 0.9),
+          launchDir.multiplyScalar(speed),
+          new THREE.Vector3(
+            s * (0.8 + Math.random() * 0.5),
+            s * (0.65 + Math.random() * 0.45),
+            s * (0.8 + Math.random() * 0.5)
+          ),
+          2.2 + Math.random() * 1.4
+        );
+      } else {
+        // Ground blast: sky-high dark chips + wide angled crater boulders (reference2.mp4 @ 10.90s!)
+        const isSkyChip = i < flyCount * 0.48;
+        const spread = isSkyChip ? 0.14 + Math.random() * 0.25 : 0.45 + Math.random() * 0.58;
+        const launchDir = n
+          .clone()
+          .multiplyScalar(isSkyChip ? 1.0 : 0.6 + Math.random() * 0.45)
+          .addScaledVector(tangent, Math.cos(angle) * spread)
+          .addScaledVector(bitangent, Math.sin(angle) * spread)
+          .normalize();
+        const speed = isSkyChip ? 24 + Math.random() * 26 : 14 + Math.random() * 24;
+        const s = isSkyChip ? 0.36 + Math.random() * 0.52 : 0.78 + Math.random() * 1.15;
+        this.spawnFlyingChunk(
+          point.clone().addScaledVector(n, 0.5 + Math.random() * 0.9),
+          launchDir.multiplyScalar(speed),
+          new THREE.Vector3(
+            s * (0.8 + Math.random() * 0.45),
+            s * (0.75 + Math.random() * 0.45),
+            s * (0.8 + Math.random() * 0.45)
+          ),
+          2.5 + Math.random() * 1.7
+        );
+      }
     }
 
-    // 3. Warm creamy-grey anime crater dust ring blooming outward from rim (v2_impact_slam f298-f315!)
-    const dustCount = Math.min(24, Math.max(14, Math.floor(radius * 2.2)));
+    // 3. Billowing pale dusty-cream impact smoke ring
+    const dustCount = Math.min(22, Math.max(12, Math.floor(radius * 2.1)));
     for (let i = 0; i < dustCount; i++) {
-      const a = (i / dustCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+      const a = (i / dustCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
       const radial = tangent.clone().multiplyScalar(Math.cos(a)).addScaledVector(bitangent, Math.sin(a));
       const p = point
         .clone()
-        .addScaledVector(radial, radius * (0.3 + Math.random() * 0.4))
-        .addScaledVector(n, 0.8 + Math.random() * 1.1);
-      const vel = radial.multiplyScalar(7 + Math.random() * 11).addScaledVector(n, 1.8 + Math.random() * 3.8);
+        .addScaledVector(radial, radius * (0.28 + Math.random() * 0.42))
+        .addScaledVector(n, isWall ? 0.9 + Math.random() * 1.4 : 0.75 + Math.random() * 1.0);
+      const vel = radial
+        .multiplyScalar((isWall ? 8 : 7.5) + Math.random() * 11)
+        .addScaledVector(n, isWall ? 5.5 + Math.random() * 6.5 : 1.6 + Math.random() * 3.4);
       this.spawnDust(
         p,
         vel,
-        radius * 0.45,
-        radius * (1.35 + Math.random() * 0.85),
+        radius * 0.48,
+        radius * (1.42 + Math.random() * 0.85),
         1.15 + Math.random() * 0.75,
-        0.56,
-        true,
-        0xd6cfc5
+        isWall ? 0.52 : 0.56,
+        !isWall,
+        isWall ? 0xd9d5ce : 0xd6cfc5
       );
     }
   }
 
   /**
-   * High-Speed Ground-Skim / Knockback Skid Trench (exact match to reference.mp4 @ 1.05s-1.91s!):
-   * - Dense jagged twin ridges of dark boulders flanking the path
-   * - Fast tiny black rock pebbles scattering outward
-   * - Pale dusty-cream center wake + wide rolling low-hugging anime dust clouds!
+   * High-Speed Ground-Skid / Devastated Rock Trench (exact match to reference.mp4 f88, f92, f100, f108!):
+   * - Dense cohesive dark-charcoal crushed rock strip (BOTH center rubble bed AND jagged twin ridges!)
+   * - High-velocity outward dark rock chips & pebble spray
+   * - Wide low-hugging semi-transparent pale dusty floor clouds flanking the trench!
    */
   public spawnSkimDebris(pos: THREE.Vector3, velocity: THREE.Vector3, intensity = 1): void {
     const horiz = new THREE.Vector3(velocity.x, 0, velocity.z);
@@ -262,15 +303,35 @@ export class DestructionSystem {
     const right = new THREE.Vector3(-dir.z, 0, dir.x);
     const clampedI = THREE.MathUtils.clamp(intensity, 0.5, 2.0);
 
-    // 1. Tight twin rocky ridges of varied dark faceted boulders flanking the skid trench
+    // 1. Center crushed dark-charcoal rubble bed along the trench floor (reference.mp4 f88-f108!)
+    for (let c = 0; c < (clampedI > 1.0 ? 2 : 1); c++) {
+      const centerPos = new THREE.Vector3(
+        pos.x + right.x * (Math.random() - 0.5) * 1.9 - dir.x * (c * 1.3 + Math.random() * 0.9),
+        0.18 + Math.random() * 0.24,
+        pos.z + right.z * (Math.random() - 0.5) * 1.9 - dir.z * (c * 1.3 + Math.random() * 0.9)
+      );
+      const centerQuat = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler((Math.random() - 0.5) * 0.9, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.9)
+      );
+      const cSize = (0.75 + Math.random() * 0.95) * (0.78 + clampedI * 0.2);
+      this.addStaticSlab({
+        pos: centerPos,
+        quat: centerQuat,
+        scale: new THREE.Vector3(cSize * 1.15, cSize * 0.42, cSize * 1.15),
+        age: 0,
+        maxAge: 22 + Math.random() * 10,
+      });
+    }
+
+    // 2. Dense jagged twin ridges of angular dark-charcoal rocks pushed up along both sides
     const ridgePairs = clampedI > 1.05 ? 2 : 1;
     for (let p = 0; p < ridgePairs; p++) {
       for (const side of [-1, 1]) {
-        const lateral = (1.6 + Math.random() * 1.9) * (0.75 + clampedI * 0.28);
-        const backOff = -p * 1.4 - Math.random() * 1.4;
+        const lateral = (1.55 + Math.random() * 1.85) * (0.75 + clampedI * 0.28);
+        const backOff = -p * 1.35 - Math.random() * 1.3;
         const slabPos = new THREE.Vector3(
           pos.x + right.x * side * lateral + dir.x * backOff,
-          0.35 + Math.random() * 0.45,
+          0.36 + Math.random() * 0.48,
           pos.z + right.z * side * lateral + dir.z * backOff
         );
 
@@ -278,22 +339,22 @@ export class DestructionSystem {
           new THREE.Euler(
             (Math.random() - 0.5) * 1.2,
             Math.random() * Math.PI * 2,
-            side * (0.3 + Math.random() * 0.55)
+            side * (0.34 + Math.random() * 0.58)
           )
         );
 
-        const baseSize = (0.7 + Math.random() * 1.15) * (0.78 + clampedI * 0.24);
+        const baseSize = (0.72 + Math.random() * 1.2) * (0.78 + clampedI * 0.25);
         const scale = new THREE.Vector3(
-          baseSize * (0.85 + Math.random() * 0.5),
-          baseSize * (0.65 + Math.random() * 0.45),
+          baseSize * (0.85 + Math.random() * 0.52),
+          baseSize * (0.68 + Math.random() * 0.48),
           baseSize * (0.85 + Math.random() * 0.55)
         );
-        this.addStaticSlab({ pos: slabPos, quat, scale, age: 0, maxAge: 18 + Math.random() * 10 });
+        this.addStaticSlab({ pos: slabPos, quat, scale, age: 0, maxAge: 22 + Math.random() * 10 });
       }
     }
 
-    // 2. Medium boulders & crisp tiny dark pebble chips flying outward from both sides of the skid!
-    const chunkCount = Math.max(4, Math.floor(4.5 * clampedI));
+    // 3. Flying boulders & tiny crisp dark rock chips erupting sideways off the skid trench
+    const chunkCount = Math.max(4, Math.floor(4.8 * clampedI));
     for (let i = 0; i < chunkCount; i++) {
       const side = i % 2 === 0 ? 1 : -1;
       const isTinyPebble = i >= chunkCount * 0.45;
@@ -304,52 +365,52 @@ export class DestructionSystem {
       );
       const launchVel = right
         .clone()
-        .multiplyScalar(side * (9 + Math.random() * 16) * clampedI)
+        .multiplyScalar(side * (9.5 + Math.random() * 16.5) * clampedI)
         .addScaledVector(dir, -(3 + Math.random() * 8))
-        .add(new THREE.Vector3(0, (isTinyPebble ? 7 : 10) + Math.random() * 14 * clampedI, 0));
+        .add(new THREE.Vector3(0, (isTinyPebble ? 7.5 : 10.5) + Math.random() * 14 * clampedI, 0));
 
-      const s = isTinyPebble ? 0.26 + Math.random() * 0.34 : 0.65 + Math.random() * 0.85;
+      const s = isTinyPebble ? 0.25 + Math.random() * 0.32 : 0.68 + Math.random() * 0.85;
       this.spawnFlyingChunk(
         spawnP,
         launchVel,
         new THREE.Vector3(s, s * (0.75 + Math.random() * 0.4), s * (0.85 + Math.random() * 0.4)),
-        1.6 + Math.random() * 1.2
+        1.5 + Math.random() * 1.1
       );
     }
 
-    // 3. Pale creamy-beige center wake puff + wide sweeping low-hugging anime dust clouds (v1_skid_particles f32-f46!)
+    // 4. Low-hugging translucent dusty floor smoke clouds billowing smoothly off both trench edges (v1_f88-f108!)
     this.spawnDust(
-      new THREE.Vector3(pos.x, 1.1, pos.z),
-      dir.clone().multiplyScalar(-5).add(new THREE.Vector3(0, 1.4, 0)),
+      new THREE.Vector3(pos.x, 0.95, pos.z),
+      dir.clone().multiplyScalar(-4.5).add(new THREE.Vector3(0, 1.1, 0)),
       2.6 * clampedI,
-      6.8 * clampedI,
-      0.85 + Math.random() * 0.35,
-      0.58,
+      7.2 * clampedI,
+      0.95 + Math.random() * 0.35,
+      0.54,
       true,
-      0xded6ca
+      0xded8cf
     );
 
     for (const side of [-1, 1]) {
       const dustPos = new THREE.Vector3(
-        pos.x + right.x * side * (2.2 + Math.random() * 1.6),
-        1.2 + Math.random() * 0.9,
-        pos.z + right.z * side * (2.2 + Math.random() * 1.6)
+        pos.x + right.x * side * (2.3 + Math.random() * 1.7),
+        1.05 + Math.random() * 0.85,
+        pos.z + right.z * side * (2.3 + Math.random() * 1.7)
       );
       const dustVel = right
         .clone()
-        .multiplyScalar(side * (11 + Math.random() * 11) * clampedI)
-        .addScaledVector(dir, -(2 + Math.random() * 6))
-        .add(new THREE.Vector3(0, 1.8 + Math.random() * 2.5, 0));
+        .multiplyScalar(side * (10.5 + Math.random() * 10.5) * clampedI)
+        .addScaledVector(dir, -(2 + Math.random() * 5.5))
+        .add(new THREE.Vector3(0, 1.3 + Math.random() * 2.0, 0));
 
       this.spawnDust(
         dustPos,
         dustVel,
-        3.4 * clampedI,
-        11.5 * clampedI,
-        1.1 + Math.random() * 0.65,
-        0.50,
+        3.5 * clampedI,
+        12.4 * clampedI,
+        1.2 + Math.random() * 0.65,
+        0.48,
         true,
-        0xcbc5bc
+        0xcbc8c2
       );
     }
   }
@@ -514,7 +575,7 @@ export class DestructionSystem {
 
       sp.visible = true;
       sp.position.copy(d.pos);
-      sp.scale.set(scale * (d.flatGround ? 1.48 : 1.0), scale * (d.flatGround ? 0.76 : 1.0), 1);
+      sp.scale.set(scale * (d.flatGround ? 1.55 : 1.0), scale * (d.flatGround ? 0.72 : 1.0), 1);
       sp.material.rotation = d.rot;
       sp.material.color.setHex(d.color);
       sp.material.opacity = Math.max(0, alpha);
