@@ -67,6 +67,10 @@ export class PlayerController {
   public readonly group: THREE.Group;
   private bodyMesh: THREE.Mesh;
   private bodyMat: THREE.MeshStandardMaterial;
+  private energyBarMesh: THREE.Mesh;
+  private energyBarMat: THREE.MeshBasicMaterial;
+  private energyStripFlash = 0;
+  private energyPulseTime = 0;
   private ribbon: RibbonTrail;
   private castSigil: ArcaneSigil;
 
@@ -112,6 +116,28 @@ export class PlayerController {
     this.bodyMesh.castShadow = true;
     this.bodyMesh.receiveShadow = true;
     this.group.add(this.bodyMesh);
+
+    // Section C10: Iconic Diegetic Vertical White Energy/Mana Strip on Back of Player Monolith (reference2.mp4 f154-f182!)
+    // Local +Z faces the camera behind the player; bar scales cleanly from bottom up with live Mana / Auto-Shield Energy.
+    const grooveGeo = new THREE.BoxGeometry(0.22, 1.98, 0.024);
+    const grooveMat = new THREE.MeshBasicMaterial({ color: 0x1c0705 });
+    const grooveMesh = new THREE.Mesh(grooveGeo, grooveMat);
+    grooveMesh.position.set(0, 0, 0.476);
+    this.group.add(grooveMesh);
+
+    const capPipGeo = new THREE.BoxGeometry(0.145, 0.045, 0.03);
+    const capPipMat = new THREE.MeshBasicMaterial({ color: 0x6e3a32 });
+    const capPip = new THREE.Mesh(capPipGeo, capPipMat);
+    capPip.position.set(0, 0.945, 0.482);
+    this.group.add(capPip);
+
+    const barGeo = new THREE.BoxGeometry(0.148, 1.88, 0.034);
+    barGeo.translate(0, 0.94, 0); // Pivot at bottom so scale.y drains/fills naturally from bottom!
+    this.energyBarMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.energyBarMesh = new THREE.Mesh(barGeo, this.energyBarMat);
+    this.energyBarMesh.position.set(0, -0.94, 0.485);
+    this.group.add(this.energyBarMesh);
+
     this.group.position.copy(this.pos);
     scene.add(this.group);
 
@@ -151,6 +177,10 @@ export class PlayerController {
     this.wasWallSlammed = false;
     this.wallScrapeTimer = 0;
     this.pendingLaunchVel = null;
+    this.energyStripFlash = 0;
+    this.energyPulseTime = 0;
+    this.energyBarMesh.scale.set(1, 1, 1);
+    this.energyBarMat.color.setHex(0xffffff);
     this.autoDeflectCount = 0;
     this.ribbon.clear();
     this.castSigil.setOpacity(0);
@@ -554,6 +584,27 @@ export class PlayerController {
 
     this.bodyMat.emissive.setHex(this.hurtInvuln > 0 ? 0xffffff : 0x3b0800);
 
+    // Update Diegetic Vertical White Energy/Mana Strip on back of player monolith (reference2.mp4 f154-f182!)
+    this.energyPulseTime += dt;
+    this.energyStripFlash = Math.max(0, this.energyStripFlash - dt * 5.2);
+    const manaRatio = sandbox.infiniteMana ? 1 : THREE.MathUtils.clamp(this.mana / this.maxMana, 0, 1);
+    const targetBarY = Math.max(0.03, manaRatio);
+    const barSmooth = 1 - Math.exp(-16 * dt);
+    this.energyBarMesh.scale.y = THREE.MathUtils.lerp(this.energyBarMesh.scale.y, targetBarY, barSmooth);
+    this.energyBarMesh.scale.x = 1 + this.energyStripFlash * 0.28 + (this.isChargingBeam ? this.beamCharge * 0.22 : 0);
+
+    if (this.isChargingBeam) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.energyPulseTime * 28);
+      this.energyBarMat.color.setRGB(0.68 + 0.32 * pulse, 0.96, 1.0);
+    } else if (this.energyStripFlash > 0.05) {
+      this.energyBarMat.color.setRGB(0.76 + 0.24 * (1 - this.energyStripFlash), 0.96, 1.0);
+    } else if (!sandbox.infiniteMana && manaRatio < 0.25) {
+      const warn = 0.5 + 0.5 * Math.sin(this.energyPulseTime * 18);
+      this.energyBarMat.color.setRGB(1.0, 0.52 + 0.48 * warn, 0.38 + 0.62 * warn);
+    } else {
+      this.energyBarMat.color.setHex(0xffffff);
+    }
+
     this.ribbon.addPoint(this.pos);
     this.ribbon.update(dt, camera.position);
 
@@ -625,6 +676,7 @@ export class PlayerController {
           this.projectiles.absorbBoltOnShield(b, shieldHit.point, shieldHit.normal);
           this.audio.playHexDeflect(false);
           this.autoDeflectCount++;
+          this.energyStripFlash = 1.0;
           if (!sandbox.infiniteMana) {
             this.mana = Math.max(0, this.mana - 1.8);
           }
@@ -715,6 +767,7 @@ export class PlayerController {
           this.hexShields.pulseBarrierHit(shieldHit.barrierIndex, shieldHit.point, shieldHit.normal, 'beam');
           this.audio.playHexDeflect(false);
           this.autoDeflectCount++;
+          this.energyStripFlash = 1.0;
           this.hooks.onCameraShake(bm.massive ? 0.38 : 0.2);
           this.beamShieldTick = 0.13;
         }

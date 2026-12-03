@@ -222,19 +222,20 @@ const HEX_FRAG = /* glsl */ `
     float diagSheen = smoothstep(0.48, 0.96, sin((cellCenter.x * 1.1 + cellCenter.y * 0.9) * 1.5 - uAge * 7.5 + uSeed));
     float cellGlow = 0.88 + 0.14 * sin(uAge * 13.0 + cellRand * 6.2831);
 
-    vec3 rimCol = mix(vec3(0.98, 1.18, 1.32), vec3(1.95, 2.02, 2.1), uHitFlash);
-    vec3 fillCol = mix(uColor * 0.92, vec3(1.55, 1.75, 2.0), uHitFlash * 0.82);
-    vec3 crystalCol = vec3(0.75, 0.98, 1.15);
-    vec3 haloCol = uColor * 1.35;
+    vec3 rimCol = mix(vec3(1.18, 1.56, 1.85), vec3(2.05, 2.10, 2.15), uHitFlash);
+    // Rich translucent sky-azure crystal fill stays vividly readable even against bright daylight sky!
+    vec3 fillCol = mix(uColor * vec3(0.55, 0.92, 1.15), vec3(1.55, 1.82, 2.05), uHitFlash * 0.78);
+    vec3 crystalCol = vec3(0.88, 1.18, 1.38);
+    vec3 haloCol = uColor * 1.28;
 
     vec3 col =
-      fillCol * interior * (0.40 + innerBevel * 0.42) +
-      crystalCol * (innerCore * 0.22 + diagSheen * interior * 0.32) +
-      rimCol * crispRim * (1.52 + uHitFlash * 1.05) +
-      haloCol * outerHalo * 0.62;
+      fillCol * interior * (0.68 + innerBevel * 0.48) +
+      crystalCol * (innerCore * 0.24 + diagSheen * interior * 0.42) +
+      rimCol * crispRim * (1.28 + uHitFlash * 0.85) +
+      haloCol * outerHalo * 0.55;
     col *= cellGlow;
 
-    float alpha = (interior * 0.36 + crispRim * 0.98 + outerHalo * 0.36) * smoothstep(0.08, 0.24, cellScale);
+    float alpha = (interior * 0.34 + crispRim * 0.98 + outerHalo * 0.32) * smoothstep(0.08, 0.24, cellScale);
     if (uShatter > 0.5) {
       float t = clamp(uAge / max(0.01, uMaxAge), 0.0, 1.0);
       alpha *= (1.0 - t);
@@ -1007,7 +1008,7 @@ export class HexShieldSystem {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       uniforms: {
         uAge: { value: 0 },
         uMaxAge: { value: opts.duration },

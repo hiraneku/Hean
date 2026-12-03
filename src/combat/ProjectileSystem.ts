@@ -152,6 +152,49 @@ const BOLT_VERT = /* glsl */ `
   }
 `;
 
+// Section C11: High-Contrast Cel-Shaded Teardrop Fire / Arcane Shader (reference.mp4 f95 & reference2.mp4 f158-f186!)
+// Normal-blended so the bold saturated crimson-orange outer rim NEVER washes out against bright daylight sky,
+// framing a blazing pure white-yellow anime core with animated flame licks along the tapered comet tail!
+const BOLT_CEL_FIRE_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform vec3 uCoreColor;
+  uniform vec3 uMidColor;
+  uniform vec3 uRimColor;
+  uniform float uSpeed;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+
+  void main() {
+    float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+    float ang = atan(vLocalPos.y, vLocalPos.x);
+
+    // Animated anime flame tongues licking back along the tapered teardrop tail
+    float w1 = sin(vLocalPos.z * 5.2 + uTime * uSpeed + ang * 3.0);
+    float w2 = cos(vLocalPos.z * 9.5 + uTime * (uSpeed * 1.35) - ang * 2.0);
+    float flame = (w1 * 0.6 + w2 * 0.4) * 0.5 + 0.5;
+
+    float noseFactor = smoothstep(-2.6, 0.75, vLocalPos.z);
+    float heat = ndv * 0.90 + noseFactor * 0.34 - (1.0 - flame) * (1.0 - noseFactor) * 0.26;
+
+    // Crisp 3-band anime cel shading: blazing white-yellow core -> fiery orange mid -> bold crimson rim!
+    vec3 col;
+    if (ndv < 0.28) {
+      col = uRimColor * 1.18;
+    } else if (heat < 0.64) {
+      col = mix(uRimColor * 1.24, uMidColor * 1.44, smoothstep(0.28, 0.44, ndv));
+    } else {
+      col = mix(uMidColor * 1.52, uCoreColor * 1.92, smoothstep(0.64, 0.78, heat));
+    }
+
+    // Dynamic fiery tail taper so rear tip flickers cleanly like hand-drawn anime fire
+    float tailAlpha = smoothstep(-3.1, -1.75, vLocalPos.z + flame * 0.65);
+    if (tailAlpha < 0.04) discard;
+
+    gl_FragColor = vec4(col, clamp(tailAlpha, 0.0, 0.98));
+  }
+`;
+
 // Stylized Cel-Plasma Fireball / Arcane Lance Sheath Shader (SHARED across bolts -> ZERO GC/compile stutter!)
 const BOLT_PLASMA_FRAG = /* glsl */ `
   uniform float uTime;
@@ -248,14 +291,17 @@ export class ProjectileSystem {
   // Pre-compiled SHARED Materials (ZERO runtime shader compiles -> silky 60 FPS on mobile!)
   private sharedShaderMats: THREE.ShaderMaterial[] = [];
   private matFireCore: THREE.MeshBasicMaterial;
+  private matFireCel: THREE.ShaderMaterial;
   private matFireSheath: THREE.ShaderMaterial;
   private matArcaneCore: THREE.MeshBasicMaterial;
+  private matArcaneCel: THREE.ShaderMaterial;
   private matArcaneSheath: THREE.ShaderMaterial;
   private matArcaneRing: THREE.MeshBasicMaterial;
   private matPinkCore: THREE.MeshBasicMaterial;
   private matPinkSheath: THREE.ShaderMaterial;
   private matPinkRing: THREE.MeshBasicMaterial;
   private matCurvedCore: THREE.MeshBasicMaterial;
+  private matCurvedCel: THREE.ShaderMaterial;
   private matCurvedSheath: THREE.ShaderMaterial;
   private matOrbCore: THREE.ShaderMaterial;
   private matOrbShell: THREE.ShaderMaterial;
@@ -280,12 +326,10 @@ export class ProjectileSystem {
     this.onBeamImpact = onBeamImpact;
     this.hexShields = hexShields;
 
-    // 1. Enemy Teardrop Fireball geometry (exact sleek anime teardrop from reference.mp4 f100 & reference2.mp4 f179!)
-    this.teardropCoreGeo = new THREE.SphereGeometry(0.46, 12, 10);
-    this.teardropCoreGeo.scale(0.66, 0.66, 2.35);
-
-    this.teardropSheathGeo = new THREE.SphereGeometry(0.84, 14, 10);
-    this.teardropSheathGeo.scale(0.9, 0.9, 3.2);
+    // 1. Section C11: True Tapered Anime Teardrop Fireball geometry (reference.mp4 f95 & reference2.mp4 f158-f186!)
+    // Plump rounded leading nose (+Z) tapering smoothly into a razor-sharp flaming comet tail (-Z).
+    this.teardropCoreGeo = this.buildTeardropGeometry(0.42, 0.72, 1.95, 14);
+    this.teardropSheathGeo = this.buildTeardropGeometry(0.84, 1.05, 3.05, 18);
 
     // 2. Player Zoltraak Arcane Spear/Lance geometry (sharp crystalline energy lance!)
     this.lanceCoreGeo = new THREE.OctahedronGeometry(0.44, 1);
@@ -319,10 +363,13 @@ export class ProjectileSystem {
     this.muzzleRingGeo = new THREE.RingGeometry(0.75, 1.05, 24);
 
     // Pre-compile ALL shared bolt materials ONCE at startup -> zero runtime GPU stalls!
-    this.matFireCore = new THREE.MeshBasicMaterial({ color: 0xfffee6 });
+    // Section C11: High-contrast cel-shaded firebolts (blazing white-yellow core + fiery orange mid + bold crimson rim!)
+    this.matFireCore = new THREE.MeshBasicMaterial({ color: 0xffffe8 });
+    this.matFireCel = this.makeCelFireMat(0xffffdf, 0xff7e08, 0xd81b04, 26.0);
     this.matFireSheath = this.makePlasmaMat(0xfffce0, 0xffaa26, 0xff4514, 24.0);
 
     this.matArcaneCore = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.matArcaneCel = this.makeCelFireMat(0xf4ffff, 0x26c6ff, 0x0b48d4, 34.0);
     this.matArcaneSheath = this.makePlasmaMat(0xf0feff, 0x3ae0ff, 0x1874ff, 34.0);
     this.matArcaneRing = new THREE.MeshBasicMaterial({
       color: 0xb6faff,
@@ -342,7 +389,8 @@ export class ProjectileSystem {
       depthWrite: false,
     });
 
-    this.matCurvedCore = new THREE.MeshBasicMaterial({ color: 0xfffbe0 });
+    this.matCurvedCore = new THREE.MeshBasicMaterial({ color: 0xfffce0 });
+    this.matCurvedCel = this.makeCelFireMat(0xfff8c8, 0xff6b0c, 0xc81606, 30.0);
     this.matCurvedSheath = this.makePlasmaMat(0xfff6b8, 0xff881c, 0xff3010, 28.0);
 
     this.matOrbCore = new THREE.ShaderMaterial({
@@ -363,6 +411,54 @@ export class ProjectileSystem {
       fragmentShader: ORB_SHELL_FRAG,
     });
     this.sharedShaderMats.push(this.matOrbCore, this.matOrbShell);
+  }
+
+  private buildTeardropGeometry(
+    maxRadius: number,
+    noseLen: number,
+    tailLen: number,
+    radialSegments: number
+  ): THREE.BufferGeometry {
+    const pts: THREE.Vector2[] = [];
+    // Build bottom (-tailLen) to top (+noseLen) so Three.js LatheGeometry faces point cleanly outward
+    const tailSteps = 10;
+    for (let i = 0; i <= tailSteps; i++) {
+      const u = i / tailSteps; // 0 at tail tip -> 1 at widest shoulder
+      const r = maxRadius * Math.pow(u, 1.38);
+      const y = -tailLen * (1 - u);
+      pts.push(new THREE.Vector2(Math.max(0.0005, r), y));
+    }
+    const noseSteps = 8;
+    for (let i = 1; i <= noseSteps; i++) {
+      const theta = (i / noseSteps) * (Math.PI * 0.5); // 0 at shoulder -> PI/2 at rounded tip
+      const r = Math.max(0.0005, Math.cos(theta) * maxRadius);
+      const y = Math.sin(theta) * noseLen;
+      pts.push(new THREE.Vector2(r, y));
+    }
+    const geo = new THREE.LatheGeometry(pts, radialSegments);
+    // Rotate +Y -> +Z so rounded nose leads forward along group.lookAt(dir) and sharp tail trails along -Z!
+    geo.rotateX(Math.PI / 2);
+    return geo;
+  }
+
+  private makeCelFireMat(core: number, mid: number, rim: number, speed: number): THREE.ShaderMaterial {
+    const m = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: true,
+      blending: THREE.NormalBlending,
+      side: THREE.FrontSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uCoreColor: { value: new THREE.Color(core) },
+        uMidColor: { value: new THREE.Color(mid) },
+        uRimColor: { value: new THREE.Color(rim) },
+        uSpeed: { value: speed },
+      },
+      vertexShader: BOLT_VERT,
+      fragmentShader: BOLT_CEL_FIRE_FRAG,
+    });
+    this.sharedShaderMats.push(m);
+    return m;
   }
 
   private makePlasmaMat(core: number, mid: number, rim: number, speed: number): THREE.ShaderMaterial {
@@ -408,8 +504,11 @@ export class ProjectileSystem {
       trailAge = 0.52;
       trailPoints = 36;
     } else if (style === 'arcane_lance') {
-      // High-Quality Player Zoltraak Arcane Energy Spear!
+      // High-Contrast Player Zoltraak Arcane Energy Spear (cel cobalt-cyan rim + blinding white core!)
       group.add(new THREE.Mesh(this.lanceCoreGeo, this.matArcaneCore));
+      const celLance = new THREE.Mesh(this.teardropSheathGeo, this.matArcaneCel);
+      celLance.scale.set(0.68, 0.68, 1.05);
+      group.add(celLance);
       group.add(new THREE.Mesh(this.lanceSheathGeo, this.matArcaneSheath));
       group.add(new THREE.Mesh(this.wakeConeGeo, this.matArcaneSheath));
       const r1 = new THREE.Mesh(this.collarRingGeo, this.matArcaneRing);
@@ -437,22 +536,23 @@ export class ProjectileSystem {
       trailAge = 0.45;
       trailPoints = 32;
     } else if (style === 'curved_arc') {
-      // Sweeping Glowing Orange-Gold Curved Homing Ribbon Bolt (reference.mp4 f19-f20!)
+      // High-Contrast Sweeping Cel Crimson-Gold Curved Homing Teardrop Bolt (reference.mp4 f19-f20!)
       group.add(new THREE.Mesh(this.teardropCoreGeo, this.matCurvedCore));
-      group.add(new THREE.Mesh(this.teardropSheathGeo, this.matCurvedSheath));
+      group.add(new THREE.Mesh(this.teardropSheathGeo, this.matCurvedCel));
       group.add(new THREE.Mesh(this.wakeConeGeo, this.matCurvedSheath));
-      trailColor = 0xff8c2b;
+      trailColor = 0xff6214;
       trailWidth = radius * 1.15;
       trailAge = 0.75;
       trailPoints = 48;
     } else {
-      // High-Quality Blazing Teardrop Solar Fireball (reference.mp4 f92-f100 & reference2.mp4 f159-f179!)
+      // Section C11: High-Contrast Cel-Shaded Teardrop Solar Fireball (reference.mp4 f95 & reference2.mp4 f158-f186!)
+      // Pure blazing white-yellow inner core + normal-blended crimson-orange cel teardrop + additive speed wake!
       group.add(new THREE.Mesh(this.teardropCoreGeo, this.matFireCore));
-      group.add(new THREE.Mesh(this.teardropSheathGeo, this.matFireSheath));
+      group.add(new THREE.Mesh(this.teardropSheathGeo, this.matFireCel));
       group.add(new THREE.Mesh(this.wakeConeGeo, this.matFireSheath));
-      trailColor = 0xff6e24;
-      trailWidth = radius * 0.65;
-      trailAge = 0.34;
+      trailColor = 0xff5a16;
+      trailWidth = radius * 0.68;
+      trailAge = 0.36;
     }
 
     group.position.copy(opts.origin);
