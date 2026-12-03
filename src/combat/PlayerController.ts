@@ -43,6 +43,26 @@ export class PlayerController {
   private dashBurstTimer = 0;
   private boltFireTimer = 0;
 
+  // Section 2A: Homing Zoltraak Barrage (8 Floating Halo Circles firing 12 curved homing lances!)
+  private salvoCooldown = 0;
+  private readonly salvoMaxCooldown = 5.0;
+  private salvoShotsLeft = 0;
+  private salvoShotIndex = 0;
+  private salvoFireTimer = 0;
+  private salvoVisTimer = 0;
+  private readonly salvoSigilOffsets: Array<{ x: number; y: number; z: number; fanX: number; fanY: number }> = [
+    { x: -5.2, y: 2.6, z: -1.8, fanX: -0.95, fanY: 0.52 },
+    { x: 5.2, y: 2.6, z: -1.8, fanX: 0.95, fanY: 0.52 },
+    { x: -4.4, y: 4.5, z: -1.4, fanX: -0.72, fanY: 0.85 },
+    { x: 4.4, y: 4.5, z: -1.4, fanX: 0.72, fanY: 0.85 },
+    { x: -3.2, y: 0.9, z: -1.5, fanX: -0.88, fanY: 0.14 },
+    { x: 3.2, y: 0.9, z: -1.5, fanX: 0.88, fanY: 0.14 },
+    { x: -2.2, y: 5.6, z: -1.1, fanX: -0.38, fanY: 0.98 },
+    { x: 2.2, y: 5.6, z: -1.1, fanX: 0.38, fanY: 0.98 },
+  ];
+  private salvoSigils: ArcaneSigil[] = [];
+  private salvoPulse: number[] = [];
+
   // Section 2.1: Perfect Dodge / Air-Parry ("Just Evade") Overcharge State
   public perfectDodgeTimer = 0;
   private perfectDodgeCooldown = 0;
@@ -164,6 +184,16 @@ export class PlayerController {
     this.castSigil = new ArcaneSigil('cyan', 2.4);
     this.castSigil.setOpacity(0);
     scene.add(this.castSigil.mesh);
+
+    // 2A: 8 Floating Cyan Arcane Halo Circles flanking player's back for Homing Zoltraak Barrage!
+    for (let i = 0; i < this.salvoSigilOffsets.length; i++) {
+      const s = new ArcaneSigil('cyan', 1.48);
+      s.setOpacity(0);
+      s.mesh.visible = false;
+      scene.add(s.mesh);
+      this.salvoSigils.push(s);
+      this.salvoPulse.push(0);
+    }
   }
 
   public reset(): void {
@@ -176,6 +206,16 @@ export class PlayerController {
     this.dashCooldown = 0;
     this.dashBurstTimer = 0;
     this.boltFireTimer = 0;
+    this.salvoCooldown = 0;
+    this.salvoShotsLeft = 0;
+    this.salvoShotIndex = 0;
+    this.salvoFireTimer = 0;
+    this.salvoVisTimer = 0;
+    for (let i = 0; i < this.salvoSigils.length; i++) {
+      this.salvoSigils[i].setOpacity(0);
+      this.salvoSigils[i].mesh.visible = false;
+      this.salvoPulse[i] = 0;
+    }
     this.perfectDodgeTimer = 0;
     this.perfectDodgeCooldown = 0;
     this.nearWallForKick = false;
@@ -264,6 +304,14 @@ export class PlayerController {
     return Math.max(0, Math.min(1, this.dashCooldown / this.dashMaxCooldown));
   }
 
+  public getSalvoCooldownRatio(): number {
+    return Math.max(0, Math.min(1, this.salvoCooldown / this.salvoMaxCooldown));
+  }
+
+  public isSalvoActive(): boolean {
+    return this.salvoShotsLeft > 0;
+  }
+
   public update(
     dt: number,
     input: InputManager,
@@ -299,6 +347,8 @@ export class PlayerController {
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     this.dashBurstTimer = Math.max(0, this.dashBurstTimer - dt);
     this.boltFireTimer = Math.max(0, this.boltFireTimer - dt);
+    this.salvoCooldown = Math.max(0, this.salvoCooldown - dt);
+    this.salvoVisTimer = Math.max(0, this.salvoVisTimer - dt);
     this.hurtInvuln = Math.max(0, this.hurtInvuln - dt);
     this.beamShieldTick = Math.max(0, this.beamShieldTick - dt);
     this.slamCooldown = Math.max(0, this.slamCooldown - dt);
@@ -584,6 +634,115 @@ export class PlayerController {
     const aimDir = aimPoint.clone().sub(castOrigin).normalize();
 
     const canCast = this.launchTimer <= 0.15 && !inBeamClash;
+
+    // 2A: HOMING ZOLTRAAK BARRAGE (Key E / 3 / Mobile SALVO) — 8 Floating Cyan Halo Circles firing 12 Curved Homing Lances!
+    const salvoManaCost = this.perfectDodgeTimer > 0 ? 12 : 24;
+    if (
+      canCast &&
+      input.wasSalvoPressed() &&
+      this.salvoCooldown <= 0 &&
+      this.salvoShotsLeft <= 0 &&
+      (this.mana >= salvoManaCost || sandbox.infiniteMana)
+    ) {
+      this.salvoCooldown = this.salvoMaxCooldown;
+      this.salvoShotsLeft = 12;
+      this.salvoShotIndex = 0;
+      this.salvoFireTimer = 0.08;
+      this.salvoVisTimer = 1.25;
+      if (!sandbox.infiniteMana) {
+        this.mana = Math.max(0, this.mana - salvoManaCost);
+      }
+      this.energyStripFlash = 1.0;
+      this.audio.playSalvoSummon();
+      this.hooks.onCameraShake(0.36);
+      this.hooks.onChroma(0.42);
+    }
+
+    // Update & Fire from the 8 Floating Halo Arcane Circles behind player's back
+    if (this.salvoShotsLeft > 0 || this.salvoVisTimer > 0) {
+      const upDir = new THREE.Vector3().crossVectors(right, forward).normalize();
+      const appearT = THREE.MathUtils.clamp((1.25 - this.salvoVisTimer) / 0.14, 0, 1);
+      const fadeOutT = this.salvoShotsLeft > 0 ? 1 : THREE.MathUtils.clamp(this.salvoVisTimer / 0.42, 0, 1);
+      const baseOpacity = Math.min(appearT, fadeOutT) * 0.96;
+
+      for (let i = 0; i < this.salvoSigils.length; i++) {
+        const cfg = this.salvoSigilOffsets[i];
+        const sig = this.salvoSigils[i];
+        this.salvoPulse[i] = Math.max(0, this.salvoPulse[i] - dt * 5.2);
+
+        const spreadExpand = 0.72 + appearT * 0.28 + this.salvoPulse[i] * 0.12;
+        const bob = Math.sin(this.energyPulseTime * 7.0 + i * 0.9) * 0.18;
+        const worldPos = this.pos
+          .clone()
+          .addScaledVector(right, cfg.x * spreadExpand)
+          .addScaledVector(upDir, (cfg.y - 1.2) * spreadExpand + bob)
+          .addScaledVector(forward, cfg.z);
+
+        sig.mesh.visible = baseOpacity > 0.02;
+        sig.mesh.position.copy(worldPos);
+        sig.mesh.lookAt(bossPos);
+        sig.setOpacity(baseOpacity);
+        sig.setCharge(0.55 + this.salvoPulse[i] * 0.45);
+        sig.mesh.scale.setScalar((0.55 + appearT * 0.45) * (1.0 + this.salvoPulse[i] * 0.36));
+        sig.update(dt);
+      }
+
+      if (this.salvoShotsLeft > 0) {
+        this.salvoFireTimer -= dt;
+        if (this.salvoFireTimer <= 0) {
+          const idx = this.salvoShotIndex % this.salvoSigils.length;
+          const cfg = this.salvoSigilOffsets[idx];
+          const origin = this.salvoSigils[idx].mesh.position.clone();
+
+          // Fan outward dramatically into an anime wing arc, then curve sharply into Boss!
+          const launchDir = forward
+            .clone()
+            .multiplyScalar(0.56)
+            .addScaledVector(right, cfg.fanX * 0.72)
+            .addScaledVector(upDir, cfg.fanY * 0.56)
+            .normalize();
+          const curveAxis = new THREE.Vector3()
+            .crossVectors(launchDir, forward)
+            .normalize();
+          if (curveAxis.lengthSq() < 0.01) curveAxis.copy(upDir);
+
+          this.projectiles.spawnBolt({
+            team: 'player',
+            style: 'arcane_lance',
+            origin,
+            direction: launchDir,
+            speed: 136,
+            damage: 20,
+            knockbackForce: 54,
+            radius: 0.78,
+            homingStrength: 5.5,
+            curveAxis,
+            curveStrength: 1.5,
+            explosiveScale: 2.15,
+            withTrail: true,
+            trailAge: 0.58,
+            trailWidth: 0.62,
+            colorCore: 0xf4ffff,
+            colorGlow: 0x3ce2ff,
+          });
+
+          this.salvoPulse[idx] = 1.0;
+          this.audio.playMagicBolt(false);
+          this.salvoShotsLeft--;
+          this.salvoShotIndex++;
+          this.salvoFireTimer = 0.052;
+          if (this.salvoShotsLeft === 0) {
+            this.salvoVisTimer = Math.max(this.salvoVisTimer, 0.42);
+          }
+        }
+      }
+    } else {
+      for (let i = 0; i < this.salvoSigils.length; i++) {
+        if (this.salvoSigils[i].mesh.visible) {
+          this.salvoSigils[i].mesh.visible = false;
+        }
+      }
+    }
 
     // Rapid Zoltraak Bolts (LMB / Mobile FIRE) — High-Quality Crystalline Energy Spears with Dual Collar Rings!
     if (canCast && input.isFireHeld() && !this.isChargingBeam && this.boltFireTimer <= 0) {

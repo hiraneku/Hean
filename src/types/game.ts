@@ -45,6 +45,8 @@ export interface HudState {
   playerMana: number;
   playerMaxMana: number;
   dashCooldownRatio: number; // 0 = ready, 1 = just used
+  salvoCooldownRatio: number; // 0 = ready, 1 = just used (2A Homing Zoltraak Barrage)
+  salvoActive: boolean;
   beamChargeRatio: number; // 0..1
   playerLaunched: boolean;
   nearWallForKick: boolean;

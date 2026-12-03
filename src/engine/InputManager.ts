@@ -27,6 +27,7 @@ export class InputManager {
   public virtualFire = false;
   public virtualBeam = false;
   private virtualDashQueued = false;
+  private virtualSalvoQueued = false;
   private virtualClashTapQueued = false;
 
   private lastClientX: number | null = null;
@@ -126,6 +127,7 @@ export class InputManager {
     this.virtualFire = false;
     this.virtualBeam = false;
     this.virtualDashQueued = false;
+    this.virtualSalvoQueued = false;
     this.virtualClashTapQueued = false;
   }
 
@@ -141,6 +143,11 @@ export class InputManager {
     if (!this.isPlayActive) return;
     this.virtualDashQueued = true;
     this.virtualClashTapQueued = true;
+  }
+
+  public triggerVirtualSalvo(): void {
+    if (!this.isPlayActive) return;
+    this.virtualSalvoQueued = true;
   }
 
   public triggerVirtualClashTap(): void {
@@ -178,6 +185,14 @@ export class InputManager {
       this.justPressedKeys.has('ShiftLeft') ||
       this.justPressedKeys.has('ShiftRight') ||
       this.virtualDashQueued
+    );
+  }
+
+  public wasSalvoPressed(): boolean {
+    return (
+      this.justPressedKeys.has('KeyE') ||
+      this.justPressedKeys.has('Digit3') ||
+      this.virtualSalvoQueued
     );
   }
 
@@ -225,6 +240,7 @@ export class InputManager {
     this.justPressedKeys.clear();
     this.justPressedButtons.clear();
     this.virtualDashQueued = false;
+    this.virtualSalvoQueued = false;
     this.virtualClashTapQueued = false;
   }
 

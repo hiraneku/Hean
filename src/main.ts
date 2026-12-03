@@ -32,6 +32,7 @@ const pillFps = document.getElementById('pill-fps')!;
 
 const statDeflects = document.getElementById('stat-deflects')!;
 const statSpeed = document.getElementById('stat-speed')!;
+const statSalvo = document.getElementById('stat-salvo')!;
 const statDash = document.getElementById('stat-dash')!;
 
 const btnHudLock = document.getElementById('btn-hud-lock') as HTMLButtonElement;
@@ -68,6 +69,8 @@ const joyKnob = document.getElementById('joy-knob')!;
 const tbtnFire = document.getElementById('tbtn-fire') as HTMLButtonElement;
 const tbtnDash = document.getElementById('tbtn-dash') as HTMLButtonElement;
 const tbtnDashLabel = document.getElementById('tbtn-dash-label')!;
+const tbtnSalvo = document.getElementById('tbtn-salvo') as HTMLButtonElement;
+const tbtnSalvoLabel = document.getElementById('tbtn-salvo-label')!;
 const tbtnBeam = document.getElementById('tbtn-beam') as HTMLButtonElement;
 const tbtnUp = document.getElementById('tbtn-up') as HTMLButtonElement;
 const tbtnDown = document.getElementById('tbtn-down') as HTMLButtonElement;
@@ -97,6 +100,15 @@ function updateHud(state: HudState): void {
   bossStateEl.textContent = state.bossStateLabel;
 
   beamWarningEl.classList.toggle('hidden', !state.bossTelegraphWarning || state.beamClashActive || state.matchStatus !== 'playing');
+  if (state.bossTelegraphWarning) {
+    if (state.bossStateLabel.includes('CAGE')) {
+      beamWarningEl.textContent = '⚠ CROSS-LASER CAGE — DASH KELUAR!';
+    } else if (state.bossStateLabel.includes('SKYFALL')) {
+      beamWarningEl.textContent = '⚠ SKYFALL METEOR RAIN — HINDARI LANGIT!';
+    } else {
+      beamWarningEl.textContent = '⚠ CATACLYSM BLAST — AIR-DASH!';
+    }
+  }
   launchWarningEl.classList.toggle('hidden', !state.playerLaunched || state.matchStatus !== 'playing');
   if (state.playerLaunched) {
     launchWarningEl.textContent = state.nearWallForKick
@@ -145,6 +157,22 @@ function updateHud(state: HudState): void {
   // Desktop telemetry
   statDeflects.textContent = `${state.autoDeflectCount}`;
   statSpeed.textContent = `${state.speed}`;
+  if (state.salvoActive) {
+    statSalvo.textContent = 'FIRE!';
+    tbtnSalvo.classList.remove('cooldown');
+    tbtnSalvo.classList.add('active-salvo');
+    tbtnSalvoLabel.textContent = 'FIRE!';
+  } else if (state.salvoCooldownRatio <= 0.01) {
+    statSalvo.textContent = 'RDY';
+    tbtnSalvo.classList.remove('cooldown', 'active-salvo');
+    tbtnSalvoLabel.textContent = 'SALVO';
+  } else {
+    const pct = Math.round((1 - state.salvoCooldownRatio) * 100);
+    statSalvo.textContent = `${pct}%`;
+    tbtnSalvo.classList.add('cooldown');
+    tbtnSalvo.classList.remove('active-salvo');
+    tbtnSalvoLabel.textContent = `${pct}%`;
+  }
   if (state.dashCooldownRatio <= 0.01) {
     statDash.textContent = 'RDY';
     tbtnDash.classList.remove('cooldown');
@@ -513,7 +541,7 @@ function setupMobileTouchControls(): void {
     }
   );
 
-  // 5. DASH Button (Tap for Instant Sonic Air-Dash!)
+  // 5. DASH & SALVO Buttons (Tap for Instant Sonic Air-Dash / Homing Zoltraak Barrage!)
   tbtnDash.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -521,6 +549,15 @@ function setupMobileTouchControls(): void {
     tbtnDash.classList.add('pressed');
     engine.input.triggerVirtualDash();
     window.setTimeout(() => tbtnDash.classList.remove('pressed'), 120);
+  });
+
+  tbtnSalvo.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    engine.audio.unlock();
+    tbtnSalvo.classList.add('pressed');
+    engine.input.triggerVirtualSalvo();
+    window.setTimeout(() => tbtnSalvo.classList.remove('pressed'), 140);
   });
 }
 

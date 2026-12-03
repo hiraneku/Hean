@@ -390,6 +390,8 @@ export class GameEngine {
       playerMana: this.player.mana,
       playerMaxMana: this.player.maxMana,
       dashCooldownRatio: this.player.getDashCooldownRatio(),
+      salvoCooldownRatio: this.player.getSalvoCooldownRatio(),
+      salvoActive: this.player.isSalvoActive(),
       beamChargeRatio: this.player.beamCharge,
       playerLaunched: this.player.isLaunched(),
       nearWallForKick: this.player.nearWallForKick,

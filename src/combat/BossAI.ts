@@ -15,7 +15,27 @@ type BossAttackMode =
   | 'curved_homing_volley'
   | 'funnel_beam_salvo'
   | 'heavy_orb_charge'
-  | 'beam_charge';
+  | 'beam_charge'
+  | 'cross_laser_cage'
+  | 'skyfall_meteor_rain';
+
+interface CageLaserNode {
+  sigil: ArcaneSigil;
+  line: THREE.Line;
+  lineMat: THREE.LineBasicMaterial;
+  origin: THREE.Vector3;
+  dir: THREE.Vector3;
+}
+
+interface SkyfallMarker {
+  ring: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  beam: THREE.Line;
+  beamMat: THREE.LineBasicMaterial;
+  age: number;
+  maxAge: number;
+  active: boolean;
+}
 
 interface FunnelOrb {
   mesh: THREE.Mesh;
@@ -58,11 +78,33 @@ export class BossAI {
   private subTimer = 0;
   private shotsRemaining = 0;
   private lastAttack: BossAttackMode = 'idle';
+  private queuedSignatureAttack: BossAttackMode | null = null;
   private beamAimPoint = new THREE.Vector3();
   private beamIsCyan = false;
   private hurtFlash = 0;
   private shieldCooldown = 0;
   private beamDamageTick = 0;
+
+  // 3A: Phase 2+ Orbital Cross-Laser Cage (6 surrounding crimson sigils + telegraph lasers -> 6 simultaneous cross beams!)
+  private cageNodes: CageLaserNode[] = [];
+  private cagePhase: 'inactive' | 'telegraph' | 'fade' = 'inactive';
+  private cageTimer = 0;
+  private readonly cageTelegraphDur = 0.85;
+  private readonly cageFadeDur = 0.52;
+  private cageCenter = new THREE.Vector3();
+  private cageBaseAngle = 0;
+
+  // 3B: Phase 3 Skyfall Meteor Rain (huge sky sigil + 6 sequential mini Cataclysm Orbs with ground target rings!)
+  private skySigilMain: ArcaneSigil;
+  private skySigilInner: ArcaneSigil;
+  private skyMarkers: SkyfallMarker[] = [];
+  private skyPhase: 'inactive' | 'ascend' | 'rain' | 'fade' = 'inactive';
+  private skyTimer = 0;
+  private skyDropTimer = 0;
+  private skyDropsRemaining = 0;
+  private readonly skyAscendDur = 0.92;
+  private readonly skyFadeDur = 0.75;
+  private skySigilCenter = new THREE.Vector3();
 
   // Boss Knockback / Launch ("Terhempas") State + Queued Snap-Launch after Hitstop Freeze!
   private launchTimer = 0;
@@ -204,6 +246,83 @@ export class BossAI {
         active: i < 4, // 4 funnels IMMEDIATELY active in Phase 1!
       });
     }
+
+    // 3A: Pre-allocate 6 Orbital Cross-Laser Cage nodes (crimson arcane circles + telegraph lines)
+    for (let i = 0; i < 6; i++) {
+      const sigil = new ArcaneSigil('crimson', 3.4);
+      sigil.setOpacity(0);
+      sigil.mesh.visible = false;
+      scene.add(sigil.mesh);
+
+      const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
+      const lm = new THREE.LineBasicMaterial({
+        color: 0xff5a22,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const line = new THREE.Line(lg, lm);
+      line.visible = false;
+      scene.add(line);
+
+      this.cageNodes.push({
+        sigil,
+        line,
+        lineMat: lm,
+        origin: new THREE.Vector3(),
+        dir: new THREE.Vector3(0, 0, -1),
+      });
+    }
+
+    // 3B: Pre-allocate Huge Overhead Skyfall Sigils (facing straight down from high altitude!)
+    this.skySigilMain = new ArcaneSigil('crimson', 26.0);
+    this.skySigilMain.mesh.rotation.x = Math.PI / 2;
+    this.skySigilMain.setOpacity(0);
+    this.skySigilMain.mesh.visible = false;
+    scene.add(this.skySigilMain.mesh);
+
+    this.skySigilInner = new ArcaneSigil('violet', 16.5);
+    this.skySigilInner.mesh.rotation.x = Math.PI / 2;
+    this.skySigilInner.setOpacity(0);
+    this.skySigilInner.mesh.visible = false;
+    scene.add(this.skySigilInner.mesh);
+
+    // 3B: Pre-allocate 7 Skyfall Ground-Drop Telegraph Target Rings + Vertical Drop Rays
+    const markerRingGeo = new THREE.RingGeometry(2.6, 4.3, 28);
+    markerRingGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 7; i++) {
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xff5522,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(markerRingGeo, ringMat);
+      ring.visible = false;
+      ring.renderOrder = 8;
+      scene.add(ring);
+
+      const bg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 50, 0)]);
+      const beamMat = new THREE.LineBasicMaterial({
+        color: 0xff9a38,
+        transparent: true,
+        opacity: 0,
+      });
+      const beam = new THREE.Line(bg, beamMat);
+      beam.visible = false;
+      scene.add(beam);
+
+      this.skyMarkers.push({
+        ring,
+        ringMat,
+        beam,
+        beamMat,
+        age: 0,
+        maxAge: 0.9,
+        active: false,
+      });
+    }
   }
 
   public reset(): void {
@@ -217,9 +336,11 @@ export class BossAI {
     this.stateLabel = 'ARCANE SOVEREIGN';
     this.attackMode = 'idle';
     this.lastAttack = 'idle';
+    this.queuedSignatureAttack = null;
     this.attackTimer = 0.75;
     this.subTimer = 0;
     this.shotsRemaining = 0;
+    this.clearSpecialVfx();
     this.repositionTimer = 3.2;
     this.isTelegraphingBigAttack = false;
     this.hurtFlash = 0;
@@ -323,6 +444,7 @@ export class BossAI {
       this.mainSigil.setOpacity(0);
       this.outerSigil.setOpacity(0);
       this.telegraphLine.visible = false;
+      this.clearSpecialVfx();
       for (const f of this.funnels) {
         f.mesh.visible = false;
         f.sigil.mesh.visible = false;
@@ -340,6 +462,9 @@ export class BossAI {
     // 1. Check incoming player projectiles & beams
     this.processIncomingHits(dt, playerPos);
     if (this.hp <= 0) return;
+
+    // Keep 3A/3B ambient fade & ground telegraph rings ticking smoothly regardless of state
+    this.updateSpecialVfx(dt);
 
     // 2. Phase Transitions (escalate funnel count & aggression — full arsenal already unlocked from Phase 1!)
     const hpRatio = this.hp / this.maxHp;
@@ -403,7 +528,8 @@ export class BossAI {
       if (
         this.repositionTimer <= 0 &&
         this.attackMode !== 'beam_charge' &&
-        this.attackMode !== 'heavy_orb_charge'
+        this.attackMode !== 'heavy_orb_charge' &&
+        this.attackMode !== 'skyfall_meteor_rain'
       ) {
         const pick = this.vantagePoints[Math.floor(Math.random() * this.vantagePoints.length)];
         this.targetPos.copy(pick);
@@ -489,6 +615,8 @@ export class BossAI {
 
     if (next === 2) {
       this.stateLabel = 'SIX-CIRCLE FUNNEL STORM';
+      // Prioritize signature Phase 2 Orbital Cross-Laser Cage right after entering Phase 2!
+      this.queuedSignatureAttack = 'cross_laser_cage';
       // Unlock all 6 orbiting Blue-Beam & Pink-Orb Magic Circles in Phase 2!
       for (let i = 0; i < this.funnels.length; i++) {
         const f = this.funnels[i];
@@ -501,6 +629,8 @@ export class BossAI {
       this.outerSigil.setOpacity(0.58);
     } else {
       this.stateLabel = 'CATACLYSM OVERDRIVE';
+      // Prioritize signature Phase 3 Skyfall Meteor Rain right after entering Phase 3!
+      this.queuedSignatureAttack = 'skyfall_meteor_rain';
       this.mainSigil.setPalette('crimson');
       this.outerSigil.setOpacity(0.92);
       this.outerSigil.setCharge(0.9);
@@ -529,16 +659,28 @@ export class BossAI {
 
       this.attackTimer -= dt;
       if (this.attackTimer <= 0) {
-        const choices: BossAttackMode[] = [
-          'barrage',
-          'curved_homing_volley',
-          'funnel_beam_salvo',
-          'beam_charge',
-          'heavy_orb_charge',
-        ];
-        // Avoid repeating the same attack twice in a row for rich variety!
-        const pool = choices.filter((m) => m !== this.lastAttack);
-        const pick = pool[Math.floor(Math.random() * pool.length)];
+        let pick: BossAttackMode;
+        if (this.queuedSignatureAttack) {
+          pick = this.queuedSignatureAttack;
+          this.queuedSignatureAttack = null;
+        } else {
+          const choices: BossAttackMode[] = [
+            'barrage',
+            'curved_homing_volley',
+            'funnel_beam_salvo',
+            'beam_charge',
+            'heavy_orb_charge',
+          ];
+          if (this.phase >= 2) {
+            choices.push('cross_laser_cage', 'cross_laser_cage'); // Prominent signature in Phase 2/3!
+          }
+          if (this.phase === 3) {
+            choices.push('skyfall_meteor_rain', 'skyfall_meteor_rain'); // Iconic Phase 3 Ultimate!
+          }
+          // Avoid repeating the same attack twice in a row for rich variety!
+          const pool = choices.filter((m) => m !== this.lastAttack);
+          pick = pool[Math.floor(Math.random() * pool.length)];
+        }
         this.lastAttack = pick;
 
         if (pick === 'barrage') {
@@ -549,8 +691,207 @@ export class BossAI {
           this.startFunnelBeamSalvo(this.phase === 1 ? 4 : this.phase === 2 ? 6 : 8);
         } else if (pick === 'beam_charge') {
           this.startBeamCharge(this.phase === 3);
+        } else if (pick === 'cross_laser_cage') {
+          this.startCrossLaserCage(playerPos);
+        } else if (pick === 'skyfall_meteor_rain') {
+          this.startSkyfallMeteorRain(playerPos);
         } else {
           this.startHeavyOrbCharge();
+        }
+      }
+      return;
+    }
+
+    // 3A: PHASE 2+ SIGNATURE — ORBITAL PILLAR CAGE / CROSS-LASER GRID!
+    if (this.attackMode === 'cross_laser_cage') {
+      this.isTelegraphingBigAttack = true;
+      this.mainSigil.setCharge(0.88);
+      this.cageTimer -= dt;
+      const t = THREE.MathUtils.clamp(1 - this.cageTimer / this.cageTelegraphDur, 0, 1);
+
+      // Gently track player only during the first 28% of telegraph so a quick Dash/Perfect Dodge cleanly escapes!
+      if (t < 0.28) {
+        this.cageCenter.lerp(playerPos, 1 - Math.exp(-5.0 * dt));
+      }
+
+      const blink = Math.sin(this.elapsedTime * (t > 0.68 ? 55 : 24)) > -0.35;
+      for (let i = 0; i < this.cageNodes.length; i++) {
+        const node = this.cageNodes[i];
+        const ang = this.cageBaseAngle + (i / 6) * Math.PI * 2;
+        const elev = i % 2 === 0 ? 5.6 : -3.4;
+        const cageRadius = 22.5;
+        node.origin.set(
+          this.cageCenter.x + Math.cos(ang) * cageRadius,
+          Math.max(4.5, this.cageCenter.y + elev),
+          this.cageCenter.z + Math.sin(ang) * cageRadius
+        );
+
+        // Crisscrossing aim through player's space (slight alternating chord offset forms a lethal 3D cross-grid!)
+        const crossAngle = ang + (i % 2 === 0 ? 0.14 : -0.14);
+        const crossOffset = new THREE.Vector3(
+          -Math.sin(crossAngle) * 2.2,
+          i % 2 === 0 ? -0.9 : 1.1,
+          Math.cos(crossAngle) * 2.2
+        );
+        const aimPt = this.cageCenter.clone().add(crossOffset);
+        node.dir.copy(aimPt).sub(node.origin).normalize();
+
+        node.sigil.mesh.visible = true;
+        node.sigil.mesh.position.copy(node.origin);
+        node.sigil.mesh.lookAt(aimPt);
+        const scaleIn = 0.42 + THREE.MathUtils.clamp(t * 2.4, 0, 0.58) + t * 0.28;
+        node.sigil.mesh.scale.setScalar(scaleIn);
+        node.sigil.setOpacity(Math.min(1, t * 3.0) * 0.96);
+        node.sigil.setCharge(0.35 + t * 0.65);
+        node.sigil.update(dt);
+
+        // Thin warning laser line across the cage!
+        node.line.visible = blink;
+        const farEnd = node.origin.clone().addScaledVector(node.dir, 66);
+        const posAttr = node.line.geometry.attributes.position as THREE.BufferAttribute;
+        posAttr.setXYZ(0, node.origin.x, node.origin.y, node.origin.z);
+        posAttr.setXYZ(1, farEnd.x, farEnd.y, farEnd.z);
+        posAttr.needsUpdate = true;
+        node.lineMat.color.setHex(t > 0.68 ? 0xff2214 : 0xffaa33);
+        node.lineMat.opacity = 0.45 + t * 0.55;
+      }
+
+      if (this.cageTimer <= 0) {
+        // FIRE ALL 6 CRISSCROSSING BEAMS SIMULTANEOUSLY!
+        for (const node of this.cageNodes) {
+          node.line.visible = false;
+          this.projectiles.spawnBeam({
+            team: 'boss',
+            origin: node.origin.clone(),
+            direction: node.dir.clone(),
+            maxLength: 220,
+            radius: 1.55,
+            duration: 0.62,
+            damagePerSecond: 44,
+            knockbackForce: 155,
+            massive: false,
+            colorCore: 0xffffff,
+            colorOuter: 0xff3624,
+          });
+        }
+        this.hooks.onCameraShake(1.35);
+        this.hooks.onFlash(0.24);
+        this.cagePhase = 'fade';
+        this.cageTimer = this.cageFadeDur;
+        this.isTelegraphingBigAttack = false;
+        this.attackMode = 'idle';
+        this.attackTimer = this.phase === 3 ? 1.05 : 1.35;
+      }
+      return;
+    }
+
+    // 3B: PHASE 3 ULTIMATE — SKYFALL METEOR RAIN!
+    if (this.attackMode === 'skyfall_meteor_rain') {
+      this.isTelegraphingBigAttack = true;
+      this.mainSigil.setCharge(0.95);
+
+      if (this.skyPhase === 'ascend') {
+        this.skyTimer -= dt;
+        const t = THREE.MathUtils.clamp(1 - this.skyTimer / this.skyAscendDur, 0, 1);
+
+        // Gently center the colossal overhead sky sigil above the duel zone
+        this.skySigilCenter.x = THREE.MathUtils.lerp(this.skySigilCenter.x, playerPos.x, 1 - Math.exp(-2.6 * dt));
+        this.skySigilCenter.z = THREE.MathUtils.lerp(this.skySigilCenter.z, playerPos.z, 1 - Math.exp(-2.6 * dt));
+        this.skySigilCenter.y = 86;
+
+        const openScale = 0.14 + Math.pow(t, 0.72) * 0.86;
+        this.skySigilMain.mesh.visible = true;
+        this.skySigilMain.mesh.position.copy(this.skySigilCenter);
+        this.skySigilMain.mesh.scale.setScalar(openScale);
+        this.skySigilMain.setOpacity(Math.min(1, t * 1.8) * 0.94);
+        this.skySigilMain.setCharge(0.45 + t * 0.55);
+        this.skySigilMain.update(dt * 1.4);
+
+        this.skySigilInner.mesh.visible = true;
+        this.skySigilInner.mesh.position.set(
+          this.skySigilCenter.x,
+          this.skySigilCenter.y - 3.5,
+          this.skySigilCenter.z
+        );
+        this.skySigilInner.mesh.scale.setScalar(openScale * 1.05);
+        this.skySigilInner.setOpacity(Math.min(1, t * 1.8) * 0.82);
+        this.skySigilInner.setCharge(0.5 + t * 0.5);
+        this.skySigilInner.update(-dt * 1.8);
+
+        if (this.skyTimer <= 0) {
+          this.skyPhase = 'rain';
+          this.skyDropTimer = 0.06;
+        }
+      } else if (this.skyPhase === 'rain') {
+        // Keep sky sigils blazing & spinning above the battlefield while raining mini Cataclysm Orbs!
+        this.skySigilMain.mesh.position.copy(this.skySigilCenter);
+        this.skySigilMain.setCharge(1.0);
+        this.skySigilMain.update(dt * 1.9);
+
+        this.skySigilInner.mesh.position.set(
+          this.skySigilCenter.x,
+          this.skySigilCenter.y - 3.5,
+          this.skySigilCenter.z
+        );
+        this.skySigilInner.setCharge(1.0);
+        this.skySigilInner.update(-dt * 2.2);
+
+        this.skyDropTimer -= dt;
+        if (this.skyDropTimer <= 0 && this.skyDropsRemaining > 0) {
+          // Aim near / slightly ahead of player's flight path for thrilling dodges & monolith shattering!
+          const spreadR = this.skyDropsRemaining === 6 ? 6.0 : 12.0 + Math.random() * 14.0;
+          const ang = Math.random() * Math.PI * 2;
+          const leadPt = playerPos.clone().addScaledVector(playerVel, 0.42);
+          const impactX = THREE.MathUtils.clamp(leadPt.x + Math.cos(ang) * spreadR, -112, 112);
+          const impactZ = THREE.MathUtils.clamp(leadPt.z + Math.sin(ang) * spreadR, -112, 112);
+
+          // Sample actual ground or monolith rooftop height beneath drop point
+          const downHit = this.world.raycast(
+            new THREE.Vector3(impactX, 82, impactZ),
+            new THREE.Vector3(0, -1, 0),
+            90
+          );
+          const groundY = downHit ? downHit.point.y : 0;
+
+          // Spawn meteor from within the colossal sky sigil with slight diagonal angle for anime dynamism
+          const spawnAng = Math.random() * Math.PI * 2;
+          const spawnRad = Math.random() * 16.0;
+          const spawnPos = new THREE.Vector3(
+            this.skySigilCenter.x + Math.cos(spawnAng) * spawnRad,
+            this.skySigilCenter.y - 2.0,
+            this.skySigilCenter.z + Math.sin(spawnAng) * spawnRad
+          );
+          const targetPt = new THREE.Vector3(impactX, groundY, impactZ);
+          const meteorDir = targetPt.clone().sub(spawnPos).normalize();
+
+          this.projectiles.spawnBolt({
+            team: 'boss',
+            style: 'cataclysm_orb',
+            origin: spawnPos,
+            direction: meteorDir,
+            speed: 126,
+            damage: 18,
+            knockbackForce: 170,
+            radius: 2.35,
+            heavyOrb: true,
+            piercesDefense: true,
+            explosiveScale: 10.5,
+            withTrail: true,
+          });
+          this.spawnSkyfallMarker(spawnPos, targetPt);
+          this.audio.playBeamFire(false);
+          this.hooks.onCameraShake(0.45);
+
+          this.skyDropsRemaining--;
+          this.skyDropTimer = 0.36;
+        }
+
+        if (this.skyDropsRemaining <= 0) {
+          this.skyPhase = 'fade';
+          this.skyTimer = this.skyFadeDur;
+          this.isTelegraphingBigAttack = false;
+          this.attackMode = 'idle';
+          this.attackTimer = 1.25;
         }
       }
       return;
@@ -827,6 +1168,131 @@ export class BossAI {
       : 'SOLAR ZOLTRAAK BEAM!';
   }
 
+  private startCrossLaserCage(playerPos: THREE.Vector3): void {
+    this.attackMode = 'cross_laser_cage';
+    this.cagePhase = 'telegraph';
+    this.cageTimer = this.cageTelegraphDur;
+    this.cageCenter.copy(playerPos);
+    this.cageBaseAngle = Math.random() * Math.PI * 2;
+    this.audio.playCageLock();
+    this.stateLabel = 'ORBITAL CROSS-LASER CAGE!';
+  }
+
+  private startSkyfallMeteorRain(playerPos: THREE.Vector3): void {
+    this.attackMode = 'skyfall_meteor_rain';
+    this.skyPhase = 'ascend';
+    this.skyTimer = this.skyAscendDur;
+    this.skyDropsRemaining = 6;
+    this.skyDropTimer = 0.1;
+    this.skySigilCenter.set(
+      THREE.MathUtils.clamp(playerPos.x, -75, 75),
+      86,
+      THREE.MathUtils.clamp(playerPos.z, -75, 75)
+    );
+    // Boss ascends dramatically high above the arena!
+    this.targetPos.set(
+      THREE.MathUtils.clamp(this.skySigilCenter.x * 0.5, -55, 55),
+      72,
+      THREE.MathUtils.clamp(this.skySigilCenter.z - 28, -95, 55)
+    );
+    this.audio.playSkyfallSummon();
+    this.hooks.onCameraShake(0.65);
+    this.stateLabel = 'SKYFALL METEOR RAIN!';
+  }
+
+  private spawnSkyfallMarker(spawnPos: THREE.Vector3, groundPt: THREE.Vector3): void {
+    const slot = this.skyMarkers.find((m) => !m.active) ?? this.skyMarkers[0];
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = 0.85;
+
+    slot.ring.visible = true;
+    slot.ring.position.set(groundPt.x, groundPt.y + 0.22, groundPt.z);
+    slot.ring.scale.setScalar(1.8);
+    slot.ringMat.opacity = 0.92;
+
+    slot.beam.visible = true;
+    const posAttr = slot.beam.geometry.attributes.position as THREE.BufferAttribute;
+    posAttr.setXYZ(0, spawnPos.x, spawnPos.y, spawnPos.z);
+    posAttr.setXYZ(1, groundPt.x, groundPt.y + 0.2, groundPt.z);
+    posAttr.needsUpdate = true;
+    slot.beamMat.opacity = 0.72;
+  }
+
+  private updateSpecialVfx(dt: number): void {
+    // Fade 3A Cross-Laser Cage sigils after firing
+    if (this.cagePhase === 'fade') {
+      this.cageTimer -= dt;
+      const alpha = THREE.MathUtils.clamp(this.cageTimer / this.cageFadeDur, 0, 1);
+      for (const node of this.cageNodes) {
+        node.line.visible = false;
+        node.sigil.setOpacity(alpha * 0.9);
+        node.sigil.mesh.scale.setScalar(1.0 + (1 - alpha) * 0.35);
+        node.sigil.update(dt);
+        if (alpha <= 0.01) node.sigil.mesh.visible = false;
+      }
+      if (this.cageTimer <= 0) {
+        this.cagePhase = 'inactive';
+      }
+    }
+
+    // Fade 3B Overhead Skyfall Sigils after meteor rain completes
+    if (this.skyPhase === 'fade') {
+      this.skyTimer -= dt;
+      const alpha = THREE.MathUtils.clamp(this.skyTimer / this.skyFadeDur, 0, 1);
+      this.skySigilMain.setOpacity(alpha * 0.92);
+      this.skySigilMain.update(dt);
+      this.skySigilInner.setOpacity(alpha * 0.8);
+      this.skySigilInner.update(-dt);
+      if (this.skyTimer <= 0) {
+        this.skySigilMain.mesh.visible = false;
+        this.skySigilInner.mesh.visible = false;
+        this.skyPhase = 'inactive';
+      }
+    }
+
+    // Animate 3B ground target rings & drop beams
+    for (const m of this.skyMarkers) {
+      if (!m.active) continue;
+      m.age += dt;
+      const t = Math.min(1, m.age / m.maxAge);
+      // Contract sharply like an anime lock-on ring as the meteor descends!
+      const s = THREE.MathUtils.lerp(2.1, 0.55, t);
+      m.ring.scale.setScalar(s);
+      m.ring.rotation.y += dt * 4.5;
+      m.ringMat.opacity = (1 - t) * 0.92;
+      m.beamMat.opacity = Math.max(0, (1 - t * 1.45) * 0.72);
+      if (t >= 1) {
+        m.active = false;
+        m.ring.visible = false;
+        m.beam.visible = false;
+      }
+    }
+  }
+
+  private clearSpecialVfx(): void {
+    this.cagePhase = 'inactive';
+    this.cageTimer = 0;
+    for (const node of this.cageNodes) {
+      node.sigil.setOpacity(0);
+      node.sigil.mesh.visible = false;
+      node.line.visible = false;
+    }
+
+    this.skyPhase = 'inactive';
+    this.skyTimer = 0;
+    this.skyDropsRemaining = 0;
+    this.skySigilMain.setOpacity(0);
+    this.skySigilMain.mesh.visible = false;
+    this.skySigilInner.setOpacity(0);
+    this.skySigilInner.mesh.visible = false;
+    for (const m of this.skyMarkers) {
+      m.active = false;
+      m.ring.visible = false;
+      m.beam.visible = false;
+    }
+  }
+
   private updateFunnels(dt: number, playerPos: THREE.Vector3, playerVel: THREE.Vector3): void {
     const smoothPos = 1 - Math.exp(-7.5 * dt);
     for (let i = 0; i < this.funnels.length; i++) {
@@ -978,6 +1444,17 @@ export class BossAI {
     this.attackTimer = 0.9;
     this.telegraphLine.visible = false;
     this.isTelegraphingBigAttack = false;
+    // Cancel active telegraph smoothly if Boss is staggered mid-cast
+    if (this.cagePhase === 'telegraph') {
+      this.cagePhase = 'fade';
+      this.cageTimer = this.cageFadeDur * 0.6;
+      for (const n of this.cageNodes) n.line.visible = false;
+    }
+    if (this.skyPhase === 'ascend' || this.skyPhase === 'rain') {
+      this.skyPhase = 'fade';
+      this.skyTimer = this.skyFadeDur * 0.6;
+      this.skyDropsRemaining = 0;
+    }
     if (waitForHitstop) {
       this.vel.set(0, 0, 0);
       this.pendingLaunchVel = launchVelocity.clone();

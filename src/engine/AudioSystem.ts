@@ -494,4 +494,93 @@ export class AudioSystem {
     osc.start(t);
     osc.stop(t + 0.44);
   }
+
+  /**
+   * 2A: Crystalline ascending multi-circle fan chime when summoning Homing Zoltraak Barrage!
+   */
+  public playSalvoSummon(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const notes = [660, 880, 1100, 1320, 1760];
+    notes.forEach((freq, i) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      const st = t + i * 0.028;
+      osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, st + 0.22);
+      g.gain.setValueAtTime(0.001, st);
+      g.gain.linearRampToValueAtTime(0.16, st + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.28);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(st);
+      osc.stop(st + 0.3);
+    });
+  }
+
+  /**
+   * 3A: Menacing 6-point laser cage lock-on harmonic warning!
+   */
+  public playCageLock(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      const st = t + i * 0.09;
+      osc.frequency.setValueAtTime(420 + i * 190, st);
+      osc.frequency.exponentialRampToValueAtTime(860 + i * 240, st + 0.16);
+      const lpf = this.ctx.createBiquadFilter();
+      lpf.type = 'bandpass';
+      lpf.frequency.value = 1500;
+      lpf.Q.value = 2.0;
+      g.gain.setValueAtTime(0.18, st);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.22);
+      osc.connect(lpf);
+      lpf.connect(g);
+      g.connect(this.masterGain);
+      osc.start(st);
+      osc.stop(st + 0.24);
+    }
+  }
+
+  /**
+   * 3B: Deep celestial skyfall sigil roar when Boss ascends for Skyfall Meteor Rain!
+   */
+  public playSkyfallSummon(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(115, t);
+    sub.frequency.exponentialRampToValueAtTime(42, t + 0.85);
+    const lpf = this.ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(680, t);
+    lpf.frequency.exponentialRampToValueAtTime(180, t + 0.85);
+    subG.gain.setValueAtTime(0.45, t);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    sub.connect(lpf);
+    lpf.connect(subG);
+    subG.connect(this.masterGain);
+    sub.start(t);
+    sub.stop(t + 0.92);
+
+    // High ominous celestial bell harmonic
+    const bell = this.ctx.createOscillator();
+    const bellG = this.ctx.createGain();
+    bell.type = 'sine';
+    bell.frequency.setValueAtTime(740, t);
+    bell.frequency.exponentialRampToValueAtTime(520, t + 0.78);
+    bellG.gain.setValueAtTime(0.18, t);
+    bellG.gain.exponentialRampToValueAtTime(0.001, t + 0.82);
+    bell.connect(bellG);
+    bellG.connect(this.masterGain);
+    bell.start(t);
+    bell.stop(t + 0.84);
+  }
 }

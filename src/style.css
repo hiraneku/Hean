@@ -476,8 +476,8 @@ body,
   position: fixed;
   right: max(16px, calc(env(safe-area-inset-right) + 12px));
   bottom: max(18px, calc(env(safe-area-inset-bottom) + 14px));
-  width: 224px;
-  height: 224px;
+  width: 244px;
+  height: 234px;
   pointer-events: none;
 }
 
@@ -557,6 +557,31 @@ body,
   background: radial-gradient(circle, rgba(255, 216, 92, 0.78), rgba(255, 92, 24, 0.82));
   color: #1c0c04;
   box-shadow: 0 0 24px rgba(255, 186, 62, 0.78);
+}
+
+.tbtn-salvo {
+  right: 152px;
+  bottom: 84px;
+  width: 62px;
+  height: 62px;
+  font-size: 11px;
+  border-color: rgba(126, 236, 255, 0.88);
+  background: radial-gradient(circle, rgba(72, 224, 255, 0.36), rgba(42, 24, 96, 0.74));
+  color: #dcfeff;
+  box-shadow: 0 0 16px rgba(72, 224, 255, 0.3);
+}
+
+.tbtn-salvo.pressed,
+.tbtn-salvo.active-salvo {
+  background: radial-gradient(circle, rgba(164, 252, 255, 0.85), rgba(62, 118, 255, 0.88));
+  color: #091322;
+  box-shadow: 0 0 24px rgba(102, 240, 255, 0.85);
+}
+
+.tbtn-salvo.cooldown {
+  opacity: 0.46;
+  border-color: rgba(126, 236, 255, 0.28);
+  box-shadow: none;
 }
 
 .alt-stack {

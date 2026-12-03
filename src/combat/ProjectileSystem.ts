@@ -92,6 +92,8 @@ export interface BoltSpawnOptions {
   heavyOrb?: boolean;
   explosiveScale?: number;
   withTrail?: boolean;
+  trailAge?: number;
+  trailWidth?: number;
   colorCore?: number;
   colorGlow?: number;
 }
@@ -679,6 +681,12 @@ export class ProjectileSystem {
     group.lookAt(opts.origin.clone().add(dir));
     this.scene.add(group);
 
+    if (opts.trailWidth !== undefined) trailWidth = opts.trailWidth;
+    if (opts.trailAge !== undefined) {
+      trailAge = opts.trailAge;
+      trailPoints = Math.max(trailPoints, Math.min(54, Math.round(trailAge * 68)));
+    }
+
     let trail: RibbonTrail | null = null;
     if (opts.withTrail !== false) {
       trail = new RibbonTrail(this.scene, {
@@ -1193,14 +1201,18 @@ export class ProjectileSystem {
       // Sweeping anime curved arc steering (reference.mp4 f19!) + smooth homing
       if ((b.homingStrength > 0 || b.curveStrength > 0) && !b.dispersed) {
         const curDir = b.vel.clone().normalize();
-        if (b.curveStrength > 0 && b.age < 0.75) {
+        const curveLimit = b.team === 'player' ? 0.26 : 0.75;
+        if (b.curveStrength > 0 && b.age < curveLimit) {
           // Sweep cleanly outward in an anime arc before curving sharply into target
           curDir.applyAxisAngle(b.curveAxis, b.curveStrength * dt).normalize();
         }
         if (b.homingStrength > 0) {
           const target = b.team === 'boss' ? playerPos : bossPos;
           const desired = target.clone().sub(b.pos).normalize();
-          const blend = 1 - Math.exp(-b.homingStrength * dt);
+          // Player Homing Zoltraak Barrage ramps up lock-on sharply right after initial outward fan!
+          const effHoming =
+            b.team === 'player' && b.age > 0.16 ? b.homingStrength * 1.65 : b.homingStrength;
+          const blend = 1 - Math.exp(-effHoming * dt);
           curDir.lerp(desired, blend).normalize();
         }
         b.vel.copy(curDir).multiplyScalar(b.speed);
