@@ -99,10 +99,10 @@ export class PlayerController {
     this.group = new THREE.Group();
     const bodyGeo = new THREE.BoxGeometry(1.15, 2.5, 0.95);
     this.bodyMat = new THREE.MeshStandardMaterial({
-      color: 0xe23212,
-      emissive: 0x3b0800,
-      roughness: 0.36,
-      metalness: 0.14,
+      color: 0xe83814,
+      emissive: 0x460c02,
+      roughness: 0.34,
+      metalness: 0.12,
     });
     this.bodyMesh = new THREE.Mesh(bodyGeo, this.bodyMat);
     this.bodyMesh.castShadow = true;
@@ -111,13 +111,13 @@ export class PlayerController {
     this.group.position.copy(this.pos);
     scene.add(this.group);
 
-    // Crisp luminous white flight ribbon trail (longer & cleaner for 140-200 m/s streaks!)
+    // Crisp luminous white flight ribbon trail (exact bold pure-white tape from reference.mp4!)
     this.ribbon = new RibbonTrail(scene, {
       maxPoints: 96,
-      width: 0.46,
-      maxAge: 1.05,
+      width: 0.56,
+      maxAge: 1.08,
       color: 0xffffff,
-      minSpacing: 0.65,
+      minSpacing: 0.62,
     });
 
     // Floating cyan/gold arcane casting circle (seen in reference.mp4 @ 3.61s-3.97s)
@@ -171,6 +171,8 @@ export class PlayerController {
         bm.origin,
         bm.dir,
         bm.fullLength,
+        bm.radius,
+        bm.massive,
         'player',
         0x76e8ff
       );
@@ -621,6 +623,8 @@ export class PlayerController {
           bm.origin,
           bm.dir,
           bm.fullLength,
+          bm.radius,
+          bm.massive,
           'player',
           0x76e8ff
         );

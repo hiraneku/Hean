@@ -60,6 +60,7 @@ export class RibbonTrail {
       uniforms: {
         uColor: { value: col },
         uIntensity: { value: 1.45 },
+        uFade: { value: 1.0 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -71,12 +72,14 @@ export class RibbonTrail {
       fragmentShader: /* glsl */ `
         uniform vec3 uColor;
         uniform float uIntensity;
+        uniform float uFade;
         varying vec2 vUv;
         void main() {
           float along = 1.0 - vUv.x; // 1 at head, 0 at tail
           float edge = 1.0 - abs(vUv.y * 2.0 - 1.0);
           float core = smoothstep(0.0, 0.25, edge);
-          float alpha = smoothstep(0.0, 0.35, along) * core;
+          float alpha = smoothstep(0.0, 0.35, along) * core * uFade;
+          if (alpha < 0.01) discard;
           gl_FragColor = vec4(uColor * uIntensity, alpha * 0.96);
         }
       `,
@@ -172,6 +175,10 @@ export class RibbonTrail {
     (this.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (this.geometry.attributes.uv as THREE.BufferAttribute).needsUpdate = true;
     this.geometry.setDrawRange(0, (count - 1) * 6);
+  }
+
+  public setFade(alpha: number): void {
+    this.material.uniforms.uFade.value = THREE.MathUtils.clamp(alpha, 0, 1);
   }
 
   public clear(): void {

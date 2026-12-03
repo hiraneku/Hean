@@ -137,10 +137,10 @@ export class BossAI {
     this.group.position.copy(this.pos);
     scene.add(this.group);
 
-    this.mainSigil = new ArcaneSigil('gold', 5.2);
+    this.mainSigil = new ArcaneSigil('gold', 5.8);
     scene.add(this.mainSigil.mesh);
 
-    this.outerSigil = new ArcaneSigil('crimson', 9.2);
+    this.outerSigil = new ArcaneSigil('crimson', 9.6);
     this.outerSigil.setOpacity(0.32);
     scene.add(this.outerSigil.mesh);
 
@@ -177,9 +177,9 @@ export class BossAI {
       const mesh = new THREE.Mesh(funnelGeo, fMat);
       scene.add(mesh);
 
-      const sigil = new ArcaneSigil(isPink ? 'violet' : 'cyan', isPink ? 2.6 : 3.2);
-      sigil.setOpacity(0.95);
-      sigil.setCharge(0.6);
+      const sigil = new ArcaneSigil(isPink ? 'violet' : 'cyan', isPink ? 2.8 : 3.5);
+      sigil.setOpacity(1.0);
+      sigil.setCharge(0.65);
       scene.add(sigil.mesh);
 
       const tetherGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);

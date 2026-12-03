@@ -7,12 +7,14 @@ interface HexBarrier {
   mesh: THREE.Mesh;
   mat: THREE.ShaderMaterial;
   pos: THREE.Vector3;
+  targetPos: THREE.Vector3;
   normal: THREE.Vector3;
   radius: number;
   team: Team;
   age: number;
   maxAge: number;
   hitFlash: number;
+  hitCount: number;
   shatter: boolean;
   driftVel: THREE.Vector3;
   seed: number;
@@ -84,7 +86,7 @@ const HEX_VERT = /* glsl */ `
 `;
 
 /**
- * High-Quality Mobile-Safe Regular Honeycomb Hex Shield Shader (matches reference.mp4 f110-f150 & reference2.mp4 f158-f224!)
+ * High-Quality Mobile-Safe Regular Honeycomb Hex Shield Shader (matches reference.mp4 & reference2.mp4!)
  * - Exact pointy-top regular hexagon SDF
  * - 100% mobile-GPU compliant ascending smoothsteps (`lo < hi`)
  * - 6 DISTINCT honeycomb cell layout PATTERNS (`uPattern = 0..5`)
@@ -187,7 +189,7 @@ const HEX_FRAG = /* glsl */ `
     float cellRand = hash21(qr + uSeed * 11.7);
 
     float spawnDuration = 0.11;
-    float fadeDuration = 0.24;
+    float fadeDuration = 0.25;
 
     float spawnDelay = clamp(cellDist * 0.025 + cellRand * 0.02, 0.0, 0.062);
     float spawnT = clamp((uAge - spawnDelay) / spawnDuration, 0.0, 1.0);
@@ -245,10 +247,13 @@ const HEX_FRAG = /* glsl */ `
 `;
 
 /**
- * VIDEO-FAITHFUL SHIELD HIT SHADER (matches BOTH reference2.mp4 f174-f224 & reference.mp4 f110-f157!):
- * - uMode = 0 ('bolt', reference2.mp4 f178-f220): Clean tight white-cream flash bloom + crisp thin expanding contact ring (NO ugly cones or blobs!)
- * - uMode = 1 ('beam', reference.mp4 f112-f117): Blazing white-cyan core flare + RAZOR-THIN crisp anime radial energy streaks fanning outward!
- * - uMode = 2 ('heavy', reference.mp4 f153-f157): Crisp luminous golden ring enclosing soft stylized golden-cream burst cloud!
+ * SMOOTH PROGRESSIVE VIDEO-FAITHFUL SHIELD HIT SHADER (Points #1 & #2!):
+ * - uMode = 0 ('bolt', reference2.mp4 f178-f220):
+ *     Progressive 3-stage impact melt — incandescent contact core -> smooth expanding ripple ring + plasma flare -> soft dissolving ember halo!
+ * - uMode = 1 ('beam', reference.mp4 f112-f117):
+ *     Blazing icy white-cyan core flare + RAZOR-THIN crisp anime radial energy streaks fanning outward!
+ * - uMode = 2 ('heavy', reference.mp4 f153-f157):
+ *     Crisp luminous golden ring framing soft stylized golden-cream burst cloud inside!
  */
 const SHIELD_HIT_FRAG = /* glsl */ `
   uniform float uProgress;
@@ -271,19 +276,33 @@ const SHIELD_HIT_FRAG = /* glsl */ `
     float ang = atan(p.y, p.x);
 
     if (uMode < 0.5) {
-      // MODE 0: BOLT HIT ON SHIELD (reference2.mp4 f178, f190, f204, f216!)
-      // Crisp bright white-cream core glow + delicate thin expanding shock ring
-      float coreFade = 1.0 - smoothstep(0.0, 0.65, uProgress);
-      float core = (1.0 - smoothstep(0.0, 0.42, r)) * coreFade;
-      float ringR = mix(0.16, 0.88, 1.0 - pow(1.0 - uProgress, 2.6));
-      float ring = (1.0 - smoothstep(0.0, 0.055, abs(r - ringR))) * (1.0 - smoothstep(0.25, 1.0, uProgress));
-      // Subtle 4-point tiny anime glint sparkle on the exact hit point
-      float crossGlint = (1.0 - smoothstep(0.0, 0.05, abs(p.x))) * (1.0 - smoothstep(0.0, 0.48, abs(p.y)))
-                       + (1.0 - smoothstep(0.0, 0.05, abs(p.y))) * (1.0 - smoothstep(0.0, 0.48, abs(p.x)));
-      crossGlint *= (1.0 - smoothstep(0.0, 0.45, uProgress)) * 0.65;
+      // MODE 0: SMOOTH PROGRESSIVE BOLT DISSIPATION ON SHIELD (matches reference2.mp4 f178-f220!)
+      float ease = 1.0 - pow(1.0 - uProgress, 2.4);
+      // Stage 1: Contact flare blooms quickly then softens smoothly as bolt melts into the shield
+      float coreGrow = smoothstep(0.0, 0.18, uProgress);
+      float coreFade = 1.0 - smoothstep(0.18, 0.88, uProgress);
+      float coreRadius = mix(0.24, 0.52, ease);
+      float core = (1.0 - smoothstep(0.0, coreRadius, r)) * (0.45 + coreGrow * 0.55) * coreFade;
 
-      vec3 col = mix(vec3(1.15, 1.38, 1.55), vec3(1.85, 1.82, 1.72), clamp(core + crossGlint, 0.0, 1.0));
-      float alpha = clamp(core * 0.92 + ring * 0.68 + crossGlint * 0.85, 0.0, 0.96);
+      // Stage 2: Smooth primary & secondary energy ripple rings gliding across the hex glass
+      float ring1R = mix(0.14, 0.92, ease);
+      float ring1 = (1.0 - smoothstep(0.0, 0.055, abs(r - ring1R))) * (1.0 - smoothstep(0.25, 1.0, uProgress));
+      float ring2R = mix(0.06, 0.66, ease);
+      float ring2 = (1.0 - smoothstep(0.0, 0.045, abs(r - ring2R))) * (1.0 - smoothstep(0.15, 0.85, uProgress)) * 0.65;
+
+      // Stage 3: Soft organic plasma splash tendrils fading smoothly outward
+      float splashWobble = sin(ang * 6.0 + uSeed) * 0.07 + cos(ang * 4.0 - uSeed * 1.7) * 0.06;
+      float plasmaSplash = (1.0 - smoothstep(0.12 + splashWobble, 0.48 + ease * 0.36 + splashWobble, r))
+                         * smoothstep(0.0, 0.14, uProgress)
+                         * (1.0 - smoothstep(0.32, 1.0, uProgress)) * 0.52;
+
+      vec3 warmImpact = vec3(1.75, 1.48, 1.05);
+      vec3 cyanShield = vec3(0.88, 1.42, 1.82);
+      vec3 whiteHot = vec3(1.98, 1.96, 1.92);
+      vec3 col = mix(cyanShield, warmImpact, clamp(plasmaSplash * 1.4 + ring2, 0.0, 1.0));
+      col = mix(col, whiteHot, clamp(core * 1.15, 0.0, 1.0));
+
+      float alpha = clamp(core * 0.94 + ring1 * 0.72 + ring2 * 0.58 + plasmaSplash, 0.0, 0.96);
       if (alpha < 0.015) discard;
       gl_FragColor = vec4(col, alpha);
       return;
@@ -291,11 +310,9 @@ const SHIELD_HIT_FRAG = /* glsl */ `
 
     if (uMode < 1.5) {
       // MODE 1: BEAM CLASH ON SHIELD (reference.mp4 f112, f114, f115, f117!)
-      // Bright icy white-cyan core + razor-thin crisp anime electric streaks radiating outward!
       float core = (1.0 - smoothstep(0.0, 0.34, r)) * (1.0 - smoothstep(0.15, 1.0, uProgress));
-      float outerHalo = (1.0 - smoothstep(0.12, 0.62, r)) * 0.45 * (1.0 - uProgress);
+      float outerHalo = (1.0 - smoothstep(0.12, 0.64, r)) * 0.45 * (1.0 - uProgress);
 
-      // 12 razor-thin irregular anime shock streaks
       float sectorCount = 12.0;
       float normA = (ang + 3.14159265) / 6.2831853 * sectorCount;
       float idx = floor(normA);
@@ -306,12 +323,11 @@ const SHIELD_HIT_FRAG = /* glsl */ `
       float rayStart = mix(0.06, 0.42, uProgress) * (0.6 + rnd2 * 0.6);
       float rayEnd = mix(0.45, 0.98, 1.0 - pow(1.0 - uProgress, 2.2)) * (0.55 + rnd * 0.45);
       float inLen = smoothstep(rayStart, rayStart + 0.05, r) * (1.0 - smoothstep(rayEnd - 0.08, rayEnd, r));
-      // Razor-sharp tapering width (thin lines, NEVER thick cones!)
       float thinWidth = mix(0.16, 0.025, clamp(r / max(0.05, rayEnd), 0.0, 1.0));
       float streak = (1.0 - smoothstep(thinWidth * 0.4, thinWidth, localA)) * inLen * step(0.22, rnd);
 
-      float ringR = mix(0.14, 0.72, 1.0 - pow(1.0 - uProgress, 2.5));
-      float ring = (1.0 - smoothstep(0.0, 0.04, abs(r - ringR))) * (1.0 - uProgress) * 0.65;
+      float ringR = mix(0.14, 0.76, 1.0 - pow(1.0 - uProgress, 2.5));
+      float ring = (1.0 - smoothstep(0.0, 0.04, abs(r - ringR))) * (1.0 - uProgress) * 0.68;
 
       vec3 col = mix(vec3(0.55, 1.32, 1.95), vec3(1.95, 2.0, 2.1), clamp(core + streak * 0.75, 0.0, 1.0));
       float alpha = clamp(core * 0.96 + outerHalo + streak * 0.94 + ring, 0.0, 0.98);
@@ -321,12 +337,11 @@ const SHIELD_HIT_FRAG = /* glsl */ `
     }
 
     // MODE 2: HEAVY GOLDEN ORB IMPACT ON SHIELD (reference.mp4 f153, f155, f157!)
-    // Clean glowing golden shock ring framing soft stylized golden-cream burst inside!
-    float ringR = mix(0.32, 0.92, 1.0 - pow(1.0 - uProgress, 2.6));
+    float ringR = mix(0.28, 0.94, 1.0 - pow(1.0 - uProgress, 2.6));
     float ring = (1.0 - smoothstep(0.0, 0.075, abs(r - ringR))) * (1.0 - smoothstep(0.35, 1.0, uProgress));
     float puffNoise = sin(ang * 5.0 + uSeed) * 0.08 + cos(ang * 3.0 - uSeed * 2.0) * 0.07;
-    float innerCloud = (1.0 - smoothstep(0.28 + puffNoise, 0.72 + puffNoise, r)) * (1.0 - smoothstep(0.25, 1.0, uProgress));
-    float brightCenter = (1.0 - smoothstep(0.0, 0.35, r)) * (1.0 - smoothstep(0.0, 0.6, uProgress));
+    float innerCloud = (1.0 - smoothstep(0.26 + puffNoise, 0.72 + puffNoise, r)) * (1.0 - smoothstep(0.25, 1.0, uProgress));
+    float brightCenter = (1.0 - smoothstep(0.0, 0.36, r)) * (1.0 - smoothstep(0.0, 0.65, uProgress));
 
     vec3 col = mix(vec3(1.55, 1.02, 0.32), vec3(1.98, 1.85, 1.38), clamp(brightCenter + ring * 0.65, 0.0, 1.0));
     float alpha = clamp(ring * 0.95 + innerCloud * 0.62 + brightCenter * 0.85, 0.0, 0.97);
@@ -379,10 +394,10 @@ export class HexShieldSystem {
   private brightSpeckMesh: THREE.InstancedMesh;
   private readonly maxSpecks = 160;
   private readonly maxSmokePuffs = 96;
+  private readonly maxPanelsPerTeam = 6; // Clean, bold, uncluttered video count (NO spam!)
 
   private dummy = new THREE.Object3D();
   private zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
-  // Adaptive per-bolt cooldown map so homing/curved shots that slip past an outer shield trigger a closer adaptive shield!
   private boltCheckCooldown = new Map<number, number>();
   private elapsedTime = 0;
   private lastPattern = -1;
@@ -392,7 +407,6 @@ export class HexShieldSystem {
     this.quadGeo = new THREE.PlaneGeometry(1, 1);
     this.wispTex = createSoftWispTexture();
 
-    // Soft smoky wisps that puff gently off shield hits (exact match to reference2.mp4 f182-f220!)
     for (let i = 0; i < this.maxSmokePuffs; i++) {
       const mat = new THREE.SpriteMaterial({
         map: this.wispTex,
@@ -465,11 +479,13 @@ export class HexShieldSystem {
   }
 
   /**
-   * ADAPTIVE FAR-TO-CLOSE HEX SHIELD PLANNER (3.8m .. 13.0m!):
-   * - Long-range threats (`along >= 22m`): intercepts cleanly at the FURTHER outer dome (`9.0m – 12.8m`).
-   * - Mid-range threats (`11m <= along < 22m`): adapts smoothly to `5.8m – 10.2m`.
-   * - Close-range / curving threats (`along < 11m`): adapts right down to `3.6m – 6.2m`, ALWAYS placing
-   *   a fresh panel cleanly BETWEEN the player and the threat so nothing slips inside the outer dome!
+   * ULTRA-ADAPTIVE CENTER-LOCKED BIG HEX BARRIER PLANNER (Points #2 & #4!):
+   * - Bigger video-scale Hex Panels (`5.8m – 6.8m`, matching reference2.mp4!)
+   * - Clean uncluttered count (max 6 active panels per team, ZERO spammy flank panels!)
+   * - ZERO awkward edge-clipping:
+   *     * Only reuses an existing panel if the bolt hits cleanly inside its inner sweet-spot (`<= 0.50 * radius`).
+   *     * If a bolt would graze an outer edge (`0.50..1.25 * radius`), smoothly GLIDES that fresh panel to center on the bolt OR spawns a dead-center panel at a staggered depth!
+   * - Full far-to-close adaptive depth (`3.6m .. 13.0m`) so ZERO projectiles leak through!
    */
   public planDefenseForThreat(
     defenderPos: THREE.Vector3,
@@ -488,40 +504,57 @@ export class HexShieldSystem {
     const toDefender = defenderPos.clone().sub(boltPos);
     const distToDefender = toDefender.length();
 
-    // Watch threats from far away (55m) all the way down to point-blank (2.8m)!
-    if (distToDefender > 55 || distToDefender < 2.8) return false;
+    if (distToDefender > 58 || distToDefender < 2.6) return false;
     const along = toDefender.dot(dir);
     if (along <= 1.2) return false;
 
     const closestPt = boltPos.clone().addScaledVector(dir, along);
     const missDist = closestPt.distanceTo(defenderPos);
 
-    // Wide adaptive safety perimeter matching the further outer dome
-    const threatRadius = 13.2;
+    const threatRadius = 13.4;
     if (missDist > threatRadius) return false;
 
-    // 1. If an active panel ALREADY covers this bolt's current trajectory ray, reuse & refresh it!
+    // 1. Check active panels: ONLY reuse if bolt hits CLEANLY inside inner center sweet-spot (<= 0.52 * radius)!
+    //    If bolt would awkwardly graze an outer tip/corner, adaptively RE-CENTER that fresh panel onto the bolt!
+    let edgeCandidate: { barrier: HexBarrier; hitPt: THREE.Vector3 } | null = null;
     for (const b of this.barriers) {
       if (b.shatter || b.team !== team) continue;
-      if (this.rayHitsPanel(boltPos, dir, along + 3.0, b)) {
-        // Re-check sooner if homing/curved bolt is getting close, otherwise relax
-        this.boltCheckCooldown.set(boltId, this.elapsedTime + (distToDefender < 16 ? 0.14 : 0.35));
-        b.maxAge = Math.max(b.maxAge, b.age + 0.58);
+      const hitInfo = this.rayHitPanelInfo(boltPos, dir, along + 2.5, b);
+      if (!hitInfo) continue;
+
+      // Dead-center sweet spot -> reuse cleanly!
+      if (hitInfo.radialDist <= b.radius * 0.52) {
+        this.boltCheckCooldown.set(boltId, this.elapsedTime + (distToDefender < 16 ? 0.12 : 0.32));
+        b.maxAge = Math.max(b.maxAge, b.age + 0.62);
         return false;
+      }
+
+      // Edge-graze detected -> remember fresh panel so we can glide it dead-center onto the bolt!
+      if (!edgeCandidate && hitInfo.radialDist <= b.radius * 1.22 && b.hitCount === 0 && b.age < 0.45) {
+        edgeCandidate = { barrier: b, hitPt: hitInfo.point };
       }
     }
 
-    // 2. ADAPTIVE SHELL DISTANCE from FAR (`~12.8m`) down to CLOSE (`~3.8m`)!
-    const maxPhysDist = Math.max(3.6, Math.min(12.8, along - 1.35));
+    if (edgeCandidate) {
+      const b = edgeCandidate.barrier;
+      const shiftedPos = edgeCandidate.hitPt.clone();
+      if (shiftedPos.y < 2.5) shiftedPos.y = 2.5;
+      if (this.isClearOfActivePanels(shiftedPos, b.radius * 1.45, team, b)) {
+        b.targetPos.copy(shiftedPos);
+        b.maxAge = Math.max(b.maxAge, b.age + 0.65);
+        this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.14);
+        return true;
+      }
+    }
+
+    // 2. Adaptive Far-to-Close Depth Placement (3.6m .. 13.0m) with BIG video-scale Hex Panels (`5.8m – 6.8m`)!
+    const maxPhysDist = Math.max(3.6, Math.min(13.0, along - 1.35));
     let desiredShellDist: number;
     if (along >= 22) {
-      // Far incoming volley -> intercept comfortably further out (9.2m .. 12.6m)
-      desiredShellDist = Math.min(maxPhysDist, 9.2 + Math.random() * 3.4);
+      desiredShellDist = Math.min(maxPhysDist, 9.4 + Math.random() * 3.4);
     } else if (along >= 11) {
-      // Mid-range threat -> adapt proportionally (5.6m .. 10.4m)
-      desiredShellDist = THREE.MathUtils.clamp(along * 0.58, 5.2, maxPhysDist);
+      desiredShellDist = THREE.MathUtils.clamp(along * 0.58, 5.4, maxPhysDist);
     } else {
-      // Close-range / slipped-inside threat -> snap tightly between player & bolt (3.6m .. 6.4m)!
       desiredShellDist = THREE.MathUtils.clamp(along * 0.62, 3.6, maxPhysDist);
     }
 
@@ -530,93 +563,61 @@ export class HexShieldSystem {
     const rayBack = Math.sqrt(Math.max(1.2, shellSq - perpSq));
     const baseT = Math.max(1.2, along - rayBack);
 
-    // Slightly larger crisp regular-hex panels when further out, tight crisp panels when close
-    const depthScaleBonus = THREE.MathUtils.clamp((desiredShellDist - 5.0) * 0.08, 0, 0.55);
-    const panelSize = 4.35 + depthScaleBonus + (Math.random() - 0.5) * 0.55; // ~4.1m .. 5.2m
-    const minSpacing = Math.max(4.2, panelSize * 0.94);
+    // Big bold video-faithful Hex Barrier size (`5.8m – 6.8m`, exact match to reference2.mp4!)
+    const depthBonus = THREE.MathUtils.clamp((desiredShellDist - 5.0) * 0.08, 0, 0.65);
+    const panelSize = 5.85 + depthBonus + (Math.random() - 0.5) * 0.55; // ~5.6m .. 6.8m!
+    const minSpacing = panelSize * 0.88;
 
-    // Try desired adaptive depth first, then step smoothly inward/outward across the FULL 3.6m..13.0m range!
-    const candidateOffsets = [0, 2.2, -2.2, 4.4, -4.2, 6.2, -5.8];
+    const candidateOffsets = [0, 2.6, -2.6, 5.0, -4.8, 7.2, -6.6];
     let chosenPos: THREE.Vector3 | null = null;
     for (const off of candidateOffsets) {
       const t = baseT + off;
       if (t < 1.1 || t > along - 1.1) continue;
       const cand = boltPos.clone().addScaledVector(dir, t);
-      if (cand.y < 2.2) cand.y = 2.2;
+      if (cand.y < 2.6) cand.y = 2.6;
       const dDef = cand.distanceTo(defenderPos);
-      if (dDef < 3.4 || dDef > 13.8) continue;
+      if (dDef < 3.4 || dDef > 14.0) continue;
       if (this.isClearOfActivePanels(cand, minSpacing, team)) {
         chosenPos = cand;
         break;
       }
     }
 
+    // Urgent close-range guarantee: NEVER let a threatening bolt leak through unblocked!
     if (!chosenPos) {
-      // Urgent close-range fallback: allow tighter spacing so a close threat is NEVER left unblocked!
-      const urgentT = Math.max(1.0, along - Math.min(4.8, along * 0.52));
-      const basePt = boltPos.clone().addScaledVector(dir, urgentT);
-      if (basePt.y < 2.2) basePt.y = 2.2;
-      if (this.isClearOfActivePanels(basePt, minSpacing * 0.68, team)) {
-        chosenPos = basePt;
-      }
-    }
-
-    if (!chosenPos) {
-      this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.12);
-      return false;
+      const urgentT = Math.max(1.0, along - Math.min(5.2, along * 0.54));
+      const fallbackPos = boltPos.clone().addScaledVector(dir, urgentT);
+      if (fallbackPos.y < 2.5) fallbackPos.y = 2.5;
+      chosenPos = fallbackPos;
     }
 
     const panelNormal = dir.clone().negate();
     this.createPanel(chosenPos, panelNormal, {
       team,
       scale: panelSize,
-      duration: 1.08 + Math.random() * 0.35,
+      duration: 1.12 + Math.random() * 0.32,
       color,
       shatter: false,
       pattern: this.pickNextPattern(),
     });
-    this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.18);
-
-    // Optional adaptive flanking panel (non-overlapping, scattered depth like reference2.mp4 f174-f220!)
-    const teamCount = this.countTeamPanels(team);
-    if (teamCount < 6 && along > 14) {
-      const flankNormal = chosenPos.clone().sub(defenderPos).normalize();
-      const upRef = Math.abs(flankNormal.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
-      const right = new THREE.Vector3().crossVectors(flankNormal, upRef).normalize();
-      const up = new THREE.Vector3().crossVectors(right, flankNormal).normalize();
-      const side = Math.random() > 0.5 ? 1 : -1;
-      const flankDir = flankNormal
-        .clone()
-        .addScaledVector(right, side * (0.45 + Math.random() * 0.32))
-        .addScaledVector(up, (Math.random() - 0.35) * 0.42)
-        .normalize();
-      const flankDist = THREE.MathUtils.clamp(desiredShellDist + (Math.random() - 0.5) * 3.4, 5.2, 12.6);
-      const flankPos = defenderPos.clone().addScaledVector(flankDir, flankDist);
-      if (flankPos.y > 2.2 && this.isClearOfActivePanels(flankPos, minSpacing, team)) {
-        this.createPanel(flankPos, panelNormal, {
-          team,
-          scale: panelSize * (0.86 + Math.random() * 0.2),
-          duration: 0.96 + Math.random() * 0.32,
-          color,
-          shatter: false,
-          pattern: this.pickNextPattern(),
-        });
-      }
-    }
-
+    this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.16);
     return true;
   }
 
   /**
-   * PROACTIVE BEAM SHIELD PLANNER (Point #1 + #3!):
-   * Places a crisp Hex Shield panel directly across an incoming enemy Laser Beam at adaptive distance (4.0m .. 12.6m)
-   * so the beam terminates cleanly ON the shield face and NEVER pierces through!
+   * BEAM-ADAPTIVE HEX SHIELD PLANNER (Points #1, #3, #4!):
+   * Scales Hex Shield size proportionally to the incoming laser beam's thickness:
+   * - Funnel / Thin Blue Beam (`radius ~1.35`): `~6.4m` hex shield
+   * - Medium Boss Beam (`radius ~2.35`): `~8.4m` commanding hex barrier
+   * - Colossal Massive Cataclysm Beam (`radius >= 3.0` / `massive`): `~10.8m` giant fortress hex shield!
    */
   public planDefenseForBeam(
     defenderPos: THREE.Vector3,
     beamOrigin: THREE.Vector3,
     beamDir: THREE.Vector3,
     beamMaxLength: number,
+    beamRadius: number,
+    massive: boolean,
     team: Team,
     color = 0x76e8ff
   ): ShieldInterceptHit | null {
@@ -627,29 +628,35 @@ export class HexShieldSystem {
 
     const closestPt = beamOrigin.clone().addScaledVector(dir, along);
     const missDist = closestPt.distanceTo(defenderPos);
-    if (missDist > 13.0) return null;
+    if (missDist > 13.4 + beamRadius) return null;
 
-    // 1. Already blocked by an active panel along this beam ray?
+    // Required shield scale tailored cleanly to the beam's size!
+    const requiredScale = massive
+      ? Math.max(10.6, beamRadius * 3.15)
+      : THREE.MathUtils.clamp(beamRadius * 3.45 + 1.6, 6.2, 9.2);
+    const minNeededRadius = requiredScale * 0.42;
+
+    // 1. Check if an active panel ALREADY blocks this beam cleanly near its center AND is large enough for this beam!
     const existing = this.interceptBeam(beamOrigin, dir, along + 1.0, team);
     if (existing) {
       const b = this.barriers[existing.barrierIndex];
-      if (b) {
-        b.maxAge = Math.max(b.maxAge, b.age + 0.35);
+      if (b && b.radius >= minNeededRadius * 0.85 && existing.point.distanceTo(b.pos) <= b.radius * 0.65) {
+        b.maxAge = Math.max(b.maxAge, b.age + 0.36);
+        return existing;
       }
-      return existing;
     }
 
-    // 2. Spawn an adaptive Hex Shield panel directly ON the beam ray between origin and defender!
-    const adaptiveDist = THREE.MathUtils.clamp(along * 0.42, 4.4, Math.min(11.8, along - 2.0));
+    // 2. Spawn a properly-sized, DEAD-CENTER Hex Barrier right across the beam's axis!
+    const adaptiveDist = THREE.MathUtils.clamp(along * 0.42, 4.8, Math.min(12.2, along - 2.0));
     const spawnT = Math.max(2.0, along - adaptiveDist);
     const panelPos = beamOrigin.clone().addScaledVector(dir, spawnT);
-    if (panelPos.y < 2.2) panelPos.y = 2.2;
+    if (panelPos.y < requiredScale * 0.36) panelPos.y = requiredScale * 0.36;
     const panelNormal = dir.clone().negate();
 
     this.createPanel(panelPos, panelNormal, {
       team,
-      scale: 4.85,
-      duration: 0.85,
+      scale: requiredScale,
+      duration: massive ? 0.95 : 0.88,
       color,
       shatter: false,
       pattern: this.pickNextPattern(),
@@ -660,8 +667,6 @@ export class HexShieldSystem {
 
   /**
    * RAYCAST BEAM AGAINST ALL ACTIVE HEX SHIELDS (Point #1!):
-   * Returns the closest blocking panel along `(origin, dir, maxDist)` so ProjectileSystem can
-   * physically & visually TRUNCATE the laser beam right ON the shield surface!
    */
   public interceptBeam(
     origin: THREE.Vector3,
@@ -686,7 +691,7 @@ export class HexShieldSystem {
       const hitPt = origin.clone().addScaledVector(dir, t);
       const radialDist = hitPt.distanceTo(b.pos);
 
-      if (radialDist <= b.radius * 1.28 && t < bestT) {
+      if (radialDist <= b.radius * 0.96 && t < bestT) {
         bestT = t;
         bestHit = {
           point: hitPt,
@@ -701,21 +706,16 @@ export class HexShieldSystem {
     return bestHit;
   }
 
-  /**
-   * Triggers active clash flash & video-faithful beam-vs-shield VFX on a blocking barrier!
-   */
   public pulseBarrierHit(barrierIndex: number, hitPoint: THREE.Vector3, hitNormal: THREE.Vector3, kind: ShieldHitKind): void {
     const b = this.barriers[barrierIndex];
     if (b && !b.shatter) {
       b.hitFlash = 1.0;
-      b.maxAge = Math.max(b.maxAge, b.age + 0.32);
+      b.hitCount++;
+      b.maxAge = Math.max(b.maxAge, b.age + 0.34);
     }
     this.spawnShieldHitVfx(hitPoint, hitNormal, kind);
   }
 
-  /**
-   * Shatters a specific barrier when overpowered by a Massive Cataclysm Beam or depleted mana!
-   */
   public shatterBarrierAt(barrierIndex: number): void {
     const b = this.barriers[barrierIndex];
     if (!b || b.shatter) return;
@@ -728,6 +728,11 @@ export class HexShieldSystem {
     this.spawnShieldHitVfx(b.pos, b.normal, 'heavy');
   }
 
+  /**
+   * VISUAL-FAITHFUL TIGHT HEX INTERCEPTION (Point #2!):
+   * Only intercepts bolts that genuinely contact the visible glowing hex core (`b.radius * 0.80 + boltRadius * 0.25`) —
+   * NEVER absorbing projectiles in empty space past the visual corners!
+   */
   public interceptBolt(
     prevPos: THREE.Vector3,
     nextPos: THREE.Vector3,
@@ -753,12 +758,13 @@ export class HexShieldSystem {
       if (Math.abs(denom) < 0.08) continue;
 
       const t = b.pos.clone().sub(prevPos).dot(b.normal) / denom;
-      if (t < -boltRadius * 1.2 || t > segLen + boltRadius * 1.2) continue;
+      if (t < -boltRadius * 1.1 || t > segLen + boltRadius * 1.1) continue;
 
       const hitPt = prevPos.clone().addScaledVector(dir, THREE.MathUtils.clamp(t, 0, segLen));
       const radialDist = hitPt.distanceTo(b.pos);
 
-      if (radialDist <= b.radius + boltRadius * 0.95 && t < bestT) {
+      // Tight visual-faithful hex boundary so bolts NEVER vanish in empty air off the extreme corner!
+      if (radialDist <= b.radius * 0.80 + boltRadius * 0.25 && t < bestT) {
         bestT = t;
         hitBarrier = b;
         bestHit = {
@@ -773,7 +779,8 @@ export class HexShieldSystem {
 
     if (hitBarrier && bestHit) {
       hitBarrier.hitFlash = 1.0;
-      hitBarrier.maxAge = Math.max(hitBarrier.maxAge, hitBarrier.age + 0.45);
+      hitBarrier.hitCount++;
+      hitBarrier.maxAge = Math.max(hitBarrier.maxAge, hitBarrier.age + 0.48);
       this.spawnShieldHitVfx(bestHit.point, bestHit.normal, hitKind);
       return bestHit;
     }
@@ -787,16 +794,16 @@ export class HexShieldSystem {
     opts: SpawnBarrierOptions = {}
   ): THREE.Vector3 {
     const team: Team = opts.team ?? 'player';
-    const scale = opts.scale ?? 4.6;
+    const scale = opts.scale ?? 6.2;
     const duration = opts.duration ?? 0.95;
     const shatter = !!opts.shatter;
-    const minSpacing = opts.minSpacing ?? Math.max(4.3, scale * 0.94);
+    const minSpacing = opts.minSpacing ?? scale * 0.88;
     const n = normal.clone().normalize();
     let finalPos = position.clone();
 
     if (!shatter && !this.isClearOfActivePanels(finalPos, minSpacing, team)) {
       const anchor = opts.anchorCenter;
-      const shellR = opts.shellRadius ?? (anchor ? position.distanceTo(anchor) : 8.2);
+      const shellR = opts.shellRadius ?? (anchor ? position.distanceTo(anchor) : 8.5);
       const upRef = Math.abs(n.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
       const t1 = new THREE.Vector3().crossVectors(n, upRef).normalize();
       const t2 = new THREE.Vector3().crossVectors(n, t1).normalize();
@@ -815,7 +822,7 @@ export class HexShieldSystem {
                   .multiplyScalar(shellR)
               )
           : position.clone().addScaledVector(t1, Math.cos(a) * minSpacing).addScaledVector(t2, Math.sin(a) * minSpacing);
-        if (cand.y < 2.0) cand.y = 2.0;
+        if (cand.y < 2.2) cand.y = 2.2;
         if (this.isClearOfActivePanels(cand, minSpacing, team)) {
           finalPos = cand;
           break;
@@ -840,10 +847,7 @@ export class HexShieldSystem {
   }
 
   /**
-   * 100% VIDEO-FAITHFUL SHIELD IMPACT VFX (Point #2!):
-   * - 'bolt' (reference2.mp4 f178-f220): Clean tight white-cream flash + delicate translucent pale-grey smoky puff + tiny dark charcoal & warm ember specks!
-   * - 'beam' (reference.mp4 f112-f117): Icy bright white-cyan flare + RAZOR-THIN anime radial energy streaks + misty cyan wisps!
-   * - 'heavy' (reference.mp4 f153-f157): Clean luminous golden halo ring framing stylized golden-cream burst + wisps & specks!
+   * SMOOTH PROGRESSIVE VIDEO-FAITHFUL SHIELD IMPACT VFX (Points #1 & #2!):
    */
   public spawnShieldHitVfx(
     pos: THREE.Vector3,
@@ -878,9 +882,9 @@ export class HexShieldSystem {
     group.add(flashMesh);
     this.scene.add(group);
 
-    const baseScale = kind === 'bolt' ? 1.3 : kind === 'beam' ? 2.4 : 2.1;
-    const maxScale = kind === 'bolt' ? 3.1 : kind === 'beam' ? 6.8 : 5.6;
-    const maxAge = kind === 'bolt' ? 0.17 : kind === 'beam' ? 0.21 : 0.28;
+    const baseScale = kind === 'bolt' ? 1.45 : kind === 'beam' ? 2.6 : 2.2;
+    const maxScale = kind === 'bolt' ? 4.2 : kind === 'beam' ? 7.6 : 6.2;
+    const maxAge = kind === 'bolt' ? 0.27 : kind === 'beam' ? 0.23 : 0.30;
     flashMesh.scale.setScalar(baseScale);
 
     this.hitEffects.push({
@@ -894,43 +898,40 @@ export class HexShieldSystem {
       maxScale,
     });
 
-    // Tangents along shield plane
     const upRef = Math.abs(n.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
     const t1 = new THREE.Vector3().crossVectors(n, upRef).normalize();
     const t2 = new THREE.Vector3().crossVectors(n, t1).normalize();
 
-    // Soft delicate translucent smoky wisps drifting off the shield hit (exact match to reference2.mp4 f182-f220!)
-    const wispCount = kind === 'bolt' ? 2 : kind === 'beam' ? 2 : 4;
-    const wispColor = kind === 'beam' ? 0xbceeff : kind === 'heavy' ? 0xffe4b2 : 0xc8ccd4;
+    const wispCount = kind === 'bolt' ? 3 : kind === 'beam' ? 2 : 4;
+    const wispColor = kind === 'beam' ? 0xbceeff : kind === 'heavy' ? 0xffe4b2 : 0xcad0d8;
     for (let w = 0; w < wispCount; w++) {
       const a = Math.random() * Math.PI * 2;
-      const spreadSpeed = (kind === 'bolt' ? 2.8 : 5.2) + Math.random() * 3.5;
+      const spreadSpeed = (kind === 'bolt' ? 3.2 : 5.6) + Math.random() * 3.8;
       const vel = n
         .clone()
-        .multiplyScalar(2.0 + Math.random() * 2.5)
+        .multiplyScalar(1.8 + Math.random() * 2.4)
         .addScaledVector(t1, Math.cos(a) * spreadSpeed)
         .addScaledVector(t2, Math.sin(a) * spreadSpeed);
       this.spawnSmokeWisp(
         hitPos.clone().addScaledVector(t1, (Math.random() - 0.5) * 0.4).addScaledVector(t2, (Math.random() - 0.5) * 0.4),
         vel,
-        kind === 'heavy' ? 1.3 : 0.75,
-        kind === 'heavy' ? 4.4 : 2.55,
-        kind === 'bolt' ? 0.42 + Math.random() * 0.2 : 0.52 + Math.random() * 0.22,
+        kind === 'heavy' ? 1.35 : 0.85,
+        kind === 'heavy' ? 4.6 : 2.95,
+        kind === 'bolt' ? 0.48 + Math.random() * 0.22 : 0.54 + Math.random() * 0.22,
         kind === 'bolt' ? 0.44 : 0.52,
         wispColor
       );
     }
 
-    // Crisp tiny dark charcoal cinder flecks + sparse glowing ember dots (reference2.mp4 f186-f208!)
-    const speckCount = kind === 'bolt' ? 11 : kind === 'beam' ? 14 : 20;
+    const speckCount = kind === 'bolt' ? 13 : kind === 'beam' ? 16 : 22;
     let spawned = 0;
     for (let i = 0; i < this.specks.length && spawned < speckCount; i++) {
       const s = this.specks[i];
       if (s.active) continue;
 
       const a = Math.random() * Math.PI * 2;
-      const radialSpeed = (kind === 'bolt' ? 5.5 : 9.5) + Math.random() * (kind === 'bolt' ? 9.5 : 14.5);
-      const outSpeed = (kind === 'bolt' ? 2.5 : 5.0) + Math.random() * 5.0;
+      const radialSpeed = (kind === 'bolt' ? 6.0 : 10.0) + Math.random() * (kind === 'bolt' ? 10.5 : 15.0);
+      const outSpeed = (kind === 'bolt' ? 2.4 : 5.2) + Math.random() * 5.0;
 
       s.active = true;
       s.pos
@@ -943,10 +944,9 @@ export class HexShieldSystem {
         .addScaledVector(t1, Math.cos(a) * radialSpeed)
         .addScaledVector(t2, Math.sin(a) * radialSpeed);
       s.age = 0;
-      s.maxAge = 0.26 + Math.random() * 0.26;
-      // More delicate dark flecks like reference2.mp4 f186-f212, with sparse glowing ember sparks
+      s.maxAge = 0.28 + Math.random() * 0.28;
       s.bright = kind === 'beam' ? spawned % 2 === 0 : spawned % 3 === 0;
-      s.size = s.bright ? 0.55 + Math.random() * 0.48 : 0.62 + Math.random() * 0.62;
+      s.size = s.bright ? 0.58 + Math.random() * 0.48 : 0.62 + Math.random() * 0.62;
       spawned++;
     }
   }
@@ -984,6 +984,24 @@ export class HexShieldSystem {
     normal: THREE.Vector3,
     opts: { team: Team; scale: number; duration: number; color: number; shatter: boolean; pattern: number }
   ): void {
+    // Enforce clean, uncluttered per-team cap (`maxPanelsPerTeam = 6`, Point #4!)
+    if (!opts.shatter) {
+      let teamCount = 0;
+      let oldestIdx = -1;
+      for (let i = 0; i < this.barriers.length; i++) {
+        const b = this.barriers[i];
+        if (!b.shatter && b.team === opts.team) {
+          teamCount++;
+          if (oldestIdx === -1) oldestIdx = i;
+        }
+      }
+      if (teamCount >= this.maxPanelsPerTeam && oldestIdx !== -1) {
+        const old = this.barriers[oldestIdx];
+        // Accelerate fade of the oldest panel smoothly instead of popping out abruptly
+        old.maxAge = Math.min(old.maxAge, old.age + 0.24);
+      }
+    }
+
     const seed = Math.random() * 50;
     const mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -1015,63 +1033,63 @@ export class HexShieldSystem {
       mesh,
       mat,
       pos: pos.clone(),
+      targetPos: pos.clone(),
       normal: normal.clone().normalize(),
       radius: opts.scale * 0.48,
       team: opts.team,
       age: 0,
       maxAge: opts.duration,
       hitFlash: opts.shatter ? 1.0 : 0.26,
+      hitCount: 0,
       shatter: opts.shatter,
       driftVel: opts.shatter ? normal.clone().multiplyScalar(-9.5) : new THREE.Vector3(),
       seed,
       pattern: opts.pattern,
     });
 
-    if (this.barriers.length > 22) {
+    if (this.barriers.length > 16) {
       const oldest = this.barriers.shift()!;
       this.scene.remove(oldest.mesh);
       oldest.mat.dispose();
     }
   }
 
-  private rayHitsPanel(
+  private rayHitPanelInfo(
     origin: THREE.Vector3,
     dir: THREE.Vector3,
     maxDist: number,
     b: HexBarrier
-  ): boolean {
+  ): { point: THREE.Vector3; radialDist: number } | null {
     const denom = dir.dot(b.normal);
-    if (Math.abs(denom) < 0.08) return false;
+    if (Math.abs(denom) < 0.08) return null;
     const t = b.pos.clone().sub(origin).dot(b.normal) / denom;
-    if (t < 0 || t > maxDist) return false;
+    if (t < 0 || t > maxDist) return null;
     const hitPt = origin.clone().addScaledVector(dir, t);
-    return hitPt.distanceTo(b.pos) <= b.radius * 1.15;
+    return { point: hitPt, radialDist: hitPt.distanceTo(b.pos) };
   }
 
-  private isClearOfActivePanels(pos: THREE.Vector3, minSpacing: number, team: Team): boolean {
+  private isClearOfActivePanels(
+    pos: THREE.Vector3,
+    minSpacing: number,
+    team: Team,
+    ignore?: HexBarrier
+  ): boolean {
     const minSq = minSpacing * minSpacing;
     for (const b of this.barriers) {
-      if (b.shatter || b.team !== team) continue;
+      if (b === ignore || b.shatter || b.team !== team) continue;
       if (b.pos.distanceToSquared(pos) < minSq) return false;
     }
     return true;
   }
 
-  private countTeamPanels(team: Team): number {
-    let n = 0;
-    for (const b of this.barriers) {
-      if (!b.shatter && b.team === team) n++;
-    }
-    return n;
-  }
-
   public update(dt: number): void {
     this.elapsedTime += dt;
+    const glideSmooth = 1 - Math.exp(-16.0 * dt);
 
     for (let i = this.barriers.length - 1; i >= 0; i--) {
       const b = this.barriers[i];
       b.age += dt;
-      b.hitFlash = Math.max(0, b.hitFlash - dt * 7.5);
+      b.hitFlash = Math.max(0, b.hitFlash - dt * 6.5);
       if (b.age >= b.maxAge) {
         this.scene.remove(b.mesh);
         b.mat.dispose();
@@ -1086,6 +1104,10 @@ export class HexShieldSystem {
       if (b.shatter) {
         b.mesh.position.addScaledVector(b.driftVel, dt);
         b.pos.copy(b.mesh.position);
+      } else {
+        // Silky smooth adaptive re-centering glide!
+        b.pos.lerp(b.targetPos, glideSmooth);
+        b.mesh.position.copy(b.pos);
       }
     }
 
@@ -1093,7 +1115,6 @@ export class HexShieldSystem {
       this.boltCheckCooldown.clear();
     }
 
-    // Update video-faithful shield impact effects
     for (let i = this.hitEffects.length - 1; i >= 0; i--) {
       const fx = this.hitEffects[i];
       fx.age += dt;
@@ -1104,12 +1125,11 @@ export class HexShieldSystem {
         continue;
       }
       const t = fx.age / fx.maxAge;
-      const easeOut = 1 - Math.pow(1 - t, 3);
+      const easeOut = 1 - Math.pow(1 - t, 2.8);
       fx.flashMesh.scale.setScalar(THREE.MathUtils.lerp(fx.baseScale, fx.maxScale, easeOut));
       fx.flashMat.uniforms.uProgress.value = t;
     }
 
-    // Update delicate shield smoke wisps
     for (let i = 0; i < this.smokePuffs.length; i++) {
       const p = this.smokePuffs[i];
       const sp = this.smokeSprites[i];
@@ -1140,7 +1160,6 @@ export class HexShieldSystem {
       sp.material.opacity = Math.max(0, alpha);
     }
 
-    // Update crisp dark charcoal & glowing ember specks
     let darkCount = 0;
     let brightCount = 0;
     for (let i = 0; i < this.specks.length; i++) {

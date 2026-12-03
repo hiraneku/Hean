@@ -124,7 +124,7 @@ export class ArenaWorld {
       map: floorTex,
       roughness: 0.88,
       metalness: 0.04,
-      color: 0xd8dadd,
+      color: 0xded9d2,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -142,7 +142,7 @@ export class ArenaWorld {
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#d1d2d6';
+    ctx.fillStyle = '#d8d3cb';
     ctx.fillRect(0, 0, size, size);
 
     ctx.fillStyle = 'rgba(0,0,0,0.018)';

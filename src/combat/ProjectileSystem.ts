@@ -26,6 +26,9 @@ export interface MagicBolt {
   curveAxis: THREE.Vector3;
   curveStrength: number;
   dispersed: boolean;
+  disperseAge: number;
+  disperseDuration: number;
+  disperseBaseScale: THREE.Vector3;
   piercesDefense: boolean;
   heavyOrb: boolean;
   explosiveScale: number;
@@ -496,6 +499,9 @@ export class ProjectileSystem {
       curveAxis,
       curveStrength: opts.curveStrength ?? 0,
       dispersed: false,
+      disperseAge: 0,
+      disperseDuration: style === 'curved_arc' || style === 'pink_orb' ? 0.25 : 0.21,
+      disperseBaseScale: group.scale.clone(),
       piercesDefense: !!opts.piercesDefense || heavyOrb,
       heavyOrb,
       explosiveScale: opts.explosiveScale ?? (heavyOrb ? 13.0 : 1.9),
@@ -647,13 +653,25 @@ export class ProjectileSystem {
     bm.endFlareMesh.position.z = clamped;
   }
 
+  /**
+   * Smooth Progressive Shield-Impact Absorption (Point #1!):
+   * Instead of snapping out of existence on Frame 0, locks the projectile flush against the Hex Shield face
+   * and smoothly squashes, flares tangentially across the glass, and melts away with its ribbon trail over ~0.22s!
+   */
   public absorbBoltOnShield(
     bolt: MagicBolt,
-    _shieldPos: THREE.Vector3,
-    _shieldNormal: THREE.Vector3
+    shieldPos: THREE.Vector3,
+    shieldNormal: THREE.Vector3
   ): void {
+    if (bolt.dispersed) return;
     bolt.dispersed = true;
-    this.removeBoltByRef(bolt);
+    bolt.disperseAge = 0;
+    bolt.vel.set(0, 0, 0);
+    const n = shieldNormal.clone().normalize();
+    bolt.pos.copy(shieldPos).addScaledVector(n, 0.14);
+    bolt.mesh.position.copy(bolt.pos);
+    bolt.mesh.lookAt(bolt.pos.clone().add(n));
+    bolt.disperseBaseScale.copy(bolt.mesh.scale);
   }
 
   public update(
@@ -671,6 +689,30 @@ export class ProjectileSystem {
       const b = this.bolts[i];
       if (!b.active) {
         this.removeBoltAt(i);
+        continue;
+      }
+
+      // Smooth progressive impact squash-and-melt dispersion on shield contact!
+      if (b.dispersed) {
+        b.disperseAge += dt;
+        const t = Math.min(1, b.disperseAge / Math.max(0.01, b.disperseDuration));
+        const easeOut = 1 - Math.pow(1 - t, 2.4);
+        // Squash flat into the Hex Shield surface while flaring smoothly outward then melting away
+        const spreadXY = (1.0 + Math.sin(t * Math.PI) * 1.15) * (1.0 - Math.pow(t, 1.85) * 0.94);
+        const flattenZ = Math.max(0.04, 1.0 - easeOut * 0.94);
+        b.mesh.scale.set(
+          Math.max(0.02, b.disperseBaseScale.x * spreadXY),
+          Math.max(0.02, b.disperseBaseScale.y * spreadXY),
+          Math.max(0.02, b.disperseBaseScale.z * flattenZ)
+        );
+        if (b.trail) {
+          b.trail.addPoint(b.pos);
+          b.trail.setFade(Math.max(0, 1 - Math.pow(t, 1.4)));
+          b.trail.update(dt * 1.4, cameraPos);
+        }
+        if (t >= 1) {
+          this.removeBoltAt(i);
+        }
         continue;
       }
 
