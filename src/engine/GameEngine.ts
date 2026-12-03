@@ -160,7 +160,7 @@ export class GameEngine {
     this.resetMatch();
     window.addEventListener('resize', this.handleResize);
     this.lastTime = performance.now();
-    this.loop(this.lastTime);
+    this.rafId = requestAnimationFrame(this.loop);
   }
 
   public startPlay(): void {
@@ -326,6 +326,7 @@ export class GameEngine {
       locked: this.input.isPlayActive,
       targetLock: this.sandbox.targetLock,
       slowMo: this.sandbox.slowMo,
+      autoDefense: this.sandbox.autoDefense,
     });
   };
 

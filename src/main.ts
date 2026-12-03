@@ -95,8 +95,8 @@ function updateHud(state: HudState): void {
   reticleChargeEl.setAttribute('stroke-dashoffset', dashOff.toFixed(1));
 
   // Status pills
-  pillAutoDef.textContent = engine.sandbox.autoDefense ? 'AUTO HEX: ON' : 'AUTO HEX: OFF';
-  pillAutoDef.className = engine.sandbox.autoDefense ? 'pill pill-cyan' : 'pill pill-dim';
+  pillAutoDef.textContent = state.autoDefense ? 'AUTO HEX: ON' : 'AUTO HEX: OFF';
+  pillAutoDef.className = state.autoDefense ? 'pill pill-cyan' : 'pill pill-dim';
   pillDeflect.textContent = `DEFLECT: ${state.autoDeflectCount}`;
   pillFps.textContent = `${state.fps} FPS`;
 
@@ -221,6 +221,14 @@ optMute.addEventListener('change', () => {
 });
 
 // ==================== MOBILE MULTI-TOUCH CONTROLLER ====================
+function safeCapture(el: Element, pointerId: number): void {
+  try {
+    el.setPointerCapture(pointerId);
+  } catch {
+    // Ignore on browsers where pointer capture is unavailable or already released
+  }
+}
+
 function setupMobileTouchControls(): void {
   // 1. Floating Virtual Joystick on Left Half
   let joyPointerId: number | null = null;
@@ -243,7 +251,7 @@ function setupMobileTouchControls(): void {
     if (joyPointerId !== null) return;
     e.preventDefault();
     engine.audio.unlock();
-    touchLeftZone.setPointerCapture(e.pointerId);
+    safeCapture(touchLeftZone, e.pointerId);
     joyPointerId = e.pointerId;
     joyOriginX = e.clientX;
     joyOriginY = e.clientY;
@@ -301,7 +309,7 @@ function setupMobileTouchControls(): void {
     if (lookPointerId !== null) return;
     e.preventDefault();
     engine.audio.unlock();
-    touchLookZone.setPointerCapture(e.pointerId);
+    safeCapture(touchLookZone, e.pointerId);
     lookPointerId = e.pointerId;
     lookLastX = e.clientX;
     lookLastY = e.clientY;
@@ -332,7 +340,7 @@ function setupMobileTouchControls(): void {
     e.preventDefault();
     e.stopPropagation();
     engine.audio.unlock();
-    tbtnFire.setPointerCapture(e.pointerId);
+    safeCapture(tbtnFire, e.pointerId);
     firePointerId = e.pointerId;
     fireLastX = e.clientX;
     fireLastY = e.clientY;
@@ -370,7 +378,7 @@ function setupMobileTouchControls(): void {
       e.preventDefault();
       e.stopPropagation();
       engine.audio.unlock();
-      el.setPointerCapture(e.pointerId);
+      safeCapture(el, e.pointerId);
       pid = e.pointerId;
       el.classList.add('pressed');
       onDown();

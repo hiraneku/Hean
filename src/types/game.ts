@@ -49,4 +49,5 @@ export interface HudState {
   locked: boolean;
   targetLock: boolean;
   slowMo: boolean;
+  autoDefense: boolean;
 }
