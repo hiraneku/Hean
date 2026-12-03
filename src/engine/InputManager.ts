@@ -26,7 +26,6 @@ export class InputManager {
   public virtualAltY = 0; // -1 down .. +1 up
   public virtualFire = false;
   public virtualBeam = false;
-  public virtualReflect = false;
   private virtualDashQueued = false;
 
   private lastClientX: number | null = null;
@@ -125,7 +124,6 @@ export class InputManager {
     this.virtualAltY = 0;
     this.virtualFire = false;
     this.virtualBeam = false;
-    this.virtualReflect = false;
     this.virtualDashQueued = false;
   }
 
@@ -163,12 +161,8 @@ export class InputManager {
     return this.mouseButtons.has(0) || this.virtualFire;
   }
 
-  public isReflectHeld(): boolean {
-    return this.mouseButtons.has(2) || this.virtualReflect;
-  }
-
   public isBeamChargeHeld(): boolean {
-    return this.keys.has('KeyF') || this.keys.has('KeyQ') || this.virtualBeam;
+    return this.keys.has('KeyF') || this.keys.has('KeyQ') || this.mouseButtons.has(2) || this.virtualBeam;
   }
 
   public wasDashPressed(): boolean {

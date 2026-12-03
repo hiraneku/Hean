@@ -20,7 +20,7 @@ export interface PlayerCombatHooks {
 }
 
 export class PlayerController {
-  public readonly pos = new THREE.Vector3(0, 6, 46);
+  public readonly pos = new THREE.Vector3(0, 6.5, 48);
   public readonly vel = new THREE.Vector3();
   public readonly radius = 1.25;
 
@@ -33,7 +33,6 @@ export class PlayerController {
   public readonly maxMana = 100;
 
   public autoDeflectCount = 0;
-  public overguardActive = false;
 
   // Dash & casting timers
   private dashCooldown = 0;
@@ -41,17 +40,22 @@ export class PlayerController {
   private dashBurstTimer = 0;
   private boltFireTimer = 0;
 
-  // Charged Beam state (F key or Q key)
+  // Charged Beam state (F / Q / Mobile BEAM)
   private isChargingBeam = false;
   public beamCharge = 0;
-  private readonly beamChargeTime = 0.68;
+  private readonly beamChargeTime = 0.65;
   private beamChargeSoundPlayed = false;
 
-  // Ground skim trench timer
+  // Anime Knockback / Launch ("Terhempas") State!
+  public launchTimer = 0;
+  private launchElapsed = 0;
+  private hasSlammedThisLaunch = false;
+  private tumbleSpin = new THREE.Vector3();
+
+  // Timers
   private skimTimer = 0;
   private beamShieldTick = 0;
   private hurtInvuln = 0;
-  private knockbackTimer = 0;
   private manualLookCooldown = 0;
 
   // Visuals
@@ -60,7 +64,6 @@ export class PlayerController {
   private bodyMat: THREE.MeshStandardMaterial;
   private ribbon: RibbonTrail;
   private castSigil: ArcaneSigil;
-  private overguardRing: ArcaneSigil;
 
   private world: ArenaWorld;
   private destruction: DestructionSystem;
@@ -91,7 +94,7 @@ export class PlayerController {
     this.projectiles = projectiles;
     this.hooks = hooks;
 
-    // Iconic crimson-orange vertical mage monolith (exact reference.mp4 & reference2.mp4 silhouette!)
+    // Iconic crimson-orange vertical mage monolith (exact reference.mp4 & reference2.mp4 silhouette)
     this.group = new THREE.Group();
     const bodyGeo = new THREE.BoxGeometry(1.15, 2.5, 0.95);
     this.bodyMat = new THREE.MeshStandardMaterial({
@@ -107,31 +110,26 @@ export class PlayerController {
     this.group.position.copy(this.pos);
     scene.add(this.group);
 
-    // Crisp luminous white flight ribbon trail (the signature visual of both reference videos!)
+    // Crisp luminous white flight ribbon trail (reference.mp4 & reference2.mp4)
     this.ribbon = new RibbonTrail(scene, {
-      maxPoints: 64,
-      width: 0.44,
-      maxAge: 0.72,
+      maxPoints: 72,
+      width: 0.42,
+      maxAge: 0.85,
       color: 0xffffff,
       minSpacing: 0.45,
     });
 
-    // Floating cyan-gold arcane sigil used when charging/casting spells
+    // Floating cyan/gold arcane casting circle (seen in reference.mp4 @ 3.61s-3.97s)
     this.castSigil = new ArcaneSigil('cyan', 2.4);
     this.castSigil.setOpacity(0);
     scene.add(this.castSigil.mesh);
-
-    // Subtle hex-focus ring behind player when holding RMB Overguard Reflect
-    this.overguardRing = new ArcaneSigil('cyan', 1.9);
-    this.overguardRing.setOpacity(0);
-    scene.add(this.overguardRing.mesh);
   }
 
   public reset(): void {
     this.pos.set(0, 6.5, 48);
     this.vel.set(0, 0, 0);
     this.yaw = 0;
-    this.pitch = 0.11;
+    this.pitch = 0.12;
     this.hp = this.maxHp;
     this.mana = this.maxMana;
     this.dashCooldown = 0;
@@ -141,14 +139,18 @@ export class PlayerController {
     this.beamCharge = 0;
     this.beamChargeSoundPlayed = false;
     this.hurtInvuln = 0;
-    this.knockbackTimer = 0;
+    this.launchTimer = 0;
+    this.launchElapsed = 0;
+    this.hasSlammedThisLaunch = false;
     this.autoDeflectCount = 0;
-    this.overguardActive = false;
     this.ribbon.clear();
     this.castSigil.setOpacity(0);
-    this.overguardRing.setOpacity(0);
     this.group.position.copy(this.pos);
     this.group.rotation.set(0, 0, 0);
+  }
+
+  public isLaunched(): boolean {
+    return this.launchTimer > 0;
   }
 
   public getCameraForward(): THREE.Vector3 {
@@ -173,7 +175,7 @@ export class PlayerController {
     bossPos: THREE.Vector3,
     sandbox: SandboxConfig
   ): void {
-    // 1. Mouse / Touch Look + Smart Soft Target Lock-On (huge feel upgrade for HP!)
+    // 1. Mouse / Touch Look + Smart Soft Target Lock-On
     const mouse = input.consumeMouseDelta();
     if (Math.abs(mouse.x) > 0.0005 || Math.abs(mouse.y) > 0.0005) {
       this.yaw -= mouse.x;
@@ -189,11 +191,10 @@ export class PlayerController {
       if (horiz > 1.5) {
         const desiredYaw = Math.atan2(-toBoss.x, -toBoss.z);
         const desiredPitch = THREE.MathUtils.clamp(Math.atan2(toBoss.y - 0.8, horiz), -1.05, 1.05);
-        // Shortest angular wrap for yaw
         let diffYaw = desiredYaw - this.yaw;
         while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
         while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
-        const lockRate = Math.min(1, dt * 6.8);
+        const lockRate = Math.min(1, dt * 6.5);
         this.yaw += diffYaw * lockRate;
         this.pitch = THREE.MathUtils.lerp(this.pitch, desiredPitch, lockRate);
       }
@@ -203,108 +204,148 @@ export class PlayerController {
     this.dashBurstTimer = Math.max(0, this.dashBurstTimer - dt);
     this.boltFireTimer = Math.max(0, this.boltFireTimer - dt);
     this.hurtInvuln = Math.max(0, this.hurtInvuln - dt);
-    this.knockbackTimer = Math.max(0, this.knockbackTimer - dt);
     this.beamShieldTick = Math.max(0, this.beamShieldTick - dt);
 
-    // 2. 3D Free-Flight Movement (Unified Keyboard + Mobile Analog Joystick)
     const forward = this.getCameraForward();
     const right = this.getCameraRight();
     const axes = input.getMoveAxes();
     const moveInput = new THREE.Vector3();
-
     moveInput.addScaledVector(forward, axes.forward);
     moveInput.addScaledVector(right, axes.x);
     moveInput.y += axes.vertical;
-
     const inputMag = Math.min(1, moveInput.length());
-    if (inputMag > 1e-4) {
-      moveInput.normalize();
-    }
+    if (inputMag > 1e-4) moveInput.normalize();
 
-    // Air Dash (Shift / Mobile DASH button) — triggers Sonic Boom Ring + supersonic burst!
-    if (input.wasDashPressed() && this.dashCooldown <= 0) {
-      const dashDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
-      this.vel.copy(dashDir).multiplyScalar(92);
-      this.dashCooldown = this.dashMaxCooldown;
-      this.dashBurstTimer = 0.24;
-      this.sonicBooms.spawn(this.pos.clone(), dashDir, 7.2);
-      this.audio.playSonicDash();
-      this.hooks.onCameraShake(0.45);
-      this.hooks.onChroma(0.65);
+    // 2. Movement Physics: KNOCKBACK / LAUNCHED ("Terhempas") vs NORMAL FREE-FLIGHT
+    if (this.launchTimer > 0) {
+      this.launchTimer = Math.max(0, this.launchTimer - dt);
+      this.launchElapsed += dt;
 
-      // Extra dramatic ground wake if dashing low over ground
-      if (this.pos.y < 5.5) {
-        this.destruction.spawnSkimDebris(this.pos, this.vel, 1.35);
+      // Gravity pulls launched player downward into ground skid / crater slam
+      this.vel.y -= 34 * dt;
+
+      // Air-Dash Ukemi Recovery (after brief 0.35s impact stun, player can snap out with DASH!)
+      if (this.launchElapsed > 0.35 && input.wasDashPressed() && this.dashCooldown <= 0) {
+        this.launchTimer = 0;
+        const recoverDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
+        this.vel.copy(recoverDir).multiplyScalar(78);
+        this.dashCooldown = this.dashMaxCooldown;
+        this.dashBurstTimer = 0.22;
+        this.sonicBooms.spawn(this.pos.clone(), recoverDir, 7.2);
+        this.audio.playSonicDash();
+        this.hooks.onCameraShake(0.45);
+        this.hooks.onChroma(0.55);
+      } else {
+        // Low air drag while flying through the air; strong ground skid friction when scraping floor!
+        const onFloor = this.pos.y <= this.radius + 0.8;
+        const drag = onFloor ? 2.15 : 0.42;
+        this.vel.multiplyScalar(Math.exp(-drag * dt));
+      }
+    } else {
+      // Normal Agile 3D Flight + Sonic Air-Dash
+      if (input.wasDashPressed() && this.dashCooldown <= 0) {
+        const dashDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
+        this.vel.copy(dashDir).multiplyScalar(94);
+        this.dashCooldown = this.dashMaxCooldown;
+        this.dashBurstTimer = 0.24;
+        this.sonicBooms.spawn(this.pos.clone(), dashDir, 7.6);
+        this.audio.playSonicDash();
+        this.hooks.onCameraShake(0.42);
+        this.hooks.onChroma(0.6);
+
+        if (this.pos.y < 5.5) {
+          this.destruction.spawnSkimDebris(this.pos, this.vel, 1.35);
+        }
+      }
+
+      const cruiseSpeed = 38;
+      const accel = 155;
+      if (inputMag > 0.05 && this.dashBurstTimer <= 0.06) {
+        this.vel.addScaledVector(moveInput, accel * inputMag * dt);
+      }
+
+      const drag = this.dashBurstTimer > 0 ? 1.4 : 4.2;
+      this.vel.multiplyScalar(Math.exp(-drag * dt));
+
+      const maxSpeed = this.dashBurstTimer > 0 ? 108 : cruiseSpeed;
+      const curSpeed = this.vel.length();
+      if (curSpeed > maxSpeed) {
+        this.vel.multiplyScalar(THREE.MathUtils.lerp(curSpeed, maxSpeed, Math.min(1, dt * 8)) / curSpeed);
       }
     }
 
-    // Flight acceleration & drag
-    const cruiseSpeed = 38;
-    const accel = this.knockbackTimer > 0 ? 55 : 155;
-    if (inputMag > 0.05 && this.dashBurstTimer <= 0.06) {
-      this.vel.addScaledVector(moveInput, accel * inputMag * dt);
-    }
-
-    const drag = this.dashBurstTimer > 0 ? 1.4 : 4.2;
-    this.vel.multiplyScalar(Math.exp(-drag * dt));
-
-    // Soft speed cap outside dash burst
-    const maxSpeed = this.dashBurstTimer > 0 ? 105 : cruiseSpeed;
-    const curSpeed = this.vel.length();
-    if (curSpeed > maxSpeed && this.knockbackTimer <= 0) {
-      this.vel.multiplyScalar(THREE.MathUtils.lerp(curSpeed, maxSpeed, Math.min(1, dt * 8)) / curSpeed);
-    }
-
-    // Integrate & collide against arena floor and monoliths
+    // Integrate & collide against arena floor & monoliths
+    const speedBeforeHit = this.vel.length();
+    const velBeforeHit = this.vel.clone();
     this.pos.addScaledVector(this.vel, dt);
     const hitNormal = new THREE.Vector3();
-    const hitWall = this.world.resolveSphereCollision(this.pos, this.vel, this.radius, hitNormal);
+    const hitSurface = this.world.resolveSphereCollision(this.pos, this.vel, this.radius, hitNormal);
 
-    // Slam crater if knocked violently into ground/wall!
-    if (hitWall && this.knockbackTimer > 0 && curSpeed > 28) {
-      this.destruction.spawnCrater(this.pos.clone().addScaledVector(hitNormal, -this.radius * 0.6), hitNormal, 3.8);
-      this.audio.playExplosion(0.65);
-      this.hooks.onCameraShake(0.95);
-      this.knockbackTimer = 0;
-    }
+    // High-speed SLAM CRATER & BOUNCE-SKID when knocked into floor or monolith wall (reference2.mp4 @ 10.82s-11.63s!)
+    if (hitSurface && this.launchTimer > 0) {
+      const impactIntoSurface = -velBeforeHit.dot(hitNormal);
+      if (impactIntoSurface > 24 && !this.hasSlammedThisLaunch) {
+        this.hasSlammedThisLaunch = true;
+        const craterRadius = THREE.MathUtils.clamp(impactIntoSurface * 0.11, 4.2, 7.8);
+        const craterPos = this.pos.clone().addScaledVector(hitNormal, -this.radius * 0.65);
+        this.destruction.spawnCrater(craterPos, hitNormal, craterRadius);
+        this.audio.playExplosion(1.15);
+        this.hooks.onCameraShake(1.45);
+        this.hooks.onChroma(0.95);
+        if (impactIntoSurface > 46) {
+          this.hooks.onImpactFrame('silhouette', 0.075, craterPos);
+          this.hooks.onHitstop(0.05);
+        }
 
-    // Ground-skim rock trench & swirling dust wake (exact match to reference.mp4 @ 1.59s!)
-    const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
-    if (this.pos.y < 4.2 && (horizSpeed > 26 || this.knockbackTimer > 0)) {
-      this.skimTimer -= dt;
-      if (this.skimTimer <= 0) {
-        const intensity = THREE.MathUtils.clamp(horizSpeed / 48, 0.75, 1.5);
-        this.destruction.spawnSkimDebris(this.pos, this.vel, intensity);
-        this.skimTimer = this.dashBurstTimer > 0 || this.knockbackTimer > 0 ? 0.032 : 0.062;
+        // Preserve strong tangential skid velocity along the surface + slight anime bounce!
+        const tangentVel = velBeforeHit.clone().addScaledVector(hitNormal, impactIntoSurface);
+        this.vel.copy(tangentVel.multiplyScalar(0.84)).addScaledVector(hitNormal, Math.min(18, impactIntoSurface * 0.24));
+      } else if (speedBeforeHit > 20 && hitNormal.y > 0.7) {
+        // Keep sliding across floor cleanly
+        this.vel.y = Math.max(0, this.vel.y);
       }
     }
 
-    // 3. Mana & Overguard Reflect Focus (RMB / Mobile REFLECT)
-    this.overguardActive = input.isReflectHeld() && (this.mana > 4 || sandbox.infiniteMana);
-    if (sandbox.infiniteMana) {
-      this.mana = this.maxMana;
-    } else if (this.overguardActive) {
-      this.mana = Math.max(0, this.mana - 16 * dt);
-    } else {
-      this.mana = Math.min(this.maxMana, this.mana + 20 * dt);
+    // Continuous Ground-Skim / Knockback-Skid Rock Debris Trench (reference.mp4 @ 1.05s-1.73s!)
+    const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
+    if (this.pos.y < 4.0 && ((this.launchTimer > 0 && horizSpeed > 14) || horizSpeed > 28)) {
+      this.skimTimer -= dt;
+      if (this.skimTimer <= 0) {
+        const isKnockSkid = this.launchTimer > 0;
+        const intensity = isKnockSkid
+          ? THREE.MathUtils.clamp(horizSpeed / 36, 0.9, 1.85)
+          : THREE.MathUtils.clamp(horizSpeed / 52, 0.7, 1.35);
+        this.destruction.spawnSkimDebris(this.pos, this.vel, intensity);
+        this.skimTimer = isKnockSkid ? 0.024 : this.dashBurstTimer > 0 ? 0.036 : 0.068;
+      }
     }
 
-    // 4. AUTO-DEFENSE HEX SHIELD SYSTEM (activates automatically whenever an attack is about to hit player!)
-    this.processAutoDefenseAndDamage(dt, bossPos, sandbox);
+    // 3. Barrier Mana Regeneration
+    if (sandbox.infiniteMana) {
+      this.mana = this.maxMana;
+    } else {
+      this.mana = Math.min(this.maxMana, this.mana + 18 * dt);
+    }
 
-    // 5. Offensive Magic Casting
+    // 4. AUTO-DEFENSE HEX SHIELD & DAMAGE/LAUNCH PROCESSING
+    this.processAutoDefenseAndDamage(dt, sandbox);
+
+    // 5. Offensive Magic Casting (paused briefly during heavy launch stun)
     const aimPoint = this.computeAimPoint(camera, bossPos, sandbox.targetLock);
-    const castOrigin = this.pos.clone().addScaledVector(right, 1.15).addScaledVector(forward, 1.4);
+    const castOrigin = this.pos.clone().addScaledVector(right, 1.2).addScaledVector(forward, 1.6);
     const aimDir = aimPoint.clone().sub(castOrigin).normalize();
 
-    // LMB / Mobile FIRE: Rapid Zoltraak Bolts
-    if (input.isFireHeld() && !this.isChargingBeam && this.boltFireTimer <= 0) {
+    const canCast = this.launchTimer <= 0.15;
+
+    // Rapid Zoltraak Bolts (LMB / Mobile FIRE)
+    if (canCast && input.isFireHeld() && !this.isChargingBeam && this.boltFireTimer <= 0) {
       this.projectiles.spawnBolt({
         team: 'player',
         origin: castOrigin,
         direction: aimDir,
-        speed: 118,
+        speed: 122,
         damage: 11,
+        knockbackForce: 28,
         radius: 0.62,
         homingStrength: sandbox.targetLock ? 3.2 : 2.2,
         explosiveScale: 1.65,
@@ -315,13 +356,13 @@ export class PlayerController {
       this.audio.playMagicBolt(false);
       this.boltFireTimer = 0.135;
       this.castSigil.setPalette('cyan');
-      this.castSigil.setOpacity(0.82);
+      this.castSigil.setOpacity(0.84);
       this.castSigil.setCharge(0.35);
-      this.castSigil.mesh.scale.setScalar(0.55);
+      this.castSigil.mesh.scale.setScalar(0.56);
     }
 
-    // F / Q / Mobile BEAM button: Charge & unleash Giant Piercing Zoltraak Beam!
-    const wantsCharge = input.isBeamChargeHeld();
+    // Charged Giant Piercing Beam (F / Q / Mobile BEAM) — sends Boss flying into monoliths!
+    const wantsCharge = canCast && input.isBeamChargeHeld();
     if (wantsCharge && (this.mana >= 24 || sandbox.infiniteMana || this.isChargingBeam)) {
       if (!this.isChargingBeam) {
         this.isChargingBeam = true;
@@ -333,14 +374,13 @@ export class PlayerController {
         this.beamChargeSoundPlayed = true;
       }
       this.beamCharge = Math.min(1, this.beamCharge + dt / this.beamChargeTime);
-      this.castSigil.setPalette('gold');
-      this.castSigil.setOpacity(0.95);
+      this.castSigil.setPalette('cyan');
+      this.castSigil.setOpacity(0.96);
       this.castSigil.setCharge(this.beamCharge);
-      this.castSigil.mesh.scale.setScalar(0.65 + this.beamCharge * 1.15);
+      this.castSigil.mesh.scale.setScalar(0.65 + this.beamCharge * 1.2);
 
       if (this.beamCharge >= 1) {
-        // Unleash Giant Zoltraak Beam!
-        const beamOrigin = this.pos.clone().addScaledVector(forward, 2.6);
+        const beamOrigin = this.pos.clone().addScaledVector(forward, 2.8);
         const beamDir = aimPoint.clone().sub(beamOrigin).normalize();
         this.projectiles.spawnBeam({
           team: 'player',
@@ -349,55 +389,54 @@ export class PlayerController {
           radius: 2.1,
           duration: 0.62,
           damagePerSecond: 145,
+          knockbackForce: 115,
           massive: true,
           colorCore: 0xffffff,
           colorOuter: 0x35d6ff,
         });
         if (!sandbox.infiniteMana) {
-          this.mana = Math.max(0, this.mana - 32);
+          this.mana = Math.max(0, this.mana - 30);
         }
-        // Recoil kick!
-        this.vel.addScaledVector(beamDir, -24);
-        this.hooks.onCameraShake(1.1);
-        this.hooks.onChroma(1.1);
-        this.hooks.onFlash(0.28);
+        this.vel.addScaledVector(beamDir, -22);
+        this.hooks.onCameraShake(1.05);
+        this.hooks.onChroma(1.0);
+        this.hooks.onFlash(0.24);
         this.isChargingBeam = false;
         this.beamCharge = 0;
       }
     } else if (this.isChargingBeam) {
-      // Cancelled early
       this.isChargingBeam = false;
       this.beamCharge = 0;
     }
 
-    // 6. Update Visuals (Avatar banking, Ribbon Trail, Casting Sigils)
+    // 6. Update Visuals (Tumble while launched vs crisp flight banking)
     this.group.position.copy(this.pos);
-    const localVelRight = this.vel.dot(right);
-    const localVelFwd = this.vel.dot(forward);
-    const targetRoll = THREE.MathUtils.clamp(-localVelRight * 0.012, -0.45, 0.45);
-    const targetPitch = THREE.MathUtils.clamp(-localVelFwd * 0.008, -0.35, 0.35);
-
-    this.group.rotation.order = 'YXZ';
-    this.group.rotation.y = this.yaw;
-    this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, targetRoll, Math.min(1, dt * 11));
-    this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, Math.min(1, dt * 11));
-
-    // Damage flash tint
-    if (this.hurtInvuln > 0) {
-      this.bodyMat.emissive.setHex(0xffffff);
-    } else if (this.overguardActive) {
-      this.bodyMat.emissive.setHex(0x164a66);
+    if (this.launchTimer > 0) {
+      this.group.rotation.x += this.tumbleSpin.x * dt;
+      this.group.rotation.y += this.tumbleSpin.y * dt;
+      this.group.rotation.z += this.tumbleSpin.z * dt;
     } else {
-      this.bodyMat.emissive.setHex(0x3b0800);
+      const localVelRight = this.vel.dot(right);
+      const localVelFwd = this.vel.dot(forward);
+      const targetRoll = THREE.MathUtils.clamp(-localVelRight * 0.012, -0.45, 0.45);
+      const targetPitch = THREE.MathUtils.clamp(-localVelFwd * 0.008, -0.35, 0.35);
+
+      this.group.rotation.order = 'YXZ';
+      this.group.rotation.y = this.yaw;
+      this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, targetRoll, Math.min(1, dt * 11));
+      this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, Math.min(1, dt * 11));
     }
 
-    // Emit crisp white flight ribbon from center of avatar
+    this.bodyMat.emissive.setHex(this.hurtInvuln > 0 ? 0xffffff : 0x3b0800);
+
     this.ribbon.addPoint(this.pos);
     this.ribbon.update(dt, camera.position);
 
-    // Position casting sigil in front of player facing aim direction
     this.castSigil.update(dt);
-    const sigilPos = this.pos.clone().addScaledVector(forward, 2.5).addScaledVector(right, this.isChargingBeam ? 0 : 0.9);
+    const sigilPos = this.pos
+      .clone()
+      .addScaledVector(forward, 2.5)
+      .addScaledVector(right, this.isChargingBeam ? 0 : 0.9);
     this.castSigil.mesh.position.copy(sigilPos);
     this.castSigil.mesh.lookAt(aimPoint);
     if (!this.isChargingBeam && this.boltFireTimer <= 0) {
@@ -405,14 +444,6 @@ export class PlayerController {
       this.castSigil.setOpacity(Math.max(0, curOp - dt * 4.5));
     }
 
-    // Overguard focus halo
-    this.overguardRing.update(dt);
-    this.overguardRing.mesh.position.copy(this.pos).addScaledVector(forward, 1.8);
-    this.overguardRing.mesh.lookAt(this.pos.clone().addScaledVector(forward, 12));
-    this.overguardRing.setOpacity(this.overguardActive ? 0.65 : 0);
-    this.overguardRing.setCharge(this.overguardActive ? 0.8 : 0);
-
-    // Modulate wind sound with speed
     this.audio.updateWind(this.vel.length());
   }
 
@@ -422,12 +453,11 @@ export class PlayerController {
     targetLock: boolean
   ): THREE.Vector3 {
     const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
-    // Soft aim-assist cone onto Boss (wider when Mobile Target Lock-On is active!)
     const toBoss = bossPos.clone().sub(camera.position);
     const bossDist = toBoss.length();
     if (bossDist > 3 && bossDist < 210) {
       const dot = camDir.dot(toBoss.clone().divideScalar(bossDist));
-      const threshold = targetLock ? 0.96 : 0.991;
+      const threshold = targetLock ? 0.955 : 0.99;
       if (dot > threshold) {
         return bossPos.clone();
       }
@@ -437,17 +467,14 @@ export class PlayerController {
     return camera.position.clone().addScaledVector(camDir, 150);
   }
 
-  private processAutoDefenseAndDamage(
-    dt: number,
-    bossPos: THREE.Vector3,
-    sandbox: SandboxConfig
-  ): void {
-    const interceptRadius = this.overguardActive ? 7.8 : 6.2;
+  private processAutoDefenseAndDamage(dt: number, sandbox: SandboxConfig): void {
+    // Wide spherical dome intercept radius so Hex Shields spread neatly around the sky (reference2.mp4 @ 5.43s-8.58s!)
+    const interceptRadius = 8.4;
 
-    // A) Check incoming Boss Bolts (swept distance along next frame step so fast bolts never tunnel!)
+    // A) Check incoming Boss Bolts & Heavy Cataclysm Orbs
     for (let i = this.projectiles.bolts.length - 1; i >= 0; i--) {
       const b = this.projectiles.bolts[i];
-      if (!b.active || b.team !== 'boss' || b.deflected) continue;
+      if (!b.active || b.team !== 'boss' || b.dispersed) continue;
 
       const stepVec = b.vel.clone().multiplyScalar(dt);
       const stepLenSq = stepVec.lengthSq();
@@ -464,50 +491,72 @@ export class PlayerController {
       const toPlayer = this.pos.clone().sub(closestPt);
       const dist = toPlayer.length();
 
-      // Auto-Defense Hex Shield Trigger: checks if bolt is approaching & about to hit!
-      if (dist <= interceptRadius) {
+      // 1. Standard Bolts -> Auto-Defense NON-STACKING Hex Shield Dispersion (NO reflect back!)
+      if (!b.piercesDefense && dist <= interceptRadius && dist > this.radius + b.radius) {
         const boltDir = b.vel.clone().normalize();
-        const approaching = boltDir.dot(this.pos.clone().sub(b.pos).normalize()) > 0.25;
-        const canAutoDefend = sandbox.autoDefense && (this.mana >= 3 || sandbox.infiniteMana);
+        const approaching = boltDir.dot(this.pos.clone().sub(b.pos).normalize()) > 0.22;
+        const canAutoDefend =
+          sandbox.autoDefense && this.launchTimer <= 0 && (this.mana >= 3 || sandbox.infiniteMana);
 
         if (approaching && canAutoDefend) {
-          // Spawn localized Glowing Cyan Hexagonal Shield Cluster right in the bolt's path!
+          // Place shield cleanly on outer dome shell (5.2..7.8m away) along bolt's actual approach vector!
           const shieldNormal = closestPt.clone().sub(this.pos).normalize();
-          const shieldPos = this.pos.clone().addScaledVector(shieldNormal, Math.min(Math.max(dist * 0.72, 2.2), 4.6));
+          const shellDist = THREE.MathUtils.clamp(dist, 5.2, 7.8);
+          const rawShieldPos = this.pos.clone().addScaledVector(shieldNormal, shellDist);
 
-          this.hexShields.spawnCluster(shieldPos, shieldNormal, {
-            scale: this.overguardActive ? 4.4 : 3.5,
-            duration: 0.52,
-            color: this.overguardActive ? 0x9ef8ff : 0x5cd8ff,
-            sparkCount: this.overguardActive ? 14 : 9,
+          const finalShieldPos = this.hexShields.spawnCluster(rawShieldPos, shieldNormal, {
+            scale: 3.4,
+            duration: 0.85,
+            color: 0x72e2ff,
+            sparkCount: 8,
+            minSpacing: 3.25,
           });
 
-          // Physically deflect bolt outward (or reflect straight back at Boss during RMB Overguard!)
-          b.pos.copy(shieldPos);
-          this.projectiles.deflectBolt(
-            b,
-            shieldNormal,
-            this.overguardActive ? bossPos : undefined
-          );
+          // Disperse / absorb bolt cleanly (NEVER bounces back to hit Boss!)
+          b.pos.copy(finalShieldPos);
+          this.projectiles.disperseBolt(b, shieldNormal);
 
-          this.audio.playHexDeflect(this.overguardActive);
+          this.audio.playHexDeflect(false);
           this.autoDeflectCount++;
           if (!sandbox.infiniteMana) {
-            this.mana = Math.max(0, this.mana - (this.overguardActive ? 4.5 : 3.2));
+            this.mana = Math.max(0, this.mana - 2.4);
           }
-          this.hooks.onCameraShake(this.overguardActive ? 0.28 : 0.14);
-          if (this.overguardActive) {
-            this.hooks.onChroma(0.32);
-          }
+          this.hooks.onCameraShake(0.11);
           continue;
         }
       }
 
-      // Direct hit check (only if auto-defense off or mana depleted)
-      if (dist < this.radius + b.radius + 0.35) {
-        this.applyDamage(b.damage, b.vel.clone().normalize().multiplyScalar(28), closestPt, false, sandbox);
-        this.explosions.spawn(closestPt, 2.8, 0.45);
-        this.audio.playExplosion(0.6);
+      // 2. Direct Hit (Heavy Cataclysm Orb pierces defense, OR normal bolt when mana out / defense off!)
+      if (dist < this.radius + b.radius + (b.heavyOrb ? 1.8 : 0.45)) {
+        const hitDir = b.vel.clone().normalize();
+        if (b.heavyOrb) {
+          // Iconic reference2.mp4 @ 10.01s -> 11.63s sequence!
+          // Shatter shields + Giant Cel-Shaded Explosion + Silhouette Impact Frame + Violent Slam Launch!
+          const n = hitDir.clone().negate();
+          this.hexShields.spawnCluster(this.pos.clone().addScaledVector(n, 4.2), n, {
+            scale: 5.5,
+            duration: 0.45,
+            shatter: true,
+            sparkCount: 22,
+          });
+          this.audio.playShieldBreak();
+          this.explosions.spawn(this.pos, 11.5, 0.98);
+          this.audio.playExplosion(1.85);
+          this.hooks.onImpactFrame('silhouette', 0.11, this.pos);
+          this.hooks.onHitstop(0.085);
+
+          // Launch player violently downward/backward along blast vector!
+          const launchVel = hitDir.clone().multiplyScalar(b.knockbackForce);
+          launchVel.y = Math.min(launchVel.y, -26);
+          this.launchPlayer(b.damage, launchVel, 1.35, true, sandbox);
+        } else {
+          // Regular bolt direct hit -> crisp knockback launch + explosion!
+          this.explosions.spawn(closestPt, 3.2, 0.48);
+          this.audio.playExplosion(0.75);
+          const launchVel = hitDir.clone().multiplyScalar(Math.max(58, b.knockbackForce));
+          launchVel.y += 8;
+          this.launchPlayer(b.damage, launchVel, 0.72, false, sandbox);
+        }
         this.projectiles.removeBoltAt(i);
       }
     }
@@ -516,7 +565,6 @@ export class PlayerController {
     for (const bm of this.projectiles.beams) {
       if (!bm.active || bm.team !== 'boss') continue;
 
-      // Closest point on beam segment to player
       const toP = this.pos.clone().sub(bm.origin);
       const proj = THREE.MathUtils.clamp(toP.dot(bm.dir), 0, bm.length);
       const closest = bm.origin.clone().addScaledVector(bm.dir, proj);
@@ -524,81 +572,89 @@ export class PlayerController {
       const hitThreshold = bm.radius * 1.15 + this.radius;
 
       if (dist < hitThreshold) {
-        const canHoldShield = sandbox.autoDefense && (this.mana > 5 || sandbox.infiniteMana);
+        // Massive Cataclysm Beams SHATTER defense after brief drain; regular beams can be resisted briefly while dashing out
+        const canHoldShield =
+          !bm.massive &&
+          sandbox.autoDefense &&
+          this.launchTimer <= 0 &&
+          (this.mana > 8 || sandbox.infiniteMana);
+
         if (canHoldShield) {
-          // Dramatic anime hex-shield strain against a giant Zoltraak beam!
-          const drain = (bm.massive ? 68 : 42) * dt;
           if (!sandbox.infiniteMana) {
-            this.mana = Math.max(0, this.mana - drain);
+            this.mana = Math.max(0, this.mana - 55 * dt);
           }
           if (this.beamShieldTick <= 0) {
             const shieldNormal = bm.dir.clone().negate();
-            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 3.6);
+            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 5.2);
             this.hexShields.spawnCluster(shieldPos, shieldNormal, {
-              scale: bm.massive ? 5.6 : 4.2,
-              duration: 0.36,
+              scale: 4.5,
+              duration: 0.45,
               color: 0x8ef5ff,
-              shatter: this.mana < 18,
-              sparkCount: 16,
+              shatter: this.mana < 22,
+              sparkCount: 14,
+              minSpacing: 3.4,
             });
             this.audio.playHexDeflect(false);
-            this.hooks.onCameraShake(0.42);
-            this.beamShieldTick = 0.095;
+            this.hooks.onCameraShake(0.38);
+            this.beamShieldTick = 0.14;
           }
-          // Push player backwards along beam slightly
-          this.vel.addScaledVector(bm.dir, 45 * dt);
+          this.vel.addScaledVector(bm.dir, 42 * dt);
         } else {
-          // SHIELD SHATTERED! Direct hit by Giant Beam -> Impact Frame + Massive Explosion + Knockback!
+          // SHIELD SHATTERED / BEAM DIRECT HIT -> Violent Launch Across Arena + Rock Trench (reference.mp4 @ 0.4s-1.7s)!
           if (!bm.hasTriggeredImpact) {
             bm.hasTriggeredImpact = true;
             this.audio.playShieldBreak();
-            this.hexShields.spawnCluster(this.pos.clone().addScaledVector(bm.dir, -2.5), bm.dir.clone().negate(), {
-              scale: 6.2,
-              duration: 0.45,
-              shatter: true,
-              sparkCount: 24,
-            });
-            this.explosions.spawn(this.pos, 7.6, 0.85);
-            this.audio.playExplosion(1.45);
-            this.hooks.onImpactFrame('silhouette', 0.095, this.pos);
-            this.hooks.onHitstop(0.075);
+            this.hexShields.spawnCluster(
+              this.pos.clone().addScaledVector(bm.dir, -4.5),
+              bm.dir.clone().negate(),
+              {
+                scale: 5.8,
+                duration: 0.48,
+                shatter: true,
+                sparkCount: 24,
+              }
+            );
+            this.explosions.spawn(this.pos, bm.massive ? 10.5 : 7.0, 0.88);
+            this.audio.playExplosion(1.6);
+            this.hooks.onImpactFrame(bm.massive ? 'halftone' : 'silhouette', 0.11, this.pos);
+            this.hooks.onHitstop(0.08);
           }
-          this.applyDamage(
-            bm.damagePerSecond * 0.45,
-            bm.dir.clone().multiplyScalar(68).add(new THREE.Vector3(0, 12, 0)),
-            this.pos,
-            true,
-            sandbox
-          );
+          const launchVel = bm.dir.clone().multiplyScalar(bm.knockbackForce);
+          launchVel.y = Math.min(launchVel.y + 4, -8);
+          this.launchPlayer(bm.damagePerSecond * 0.42, launchVel, bm.massive ? 1.35 : 0.95, true, sandbox);
         }
       }
     }
   }
 
-  private applyDamage(
-    amount: number,
-    knockback: THREE.Vector3,
-    hitPos: THREE.Vector3,
+  private launchPlayer(
+    damage: number,
+    launchVelocity: THREE.Vector3,
+    stunDuration: number,
     heavy: boolean,
     sandbox: SandboxConfig
   ): void {
     if (this.hurtInvuln > 0) return;
     if (!sandbox.godMode) {
-      this.hp = Math.max(0, this.hp - amount);
+      this.hp = Math.max(0, this.hp - damage);
     }
-    this.hurtInvuln = heavy ? 0.55 : 0.25;
-    this.knockbackTimer = heavy ? 0.55 : 0.2;
-    this.vel.add(knockback);
-    this.hooks.onCameraShake(heavy ? 1.55 : 0.62);
-    this.hooks.onChroma(heavy ? 1.5 : 0.7);
-    this.hooks.onFlash(heavy ? 0.35 : 0.14);
+    this.hurtInvuln = heavy ? 0.65 : 0.35;
+    this.launchTimer = Math.max(this.launchTimer, stunDuration);
+    this.launchElapsed = 0;
+    this.hasSlammedThisLaunch = false;
+    this.isChargingBeam = false;
+    this.beamCharge = 0;
 
-    if (this.pos.y < 6) {
-      this.destruction.spawnCrater(
-        new THREE.Vector3(hitPos.x, 0, hitPos.z),
-        new THREE.Vector3(0, 1, 0),
-        heavy ? 5.2 : 2.6
-      );
-    }
+    // Dramatic velocity impulse so player genuinely rockets across the arena!
+    this.vel.copy(launchVelocity);
+    this.tumbleSpin.set(
+      (Math.random() - 0.5) * 16 + 8,
+      (Math.random() - 0.5) * 14,
+      (Math.random() - 0.5) * 16 + 7
+    );
+
+    this.hooks.onCameraShake(heavy ? 1.65 : 0.78);
+    this.hooks.onChroma(heavy ? 1.55 : 0.75);
+    this.hooks.onFlash(heavy ? 0.38 : 0.16);
   }
 }

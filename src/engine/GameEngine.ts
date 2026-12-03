@@ -38,6 +38,8 @@ export class GameEngine {
   private hitstopTimer = 0;
   private cameraShake = 0;
   private currentFov = 72;
+  private currentCamPos = new THREE.Vector3(0, 12, 70);
+  private currentCamDist = 22;
   private matchStatus: 'playing' | 'victory' | 'defeat' = 'playing';
   private demoOrbitTime = 0;
 
@@ -183,7 +185,9 @@ export class GameEngine {
     this.projectiles.reset();
     this.player.reset();
     this.boss.reset();
-    this.updateCamera(0.016, false);
+    this.currentCamDist = this.camera.aspect < 1 ? 24.5 : 21.0;
+    this.currentCamPos.set(0, 12.5, 48 + this.currentCamDist);
+    this.updateCamera(0.016, false, true);
   }
 
   /**
@@ -291,14 +295,15 @@ export class GameEngine {
       this.sonicBooms.update(rawDt);
       this.audio.updateWind(0);
 
-      // Gentle camera framing showing red player avatar + sunlit monoliths + glowing golden Boss sigil
-      const angle = Math.sin(this.demoOrbitTime * 0.25) * 0.28;
+      // Gentle wide camera framing matching reference videos (player lower-third, Boss sigil high in sky)
+      const angle = Math.sin(this.demoOrbitTime * 0.25) * 0.24;
+      const dist = this.camera.aspect < 1 ? 24 : 21;
       this.camera.position.set(
-        this.player.pos.x + Math.sin(angle) * 14,
-        this.player.pos.y + 4.8 + Math.sin(this.demoOrbitTime * 0.5) * 0.6,
-        this.player.pos.z + Math.cos(angle) * 14
+        this.player.pos.x + Math.sin(angle) * dist,
+        this.player.pos.y + 6.8 + Math.sin(this.demoOrbitTime * 0.5) * 0.6,
+        this.player.pos.z + Math.cos(angle) * dist
       );
-      this.camera.lookAt(0, 18, -28);
+      this.camera.lookAt(0, 17, -28);
       this.post.setSpeedLines(0);
     }
 
@@ -313,7 +318,7 @@ export class GameEngine {
       playerMaxMana: this.player.maxMana,
       dashCooldownRatio: this.player.getDashCooldownRatio(),
       beamChargeRatio: this.player.beamCharge,
-      overguardActive: this.player.overguardActive,
+      playerLaunched: this.player.isLaunched(),
       autoDeflectCount: this.player.autoDeflectCount,
       speed: Math.round(this.player.vel.length()),
       bossHp: this.boss.hp,
@@ -330,40 +335,64 @@ export class GameEngine {
     });
   };
 
-  private updateCamera(dt: number, applyShake: boolean): void {
+  private updateCamera(dt: number, applyShake: boolean, snap = false): void {
     const forward = this.player.getCameraForward();
     const right = this.player.getCameraRight();
     const speed = this.player.vel.length();
+    const launched = this.player.isLaunched();
+    const isPortrait = this.camera.aspect < 0.95;
 
-    // Dynamic FOV kick & anime speed lines proportional to speed
-    const targetFov = 72 + THREE.MathUtils.clamp((speed - 28) * 0.34, 0, 18);
+    // Wide cinematic anime FOV + dynamic speed kick
+    const baseFov = isPortrait ? 76 : 70;
+    const targetFov = baseFov + THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18);
     this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, Math.min(1, dt * 8));
     this.camera.fov = this.currentFov;
     this.camera.updateProjectionMatrix();
 
-    const speedLineAmt = THREE.MathUtils.clamp((speed - 34) / 48, 0, 1);
+    const speedLineAmt = THREE.MathUtils.clamp((speed - 36) / 50, 0, 1);
     this.post.setSpeedLines(speedLineAmt);
 
-    // Third-person chase camera framing (exact low-hero angle from reference.mp4 & reference2.mp4)
-    const camDist = 11.2 + THREE.MathUtils.clamp((speed - 30) * 0.06, 0, 3.5);
-    const pivot = this.player.pos.clone().add(new THREE.Vector3(0, 1.55, 0)).addScaledVector(right, 0.55);
+    // Wide third-person anime framing (matches reference.mp4 & reference2.mp4!)
+    // Player sits cleanly in lower third; camera pulls dramatically back when knocked/launched!
+    const baseDist = isPortrait ? 24.5 : 21.0;
+    const speedPull = THREE.MathUtils.clamp((speed - 32) * 0.14, 0, 8.5);
+    const launchPull = launched ? 11.5 : 0;
+    const targetDist = baseDist + speedPull + launchPull;
+    this.currentCamDist = snap
+      ? targetDist
+      : THREE.MathUtils.lerp(this.currentCamDist, targetDist, Math.min(1, dt * (launched ? 5.5 : 4.2)));
+
+    // Elevated pivot places red player avatar cleanly in lower third of screen with wide sky above!
+    const pivotHeight = launched ? 3.2 : 4.2;
+    const pivot = this.player.pos.clone().add(new THREE.Vector3(0, pivotHeight, 0)).addScaledVector(right, 0.35);
     const backDir = forward.clone().negate();
 
     // Prevent camera clipping through monoliths/ground
-    const camHit = this.world.raycast(pivot, backDir, camDist);
-    const safeDist = camHit ? Math.max(2.6, camHit.distance - 0.75) : camDist;
-    const camPos = pivot.clone().addScaledVector(backDir, safeDist);
-    if (camPos.y < 1.1) camPos.y = 1.1;
+    const camHit = this.world.raycast(pivot, backDir, this.currentCamDist);
+    const safeDist = camHit ? Math.max(4.5, camHit.distance - 0.85) : this.currentCamDist;
+    const desiredCamPos = pivot.clone().addScaledVector(backDir, safeDist);
+    if (desiredCamPos.y < 1.8) desiredCamPos.y = 1.8;
 
-    if (applyShake && this.cameraShake > 0.005) {
-      const s = this.cameraShake * this.cameraShake * 0.42;
-      camPos.x += (Math.random() - 0.5) * s;
-      camPos.y += (Math.random() - 0.5) * s;
-      camPos.z += (Math.random() - 0.5) * s;
+    // Slight elastic lag during knockback launches so player visibly rockets away across the ground!
+    if (snap) {
+      this.currentCamPos.copy(desiredCamPos);
+    } else {
+      const followRate = launched ? 6.5 : 15.0;
+      this.currentCamPos.lerp(desiredCamPos, Math.min(1, dt * followRate));
     }
 
-    this.camera.position.copy(camPos);
-    const lookTarget = pivot.clone().addScaledVector(forward, 48);
+    const finalPos = this.currentCamPos.clone();
+    if (applyShake && this.cameraShake > 0.005) {
+      const s = this.cameraShake * this.cameraShake * 0.48;
+      finalPos.x += (Math.random() - 0.5) * s;
+      finalPos.y += (Math.random() - 0.5) * s;
+      finalPos.z += (Math.random() - 0.5) * s;
+    }
+
+    this.camera.position.copy(finalPos);
+    const lookTarget = launched
+      ? this.player.pos.clone().add(new THREE.Vector3(0, 1.5, 0)).lerp(pivot.clone().addScaledVector(forward, 48), 0.35)
+      : pivot.clone().addScaledVector(forward, 58);
     this.camera.lookAt(lookTarget);
   }
 

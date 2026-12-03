@@ -14,8 +14,8 @@ const bossHpFill = document.getElementById('boss-hp-fill')!;
 const bossPhaseEl = document.getElementById('boss-phase')!;
 const bossStateEl = document.getElementById('boss-state')!;
 const beamWarningEl = document.getElementById('beam-warning')!;
+const launchWarningEl = document.getElementById('launch-warning')!;
 
-const reticleEl = document.getElementById('reticle')!;
 const reticleChargeEl = document.getElementById('reticle-charge')!;
 
 const playerHpFill = document.getElementById('player-hp-fill')!;
@@ -51,7 +51,6 @@ const tbtnFire = document.getElementById('tbtn-fire') as HTMLButtonElement;
 const tbtnDash = document.getElementById('tbtn-dash') as HTMLButtonElement;
 const tbtnDashLabel = document.getElementById('tbtn-dash-label')!;
 const tbtnBeam = document.getElementById('tbtn-beam') as HTMLButtonElement;
-const tbtnReflect = document.getElementById('tbtn-reflect') as HTMLButtonElement;
 const tbtnUp = document.getElementById('tbtn-up') as HTMLButtonElement;
 const tbtnDown = document.getElementById('tbtn-down') as HTMLButtonElement;
 
@@ -80,6 +79,7 @@ function updateHud(state: HudState): void {
   bossStateEl.textContent = state.bossStateLabel;
 
   beamWarningEl.classList.toggle('hidden', !state.bossTelegraphWarning || state.matchStatus !== 'playing');
+  launchWarningEl.classList.toggle('hidden', !state.playerLaunched || state.matchStatus !== 'playing');
 
   const hpPct = Math.max(0, Math.min(100, (state.playerHp / state.playerMaxHp) * 100));
   playerHpFill.style.width = `${hpPct.toFixed(1)}%`;
@@ -89,8 +89,7 @@ function updateHud(state: HudState): void {
   playerManaFill.style.width = `${manaPct.toFixed(1)}%`;
   playerManaText.textContent = `${Math.round(state.playerMana)}`;
 
-  // Reticle charge ring & Overguard glow
-  reticleEl.classList.toggle('overguard', state.overguardActive);
+  // Reticle charge ring
   const dashOff = RETICLE_CIRCUMFERENCE * (1 - state.beamChargeRatio);
   reticleChargeEl.setAttribute('stroke-dashoffset', dashOff.toFixed(1));
 
@@ -400,16 +399,6 @@ function setupMobileTouchControls(): void {
     },
     () => {
       engine.input.virtualBeam = false;
-    }
-  );
-
-  bindHoldButton(
-    tbtnReflect,
-    () => {
-      engine.input.virtualReflect = true;
-    },
-    () => {
-      engine.input.virtualReflect = false;
     }
   );
 

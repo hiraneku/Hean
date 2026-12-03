@@ -36,7 +36,7 @@ export interface HudState {
   playerMaxMana: number;
   dashCooldownRatio: number; // 0 = ready, 1 = just used
   beamChargeRatio: number; // 0..1
-  overguardActive: boolean;
+  playerLaunched: boolean;
   autoDeflectCount: number;
   speed: number;
   bossHp: number;
