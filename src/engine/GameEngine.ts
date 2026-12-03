@@ -296,7 +296,7 @@ export class GameEngine {
       if (simDt > 0) {
         this.destruction.update(simDt);
         this.hexShields.update(simDt);
-        this.explosions.update(simDt);
+        this.explosions.update(simDt, this.camera.position);
         this.sonicBooms.update(simDt);
       }
 
@@ -307,7 +307,7 @@ export class GameEngine {
       this.boss.syncIdleVisuals(rawDt, this.player.pos);
       this.destruction.update(rawDt);
       this.hexShields.update(rawDt);
-      this.explosions.update(rawDt);
+      this.explosions.update(rawDt, this.camera.position);
       this.sonicBooms.update(rawDt);
       this.audio.updateWind(0);
 

@@ -466,7 +466,7 @@ export class BossAI {
     this.telegraphLine.visible = false;
     this.isTelegraphingBigAttack = false;
 
-    this.explosions.spawn(this.pos, next === 3 ? 11.5 : 8.0, 0.9);
+    this.explosions.spawn(this.pos, next === 3 ? 11.5 : 8.0, 0.9, 'energy_clash');
     this.audio.playExplosion(1.45);
     this.hooks.onImpactFrame('halftone', 0.11, this.pos);
     this.hooks.onHitstop(0.085);
@@ -941,7 +941,7 @@ export class BossAI {
           this.beamDamageTick = 0.085;
           if (!bm.hasTriggeredImpact) {
             bm.hasTriggeredImpact = true;
-            this.explosions.spawn(this.pos, 10.5, 0.92);
+            this.explosions.spawn(this.pos, 10.5, 0.92, 'energy_clash');
             this.hooks.onImpactFrame('halftone', 0.17, this.pos);
             this.hooks.onHitstop(0.145);
             this.hooks.onCameraShake(1.7);

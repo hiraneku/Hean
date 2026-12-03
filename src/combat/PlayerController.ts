@@ -758,7 +758,7 @@ export class PlayerController {
               sparkCount: 22,
             }
           );
-          this.explosions.spawn(this.pos, bm.massive ? 12.5 : 8.5, 0.95);
+          this.explosions.spawn(this.pos, bm.massive ? 12.5 : 8.5, 0.95, 'energy_clash');
           this.audio.playExplosion(1.9);
           this.hooks.onImpactFrame('halftone', 0.175, this.pos);
           this.hooks.onHitstop(0.15);

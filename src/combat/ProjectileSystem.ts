@@ -599,7 +599,7 @@ export class ProjectileSystem {
       this.audio.playHexDeflect(false);
     } else if (envHit) {
       const expScale = opts.massive ? 12.5 : 5.6;
-      this.explosions.spawn(envHit.point, expScale, opts.massive ? 0.98 : 0.62);
+      this.explosions.spawn(envHit.point, expScale, opts.massive ? 0.98 : 0.62, 'energy_clash');
       this.destruction.spawnCrater(envHit.point, envHit.normal, opts.massive ? 9.5 : 4.8);
       this.audio.playExplosion(opts.massive ? 1.7 : 0.95);
       this.onBeamImpact?.(envHit.point, envHit.normal, expScale, !!opts.massive);

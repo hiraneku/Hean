@@ -34,6 +34,68 @@ interface StaticSlab {
   maxAge: number;
 }
 
+interface GroundDustRing {
+  mesh: THREE.Mesh;
+  mat: THREE.ShaderMaterial;
+  age: number;
+  maxAge: number;
+  startScale: number;
+  maxScale: number;
+}
+
+const GROUND_RING_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+// Wide flat floor-hugging anime dust shockwave ring (exact match to reference.mp4 f32-f42!)
+const GROUND_RING_FRAG = /* glsl */ `
+  uniform float uProgress;
+  uniform float uSeed;
+  varying vec2 vUv;
+
+  float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+  }
+
+  float noise1D(float x) {
+    float i = floor(x);
+    float f = fract(x);
+    float u = f * f * (3.0 - 2.0 * f);
+    return mix(hash11(i), hash11(i + 1.0), u);
+  }
+
+  void main() {
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+
+    float ang = atan(p.y, p.x);
+    float n1 = noise1D(ang * 5.0 + uSeed * 4.0);
+    float n2 = noise1D(ang * 11.0 - uSeed * 7.0 + uProgress * 2.5);
+    float wobble = (n1 * 0.6 + n2 * 0.4 - 0.5) * 0.16;
+
+    float innerR = mix(0.22, 0.64, uProgress) + wobble;
+    float outerR = mix(0.76, 0.98, uProgress) + wobble * 0.7;
+    float band = smoothstep(innerR, innerR + 0.16, r) * (1.0 - smoothstep(outerR - 0.14, outerR, r));
+
+    // Soft smoky rim breakup so it reads as creeping pale concrete floor dust
+    float cloud = 0.62 + 0.38 * sin(ang * 7.0 + r * 9.0 + uSeed);
+    float fade = smoothstep(0.0, 0.14, uProgress) * (1.0 - smoothstep(0.32, 1.0, uProgress));
+    float alpha = band * cloud * fade * 0.56;
+    if (alpha < 0.015) discard;
+
+    vec3 col = mix(vec3(0.68, 0.66, 0.63), vec3(0.84, 0.81, 0.78), smoothstep(innerR, max(innerR + 0.05, outerR), r));
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
 /**
  * Generates a soft layered anime smoke/dust cloud texture (matching reference.mp4 f88-f108 & reference2.mp4!).
  */
@@ -77,10 +139,13 @@ export class DestructionSystem {
   private readonly maxFlyingChunks = 260;
   private readonly maxDustPuffs = 240;
 
+  private scene: THREE.Scene;
   private staticMesh: THREE.InstancedMesh;
   private flyingMesh: THREE.InstancedMesh;
   private dustSprites: THREE.Sprite[] = [];
   private dustTex: THREE.CanvasTexture;
+  private ringGeo: THREE.PlaneGeometry;
+  private groundRings: GroundDustRing[] = [];
 
   private staticSlabs: StaticSlab[] = [];
   private flyingChunks: FlyingChunk[] = [];
@@ -90,32 +155,35 @@ export class DestructionSystem {
   private zeroScaleMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
   constructor(scene: THREE.Scene) {
+    this.scene = scene;
     const isMobile =
       typeof window !== 'undefined' &&
       (window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
 
-    // Rich dark-charcoal angular faceted rock material (matches reference.mp4 f88-f108!)
-    const boulderGeo = new THREE.DodecahedronGeometry(0.68, 0);
-    const boulderMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1d24,
-      roughness: 0.9,
+    // Sharp angular dark-charcoal concrete block/cube rubble (exact match to reference2.mp4 f48-f68 & reference.mp4 f28-f42!)
+    const blockGeo = new THREE.BoxGeometry(1.12, 0.96, 1.12);
+    const blockMat = new THREE.MeshStandardMaterial({
+      color: 0x1b1e25,
+      roughness: 0.86,
       metalness: 0.08,
       flatShading: true,
     });
 
-    this.staticMesh = new THREE.InstancedMesh(boulderGeo, boulderMat, this.maxStaticSlabs);
-    // Keep crisp shadow reception on terrain; skip heavy instanced shadow-casting on mobile for smooth 60 FPS!
+    this.staticMesh = new THREE.InstancedMesh(blockGeo, blockMat, this.maxStaticSlabs);
     this.staticMesh.castShadow = !isMobile;
     this.staticMesh.receiveShadow = true;
     this.staticMesh.frustumCulled = false;
     scene.add(this.staticMesh);
 
-    const chunkGeo = new THREE.DodecahedronGeometry(0.62, 0);
-    this.flyingMesh = new THREE.InstancedMesh(chunkGeo, boulderMat, this.maxFlyingChunks);
+    const chunkGeo = new THREE.BoxGeometry(0.94, 0.9, 0.94);
+    this.flyingMesh = new THREE.InstancedMesh(chunkGeo, blockMat, this.maxFlyingChunks);
     this.flyingMesh.castShadow = !isMobile;
     this.flyingMesh.receiveShadow = false;
     this.flyingMesh.frustumCulled = false;
     scene.add(this.flyingMesh);
+
+    this.ringGeo = new THREE.PlaneGeometry(2, 2);
+    this.ringGeo.rotateX(-Math.PI / 2);
 
     this.dustTex = createAnimeDustTexture();
     for (let i = 0; i < this.maxDustPuffs; i++) {
@@ -287,6 +355,50 @@ export class DestructionSystem {
         !isWall,
         isWall ? 0xd9d5ce : 0xd6cfc5
       );
+    }
+
+    // 4. Wide flat floor-creeping dust shockwave ring on ground/rooftop impacts (Section B4: reference.mp4 f32-f42!)
+    if (!isWall) {
+      this.spawnGroundDustRing(point, Math.max(0, point.y), Math.max(16, radius * 3.1));
+    }
+  }
+
+  /**
+   * Wide low-hugging floor dust shockwave ring creeping smoothly outward from initial slam point (reference.mp4 f32-f42!).
+   */
+  public spawnGroundDustRing(point: THREE.Vector3, surfaceY = 0, maxRadius = 24): void {
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uProgress: { value: 0 },
+        uSeed: { value: Math.random() * 50 },
+      },
+      vertexShader: GROUND_RING_VERT,
+      fragmentShader: GROUND_RING_FRAG,
+    });
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.position.set(point.x, surfaceY + 0.22, point.z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    const startScale = Math.max(2.8, maxRadius * 0.22);
+    mesh.scale.setScalar(startScale);
+    mesh.renderOrder = 5;
+    this.scene.add(mesh);
+
+    this.groundRings.push({
+      mesh,
+      mat,
+      age: 0,
+      maxAge: 1.55,
+      startScale,
+      maxScale: maxRadius,
+    });
+
+    if (this.groundRings.length > 10) {
+      const oldest = this.groundRings.shift()!;
+      this.scene.remove(oldest.mesh);
+      oldest.mat.dispose();
     }
   }
 
@@ -634,9 +746,31 @@ export class DestructionSystem {
       sp.material.color.setHex(d.color);
       sp.material.opacity = Math.max(0, alpha);
     }
+
+    // 4. Wide flat ground shockwave dust rings (reference.mp4 f32-f42!)
+    for (let i = this.groundRings.length - 1; i >= 0; i--) {
+      const r = this.groundRings[i];
+      r.age += dt;
+      if (r.age >= r.maxAge) {
+        this.scene.remove(r.mesh);
+        r.mat.dispose();
+        this.groundRings.splice(i, 1);
+        continue;
+      }
+      const t = r.age / r.maxAge;
+      const easeOut = 1 - Math.pow(1 - t, 2.6);
+      r.mesh.scale.setScalar(THREE.MathUtils.lerp(r.startScale, r.maxScale, easeOut));
+      r.mat.uniforms.uProgress.value = t;
+    }
   }
 
   public reset(): void {
+    for (const r of this.groundRings) {
+      this.scene.remove(r.mesh);
+      r.mat.dispose();
+    }
+    this.groundRings.length = 0;
+
     this.staticSlabs.length = 0;
     for (let i = 0; i < this.maxStaticSlabs; i++) {
       this.staticMesh.setMatrixAt(i, this.zeroScaleMatrix);

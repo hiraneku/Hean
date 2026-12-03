@@ -180,16 +180,24 @@ export class PostProcessor {
           return clamp(isDark * (1.0 - hot), 0.0, 1.0);
         }
 
-        // Detect pure-white ribbon trail / bright sparks / hot fiery emissives so they pop on black impact frames!
-        void detectEmissives(vec3 s, out float isWhiteTrail, out float isHotFire) {
-          float lum = dot(s, vec3(0.299, 0.587, 0.114));
+        // Detect pure-white ribbon trail / bright sparks / hot fiery emissives for Selective Color Pop (v1 f165-f168!)
+        void detectEmissives(vec3 s, vec3 b, out float isWhiteTrail, out float isHotFire, out vec3 hotColor) {
+          vec3 combined = s + b * 0.75;
           float maxC = max(s.r, max(s.g, s.b));
           float minC = min(s.r, min(s.g, s.b));
           float sat = maxC - minC;
           // Pure blazing white trail or flash core (high luma, very low saturation)
           isWhiteTrail = smoothstep(0.90, 0.97, minC) * (1.0 - smoothstep(0.08, 0.22, sat));
-          // Fiery orange/yellow/red magic (Boss sigil, fireballs, beams)
-          isHotFire = smoothstep(0.70, 0.95, s.r) * smoothstep(0.22, 0.42, s.r - s.b);
+
+          // Selective Color Pop: fiery orange/red/gold magic (Boss sigil, fireballs, solar beams, hot blast cores!)
+          float warmth = combined.r - combined.b;
+          isHotFire = smoothstep(0.46, 0.82, combined.r) * smoothstep(0.16, 0.36, warmth);
+          float heatCore = smoothstep(0.52, 1.05, combined.g);
+          vec3 crimson = vec3(1.0, 0.16, 0.03);
+          vec3 emberGold = vec3(1.0, 0.68, 0.12);
+          vec3 whiteGold = vec3(1.0, 0.95, 0.56);
+          hotColor = mix(crimson, emberGold, heatCore);
+          hotColor = mix(hotColor, whiteGold, smoothstep(0.88, 1.35, combined.r + combined.g * 0.5));
         }
 
         void main() {
@@ -228,7 +236,8 @@ export class PostProcessor {
 
             vec3 rawScene = texture2D(tScene, uv).rgb;
             float isWhiteTrail, isHotFire;
-            detectEmissives(rawScene, isWhiteTrail, isHotFire);
+            vec3 hotColor;
+            detectEmissives(rawScene, bloom, isWhiteTrail, isHotFire, hotColor);
 
             // Pixel-crisp stipple noise along radial rays
             float angBucketFine = floor(ang * 220.0);
@@ -274,9 +283,9 @@ export class PostProcessor {
               float whiteSlash = step(0.965, rayHashMed) * smoothstep(0.05, 0.15, r);
               outCol = mix(outCol, vec3(1.0), clamp(isWhiteTrail + whiteSlash, 0.0, 1.0));
 
-              // Preserve blazing orange-gold magic cores (like Boss sigil in v1_imp2_f165!)
-              if (isHotFire > 0.25) {
-                outCol = mix(outCol, clamp(rawScene * 1.45, 0.0, 1.0), isHotFire);
+              // Selective Color Pop: Boss sigil & flaming projectiles blaze vividly crimson-gold over stark B&W (v1 f165!)
+              if (isHotFire > 0.14) {
+                outCol = mix(outCol, hotColor, smoothstep(0.14, 0.55, isHotFire));
               }
               col = outCol;
             }
@@ -299,15 +308,15 @@ export class PostProcessor {
 
               vec3 outCol = vec3(0.0);
               outCol = mix(outCol, vec3(1.0), clamp(edgeSpikes + thinSlash + hitSparks + isWhiteTrail, 0.0, 1.0));
-              if (isHotFire > 0.25) {
-                outCol = mix(outCol, clamp(rawScene * 1.6, 0.0, 1.0), isHotFire);
+              if (isHotFire > 0.14) {
+                outCol = mix(outCol, hotColor, smoothstep(0.14, 0.50, isHotFire));
               }
               col = outCol;
             }
             // -----------------------------------------------------------------------
             // STAGE 3: 100% PITCH-BLACK BG + ACTUAL SCENE MONOLITHS INVERTED TO PURE
             // WHITE WITH JAGGED RADIAL SPIKE-SMEAR DISPLACEMENT!
-            // (Exact match to v1_f24, v1_imp2_f167, v2_f288, v2_f289!)
+            // (Exact match to v1_f24, v1_imp2_f167-168, v2_f288, v2_f289!)
             // -----------------------------------------------------------------------
             else if (uImpactMode == 3) {
               // Jagged spiky displacement along radial rays from impact point so the actual
@@ -337,9 +346,9 @@ export class PostProcessor {
               vec3 outCol = vec3(0.0);
               outCol = mix(outCol, vec3(1.0), clamp(whiteGeo + isWhiteTrail + thinRay + centerSparks, 0.0, 1.0));
 
-              // Glowing orange-red enemy shots & Boss sigil pop fiercely on the pitch-black frame (v1_imp2_f167!)
-              if (isHotFire > 0.22) {
-                outCol = mix(outCol, clamp(rawScene * 1.65, 0.0, 1.0), isHotFire);
+              // Selective Color Pop: blazing orange-red enemy shots & Boss sigil pop fiercely on the pitch-black frame (v1 f168!)
+              if (isHotFire > 0.12) {
+                outCol = mix(outCol, hotColor, smoothstep(0.12, 0.45, isHotFire));
               }
               col = outCol;
             }
@@ -356,8 +365,8 @@ export class PostProcessor {
 
               vec3 ghostCol = mix(vec3(1.0), vec3(0.0), sil);
               ghostCol = mix(ghostCol, vec3(1.0), isWhiteTrail);
-              if (isHotFire > 0.28) {
-                ghostCol = mix(ghostCol, clamp(rawScene * 1.4, 0.0, 1.0), isHotFire);
+              if (isHotFire > 0.16) {
+                ghostCol = mix(ghostCol, hotColor, smoothstep(0.16, 0.55, isHotFire));
               }
               // Crisp snap-fade from ghost frame back to full daylight scene
               col = mix(col, ghostCol, uImpactFade);
