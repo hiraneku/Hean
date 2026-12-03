@@ -43,6 +43,13 @@ interface GroundDustRing {
   maxScale: number;
 }
 
+interface ScorchDecal {
+  mesh: THREE.Mesh;
+  mat: THREE.ShaderMaterial;
+  age: number;
+  maxAge: number;
+}
+
 const GROUND_RING_VERT = /* glsl */ `
   varying vec2 vUv;
   void main() {
@@ -92,6 +99,57 @@ const GROUND_RING_FRAG = /* glsl */ `
     if (alpha < 0.015) discard;
 
     vec3 col = mix(vec3(0.68, 0.66, 0.63), vec3(0.84, 0.81, 0.78), smoothstep(innerR, max(innerR + 0.05, outerR), r));
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+// Section 1D: Charred Impact Crater Burn + Glowing Molten Orange-Amber Fracture Cracks (fades over ~10s!)
+const SCORCH_DECAL_FRAG = /* glsl */ `
+  uniform float uAge;
+  uniform float uMaxAge;
+  uniform float uSeed;
+  varying vec2 vUv;
+
+  float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+  }
+
+  void main() {
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+
+    float ang = atan(p.y, p.x);
+    float sector = (ang + 3.14159265) / 6.2831853 * 13.0;
+    float idx = floor(sector);
+    float rnd = hash11(idx + uSeed * 17.1);
+    float jagged = sin(r * 16.0 + rnd * 6.28) * 0.09;
+    float localA = abs(fract(sector) - 0.5 + jagged) * 2.0;
+
+    // Jagged radial fracture veins radiating from center burn
+    float crackLen = 0.55 + rnd * 0.42;
+    float crackWidth = mix(0.24, 0.03, clamp(r / max(0.08, crackLen), 0.0, 1.0));
+    float crack = (1.0 - smoothstep(crackWidth * 0.25, crackWidth, localA)) * (1.0 - smoothstep(crackLen * 0.7, crackLen, r));
+
+    // Irregular dark charred scorch blotch
+    float scorchEdge = 0.72 + 0.18 * sin(ang * 5.0 + uSeed) + 0.09 * cos(ang * 9.0 - uSeed * 2.0);
+    float scorch = 1.0 - smoothstep(scorchEdge * 0.35, scorchEdge, r);
+    float hotCenter = 1.0 - smoothstep(0.0, 0.36, r);
+
+    float t = clamp(uAge / max(0.01, uMaxAge), 0.0, 1.0);
+    float emberHeat = (1.0 - smoothstep(0.06, 0.68, t)) * (0.85 + 0.15 * sin(uAge * 9.0 + rnd * 10.0));
+    float fadeOut = 1.0 - smoothstep(0.68, 1.0, t);
+
+    vec3 charCol = vec3(0.06, 0.05, 0.06);
+    vec3 emberCol = mix(vec3(1.35, 0.32, 0.04), vec3(1.88, 1.25, 0.34), clamp(hotCenter + crack * 0.6, 0.0, 1.0));
+    float glowMask = clamp((crack * 0.95 + hotCenter * 0.72) * emberHeat, 0.0, 1.0);
+
+    vec3 col = mix(charCol, emberCol, glowMask);
+    float alpha = clamp(max(scorch * 0.84, glowMask * 0.96), 0.0, 0.96) * fadeOut;
+    if (alpha < 0.015) discard;
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -147,7 +205,9 @@ export class DestructionSystem {
   private dustSprites: THREE.Sprite[] = [];
   private dustTex: THREE.CanvasTexture;
   private ringGeo: THREE.PlaneGeometry;
+  private decalGeo: THREE.PlaneGeometry;
   private groundRings: GroundDustRing[] = [];
+  private scorchDecals: ScorchDecal[] = [];
 
   private staticSlabs: StaticSlab[] = [];
   private flyingChunks: FlyingChunk[] = [];
@@ -201,6 +261,7 @@ export class DestructionSystem {
 
     this.ringGeo = new THREE.PlaneGeometry(2, 2);
     this.ringGeo.rotateX(-Math.PI / 2);
+    this.decalGeo = new THREE.PlaneGeometry(2, 2);
 
     this.dustTex = createAnimeDustTexture();
     for (let i = 0; i < this.maxDustPuffs; i++) {
@@ -412,6 +473,109 @@ export class DestructionSystem {
     if (radius >= 4.5 && (isWall || point.y >= 4.0)) {
       const blockCount = Math.min(7, Math.max(3, Math.floor(radius * 0.72)));
       this.spawnMonolithEdgeCollapse(point, n, blockCount);
+    }
+
+    // 6. Section 1D: Glowing charred arcane scorch decal + molten cracks at crater center!
+    if (radius >= 4.2) {
+      this.spawnScorchDecal(point, n, radius * 1.15);
+    }
+  }
+
+  /**
+   * Section 1D: Spawns a charred impact burn + glowing orange-amber fracture cracks on floor, rooftop, or wall!
+   */
+  public spawnScorchDecal(point: THREE.Vector3, normal: THREE.Vector3, radius = 6.5): void {
+    const n = normal.clone().normalize();
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uAge: { value: 0 },
+        uMaxAge: { value: 9.5 + Math.random() * 2.5 },
+        uSeed: { value: Math.random() * 50 },
+      },
+      vertexShader: GROUND_RING_VERT,
+      fragmentShader: SCORCH_DECAL_FRAG,
+    });
+
+    const mesh = new THREE.Mesh(this.decalGeo, mat);
+    mesh.position.copy(point).addScaledVector(n, 0.16);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+    mesh.rotateZ(Math.random() * Math.PI * 2);
+    mesh.scale.setScalar(radius);
+    mesh.renderOrder = 4;
+    this.scene.add(mesh);
+
+    this.scorchDecals.push({
+      mesh,
+      mat,
+      age: 0,
+      maxAge: mat.uniforms.uMaxAge.value,
+    });
+
+    if (this.scorchDecals.length > 22) {
+      const oldest = this.scorchDecals.shift()!;
+      this.scene.remove(oldest.mesh);
+      oldest.mat.dispose();
+    }
+  }
+
+  /**
+   * Section 4B: Explosively shatters an entire Breakable Cover Pillar into dozens of tumbling concrete cubes,
+   * falling heavy slabs, and a towering concrete dust column!
+   */
+  public shatterPillar(center: THREE.Vector3, size: THREE.Vector3): void {
+    const basePt = new THREE.Vector3(center.x, 0.2, center.z);
+    this.spawnCrater(basePt, new THREE.Vector3(0, 1, 0), Math.max(7.5, size.x * 1.35));
+
+    // 32 tumbling angular concrete cubes spanning the full pillar height
+    for (let i = 0; i < 32; i++) {
+      const fracY = Math.random();
+      const px = center.x + (Math.random() - 0.5) * size.x;
+      const py = Math.max(1.2, fracY * size.y);
+      const pz = center.z + (Math.random() - 0.5) * size.z;
+      const outDir = new THREE.Vector3(px - center.x, 0.25 + Math.random() * 0.65, pz - center.z);
+      if (outDir.lengthSq() < 0.01) outDir.set(Math.random() - 0.5, 0.5, Math.random() - 0.5);
+      outDir.normalize();
+
+      const spd = 12 + Math.random() * 24;
+      const s = 1.2 + Math.random() * 1.65;
+      this.spawnFlyingChunk(
+        new THREE.Vector3(px, py, pz),
+        outDir.multiplyScalar(spd),
+        new THREE.Vector3(s, s * (0.8 + Math.random() * 0.45), s),
+        2.8 + Math.random() * 1.8
+      );
+    }
+
+    // 14 heavy falling architectural slabs collapsing along pillar height
+    for (let k = 0; k < 3; k++) {
+      const slicePt = new THREE.Vector3(center.x, size.y * (0.28 + k * 0.28), center.z);
+      const randNormal = new THREE.Vector3(Math.random() - 0.5, 0.25, Math.random() - 0.5).normalize();
+      this.spawnMonolithEdgeCollapse(slicePt, randNormal, 5);
+    }
+
+    // Towering concrete dust plume along the demolished pillar silhouette
+    for (let d = 0; d < 10; d++) {
+      const py = 2.0 + (d / 9) * size.y * 0.92;
+      this.spawnDust(
+        new THREE.Vector3(
+          center.x + (Math.random() - 0.5) * size.x * 0.8,
+          py,
+          center.z + (Math.random() - 0.5) * size.z * 0.8
+        ),
+        new THREE.Vector3((Math.random() - 0.5) * 14, 3 + Math.random() * 6, (Math.random() - 0.5) * 14),
+        4.5,
+        15.5,
+        1.75 + Math.random() * 0.7,
+        0.58,
+        false,
+        0xd6d1c8
+      );
     }
   }
 
@@ -930,6 +1094,19 @@ export class DestructionSystem {
       r.mesh.scale.setScalar(THREE.MathUtils.lerp(r.startScale, r.maxScale, easeOut));
       r.mat.uniforms.uProgress.value = t;
     }
+
+    // 5. Section 1D: Glowing scorch crater decals & molten cracks fading smoothly over time
+    for (let i = this.scorchDecals.length - 1; i >= 0; i--) {
+      const s = this.scorchDecals[i];
+      s.age += dt;
+      if (s.age >= s.maxAge) {
+        this.scene.remove(s.mesh);
+        s.mat.dispose();
+        this.scorchDecals.splice(i, 1);
+        continue;
+      }
+      s.mat.uniforms.uAge.value = s.age;
+    }
   }
 
   public reset(): void {
@@ -938,6 +1115,12 @@ export class DestructionSystem {
       r.mat.dispose();
     }
     this.groundRings.length = 0;
+
+    for (const s of this.scorchDecals) {
+      this.scene.remove(s.mesh);
+      s.mat.dispose();
+    }
+    this.scorchDecals.length = 0;
 
     this.staticSlabs.length = 0;
     for (let i = 0; i < this.maxStaticSlabs; i++) {

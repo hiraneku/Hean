@@ -820,6 +820,11 @@ export class ProjectileSystem {
       const expScale = opts.massive ? 12.5 : 5.6;
       this.explosions.spawn(envHit.point, expScale, opts.massive ? 0.98 : 0.62, 'energy_clash');
       this.destruction.spawnCrater(envHit.point, envHit.normal, opts.massive ? 9.5 : 4.8);
+      const broken = this.world.damageBreakableNear(envHit.point, opts.massive ? 9.0 : 4.5, opts.massive ? 120 : 55);
+      for (const p of broken) {
+        this.destruction.shatterPillar(p.center, p.size);
+        this.explosions.spawn(p.center, 8.5, 0.72);
+      }
       this.audio.playExplosion(opts.massive ? 1.7 : 0.95);
       this.onBeamImpact?.(envHit.point, envHit.normal, expScale, !!opts.massive);
     }
@@ -1207,6 +1212,16 @@ export class ProjectileSystem {
       const envHit = this.world.raycast(b.pos, moveDir, stepDist + b.radius * 0.6);
       if (envHit) {
         this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : 0.4);
+        const broken = this.world.damageBreakableNear(
+          envHit.point,
+          b.heavyOrb ? 10.5 : 3.2,
+          b.heavyOrb ? 140 : 28
+        );
+        for (const p of broken) {
+          this.destruction.shatterPillar(p.center, p.size);
+          this.explosions.spawn(p.center, 8.2, 0.7);
+          this.audio.playExplosion(1.4);
+        }
         if (b.heavyOrb) {
           this.destruction.spawnCrater(envHit.point, envHit.normal, 10.5);
           this.audio.playExplosion(1.85);

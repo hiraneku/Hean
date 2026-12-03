@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { HudState, ImpactFrameStyle, SandboxConfig } from '../types/game';
+import type { ArenaTheme, HudState, ImpactFrameStyle, SandboxConfig } from '../types/game';
 import { detectTouchDevice, InputManager } from './InputManager';
 import { AudioSystem } from './AudioSystem';
 import { PostProcessor } from './PostProcessor';
@@ -70,6 +70,7 @@ export class GameEngine {
       godMode: false,
       bossActive: true,
       bossDifficulty: 'normal',
+      arenaTheme: 'daylight',
       impactFrames: true,
       slowMo: false,
       targetLock: this.isMobile, // Auto-enabled on HP for effortless 3D aerial dogfights!
@@ -190,6 +191,7 @@ export class GameEngine {
     this.hitstopTimer = 0;
     this.perfectDodgeSlowTimer = 0;
     this.cameraShake = 0;
+    this.world.resetBreakables();
     this.destruction.reset();
     this.hexShields.reset();
     this.explosions.reset();
@@ -200,6 +202,11 @@ export class GameEngine {
     this.currentCamDist = this.camera.aspect < 1 ? 25.0 : 21.5;
     this.currentCamPos.set(0, 13.5, this.player.pos.z + this.currentCamDist);
     this.updateCamera(0.016, false, true);
+  }
+
+  public setArenaTheme(theme: ArenaTheme): void {
+    this.sandbox.arenaTheme = theme;
+    this.world.setTheme(theme);
   }
 
   /**

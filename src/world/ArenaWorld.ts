@@ -1,41 +1,56 @@
 import * as THREE from 'three';
-import type { BoxObstacle, RayHit } from '../types/game';
+import type { ArenaTheme, BoxObstacle, RayHit } from '../types/game';
 
 export class ArenaWorld {
   public readonly arenaHalfSize = 260;
   public readonly obstacles: BoxObstacle[] = [];
   private skyMesh: THREE.Mesh;
   private skyMat: THREE.ShaderMaterial;
+  private hemiLight: THREE.HemisphereLight;
+  private sunLight: THREE.DirectionalLight;
+  private fog: THREE.FogExp2;
+  private floorMat: THREE.MeshStandardMaterial;
 
   constructor(scene: THREE.Scene, isMobile = false) {
-    // 1. Crisp Daylight Lighting matching reference.mp4 & reference2.mp4
-    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x676f7d, 0.94);
-    scene.add(hemi);
+    // 1. Crisp Daylight Lighting matching reference.mp4 & reference2.mp4 (switchable via 4A ArenaTheme!)
+    this.hemiLight = new THREE.HemisphereLight(0xcfe4ff, 0x676f7d, 0.94);
+    scene.add(this.hemiLight);
 
-    const sun = new THREE.DirectionalLight(0xfff7ec, 1.6);
-    sun.position.set(110, 185, 85);
-    sun.castShadow = true;
+    this.sunLight = new THREE.DirectionalLight(0xfff7ec, 1.6);
+    this.sunLight.position.set(110, 185, 85);
+    this.sunLight.castShadow = true;
     const shadowSize = isMobile ? 1024 : 2048;
-    sun.shadow.mapSize.set(shadowSize, shadowSize);
-    sun.shadow.camera.near = 15;
-    sun.shadow.camera.far = 560;
+    this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
+    this.sunLight.shadow.camera.near = 15;
+    this.sunLight.shadow.camera.far = 560;
     const d = 220;
-    sun.shadow.camera.left = -d;
-    sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d;
-    sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.0005;
-    scene.add(sun);
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0005;
+    scene.add(this.sunLight);
 
-    scene.fog = new THREE.FogExp2(0x9ab5d4, 0.00125);
+    this.fog = new THREE.FogExp2(0x9ab5d4, 0.00125);
+    scene.fog = this.fog;
 
-    // 2. Large Procedural Anime Cumulus Skybox Dome
+    // 2. Large Procedural Anime Cumulus Skybox Dome (supports Daylight / Sunset / Eclipse Night!)
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       uniforms: {
         uTime: { value: 0 },
+        uSeaCol: { value: new THREE.Color(0.22, 0.36, 0.54) },
+        uHorizonCol: { value: new THREE.Color(0.72, 0.83, 0.95) },
+        uMidSky: { value: new THREE.Color(0.29, 0.49, 0.77) },
+        uZenithCol: { value: new THREE.Color(0.17, 0.35, 0.65) },
+        uCloudShade: { value: new THREE.Color(0.72, 0.80, 0.90) },
+        uCloudLit: { value: new THREE.Color(0.99, 0.99, 1.0) },
+        uSunDir: { value: new THREE.Vector3(0.48, 0.76, 0.38).normalize() },
+        uSunCol: { value: new THREE.Color(1.0, 0.96, 0.86) },
+        uSunStrength: { value: 0.32 },
+        uEclipse: { value: 0.0 },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorldDir;
@@ -47,6 +62,16 @@ export class ArenaWorld {
       `,
       fragmentShader: /* glsl */ `
         uniform float uTime;
+        uniform vec3 uSeaCol;
+        uniform vec3 uHorizonCol;
+        uniform vec3 uMidSky;
+        uniform vec3 uZenithCol;
+        uniform vec3 uCloudShade;
+        uniform vec3 uCloudLit;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunCol;
+        uniform float uSunStrength;
+        uniform float uEclipse;
         varying vec3 vWorldDir;
 
         float hash(vec2 p) {
@@ -80,19 +105,22 @@ export class ArenaWorld {
           vec3 dir = normalize(vWorldDir);
           float y = dir.y;
 
-          vec3 seaCol = vec3(0.22, 0.36, 0.54);
-          vec3 horizonCol = vec3(0.72, 0.83, 0.95);
-          vec3 midSky = vec3(0.29, 0.49, 0.77);
-          vec3 zenithCol = vec3(0.17, 0.35, 0.65);
-
           vec3 sky;
           if (y < 0.032) {
-            // Crisp deep blue ocean horizon strip matching reference.mp4 & reference2.mp4!
-            sky = mix(seaCol * 0.86, seaCol, smoothstep(-0.22, 0.032, y));
+            // Crisp ocean horizon strip
+            sky = mix(uSeaCol * 0.84, uSeaCol, smoothstep(-0.22, 0.032, y));
           } else {
             float skyY = (y - 0.032) / 0.968;
-            sky = mix(horizonCol, midSky, smoothstep(0.0, 0.24, skyY));
-            sky = mix(sky, zenithCol, smoothstep(0.24, 0.85, skyY));
+            sky = mix(uHorizonCol, uMidSky, smoothstep(0.0, 0.24, skyY));
+            sky = mix(sky, uZenithCol, smoothstep(0.24, 0.85, skyY));
+
+            // Subtle crisp stars during Eclipse Night theme
+            if (uEclipse > 0.5) {
+              vec2 starCell = floor(dir.xz / (skyY + 0.22) * 42.0);
+              float st = hash(starCell);
+              float twinkle = 0.65 + 0.35 * sin(uTime * 3.5 + st * 40.0);
+              sky += vec3(0.75, 0.88, 1.0) * smoothstep(0.985, 0.999, st) * smoothstep(0.08, 0.45, skyY) * twinkle * 0.9;
+            }
 
             vec2 cloudUv = dir.xz / (skyY + 0.16) * 0.68 + vec2(uTime * 0.008, uTime * 0.004);
             float n1 = fbm(cloudUv * 1.45);
@@ -101,13 +129,21 @@ export class ArenaWorld {
             float cloudMask = smoothstep(0.48, 0.70, cloudShape) * smoothstep(0.01, 0.12, skyY);
 
             float shade = smoothstep(0.45, 0.80, n1);
-            vec3 cloudCol = mix(vec3(0.72, 0.80, 0.90), vec3(0.99, 0.99, 1.0), shade);
-            sky = mix(sky, cloudCol, cloudMask * 0.94);
+            vec3 cloudCol = mix(uCloudShade, uCloudLit, shade);
+            sky = mix(sky, cloudCol, cloudMask * (uEclipse > 0.5 ? 0.58 : 0.94));
           }
 
-          vec3 sunDir = normalize(vec3(0.48, 0.76, 0.38));
-          float sunDot = max(0.0, dot(dir, sunDir));
-          sky += vec3(1.0, 0.96, 0.86) * pow(sunDot, 28.0) * 0.32;
+          float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
+          if (uEclipse > 0.5) {
+            // Iconic anime Solar Eclipse dark disc + radiant violet-gold corona ring!
+            float angDist = acos(clamp(sunDot, -1.0, 1.0));
+            float corona = exp(-abs(angDist - 0.068) * 52.0) * 1.45 + pow(sunDot, 16.0) * 0.35;
+            float darkCore = 1.0 - smoothstep(0.048, 0.064, angDist);
+            sky += vec3(0.95, 0.62, 1.0) * corona;
+            sky = mix(sky, vec3(0.02, 0.02, 0.06), darkCore);
+          } else {
+            sky += uSunCol * pow(sunDot, 28.0) * uSunStrength;
+          }
 
           gl_FragColor = vec4(sky, 1.0);
         }
@@ -120,19 +156,91 @@ export class ArenaWorld {
     // 3. Expansive 520m x 520m Clean Gridded Arena Floor
     const floorTex = this.createGridTexture();
     const floorGeo = new THREE.PlaneGeometry(this.arenaHalfSize * 2, this.arenaHalfSize * 2);
-    const floorMat = new THREE.MeshStandardMaterial({
+    this.floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
       roughness: 0.88,
       metalness: 0.04,
       color: 0xded9d2,
     });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
+    const floor = new THREE.Mesh(floorGeo, this.floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
 
     // 4. Grand-Scale Brutalist Monolith Arena Layout
     this.buildMonoliths(scene);
+  }
+
+  /**
+   * Section 4A: Switch arena atmosphere & lighting live between Daylight (reference), Sunset Golden, and Eclipse Night!
+   */
+  public setTheme(theme: ArenaTheme): void {
+    const u = this.skyMat.uniforms;
+    if (theme === 'sunset') {
+      u.uSeaCol.value.setRGB(0.28, 0.16, 0.24);
+      u.uHorizonCol.value.setRGB(1.0, 0.56, 0.28);
+      u.uMidSky.value.setRGB(0.72, 0.28, 0.38);
+      u.uZenithCol.value.setRGB(0.16, 0.14, 0.34);
+      u.uCloudShade.value.setRGB(0.46, 0.24, 0.34);
+      u.uCloudLit.value.setRGB(1.0, 0.78, 0.46);
+      u.uSunDir.value.set(0.68, 0.24, -0.68).normalize();
+      u.uSunCol.value.setRGB(1.0, 0.78, 0.42);
+      u.uSunStrength.value = 0.85;
+      u.uEclipse.value = 0.0;
+
+      this.hemiLight.color.setHex(0xffb882);
+      this.hemiLight.groundColor.setHex(0x4a3846);
+      this.hemiLight.intensity = 0.92;
+      this.sunLight.color.setHex(0xffa056);
+      this.sunLight.intensity = 1.85;
+      this.sunLight.position.set(165, 68, -145);
+      this.fog.color.setHex(0xb8685c);
+      this.fog.density = 0.00145;
+      this.floorMat.color.setHex(0xc9aba0);
+    } else if (theme === 'eclipse') {
+      u.uSeaCol.value.setRGB(0.05, 0.06, 0.14);
+      u.uHorizonCol.value.setRGB(0.16, 0.12, 0.30);
+      u.uMidSky.value.setRGB(0.07, 0.07, 0.20);
+      u.uZenithCol.value.setRGB(0.02, 0.02, 0.09);
+      u.uCloudShade.value.setRGB(0.08, 0.07, 0.18);
+      u.uCloudLit.value.setRGB(0.28, 0.22, 0.46);
+      u.uSunDir.value.set(0.08, 0.42, -0.9).normalize();
+      u.uSunCol.value.setRGB(0.88, 0.65, 1.0);
+      u.uSunStrength.value = 0.45;
+      u.uEclipse.value = 1.0;
+
+      this.hemiLight.color.setHex(0x6e78b8);
+      this.hemiLight.groundColor.setHex(0x1b1e2c);
+      this.hemiLight.intensity = 0.72;
+      this.sunLight.color.setHex(0xbfc8ff);
+      this.sunLight.intensity = 1.05;
+      this.sunLight.position.set(45, 130, -170);
+      this.fog.color.setHex(0x1b1834);
+      this.fog.density = 0.00165;
+      this.floorMat.color.setHex(0x6f7488);
+    } else {
+      // Default DAYLIGHT MONOLITH (exact reference.mp4 & reference2.mp4 match!)
+      u.uSeaCol.value.setRGB(0.22, 0.36, 0.54);
+      u.uHorizonCol.value.setRGB(0.72, 0.83, 0.95);
+      u.uMidSky.value.setRGB(0.29, 0.49, 0.77);
+      u.uZenithCol.value.setRGB(0.17, 0.35, 0.65);
+      u.uCloudShade.value.setRGB(0.72, 0.80, 0.90);
+      u.uCloudLit.value.setRGB(0.99, 0.99, 1.0);
+      u.uSunDir.value.set(0.48, 0.76, 0.38).normalize();
+      u.uSunCol.value.setRGB(1.0, 0.96, 0.86);
+      u.uSunStrength.value = 0.32;
+      u.uEclipse.value = 0.0;
+
+      this.hemiLight.color.setHex(0xcfe4ff);
+      this.hemiLight.groundColor.setHex(0x676f7d);
+      this.hemiLight.intensity = 0.94;
+      this.sunLight.color.setHex(0xfff7ec);
+      this.sunLight.intensity = 1.6;
+      this.sunLight.position.set(110, 185, 85);
+      this.fog.color.setHex(0x9ab5d4);
+      this.fog.density = 0.00125;
+      this.floorMat.color.setHex(0xded9d2);
+    }
   }
 
   private createGridTexture(): THREE.CanvasTexture {
@@ -254,6 +362,54 @@ export class ArenaWorld {
       addBox(x, y, z, w, h, d, isDark ? darkMat : baseMat);
     }
 
+    // Section 4B: 6 Tall Breakable Cover Pillars flanking the central combat corridor!
+    // Shatter completely into tumbling concrete blocks when hit by Giant Beams, Cataclysm Orbs, or slammed combatants!
+    const breakMat = new THREE.MeshStandardMaterial({
+      color: 0x575f6e,
+      roughness: 0.76,
+      metalness: 0.09,
+    });
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: 0x262b34,
+      roughness: 0.85,
+      metalness: 0.1,
+    });
+    const breakableSpecs: [number, number, number, number][] = [
+      [-18, -2, 5.6, 30],
+      [18, -2, 5.6, 32],
+      [-26, -34, 6.0, 36],
+      [26, -34, 6.0, 34],
+      [-21, 28, 5.4, 26],
+      [21, 28, 5.4, 28],
+    ];
+    for (const [x, z, w, h] of breakableSpecs) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), breakMat);
+      pillar.position.set(x, h * 0.5, z);
+      pillar.castShadow = true;
+      pillar.receiveShadow = true;
+
+      // Subtle dark architectural fracture bands so players visually spot breakable pillars!
+      const bandGeo = new THREE.BoxGeometry(w + 0.18, 0.55, w + 0.18);
+      const b1 = new THREE.Mesh(bandGeo, bandMat);
+      b1.position.y = -h * 0.18;
+      const b2 = new THREE.Mesh(bandGeo, bandMat);
+      b2.position.y = h * 0.18;
+      pillar.add(b1, b2);
+      scene.add(pillar);
+
+      const box = new THREE.Box3().setFromObject(pillar);
+      this.obstacles.push({
+        box,
+        center: new THREE.Vector3(x, h * 0.5, z),
+        size: new THREE.Vector3(w, h, w),
+        mesh: pillar,
+        breakable: true,
+        intact: true,
+        hp: 90,
+        maxHp: 90,
+      });
+    }
+
     // Iconic angled/pitched-roof concrete prism monoliths (reference.mp4 f76-f190 silhouette!)
     const gableGeo = new THREE.CylinderGeometry(0, 1, 1, 4);
     const gableSpecs: [number, number, number, number, number][] = [
@@ -311,7 +467,9 @@ export class ArenaWorld {
 
     const margin = 1.35;
     for (let i = 0; i < this.obstacles.length; i++) {
-      const b = this.obstacles[i].box;
+      const obs = this.obstacles[i];
+      if (obs.intact === false) continue;
+      const b = obs.box;
       if (
         pos.x >= b.min.x - margin &&
         pos.x <= b.max.x + margin &&
@@ -345,7 +503,9 @@ export class ArenaWorld {
 
     const closest = new THREE.Vector3();
     for (let i = 0; i < this.obstacles.length; i++) {
-      const b = this.obstacles[i].box;
+      const obs = this.obstacles[i];
+      if (obs.intact === false) continue;
+      const b = obs.box;
       // Only consider vertical walls alongside the player's altitude
       if (pos.y < b.min.y - 0.5 || pos.y > b.max.y + 0.8) continue;
 
@@ -420,7 +580,9 @@ export class ArenaWorld {
     const closest = new THREE.Vector3();
     const diff = new THREE.Vector3();
     for (let i = 0; i < this.obstacles.length; i++) {
-      const b = this.obstacles[i].box;
+      const obs = this.obstacles[i];
+      if (obs.intact === false) continue;
+      const b = obs.box;
       b.clampPoint(pos, closest);
       diff.subVectors(pos, closest);
       const distSq = diff.lengthSq();
@@ -487,7 +649,9 @@ export class ArenaWorld {
     const invZ = Math.abs(dir.z) > 1e-6 ? 1 / dir.z : 1e9;
 
     for (let i = 0; i < this.obstacles.length; i++) {
-      const b = this.obstacles[i].box;
+      const obs = this.obstacles[i];
+      if (obs.intact === false) continue;
+      const b = obs.box;
       const t1 = (b.min.x - origin.x) * invX;
       const t2 = (b.max.x - origin.x) * invX;
       const t3 = (b.min.y - origin.y) * invY;
@@ -525,5 +689,47 @@ export class ArenaWorld {
       distance: bestDist,
       isGround,
     };
+  }
+
+  /**
+   * Section 4B: Applies impact damage to any intact breakable pillar near `point`,
+   * returning every pillar that just shattered completely!
+   */
+  public damageBreakableNear(
+    point: THREE.Vector3,
+    radius: number,
+    damage: number
+  ): BoxObstacle[] {
+    const shattered: BoxObstacle[] = [];
+    const closest = new THREE.Vector3();
+    const rSq = radius * radius;
+
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const obs = this.obstacles[i];
+      if (!obs.breakable || obs.intact === false) continue;
+      obs.box.clampPoint(point, closest);
+      if (closest.distanceToSquared(point) <= rSq) {
+        obs.hp = (obs.hp ?? 90) - damage;
+        if (obs.hp <= 0) {
+          obs.intact = false;
+          obs.mesh.visible = false;
+          shattered.push(obs);
+        }
+      }
+    }
+    return shattered;
+  }
+
+  /**
+   * Section 4B: Restores all breakable cover pillars intact on Reset Arena / Rematch.
+   */
+  public resetBreakables(): void {
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const obs = this.obstacles[i];
+      if (!obs.breakable) continue;
+      obs.intact = true;
+      obs.hp = obs.maxHp ?? 90;
+      obs.mesh.visible = true;
+    }
   }
 }

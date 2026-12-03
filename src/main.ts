@@ -1,6 +1,6 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
-import type { BossDifficulty, HudState } from './types/game';
+import type { ArenaTheme, BossDifficulty, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
 const menuOverlay = document.getElementById('menu-overlay')!;
@@ -53,6 +53,10 @@ const statEndHp = document.getElementById('stat-end-hp')!;
 const diffZenBtn = document.getElementById('diff-zen') as HTMLButtonElement;
 const diffNormalBtn = document.getElementById('diff-normal') as HTMLButtonElement;
 const diffHyperBtn = document.getElementById('diff-hyper') as HTMLButtonElement;
+
+const themeDaylightBtn = document.getElementById('theme-daylight') as HTMLButtonElement;
+const themeSunsetBtn = document.getElementById('theme-sunset') as HTMLButtonElement;
+const themeEclipseBtn = document.getElementById('theme-eclipse') as HTMLButtonElement;
 
 // Mobile Touch UI DOM
 const touchUi = document.getElementById('touch-ui')!;
@@ -293,6 +297,16 @@ const setBossDifficulty = (diff: BossDifficulty) => {
 diffZenBtn.addEventListener('click', () => setBossDifficulty('zen'));
 diffNormalBtn.addEventListener('click', () => setBossDifficulty('normal'));
 diffHyperBtn.addEventListener('click', () => setBossDifficulty('hyper'));
+
+const setArenaTheme = (theme: ArenaTheme) => {
+  engine.setArenaTheme(theme);
+  themeDaylightBtn.classList.toggle('active', theme === 'daylight');
+  themeSunsetBtn.classList.toggle('active', theme === 'sunset');
+  themeEclipseBtn.classList.toggle('active', theme === 'eclipse');
+};
+themeDaylightBtn.addEventListener('click', () => setArenaTheme('daylight'));
+themeSunsetBtn.addEventListener('click', () => setArenaTheme('sunset'));
+themeEclipseBtn.addEventListener('click', () => setArenaTheme('eclipse'));
 
 // ==================== MOBILE MULTI-TOUCH CONTROLLER ====================
 function safeCapture(el: Element, pointerId: number): void {

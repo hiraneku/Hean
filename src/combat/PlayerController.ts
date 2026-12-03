@@ -497,6 +497,11 @@ export class PlayerController {
           this.wasWallSlammed = true;
           const craterRadius = THREE.MathUtils.clamp(impactIntoSurface * 0.14, 5.8, 10.6);
           const craterPos = this.pos.clone().addScaledVector(hitNormal, -this.radius * 0.65);
+          const brokenPillars = this.world.damageBreakableNear(craterPos, 4.5, impactIntoSurface > 34 ? 120 : 60);
+          for (const p of brokenPillars) {
+            this.destruction.shatterPillar(p.center, p.size);
+            this.explosions.spawn(p.center, 8.5, 0.75);
+          }
           this.destruction.spawnCrater(craterPos, hitNormal, craterRadius);
           this.destruction.spawnWallScrape(craterPos, hitNormal, velBeforeHit, 1.65);
           this.audio.playExplosion(1.55);

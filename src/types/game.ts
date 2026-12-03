@@ -6,11 +6,17 @@ export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette';
 
 export type BossDifficulty = 'zen' | 'normal' | 'hyper';
 
+export type ArenaTheme = 'daylight' | 'sunset' | 'eclipse';
+
 export interface BoxObstacle {
   box: THREE.Box3;
   center: THREE.Vector3;
   size: THREE.Vector3;
   mesh: THREE.Mesh;
+  breakable?: boolean;
+  intact?: boolean;
+  hp?: number;
+  maxHp?: number;
 }
 
 export interface RayHit {
@@ -26,6 +32,7 @@ export interface SandboxConfig {
   godMode: boolean;
   bossActive: boolean;
   bossDifficulty: BossDifficulty;
+  arenaTheme: ArenaTheme;
   impactFrames: boolean;
   slowMo: boolean;
   targetLock: boolean;

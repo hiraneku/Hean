@@ -375,6 +375,11 @@ export class BossAI {
           this.hasSlammedThisLaunch = true;
           const craterPos = this.pos.clone().addScaledVector(hitNormal, -this.radius * 0.7);
           const craterRad = THREE.MathUtils.clamp(impact * 0.14, 6.5, 11.5);
+          const brokenPillars = this.world.damageBreakableNear(craterPos, 5.5, 130);
+          for (const p of brokenPillars) {
+            this.destruction.shatterPillar(p.center, p.size);
+            this.explosions.spawn(p.center, 9.2, 0.8);
+          }
           this.destruction.spawnCrater(craterPos, hitNormal, craterRad);
           this.explosions.spawn(craterPos, 9.5, 0.85);
           this.audio.playExplosion(1.65);
