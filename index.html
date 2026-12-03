@@ -2,7 +2,13 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
   </head>
   <body>
@@ -10,12 +16,14 @@
 
     <!-- In-Game Minimal Tactical HUD -->
     <div id="hud" class="hud">
-      <!-- Top center: iconic "R = Reset" + Boss Bar -->
+      <!-- Top center: Boss Bar & Warning -->
       <div class="hud-top">
-        <div class="reset-hint">R = Reset &nbsp;·&nbsp; ESC = Menu &nbsp;·&nbsp; T = Slow-Mo</div>
+        <div class="reset-hint desktop-only">
+          R = Reset &nbsp;·&nbsp; TAB = Lock-On &nbsp;·&nbsp; T = Slow-Mo &nbsp;·&nbsp; ESC = Menu
+        </div>
         <div class="boss-panel">
           <div class="boss-header">
-            <span class="boss-name">ARCHMAGE MONOLITH</span>
+            <span class="boss-name">ARCHMAGE</span>
             <span id="boss-phase" class="boss-phase">PHASE I</span>
             <span id="boss-state" class="boss-state">ARCANE SKIRMISH</span>
           </div>
@@ -24,21 +32,12 @@
           </div>
         </div>
         <div id="beam-warning" class="beam-warning hidden">
-          ⚠ ZOLTRAAK BEAM INCOMING — SHIFT TO AIR-DASH!
+          ⚠ ZOLTRAAK BEAM! — AIR-DASH!
         </div>
       </div>
 
-      <!-- Center 4-Arc Tactical Reticle (matching reference videos!) -->
-      <div id="reticle" class="reticle">
-        <svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
-          <circle cx="32" cy="32" r="14" class="reticle-arc" stroke-dasharray="11 11" stroke-dashoffset="5.5" />
-          <circle id="reticle-charge" cx="32" cy="32" r="22" class="reticle-charge" stroke-dasharray="138.2" stroke-dashoffset="138.2" />
-          <circle cx="32" cy="32" r="1.8" class="reticle-dot" />
-        </svg>
-      </div>
-
-      <!-- Bottom-left Player Vitals -->
-      <div class="hud-bottom-left">
+      <!-- Top-Left Compact Vitals (moves cleanly out of joystick way on mobile!) -->
+      <div class="hud-vitals">
         <div class="vital-row">
           <span class="vital-label">HP</span>
           <div class="bar-track player-track">
@@ -47,21 +46,46 @@
           <span id="player-hp-text" class="vital-num">100</span>
         </div>
         <div class="vital-row">
-          <span class="vital-label">SHIELD MANA</span>
+          <span class="vital-label">MANA</span>
           <div class="bar-track player-track">
             <div id="player-mana-fill" class="bar-fill mana-fill"></div>
           </div>
           <span id="player-mana-text" class="vital-num">100</span>
         </div>
         <div class="status-pills">
-          <span id="pill-autodef" class="pill pill-cyan">AUTO HEX SHIELD: ON</span>
-          <span id="pill-overguard" class="pill pill-dim">RMB REFLECT</span>
-          <span id="pill-dash" class="pill pill-ready">SHIFT DASH READY</span>
+          <span id="pill-autodef" class="pill pill-cyan">AUTO HEX: ON</span>
+          <span id="pill-deflect" class="pill pill-ready">DEFLECT: 0</span>
+          <span id="pill-fps" class="pill pill-dim">60 FPS</span>
         </div>
       </div>
 
-      <!-- Bottom-right Combat Telemetry -->
-      <div class="hud-bottom-right">
+      <!-- Top-Right Quick Touch/Click Actions -->
+      <div class="hud-top-actions">
+        <button id="btn-hud-lock" class="hud-chip active" type="button" title="Target Lock-On (Tab)">
+          LOCK
+        </button>
+        <button id="btn-hud-slow" class="hud-chip" type="button" title="Slow-Mo (T)">
+          SLOW
+        </button>
+        <button id="btn-hud-reset" class="hud-chip" type="button" title="Reset Arena (R)">
+          R
+        </button>
+        <button id="btn-hud-menu" class="hud-chip" type="button" title="Menu (ESC)">
+          ☰
+        </button>
+      </div>
+
+      <!-- Center 4-Arc Tactical Reticle -->
+      <div id="reticle" class="reticle">
+        <svg viewBox="0 0 64 64" width="42" height="42" aria-hidden="true">
+          <circle cx="32" cy="32" r="14" class="reticle-arc" stroke-dasharray="11 11" stroke-dashoffset="5.5" />
+          <circle id="reticle-charge" cx="32" cy="32" r="22" class="reticle-charge" stroke-dasharray="138.2" stroke-dashoffset="138.2" />
+          <circle cx="32" cy="32" r="1.8" class="reticle-dot" />
+        </svg>
+      </div>
+
+      <!-- Desktop Bottom-Right Extra Telemetry -->
+      <div class="hud-bottom-right desktop-only">
         <div class="stat-box">
           <div class="stat-label">DEFLECTS</div>
           <div id="stat-deflects" class="stat-val">0</div>
@@ -71,51 +95,99 @@
           <div id="stat-speed" class="stat-val">0</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">FPS</div>
-          <div id="stat-fps" class="stat-val">60</div>
+          <div class="stat-label">DASH</div>
+          <div id="stat-dash" class="stat-val">RDY</div>
         </div>
       </div>
 
-      <!-- Victory / Defeat Banner -->
+      <!-- Mobile-First Touch Controls Layer -->
+      <div id="touch-ui" class="touch-ui hidden">
+        <!-- Full-area touch surfaces (behind buttons) -->
+        <div id="touch-left-zone" class="touch-zone touch-left-zone"></div>
+        <div id="touch-look-zone" class="touch-zone touch-look-zone"></div>
+
+        <!-- Floating Virtual Joystick Visual -->
+        <div id="joy-base" class="joy-base">
+          <div id="joy-knob" class="joy-knob"></div>
+        </div>
+
+        <!-- Right-Side Ergonomic Action Arc -->
+        <div class="touch-actions">
+          <div class="alt-stack">
+            <button id="tbtn-up" class="tbtn tbtn-mini" type="button">▲<span>NAIK</span></button>
+            <button id="tbtn-down" class="tbtn tbtn-mini" type="button">▼<span>TURUN</span></button>
+          </div>
+
+          <button id="tbtn-reflect" class="tbtn tbtn-reflect" type="button">
+            <span>REFLECT</span>
+          </button>
+
+          <button id="tbtn-beam" class="tbtn tbtn-beam" type="button">
+            <span>BEAM</span>
+          </button>
+
+          <button id="tbtn-dash" class="tbtn tbtn-dash" type="button">
+            <span id="tbtn-dash-label">DASH</span>
+          </button>
+
+          <button id="tbtn-fire" class="tbtn tbtn-fire" type="button">
+            <span>FIRE</span>
+            <small>GESER AIM</small>
+          </button>
+        </div>
+      </div>
+
+      <!-- Victory / Defeat Banner (tappable for mobile!) -->
       <div id="match-banner" class="match-banner hidden">
         <div id="banner-title" class="banner-title">VICTORY</div>
-        <div id="banner-sub" class="banner-sub">Tekan R untuk memulai ulang duel</div>
+        <div id="banner-sub" class="banner-sub">Archmage dikalahkan!</div>
+        <button id="btn-rematch" class="btn-primary btn-rematch" type="button">
+          REMATCH (R)
+        </button>
       </div>
     </div>
 
     <!-- Title / Pause Menu Overlay -->
     <div id="menu-overlay" class="menu-overlay">
       <div class="menu-card">
-        <div class="menu-badge">WEBGL 3D · ANIME MAGIC COMBAT PROTOTYPE</div>
+        <div class="menu-badge">MOBILE &amp; PC · 3D ANIME MAGIC COMBAT</div>
         <h1 class="menu-title">HEAN</h1>
         <p class="menu-subtitle">
-          Duel sihir udara berkecepatan tinggi dengan <strong>Auto-Defense Hexagonal Barrier</strong>,
-          Zoltraak Barrage, Impact Frames, Cel-Shaded Explosions, &amp; Destruksi Kawah 3D.
+          Duel sihir udara cepat dengan <strong>Auto-Defense Hex Shield</strong>, Zoltraak Barrage,
+          Impact Frames, Cel-Shaded Explosions, &amp; Kawah Batu 3D. Dioptimalkan untuk <strong>HP (Touchscreen)</strong> &amp; PC.
         </p>
 
         <div class="menu-actions">
-          <button id="btn-play" class="btn-primary">MULAI DUEL (KLIK UNTUK LOCK MOUSE)</button>
-          <button id="btn-reset" class="btn-secondary">RESET ARENA (R)</button>
+          <button id="btn-play" class="btn-primary" type="button">MULAI DUEL</button>
+          <button id="btn-reset" class="btn-secondary" type="button">RESET ARENA</button>
+          <button id="btn-fullscreen" class="btn-secondary" type="button">FULLSCREEN</button>
         </div>
 
         <div class="menu-grid">
           <div class="menu-section">
-            <h3>KONTROL</h3>
+            <h3>KONTROL HP (TOUCH) &amp; PC</h3>
             <ul class="controls-list">
-              <li><kbd>W A S D</kbd> <span>Terbang 3D ke arah kamera</span></li>
-              <li><kbd>SPACE</kbd> / <kbd>CTRL</kbd> <span>Naik / Turun ketinggian</span></li>
-              <li><kbd>SHIFT</kbd> <span>Sonic Air-Dash (Shockwave + Speed Lines)</span></li>
-              <li><kbd>KLIK KIRI</kbd> <span>Tembak Zoltraak Bolts</span></li>
-              <li><kbd>TAHAN F / Q</kbd> <span>Charge Giant Piercing Beam</span></li>
-              <li><kbd>AUTO</kbd> <span>Hex Shield aktif otomatis saat proyektil mendekat</span></li>
-              <li><kbd>TAHAN KLIK KANAN</kbd> <span>Overguard Reflect (pantulkan balik ke Boss!)</span></li>
-              <li><kbd>R</kbd> / <kbd>T</kbd> <span>Reset Arena / Toggle Slow-Mo Sinematik</span></li>
+              <li><kbd>JOYSTICK</kbd> <span>Terbang 3D (PC: W A S D + Space/Ctrl)</span></li>
+              <li><kbd>GESER KANAN</kbd> <span>Putar kamera · LOCK otomatis mengikuti Boss</span></li>
+              <li><kbd>FIRE</kbd> <span>Tahan tembak Zoltraak &amp; geser untuk bidik (PC: LMB)</span></li>
+              <li><kbd>DASH</kbd> <span>Sonic Air-Dash &amp; Shockwave (PC: Shift)</span></li>
+              <li><kbd>BEAM</kbd> <span>Tahan charge Giant Piercing Beam (PC: F / Q)</span></li>
+              <li><kbd>AUTO HEX</kbd> <span>Perisai heksagonal aktif otomatis saat diserang!</span></li>
+              <li><kbd>REFLECT</kbd> <span>Tahan untuk pantulkan serangan balik ke Boss (PC: RMB)</span></li>
             </ul>
           </div>
 
           <div class="menu-section">
-            <h3>SANDBOX &amp; PENGATURAN</h3>
+            <h3>PENGATURAN &amp; SANDBOX</h3>
             <div class="toggle-list">
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-touch" />
+                <span>Tombol Sentuh HP (Touch Controls)</span>
+              </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-lock" />
+                <span>Auto Lock-On Kamera ke Boss</span>
+              </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-autodef" checked />
                 <span>Auto-Defense Hex Shield</span>
@@ -134,7 +206,7 @@
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-impact" checked />
-                <span>Anime Impact Frames (B&amp;W / Silhouette)</span>
+                <span>Anime Impact Frames</span>
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-mute" />

@@ -52,6 +52,7 @@ export class PlayerController {
   private beamShieldTick = 0;
   private hurtInvuln = 0;
   private knockbackTimer = 0;
+  private manualLookCooldown = 0;
 
   // Visuals
   public readonly group: THREE.Group;
@@ -172,10 +173,31 @@ export class PlayerController {
     bossPos: THREE.Vector3,
     sandbox: SandboxConfig
   ): void {
-    // 1. Mouse look (smooth & clamped pitch)
+    // 1. Mouse / Touch Look + Smart Soft Target Lock-On (huge feel upgrade for HP!)
     const mouse = input.consumeMouseDelta();
-    this.yaw -= mouse.x;
-    this.pitch = THREE.MathUtils.clamp(this.pitch - mouse.y, -1.25, 1.25);
+    if (Math.abs(mouse.x) > 0.0005 || Math.abs(mouse.y) > 0.0005) {
+      this.yaw -= mouse.x;
+      this.pitch = THREE.MathUtils.clamp(this.pitch - mouse.y, -1.25, 1.25);
+      this.manualLookCooldown = 0.42;
+    } else {
+      this.manualLookCooldown = Math.max(0, this.manualLookCooldown - dt);
+    }
+
+    if (sandbox.targetLock && this.manualLookCooldown <= 0) {
+      const toBoss = bossPos.clone().sub(this.pos);
+      const horiz = Math.hypot(toBoss.x, toBoss.z);
+      if (horiz > 1.5) {
+        const desiredYaw = Math.atan2(-toBoss.x, -toBoss.z);
+        const desiredPitch = THREE.MathUtils.clamp(Math.atan2(toBoss.y - 0.8, horiz), -1.05, 1.05);
+        // Shortest angular wrap for yaw
+        let diffYaw = desiredYaw - this.yaw;
+        while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+        while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+        const lockRate = Math.min(1, dt * 6.8);
+        this.yaw += diffYaw * lockRate;
+        this.pitch = THREE.MathUtils.lerp(this.pitch, desiredPitch, lockRate);
+      }
+    }
 
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     this.dashBurstTimer = Math.max(0, this.dashBurstTimer - dt);
@@ -184,27 +206,24 @@ export class PlayerController {
     this.knockbackTimer = Math.max(0, this.knockbackTimer - dt);
     this.beamShieldTick = Math.max(0, this.beamShieldTick - dt);
 
-    // 2. 3D Free-Flight Movement
+    // 2. 3D Free-Flight Movement (Unified Keyboard + Mobile Analog Joystick)
     const forward = this.getCameraForward();
     const right = this.getCameraRight();
+    const axes = input.getMoveAxes();
     const moveInput = new THREE.Vector3();
 
-    if (input.isKeyDown('KeyW')) moveInput.add(forward);
-    if (input.isKeyDown('KeyS')) moveInput.sub(forward);
-    if (input.isKeyDown('KeyD')) moveInput.add(right);
-    if (input.isKeyDown('KeyA')) moveInput.sub(right);
-    if (input.isKeyDown('Space')) moveInput.y += 1.0;
-    if (input.isKeyDown('ControlLeft') || input.isKeyDown('ControlRight') || input.isKeyDown('KeyC')) {
-      moveInput.y -= 1.0;
-    }
+    moveInput.addScaledVector(forward, axes.forward);
+    moveInput.addScaledVector(right, axes.x);
+    moveInput.y += axes.vertical;
 
-    if (moveInput.lengthSq() > 1e-4) {
+    const inputMag = Math.min(1, moveInput.length());
+    if (inputMag > 1e-4) {
       moveInput.normalize();
     }
 
-    // Air Dash (Shift) — triggers Sonic Boom Ring + supersonic burst!
-    if ((input.wasKeyPressed('ShiftLeft') || input.wasKeyPressed('ShiftRight')) && this.dashCooldown <= 0) {
-      const dashDir = moveInput.lengthSq() > 0.01 ? moveInput.clone() : forward.clone();
+    // Air Dash (Shift / Mobile DASH button) — triggers Sonic Boom Ring + supersonic burst!
+    if (input.wasDashPressed() && this.dashCooldown <= 0) {
+      const dashDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
       this.vel.copy(dashDir).multiplyScalar(92);
       this.dashCooldown = this.dashMaxCooldown;
       this.dashBurstTimer = 0.24;
@@ -222,8 +241,8 @@ export class PlayerController {
     // Flight acceleration & drag
     const cruiseSpeed = 38;
     const accel = this.knockbackTimer > 0 ? 55 : 155;
-    if (moveInput.lengthSq() > 0.01 && this.dashBurstTimer <= 0.06) {
-      this.vel.addScaledVector(moveInput, accel * dt);
+    if (inputMag > 0.05 && this.dashBurstTimer <= 0.06) {
+      this.vel.addScaledVector(moveInput, accel * inputMag * dt);
     }
 
     const drag = this.dashBurstTimer > 0 ? 1.4 : 4.2;
@@ -260,8 +279,8 @@ export class PlayerController {
       }
     }
 
-    // 3. Mana & Overguard Reflect Focus (RMB)
-    this.overguardActive = input.isMouseDown(2) && (this.mana > 4 || sandbox.infiniteMana);
+    // 3. Mana & Overguard Reflect Focus (RMB / Mobile REFLECT)
+    this.overguardActive = input.isReflectHeld() && (this.mana > 4 || sandbox.infiniteMana);
     if (sandbox.infiniteMana) {
       this.mana = this.maxMana;
     } else if (this.overguardActive) {
@@ -274,12 +293,12 @@ export class PlayerController {
     this.processAutoDefenseAndDamage(dt, bossPos, sandbox);
 
     // 5. Offensive Magic Casting
-    const aimPoint = this.computeAimPoint(camera, bossPos);
+    const aimPoint = this.computeAimPoint(camera, bossPos, sandbox.targetLock);
     const castOrigin = this.pos.clone().addScaledVector(right, 1.15).addScaledVector(forward, 1.4);
     const aimDir = aimPoint.clone().sub(castOrigin).normalize();
 
-    // LMB: Rapid Zoltraak Bolts
-    if (input.isMouseDown(0) && !this.isChargingBeam && this.boltFireTimer <= 0) {
+    // LMB / Mobile FIRE: Rapid Zoltraak Bolts
+    if (input.isFireHeld() && !this.isChargingBeam && this.boltFireTimer <= 0) {
       this.projectiles.spawnBolt({
         team: 'player',
         origin: castOrigin,
@@ -287,7 +306,7 @@ export class PlayerController {
         speed: 118,
         damage: 11,
         radius: 0.62,
-        homingStrength: 2.2, // Crisp slight lock onto boss when aiming nearby
+        homingStrength: sandbox.targetLock ? 3.2 : 2.2,
         explosiveScale: 1.65,
         withTrail: true,
         colorCore: 0xf4feff,
@@ -301,8 +320,8 @@ export class PlayerController {
       this.castSigil.mesh.scale.setScalar(0.55);
     }
 
-    // F or Q key: Charge & unleash Giant Piercing Zoltraak Beam!
-    const wantsCharge = input.isKeyDown('KeyF') || input.isKeyDown('KeyQ');
+    // F / Q / Mobile BEAM button: Charge & unleash Giant Piercing Zoltraak Beam!
+    const wantsCharge = input.isBeamChargeHeld();
     if (wantsCharge && (this.mana >= 24 || sandbox.infiniteMana || this.isChargingBeam)) {
       if (!this.isChargingBeam) {
         this.isChargingBeam = true;
@@ -397,14 +416,19 @@ export class PlayerController {
     this.audio.updateWind(this.vel.length());
   }
 
-  private computeAimPoint(camera: THREE.PerspectiveCamera, bossPos: THREE.Vector3): THREE.Vector3 {
+  private computeAimPoint(
+    camera: THREE.PerspectiveCamera,
+    bossPos: THREE.Vector3,
+    targetLock: boolean
+  ): THREE.Vector3 {
     const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
-    // Soft aim-assist cone onto Boss if reticle is very close
+    // Soft aim-assist cone onto Boss (wider when Mobile Target Lock-On is active!)
     const toBoss = bossPos.clone().sub(camera.position);
     const bossDist = toBoss.length();
-    if (bossDist > 3 && bossDist < 200) {
+    if (bossDist > 3 && bossDist < 210) {
       const dot = camDir.dot(toBoss.clone().divideScalar(bossDist));
-      if (dot > 0.991) {
+      const threshold = targetLock ? 0.96 : 0.991;
+      if (dot > threshold) {
         return bossPos.clone();
       }
     }

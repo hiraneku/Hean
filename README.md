@@ -14,8 +14,19 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 - **3-Phase Archmage Boss Duel**: Rapid Zoltraak Barrage, 4 Orbiting Arcane Funnel Orbs, Curving Homing Bolts, Boss Hex Guard, dan Giant Cataclysm Charged Beam.
 - **Procedural Web Audio SFX**: Seluruh suara (angin terbang, *sonic boom*, denting kristal *hex deflect*, *beam charge*, ledakan) disintesis secara real-time tanpa file audio eksternal.
 
-## Kontrol
+## Kontrol (Mobile HP & PC)
 
+### Mobile (HP — Otomatis Aktif di Layar Sentuh)
+- **Floating Joystick (Sisi Kiri)**: Sentuh & seret area kiri layar untuk terbang 3D ke segala arah.
+- **Geser Sisi Kanan**: Putar kamera 360° (mode **LOCK** aktif otomatis di HP untuk menjaga Boss tetap terbingkai).
+- **FIRE**: Tahan untuk menembak *Zoltraak Bolts*, bisa digeser bersamaan untuk membidik.
+- **DASH**: Ketuk untuk *Sonic Air-Dash* + *shockwave*.
+- **BEAM**: Tahan untuk *charge* & menembakkan *Giant Piercing Beam*.
+- **REFLECT**: Tahan untuk mengaktifkan *Overguard Reflect* (memantulkan proyektil Auto-Hex Shield langsung balik ke Boss).
+- **▲ NAIK / ▼ TURUN**: Atur ketinggian vertikal secara instan.
+- **Tombol Cepat Atas**: `LOCK` (Target Lock-On), `SLOW` (Slow-Mo), `R` (Reset Arena), `☰` (Menu & Sandbox).
+
+### PC (Keyboard & Mouse)
 | Input | Aksi |
 | --- | --- |
 | `W A S D` | Terbang 3D ke arah kamera |
@@ -25,9 +36,8 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 | `Tahan F` atau `Q` | Charge & Tembak Giant Piercing Beam |
 | `Auto` | Auto-Defense Hex Shield (aktif otomatis saat serangan mendekat) |
 | `Tahan Klik Kanan` | Overguard Reflect (pantulkan proyektil balik ke Boss) |
-| `R` | Reset Arena |
-| `T` | Toggle Cinematic Slow-Mo |
-| `ESC` | Buka Menu & Pengaturan Sandbox |
+| `TAB` | Toggle Target Lock-On Boss |
+| `R` / `T` / `ESC` | Reset Arena / Slow-Mo / Menu & Sandbox |
 
 ## Menjalankan Lokal & Deploy GitHub Pages
 

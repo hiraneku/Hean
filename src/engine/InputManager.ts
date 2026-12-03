@@ -1,3 +1,11 @@
+export function detectTouchDevice(): boolean {
+  return (
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0 ||
+    window.matchMedia?.('(pointer: coarse)').matches === true
+  );
+}
+
 export class InputManager {
   private keys = new Set<string>();
   private justPressedKeys = new Set<string>();
@@ -8,7 +16,18 @@ export class InputManager {
   public mouseDeltaY = 0;
   public isPointerLocked = false;
   public isPlayActive = false;
+  public isTouchMode: boolean;
   public sensitivity = 0.0021;
+  public touchSensitivity = 0.0052;
+
+  // Virtual touch controls state (written by mobile HUD touch layer)
+  public virtualMoveX = 0; // -1 left .. +1 right
+  public virtualMoveY = 0; // -1 back .. +1 forward
+  public virtualAltY = 0; // -1 down .. +1 up
+  public virtualFire = false;
+  public virtualBeam = false;
+  public virtualReflect = false;
+  private virtualDashQueued = false;
 
   private lastClientX: number | null = null;
   private lastClientY: number | null = null;
@@ -19,6 +38,7 @@ export class InputManager {
   constructor(canvas: HTMLCanvasElement, onActiveChange?: (active: boolean) => void) {
     this.canvas = canvas;
     this.onActiveChange = onActiveChange;
+    this.isTouchMode = detectTouchDevice();
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
@@ -29,6 +49,21 @@ export class InputManager {
     window.addEventListener('blur', this.handleBlur);
     document.addEventListener('pointerlockchange', this.handlePointerLockChange);
     document.addEventListener('pointerlockerror', this.handlePointerLockError);
+  }
+
+  public startSession(preferTouch?: boolean): void {
+    const useTouch = preferTouch ?? this.isTouchMode;
+    this.lastClientX = null;
+    this.lastClientY = null;
+
+    if (useTouch) {
+      // Mobile / Touch: activate immediately without blocking on desktop Pointer Lock
+      this.isPlayActive = true;
+      this.onActiveChange?.(true);
+      return;
+    }
+
+    this.requestPointerLock();
   }
 
   public requestPointerLock(): void {
@@ -48,7 +83,6 @@ export class InputManager {
       } catch {
         this.activateFallbackPlay();
       }
-      // If iframe or browser silently ignores pointer lock, activate smooth fallback play mode
       this.lockFallbackTimer = window.setTimeout(() => {
         if (!this.isPointerLocked && !this.isPlayActive) {
           this.activateFallbackPlay();
@@ -66,6 +100,10 @@ export class InputManager {
     this.onActiveChange?.(true);
   }
 
+  public pauseSession(): void {
+    this.exitPointerLock();
+  }
+
   public exitPointerLock(): void {
     if (this.lockFallbackTimer !== null) {
       window.clearTimeout(this.lockFallbackTimer);
@@ -74,10 +112,34 @@ export class InputManager {
     this.isPlayActive = false;
     this.keys.clear();
     this.mouseButtons.clear();
+    this.resetVirtualInputs();
     if (document.pointerLockElement === this.canvas) {
       document.exitPointerLock?.();
     }
     this.onActiveChange?.(false);
+  }
+
+  public resetVirtualInputs(): void {
+    this.virtualMoveX = 0;
+    this.virtualMoveY = 0;
+    this.virtualAltY = 0;
+    this.virtualFire = false;
+    this.virtualBeam = false;
+    this.virtualReflect = false;
+    this.virtualDashQueued = false;
+  }
+
+  public addTouchLookDelta(dxPixels: number, dyPixels: number): void {
+    if (!this.isPlayActive) return;
+    const cx = Math.max(-160, Math.min(160, dxPixels));
+    const cy = Math.max(-160, Math.min(160, dyPixels));
+    this.mouseDeltaX += cx * this.touchSensitivity;
+    this.mouseDeltaY += cy * this.touchSensitivity;
+  }
+
+  public triggerVirtualDash(): void {
+    if (!this.isPlayActive) return;
+    this.virtualDashQueued = true;
   }
 
   public isKeyDown(code: string): boolean {
@@ -96,6 +158,48 @@ export class InputManager {
     return this.justPressedButtons.has(button);
   }
 
+  // Unified action helpers (PC + Mobile)
+  public isFireHeld(): boolean {
+    return this.mouseButtons.has(0) || this.virtualFire;
+  }
+
+  public isReflectHeld(): boolean {
+    return this.mouseButtons.has(2) || this.virtualReflect;
+  }
+
+  public isBeamChargeHeld(): boolean {
+    return this.keys.has('KeyF') || this.keys.has('KeyQ') || this.virtualBeam;
+  }
+
+  public wasDashPressed(): boolean {
+    return (
+      this.justPressedKeys.has('ShiftLeft') ||
+      this.justPressedKeys.has('ShiftRight') ||
+      this.virtualDashQueued
+    );
+  }
+
+  public getMoveAxes(): { x: number; forward: number; vertical: number } {
+    let x = this.virtualMoveX;
+    let forward = this.virtualMoveY;
+    let vertical = this.virtualAltY;
+
+    if (this.keys.has('KeyD')) x += 1;
+    if (this.keys.has('KeyA')) x -= 1;
+    if (this.keys.has('KeyW')) forward += 1;
+    if (this.keys.has('KeyS')) forward -= 1;
+    if (this.keys.has('Space')) vertical += 1;
+    if (this.keys.has('ControlLeft') || this.keys.has('ControlRight') || this.keys.has('KeyC')) {
+      vertical -= 1;
+    }
+
+    return {
+      x: Math.max(-1, Math.min(1, x)),
+      forward: Math.max(-1, Math.min(1, forward)),
+      vertical: Math.max(-1, Math.min(1, vertical)),
+    };
+  }
+
   public consumeMouseDelta(): { x: number; y: number } {
     const dx = this.mouseDeltaX;
     const dy = this.mouseDeltaY;
@@ -107,6 +211,7 @@ export class InputManager {
   public endFrame(): void {
     this.justPressedKeys.clear();
     this.justPressedButtons.clear();
+    this.virtualDashQueued = false;
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
@@ -130,7 +235,11 @@ export class InputManager {
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
-    if (!this.isPlayActive) return;
+    if (!this.isPlayActive || this.isTouchMode) return;
+    // Ignore clicks on UI buttons/overlays
+    if ((e.target as HTMLElement | null)?.closest('.touch-ui, .hud-top-actions, .menu-overlay')) {
+      return;
+    }
     if (!this.mouseButtons.has(e.button)) {
       this.justPressedButtons.add(e.button);
     }
@@ -142,14 +251,13 @@ export class InputManager {
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
-    if (!this.isPlayActive) return;
+    if (!this.isPlayActive || this.isTouchMode) return;
     if (this.isPointerLocked) {
       const mx = Math.max(-180, Math.min(180, e.movementX));
       const my = Math.max(-180, Math.min(180, e.movementY));
       this.mouseDeltaX += mx * this.sensitivity;
       this.mouseDeltaY += my * this.sensitivity;
     } else {
-      // Seamless fallback mouse look when pointer lock is unavailable (e.g. restricted iframe)
       if (this.lastClientX !== null && this.lastClientY !== null) {
         const dx = Math.max(-120, Math.min(120, e.clientX - this.lastClientX));
         const dy = Math.max(-120, Math.min(120, e.clientY - this.lastClientY));
@@ -172,6 +280,7 @@ export class InputManager {
     this.mouseButtons.clear();
     this.justPressedKeys.clear();
     this.justPressedButtons.clear();
+    this.resetVirtualInputs();
     this.lastClientX = null;
     this.lastClientY = null;
   };
@@ -184,7 +293,7 @@ export class InputManager {
         this.lockFallbackTimer = null;
       }
       this.isPlayActive = true;
-    } else {
+    } else if (!this.isTouchMode) {
       this.isPlayActive = false;
       this.keys.clear();
       this.mouseButtons.clear();

@@ -25,6 +25,8 @@ export interface SandboxConfig {
   bossActive: boolean;
   impactFrames: boolean;
   slowMo: boolean;
+  targetLock: boolean;
+  showTouchControls: boolean;
 }
 
 export interface HudState {
@@ -45,4 +47,6 @@ export interface HudState {
   matchStatus: 'playing' | 'victory' | 'defeat';
   fps: number;
   locked: boolean;
+  targetLock: boolean;
+  slowMo: boolean;
 }

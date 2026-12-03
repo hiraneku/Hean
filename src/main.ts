@@ -6,6 +6,8 @@ const root = document.getElementById('game-root')!;
 const menuOverlay = document.getElementById('menu-overlay')!;
 const btnPlay = document.getElementById('btn-play') as HTMLButtonElement;
 const btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
+const btnFullscreen = document.getElementById('btn-fullscreen') as HTMLButtonElement;
+const btnRematch = document.getElementById('btn-rematch') as HTMLButtonElement;
 
 // HUD DOM references
 const bossHpFill = document.getElementById('boss-hp-fill')!;
@@ -22,18 +24,40 @@ const playerManaFill = document.getElementById('player-mana-fill')!;
 const playerManaText = document.getElementById('player-mana-text')!;
 
 const pillAutoDef = document.getElementById('pill-autodef')!;
-const pillOverguard = document.getElementById('pill-overguard')!;
-const pillDash = document.getElementById('pill-dash')!;
+const pillDeflect = document.getElementById('pill-deflect')!;
+const pillFps = document.getElementById('pill-fps')!;
 
 const statDeflects = document.getElementById('stat-deflects')!;
 const statSpeed = document.getElementById('stat-speed')!;
-const statFps = document.getElementById('stat-fps')!;
+const statDash = document.getElementById('stat-dash')!;
+
+const btnHudLock = document.getElementById('btn-hud-lock') as HTMLButtonElement;
+const btnHudSlow = document.getElementById('btn-hud-slow') as HTMLButtonElement;
+const btnHudReset = document.getElementById('btn-hud-reset') as HTMLButtonElement;
+const btnHudMenu = document.getElementById('btn-hud-menu') as HTMLButtonElement;
 
 const matchBanner = document.getElementById('match-banner')!;
 const bannerTitle = document.getElementById('banner-title')!;
 const bannerSub = document.getElementById('banner-sub')!;
 
+// Mobile Touch UI DOM
+const touchUi = document.getElementById('touch-ui')!;
+const touchLeftZone = document.getElementById('touch-left-zone')!;
+const touchLookZone = document.getElementById('touch-look-zone')!;
+const joyBase = document.getElementById('joy-base')!;
+const joyKnob = document.getElementById('joy-knob')!;
+
+const tbtnFire = document.getElementById('tbtn-fire') as HTMLButtonElement;
+const tbtnDash = document.getElementById('tbtn-dash') as HTMLButtonElement;
+const tbtnDashLabel = document.getElementById('tbtn-dash-label')!;
+const tbtnBeam = document.getElementById('tbtn-beam') as HTMLButtonElement;
+const tbtnReflect = document.getElementById('tbtn-reflect') as HTMLButtonElement;
+const tbtnUp = document.getElementById('tbtn-up') as HTMLButtonElement;
+const tbtnDown = document.getElementById('tbtn-down') as HTMLButtonElement;
+
 // Sandbox toggles
+const optTouch = document.getElementById('opt-touch') as HTMLInputElement;
+const optLock = document.getElementById('opt-lock') as HTMLInputElement;
 const optAutoDef = document.getElementById('opt-autodef') as HTMLInputElement;
 const optInfMana = document.getElementById('opt-infmana') as HTMLInputElement;
 const optGodMode = document.getElementById('opt-godmode') as HTMLInputElement;
@@ -43,6 +67,11 @@ const optMute = document.getElementById('opt-mute') as HTMLInputElement;
 
 const PHASE_ROMAN = ['', 'PHASE I', 'PHASE II', 'PHASE III'];
 const RETICLE_CIRCUMFERENCE = 138.2;
+
+function syncTouchUiVisibility(playing: boolean): void {
+  const show = playing && engine.sandbox.showTouchControls;
+  touchUi.classList.toggle('hidden', !show);
+}
 
 function updateHud(state: HudState): void {
   const bossPct = Math.max(0, Math.min(100, (state.bossHp / state.bossMaxHp) * 100));
@@ -66,23 +95,29 @@ function updateHud(state: HudState): void {
   reticleChargeEl.setAttribute('stroke-dashoffset', dashOff.toFixed(1));
 
   // Status pills
-  pillAutoDef.textContent = engine.sandbox.autoDefense ? 'AUTO HEX SHIELD: ON' : 'AUTO HEX SHIELD: OFF';
+  pillAutoDef.textContent = engine.sandbox.autoDefense ? 'AUTO HEX: ON' : 'AUTO HEX: OFF';
   pillAutoDef.className = engine.sandbox.autoDefense ? 'pill pill-cyan' : 'pill pill-dim';
+  pillDeflect.textContent = `DEFLECT: ${state.autoDeflectCount}`;
+  pillFps.textContent = `${state.fps} FPS`;
 
-  pillOverguard.className = state.overguardActive ? 'pill pill-cyan' : 'pill pill-dim';
-  pillOverguard.textContent = state.overguardActive ? 'OVERGUARD REFLECT!' : 'RMB REFLECT';
+  // Top-right quick chips
+  btnHudLock.classList.toggle('active', state.targetLock);
+  btnHudSlow.classList.toggle('active', state.slowMo);
+  optLock.checked = state.targetLock;
 
-  if (state.dashCooldownRatio <= 0.01) {
-    pillDash.className = 'pill pill-ready';
-    pillDash.textContent = 'SHIFT DASH READY';
-  } else {
-    pillDash.className = 'pill pill-dim';
-    pillDash.textContent = `DASH ${Math.round((1 - state.dashCooldownRatio) * 100)}%`;
-  }
-
+  // Desktop telemetry
   statDeflects.textContent = `${state.autoDeflectCount}`;
   statSpeed.textContent = `${state.speed}`;
-  statFps.textContent = `${state.fps}`;
+  if (state.dashCooldownRatio <= 0.01) {
+    statDash.textContent = 'RDY';
+    tbtnDash.classList.remove('cooldown');
+    tbtnDashLabel.textContent = 'DASH';
+  } else {
+    const pct = Math.round((1 - state.dashCooldownRatio) * 100);
+    statDash.textContent = `${pct}%`;
+    tbtnDash.classList.add('cooldown');
+    tbtnDashLabel.textContent = `${pct}%`;
+  }
 
   // Victory / Defeat banner
   if (state.matchStatus === 'playing') {
@@ -92,20 +127,26 @@ function updateHud(state: HudState): void {
     if (state.matchStatus === 'victory') {
       bannerTitle.textContent = 'VICTORY';
       bannerTitle.className = 'banner-title';
-      bannerSub.textContent = `Archmage dikalahkan · ${state.autoDeflectCount} Hex Deflects · Tekan R untuk Rematch`;
+      bannerSub.textContent = `Archmage dikalahkan · ${state.autoDeflectCount} Hex Deflects`;
     } else {
       bannerTitle.textContent = 'SHATTERED';
       bannerTitle.className = 'banner-title defeat';
-      bannerSub.textContent = 'Tekan R untuk bangkit & mengulang duel';
+      bannerSub.textContent = 'Ketuk REMATCH atau tekan R untuk mengulang duel';
     }
   }
 }
 
-const engine = new GameEngine(root, updateHud, (locked) => {
-  menuOverlay.classList.toggle('hidden', locked);
-  btnPlay.textContent = locked ? 'LANJUTKAN DUEL' : 'LANJUTKAN / MULAI DUEL';
+const engine = new GameEngine(root, updateHud, (active) => {
+  menuOverlay.classList.toggle('hidden', active);
+  btnPlay.textContent = active ? 'LANJUTKAN DUEL' : 'LANJUTKAN / MULAI DUEL';
+  syncTouchUiVisibility(active);
 });
 
+// Sync initial toggle states with engine auto-detection
+optTouch.checked = engine.sandbox.showTouchControls;
+optLock.checked = engine.sandbox.targetLock;
+
+// ==================== MENU & TOP-CHIP ACTIONS ====================
 btnPlay.addEventListener('click', () => {
   engine.startPlay();
 });
@@ -115,6 +156,51 @@ btnReset.addEventListener('click', () => {
   engine.startPlay();
 });
 
+btnRematch.addEventListener('click', () => {
+  engine.resetMatch();
+});
+
+btnFullscreen.addEventListener('click', () => {
+  const docEl = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void>;
+  };
+  if (!document.fullscreenElement) {
+    (docEl.requestFullscreen?.() ?? docEl.webkitRequestFullscreen?.())?.catch?.(() => {});
+  } else {
+    document.exitFullscreen?.().catch?.(() => {});
+  }
+});
+
+btnHudLock.addEventListener('click', (e) => {
+  e.stopPropagation();
+  engine.sandbox.targetLock = !engine.sandbox.targetLock;
+  optLock.checked = engine.sandbox.targetLock;
+});
+
+btnHudSlow.addEventListener('click', (e) => {
+  e.stopPropagation();
+  engine.sandbox.slowMo = !engine.sandbox.slowMo;
+});
+
+btnHudReset.addEventListener('click', (e) => {
+  e.stopPropagation();
+  engine.resetMatch();
+});
+
+btnHudMenu.addEventListener('click', (e) => {
+  e.stopPropagation();
+  engine.pausePlay();
+});
+
+// ==================== SANDBOX TOGGLES ====================
+optTouch.addEventListener('change', () => {
+  engine.sandbox.showTouchControls = optTouch.checked;
+  engine.input.isTouchMode = optTouch.checked;
+  syncTouchUiVisibility(engine.input.isPlayActive);
+});
+optLock.addEventListener('change', () => {
+  engine.sandbox.targetLock = optLock.checked;
+});
 optAutoDef.addEventListener('change', () => {
   engine.sandbox.autoDefense = optAutoDef.checked;
 });
@@ -133,6 +219,224 @@ optImpact.addEventListener('change', () => {
 optMute.addEventListener('change', () => {
   engine.audio.setMuted(optMute.checked);
 });
+
+// ==================== MOBILE MULTI-TOUCH CONTROLLER ====================
+function setupMobileTouchControls(): void {
+  // 1. Floating Virtual Joystick on Left Half
+  let joyPointerId: number | null = null;
+  let joyOriginX = 0;
+  let joyOriginY = 0;
+  const maxJoyRadius = 46;
+
+  const resetJoystickVisual = () => {
+    joyPointerId = null;
+    engine.input.virtualMoveX = 0;
+    engine.input.virtualMoveY = 0;
+    joyBase.classList.remove('active');
+    joyBase.style.left = '';
+    joyBase.style.top = '';
+    joyBase.style.bottom = '';
+    joyKnob.style.transform = 'translate(0px, 0px)';
+  };
+
+  touchLeftZone.addEventListener('pointerdown', (e) => {
+    if (joyPointerId !== null) return;
+    e.preventDefault();
+    engine.audio.unlock();
+    touchLeftZone.setPointerCapture(e.pointerId);
+    joyPointerId = e.pointerId;
+    joyOriginX = e.clientX;
+    joyOriginY = e.clientY;
+
+    // Anchor floating joystick directly under user's left thumb
+    const half = joyBase.offsetWidth * 0.5 || 58;
+    const clampedX = Math.max(half + 8, Math.min(window.innerWidth * 0.45, joyOriginX));
+    const clampedY = Math.max(half + 80, Math.min(window.innerHeight - half - 10, joyOriginY));
+    joyOriginX = clampedX;
+    joyOriginY = clampedY;
+
+    joyBase.style.left = `${clampedX - half}px`;
+    joyBase.style.top = `${clampedY - half}px`;
+    joyBase.style.bottom = 'auto';
+    joyBase.classList.add('active');
+    joyKnob.style.transform = 'translate(0px, 0px)';
+  });
+
+  touchLeftZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    e.preventDefault();
+    const dx = e.clientX - joyOriginX;
+    const dy = e.clientY - joyOriginY;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, maxJoyRadius);
+    const ang = Math.atan2(dy, dx);
+    const kx = Math.cos(ang) * clamped;
+    const ky = Math.sin(ang) * clamped;
+
+    joyKnob.style.transform = `translate(${kx.toFixed(1)}px, ${ky.toFixed(1)}px)`;
+
+    const norm = clamped / maxJoyRadius;
+    if (norm < 0.08) {
+      engine.input.virtualMoveX = 0;
+      engine.input.virtualMoveY = 0;
+    } else {
+      engine.input.virtualMoveX = kx / maxJoyRadius;
+      engine.input.virtualMoveY = -ky / maxJoyRadius; // up on screen = fly forward
+    }
+  });
+
+  touchLeftZone.addEventListener('pointerup', (e) => {
+    if (e.pointerId === joyPointerId) resetJoystickVisual();
+  });
+  touchLeftZone.addEventListener('pointercancel', (e) => {
+    if (e.pointerId === joyPointerId) resetJoystickVisual();
+  });
+
+  // 2. Right-Half Direct 360° Touch Camera Look
+  let lookPointerId: number | null = null;
+  let lookLastX = 0;
+  let lookLastY = 0;
+
+  touchLookZone.addEventListener('pointerdown', (e) => {
+    if (lookPointerId !== null) return;
+    e.preventDefault();
+    engine.audio.unlock();
+    touchLookZone.setPointerCapture(e.pointerId);
+    lookPointerId = e.pointerId;
+    lookLastX = e.clientX;
+    lookLastY = e.clientY;
+  });
+
+  touchLookZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== lookPointerId) return;
+    e.preventDefault();
+    const dx = e.clientX - lookLastX;
+    const dy = e.clientY - lookLastY;
+    lookLastX = e.clientX;
+    lookLastY = e.clientY;
+    engine.input.addTouchLookDelta(dx, dy);
+  });
+
+  const endLook = (e: PointerEvent) => {
+    if (e.pointerId === lookPointerId) lookPointerId = null;
+  };
+  touchLookZone.addEventListener('pointerup', endLook);
+  touchLookZone.addEventListener('pointercancel', endLook);
+
+  // 3. FIRE Button (Hold to Shoot + Drag Thumb Simultaneously to Aim!)
+  let firePointerId: number | null = null;
+  let fireLastX = 0;
+  let fireLastY = 0;
+
+  tbtnFire.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    engine.audio.unlock();
+    tbtnFire.setPointerCapture(e.pointerId);
+    firePointerId = e.pointerId;
+    fireLastX = e.clientX;
+    fireLastY = e.clientY;
+    engine.input.virtualFire = true;
+    tbtnFire.classList.add('pressed');
+  });
+
+  tbtnFire.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== firePointerId) return;
+    e.preventDefault();
+    const dx = e.clientX - fireLastX;
+    const dy = e.clientY - fireLastY;
+    fireLastX = e.clientX;
+    fireLastY = e.clientY;
+    engine.input.addTouchLookDelta(dx * 0.85, dy * 0.85);
+  });
+
+  const endFire = (e: PointerEvent) => {
+    if (e.pointerId !== firePointerId) return;
+    firePointerId = null;
+    engine.input.virtualFire = false;
+    tbtnFire.classList.remove('pressed');
+  };
+  tbtnFire.addEventListener('pointerup', endFire);
+  tbtnFire.addEventListener('pointercancel', endFire);
+
+  // 4. Helper for Hold Action Buttons (BEAM, REFLECT, UP, DOWN)
+  const bindHoldButton = (
+    el: HTMLButtonElement,
+    onDown: () => void,
+    onUp: () => void
+  ) => {
+    let pid: number | null = null;
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      engine.audio.unlock();
+      el.setPointerCapture(e.pointerId);
+      pid = e.pointerId;
+      el.classList.add('pressed');
+      onDown();
+    });
+    const release = (e: PointerEvent) => {
+      if (e.pointerId !== pid) return;
+      pid = null;
+      el.classList.remove('pressed');
+      onUp();
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+  };
+
+  bindHoldButton(
+    tbtnBeam,
+    () => {
+      engine.input.virtualBeam = true;
+    },
+    () => {
+      engine.input.virtualBeam = false;
+    }
+  );
+
+  bindHoldButton(
+    tbtnReflect,
+    () => {
+      engine.input.virtualReflect = true;
+    },
+    () => {
+      engine.input.virtualReflect = false;
+    }
+  );
+
+  bindHoldButton(
+    tbtnUp,
+    () => {
+      engine.input.virtualAltY = 1;
+    },
+    () => {
+      if (engine.input.virtualAltY > 0) engine.input.virtualAltY = 0;
+    }
+  );
+
+  bindHoldButton(
+    tbtnDown,
+    () => {
+      engine.input.virtualAltY = -1;
+    },
+    () => {
+      if (engine.input.virtualAltY < 0) engine.input.virtualAltY = 0;
+    }
+  );
+
+  // 5. DASH Button (Tap for Instant Sonic Air-Dash!)
+  tbtnDash.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    engine.audio.unlock();
+    tbtnDash.classList.add('pressed');
+    engine.input.triggerVirtualDash();
+    window.setTimeout(() => tbtnDash.classList.remove('pressed'), 120);
+  });
+}
+
+setupMobileTouchControls();
 
 // Expose debug handle for automated inspection & tuning
 (window as unknown as { __hean?: GameEngine }).__hean = engine;

@@ -25,8 +25,11 @@ export class PostProcessor {
   private speedLinesStrength = 0;
   private elapsedTime = 0;
 
-  constructor(renderer: THREE.WebGLRenderer, width: number, height: number) {
+  private bloomScale: number;
+
+  constructor(renderer: THREE.WebGLRenderer, width: number, height: number, isMobile = false) {
     this.renderer = renderer;
+    this.bloomScale = isMobile ? 0.3 : 0.4;
 
     const supportsHalfFloatRT =
       renderer.capabilities.isWebGL2 &&
@@ -51,8 +54,8 @@ export class PostProcessor {
     };
 
     this.sceneRT = new THREE.WebGLRenderTarget(width, height, rtOpts);
-    const bw = Math.max(2, Math.floor(width * 0.4));
-    const bh = Math.max(2, Math.floor(height * 0.4));
+    const bw = Math.max(2, Math.floor(width * this.bloomScale));
+    const bh = Math.max(2, Math.floor(height * this.bloomScale));
     this.bloomRT1 = new THREE.WebGLRenderTarget(bw, bh, bloomOpts);
     this.bloomRT2 = new THREE.WebGLRenderTarget(bw, bh, bloomOpts);
 
@@ -320,8 +323,8 @@ export class PostProcessor {
     const w = Math.max(2, width);
     const h = Math.max(2, height);
     this.sceneRT.setSize(w, h);
-    const bw = Math.max(2, Math.floor(w * 0.4));
-    const bh = Math.max(2, Math.floor(h * 0.4));
+    const bw = Math.max(2, Math.floor(w * this.bloomScale));
+    const bh = Math.max(2, Math.floor(h * this.bloomScale));
     this.bloomRT1.setSize(bw, bh);
     this.bloomRT2.setSize(bw, bh);
     this.compositeMat.uniforms.uResolution.value.set(w, h);

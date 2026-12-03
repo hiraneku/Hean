@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { HudState, ImpactFrameStyle, SandboxConfig } from '../types/game';
-import { InputManager } from './InputManager';
+import { detectTouchDevice, InputManager } from './InputManager';
 import { AudioSystem } from './AudioSystem';
 import { PostProcessor } from './PostProcessor';
 import { ArenaWorld } from '../world/ArenaWorld';
@@ -29,14 +29,9 @@ export class GameEngine {
   private player: PlayerController;
   private boss: BossAI;
 
-  public sandbox: SandboxConfig = {
-    autoDefense: true,
-    infiniteMana: false,
-    godMode: false,
-    bossActive: true,
-    impactFrames: true,
-    slowMo: false,
-  };
+  public readonly isMobile: boolean;
+
+  public sandbox: SandboxConfig;
 
   private rafId = 0;
   private lastTime = 0;
@@ -61,6 +56,18 @@ export class GameEngine {
   ) {
     this.onHudUpdate = onHudUpdate;
     this.onLockChange = onLockChange;
+    this.isMobile = detectTouchDevice();
+
+    this.sandbox = {
+      autoDefense: true,
+      infiniteMana: false,
+      godMode: false,
+      bossActive: true,
+      impactFrames: true,
+      slowMo: false,
+      targetLock: this.isMobile, // Auto-enabled on HP for effortless 3D aerial dogfights!
+      showTouchControls: this.isMobile,
+    };
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
@@ -70,9 +77,11 @@ export class GameEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Cap DPR at 1.5 on phones to keep 60 FPS silky on mid-range mobile GPUs
+    const maxDpr = this.isMobile ? 1.5 : 2.0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.autoClear = false;
     container.appendChild(this.renderer.domElement);
 
@@ -82,7 +91,8 @@ export class GameEngine {
     this.post = new PostProcessor(
       this.renderer,
       Math.floor(width * this.renderer.getPixelRatio()),
-      Math.floor(height * this.renderer.getPixelRatio())
+      Math.floor(height * this.renderer.getPixelRatio()),
+      this.isMobile
     );
 
     this.audio = new AudioSystem();
@@ -91,7 +101,7 @@ export class GameEngine {
       this.onLockChange?.(locked);
     });
 
-    this.world = new ArenaWorld(this.scene);
+    this.world = new ArenaWorld(this.scene, this.isMobile);
     this.destruction = new DestructionSystem(this.scene);
     this.hexShields = new HexShieldSystem(this.scene);
     this.explosions = new ExplosionSystem(this.scene);
@@ -155,7 +165,11 @@ export class GameEngine {
 
   public startPlay(): void {
     this.audio.unlock();
-    this.input.requestPointerLock();
+    this.input.startSession(this.sandbox.showTouchControls || this.isMobile);
+  }
+
+  public pausePlay(): void {
+    this.input.pauseSession();
   }
 
   public resetMatch(): void {
@@ -215,12 +229,15 @@ export class GameEngine {
       this.fpsAccum = 0;
     }
 
-    // Global hotkeys (R = Reset, T = Slow-Mo toggle)
+    // Global hotkeys (R = Reset, T = Slow-Mo toggle, Tab = Target Lock-On toggle)
     if (this.input.wasKeyPressed('KeyR')) {
       this.resetMatch();
     }
     if (this.input.wasKeyPressed('KeyT') && this.input.isPlayActive) {
       this.sandbox.slowMo = !this.sandbox.slowMo;
+    }
+    if (this.input.wasKeyPressed('Tab') && this.input.isPlayActive) {
+      this.sandbox.targetLock = !this.sandbox.targetLock;
     }
 
     // Update post-processor timers in real time (impact frames stay snappy even during hitstop!)
@@ -307,6 +324,8 @@ export class GameEngine {
       matchStatus: this.matchStatus,
       fps: this.currentFps,
       locked: this.input.isPlayActive,
+      targetLock: this.sandbox.targetLock,
+      slowMo: this.sandbox.slowMo,
     });
   };
 

@@ -7,7 +7,7 @@ export class ArenaWorld {
   private skyMesh: THREE.Mesh;
   private skyMat: THREE.ShaderMaterial;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, isMobile = false) {
     // 1. Directional Sun + Hemisphere Ambient matching reference crisp daylight
     const hemi = new THREE.HemisphereLight(0xcde2ff, 0x6b7280, 0.92);
     scene.add(hemi);
@@ -15,7 +15,8 @@ export class ArenaWorld {
     const sun = new THREE.DirectionalLight(0xfff7eb, 1.55);
     sun.position.set(68, 115, 52);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    const shadowSize = isMobile ? 1024 : 2048;
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
     sun.shadow.camera.near = 10;
     sun.shadow.camera.far = 320;
     const d = 125;
