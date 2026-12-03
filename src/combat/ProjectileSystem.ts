@@ -916,7 +916,8 @@ export class ProjectileSystem {
     playerTapPush: boolean,
     bossPhase: 1 | 2 | 3,
     playerPos: THREE.Vector3,
-    bossPos: THREE.Vector3
+    bossPos: THREE.Vector3,
+    difficultyMult = 1.0
   ): BeamClashStepResult {
     let justStarted = false;
 
@@ -991,7 +992,8 @@ export class ProjectileSystem {
     // Tug-of-war momentum: holding FIRE/BEAM steadily pushes + rapid taps surge forward!
     const playerHoldForce = playerHoldPush ? 0.44 : 0.04;
     const playerTapBurst = playerTapPush ? 0.095 : 0;
-    const bossResist = 0.25 + (bossPhase - 1) * 0.08 + Math.sin(this.clashElapsed * 7.5) * 0.045;
+    const bossResist =
+      (0.25 + (bossPhase - 1) * 0.08) * difficultyMult + Math.sin(this.clashElapsed * 7.5) * 0.045;
     this.clashProgress = THREE.MathUtils.clamp(
       this.clashProgress + (playerHoldForce - bossResist) * dt + playerTapBurst,
       0,

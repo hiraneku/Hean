@@ -4,6 +4,8 @@ export type Team = 'player' | 'boss';
 
 export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette';
 
+export type BossDifficulty = 'zen' | 'normal' | 'hyper';
+
 export interface BoxObstacle {
   box: THREE.Box3;
   center: THREE.Vector3;
@@ -23,6 +25,7 @@ export interface SandboxConfig {
   infiniteMana: boolean;
   godMode: boolean;
   bossActive: boolean;
+  bossDifficulty: BossDifficulty;
   impactFrames: boolean;
   slowMo: boolean;
   targetLock: boolean;
@@ -42,6 +45,11 @@ export interface HudState {
   beamClashActive: boolean;
   beamClashProgress: number; // 0 (Boss winning) .. 1 (Player winning)
   autoDeflectCount: number;
+  perfectDodgeCount: number;
+  wallKickCount: number;
+  beamClashWins: number;
+  duelTime: number;
+  bossDifficulty: BossDifficulty;
   speed: number;
   bossHp: number;
   bossMaxHp: number;

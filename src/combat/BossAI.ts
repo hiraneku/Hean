@@ -418,8 +418,12 @@ export class BossAI {
       );
 
       this.smoothTarget.lerp(goal, 1 - Math.exp(-2.8 * dt));
-      const desiredVel = this.smoothTarget.clone().sub(this.pos).multiplyScalar(2.35);
-      const maxSpeed = this.phase === 3 ? 42 : 34;
+      const diffTempo =
+        sandbox.bossDifficulty === 'hyper' ? 1.42 : sandbox.bossDifficulty === 'zen' ? 0.68 : 1.0;
+      const moveMult =
+        sandbox.bossDifficulty === 'hyper' ? 1.24 : sandbox.bossDifficulty === 'zen' ? 0.82 : 1.0;
+      const desiredVel = this.smoothTarget.clone().sub(this.pos).multiplyScalar(2.35 * moveMult);
+      const maxSpeed = (this.phase === 3 ? 42 : 34) * moveMult;
       if (desiredVel.length() > maxSpeed) desiredVel.setLength(maxSpeed);
 
       const velSmooth = 1 - Math.exp(-5.5 * dt);
@@ -427,8 +431,8 @@ export class BossAI {
       this.pos.addScaledVector(this.vel, dt);
       this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
 
-      this.updateAttacks(dt, playerPos, playerVel);
-      this.updateFunnels(dt, playerPos, playerVel);
+      this.updateAttacks(dt * diffTempo, playerPos, playerVel);
+      this.updateFunnels(dt * diffTempo, playerPos, playerVel);
     } else {
       this.telegraphLine.visible = false;
       this.isTelegraphingBigAttack = false;

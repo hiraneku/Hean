@@ -43,6 +43,8 @@ export class GameEngine {
   private currentLookTarget = new THREE.Vector3(0, 12, 0);
   private currentCamDist = 22;
   private matchStatus: 'playing' | 'victory' | 'defeat' = 'playing';
+  private duelTime = 0;
+  private beamClashWins = 0;
   private demoOrbitTime = 0;
 
   // FPS measurement
@@ -67,6 +69,7 @@ export class GameEngine {
       infiniteMana: false,
       godMode: false,
       bossActive: true,
+      bossDifficulty: 'normal',
       impactFrames: true,
       slowMo: false,
       targetLock: this.isMobile, // Auto-enabled on HP for effortless 3D aerial dogfights!
@@ -182,6 +185,8 @@ export class GameEngine {
 
   public resetMatch(): void {
     this.matchStatus = 'playing';
+    this.duelTime = 0;
+    this.beamClashWins = 0;
     this.hitstopTimer = 0;
     this.perfectDodgeSlowTimer = 0;
     this.cameraShake = 0;
@@ -280,6 +285,7 @@ export class GameEngine {
 
     if (this.input.isPlayActive) {
       if (this.matchStatus === 'playing') {
+        this.duelTime += rawDt;
         if (simDt > 0) {
           this.player.update(simDt, this.input, this.camera, this.boss.pos, this.sandbox);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
@@ -287,13 +293,20 @@ export class GameEngine {
           // Section 2.2: Mid-Air Beam Clash takes priority over auto-shield truncation when both beams collide!
           const clashHold = this.input.isFireHeld() || this.input.isBeamChargeHeld();
           const clashTap = this.input.wasClashTapPressed();
+          const clashDiffMult =
+            this.sandbox.bossDifficulty === 'hyper'
+              ? 1.24
+              : this.sandbox.bossDifficulty === 'zen'
+                ? 0.78
+                : 1.0;
           const clashStep = this.projectiles.stepBeamClash(
             simDt,
             clashHold,
             clashTap,
             this.boss.phase,
             this.player.pos,
-            this.boss.pos
+            this.boss.pos,
+            clashDiffMult
           );
           if (clashStep.justStarted) {
             this.addCameraShake(1.15);
@@ -304,6 +317,9 @@ export class GameEngine {
             this.cameraShake = Math.max(this.cameraShake, 0.32);
           }
           if (clashStep.outcome !== 'none') {
+            if (clashStep.outcome === 'player_win') {
+              this.beamClashWins++;
+            }
             this.audio.playBeamClashFinish(clashStep.outcome === 'player_win');
             this.player.onBeamClashOutcome(clashStep.outcome, clashStep.clashPoint, this.boss.pos, this.sandbox);
             this.boss.onBeamClashOutcome(clashStep.outcome, clashStep.clashPoint, this.player.pos);
@@ -374,6 +390,11 @@ export class GameEngine {
       beamClashActive: this.projectiles.isBeamClashActive(),
       beamClashProgress: this.projectiles.getBeamClashProgress(),
       autoDeflectCount: this.player.autoDeflectCount,
+      perfectDodgeCount: this.player.perfectDodgeCount,
+      wallKickCount: this.player.wallKickCount,
+      beamClashWins: this.beamClashWins,
+      duelTime: this.duelTime,
+      bossDifficulty: this.sandbox.bossDifficulty,
       speed: Math.round(this.player.vel.length()),
       bossHp: this.boss.hp,
       bossMaxHp: this.boss.maxHp,

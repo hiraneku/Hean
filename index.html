@@ -73,8 +73,8 @@
 
       <!-- Top-Right Quick Touch/Click Actions -->
       <div class="hud-top-actions">
-        <button id="btn-hud-lock" class="hud-chip active" type="button" title="Target Lock-On (Tab)">
-          LOCK
+        <button id="btn-hud-lock" class="hud-chip active" type="button" title="Toggle Cinematic Lock vs Free Fly (Tab)">
+          CAM: LOCK
         </button>
         <button id="btn-hud-slow" class="hud-chip" type="button" title="Slow-Mo (T)">
           SLOW
@@ -145,10 +145,41 @@
         </div>
       </div>
 
-      <!-- Victory / Defeat Banner (tappable for mobile!) -->
+      <!-- Victory / Defeat Banner with Duel Stats & Rank (tappable for mobile!) -->
       <div id="match-banner" class="match-banner hidden">
-        <div id="banner-title" class="banner-title">VICTORY</div>
-        <div id="banner-sub" class="banner-sub">Archmage dikalahkan!</div>
+        <div class="banner-head">
+          <div id="banner-rank" class="banner-rank rank-s">S</div>
+          <div class="banner-head-text">
+            <div id="banner-title" class="banner-title">VICTORY</div>
+            <div id="banner-sub" class="banner-sub">Archmage dikalahkan!</div>
+          </div>
+        </div>
+        <div class="banner-stats">
+          <div class="bstat">
+            <span class="bstat-label">WAKTU</span>
+            <span id="stat-end-time" class="bstat-val">00:00</span>
+          </div>
+          <div class="bstat">
+            <span class="bstat-label">HEX DEFLECT</span>
+            <span id="stat-end-deflects" class="bstat-val">0</span>
+          </div>
+          <div class="bstat">
+            <span class="bstat-label">PERFECT DODGE</span>
+            <span id="stat-end-dodges" class="bstat-val">0</span>
+          </div>
+          <div class="bstat">
+            <span class="bstat-label">WALL-KICK</span>
+            <span id="stat-end-wallkicks" class="bstat-val">0</span>
+          </div>
+          <div class="bstat">
+            <span class="bstat-label">CLASH WIN</span>
+            <span id="stat-end-clashes" class="bstat-val">0</span>
+          </div>
+          <div class="bstat">
+            <span class="bstat-label">SISA HP</span>
+            <span id="stat-end-hp" class="bstat-val">100%</span>
+          </div>
+        </div>
         <button id="btn-rematch" class="btn-primary btn-rematch" type="button">
           REMATCH (R)
         </button>
@@ -176,17 +207,25 @@
             <h3>KONTROL HP (TOUCH) &amp; PC</h3>
             <ul class="controls-list">
               <li><kbd>JOYSTICK</kbd> <span>Terbang 3D (PC: W A S D + Space/Ctrl)</span></li>
-              <li><kbd>GESER KANAN</kbd> <span>Putar kamera · LOCK otomatis mengikuti Boss</span></li>
-              <li><kbd>FIRE</kbd> <span>Tahan tembak Zoltraak &amp; geser untuk bidik (PC: LMB)</span></li>
-              <li><kbd>DASH</kbd> <span>Sonic Air-Dash &amp; Shockwave (PC: Shift)</span></li>
-              <li><kbd>BEAM</kbd> <span>Tahan charge Giant Beam &amp; hempaskan Boss (PC: RMB / F)</span></li>
+              <li><kbd>CAM LOCK</kbd> <span>Toggle <strong>CAM: LOCK</strong> vs <strong>FREE FLY</strong> (PC: Tab)</span></li>
+              <li><kbd>FIRE</kbd> <span>Tahan tembak Zoltraak &amp; geser bidik (PC: LMB)</span></li>
+              <li><kbd>DASH</kbd> <span>Sonic Air-Dash · Dash di detik akhir = <strong>PERFECT DODGE</strong> (Instant Zoltraak!)</span></li>
+              <li><kbd>WALL-KICK</kbd> <span>Tekan DASH dekat dinding monolit saat terhempas atau meluncur!</span></li>
+              <li><kbd>BEAM CLASH</kbd> <span>Adu <strong>Giant Beam</strong> (RMB / F) vs Beam Boss → tap/tahan FIRE untuk dorong!</span></li>
               <li><kbd>AUTO HEX</kbd> <span>Perisai heksagonal otomatis memblokir &amp; memecah serangan musuh!</span></li>
-              <li><kbd>TERHEMPAS</kbd> <span>Serangan berat menghempaskan player/Boss hingga membuat parit/kawah!</span></li>
             </ul>
           </div>
 
           <div class="menu-section">
             <h3>PENGATURAN &amp; SANDBOX</h3>
+            <div class="diff-row">
+              <span class="diff-label">INTENSITAS BOSS</span>
+              <div class="diff-group">
+                <button id="diff-zen" class="diff-btn" type="button">ZEN</button>
+                <button id="diff-normal" class="diff-btn active" type="button">NORMAL</button>
+                <button id="diff-hyper" class="diff-btn" type="button">HYPER</button>
+              </div>
+            </div>
             <div class="toggle-list">
               <label class="toggle-item">
                 <input type="checkbox" id="opt-touch" />
@@ -194,7 +233,7 @@
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-lock" />
-                <span>Auto Lock-On Kamera ke Boss</span>
+                <span>Cinematic Lock-On Kamera (Matikan untuk Free Fly)</span>
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-autodef" checked />

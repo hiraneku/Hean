@@ -1,6 +1,6 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
-import type { HudState } from './types/game';
+import type { BossDifficulty, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
 const menuOverlay = document.getElementById('menu-overlay')!;
@@ -40,8 +40,19 @@ const btnHudReset = document.getElementById('btn-hud-reset') as HTMLButtonElemen
 const btnHudMenu = document.getElementById('btn-hud-menu') as HTMLButtonElement;
 
 const matchBanner = document.getElementById('match-banner')!;
+const bannerRank = document.getElementById('banner-rank')!;
 const bannerTitle = document.getElementById('banner-title')!;
 const bannerSub = document.getElementById('banner-sub')!;
+const statEndTime = document.getElementById('stat-end-time')!;
+const statEndDeflects = document.getElementById('stat-end-deflects')!;
+const statEndDodges = document.getElementById('stat-end-dodges')!;
+const statEndWallkicks = document.getElementById('stat-end-wallkicks')!;
+const statEndClashes = document.getElementById('stat-end-clashes')!;
+const statEndHp = document.getElementById('stat-end-hp')!;
+
+const diffZenBtn = document.getElementById('diff-zen') as HTMLButtonElement;
+const diffNormalBtn = document.getElementById('diff-normal') as HTMLButtonElement;
+const diffHyperBtn = document.getElementById('diff-hyper') as HTMLButtonElement;
 
 // Mobile Touch UI DOM
 const touchUi = document.getElementById('touch-ui')!;
@@ -123,6 +134,7 @@ function updateHud(state: HudState): void {
 
   // Top-right quick chips
   btnHudLock.classList.toggle('active', state.targetLock);
+  btnHudLock.textContent = state.targetLock ? 'CAM: LOCK' : 'FREE FLY';
   btnHudSlow.classList.toggle('active', state.slowMo);
   optLock.checked = state.targetLock;
 
@@ -140,20 +152,51 @@ function updateHud(state: HudState): void {
     tbtnDashLabel.textContent = `${pct}%`;
   }
 
-  // Victory / Defeat banner
+  // Victory / Defeat banner with Duel Stats & Rank (S / A / B / C)
   if (state.matchStatus === 'playing') {
     matchBanner.classList.add('hidden');
   } else {
     matchBanner.classList.remove('hidden');
+
+    const mins = Math.floor(state.duelTime / 60);
+    const secs = Math.floor(state.duelTime % 60);
+    const tenths = Math.floor((state.duelTime % 1) * 10);
+    const timeStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+    const hpRemPct = Math.round(hpPct);
+
+    statEndTime.textContent = timeStr;
+    statEndDeflects.textContent = `${state.autoDeflectCount}`;
+    statEndDodges.textContent = `${state.perfectDodgeCount}`;
+    statEndWallkicks.textContent = `${state.wallKickCount}`;
+    statEndClashes.textContent = `${state.beamClashWins}`;
+    statEndHp.textContent = `${hpRemPct}%`;
+
+    const stylePts =
+      state.perfectDodgeCount * 8 +
+      state.beamClashWins * 14 +
+      state.wallKickCount * 5 +
+      Math.min(15, state.autoDeflectCount * 0.4);
+    const diffBonus =
+      state.bossDifficulty === 'hyper' ? 10 : state.bossDifficulty === 'zen' ? -6 : 0;
+
+    let rank: 'S' | 'A' | 'B' | 'C' = 'C';
     if (state.matchStatus === 'victory') {
+      const speedBonus = Math.max(0, Math.min(25, 25 - Math.max(0, state.duelTime - 35) * 0.25));
+      const totalScore = hpRemPct * 0.45 + speedBonus + stylePts + diffBonus;
+      rank = totalScore >= 82 ? 'S' : totalScore >= 64 ? 'A' : totalScore >= 46 ? 'B' : 'C';
+
       bannerTitle.textContent = 'VICTORY';
       bannerTitle.className = 'banner-title';
-      bannerSub.textContent = `Archmage dikalahkan · ${state.autoDeflectCount} Hex Deflects`;
+      bannerSub.textContent = `Archmage dikalahkan · Mode ${state.bossDifficulty.toUpperCase()}`;
     } else {
+      rank = state.bossPhase === 3 && stylePts >= 22 ? 'B' : 'C';
       bannerTitle.textContent = 'SHATTERED';
       bannerTitle.className = 'banner-title defeat';
-      bannerSub.textContent = 'Ketuk REMATCH atau tekan R untuk mengulang duel';
+      bannerSub.textContent = `Gugur di ${PHASE_ROMAN[state.bossPhase]} · Ketuk REMATCH atau tekan R`;
     }
+
+    bannerRank.textContent = rank;
+    bannerRank.className = `banner-rank rank-${rank.toLowerCase()}`;
   }
 }
 
@@ -240,6 +283,16 @@ optImpact.addEventListener('change', () => {
 optMute.addEventListener('change', () => {
   engine.audio.setMuted(optMute.checked);
 });
+
+const setBossDifficulty = (diff: BossDifficulty) => {
+  engine.sandbox.bossDifficulty = diff;
+  diffZenBtn.classList.toggle('active', diff === 'zen');
+  diffNormalBtn.classList.toggle('active', diff === 'normal');
+  diffHyperBtn.classList.toggle('active', diff === 'hyper');
+};
+diffZenBtn.addEventListener('click', () => setBossDifficulty('zen'));
+diffNormalBtn.addEventListener('click', () => setBossDifficulty('normal'));
+diffHyperBtn.addEventListener('click', () => setBossDifficulty('hyper'));
 
 // ==================== MOBILE MULTI-TOUCH CONTROLLER ====================
 function safeCapture(el: Element, pointerId: number): void {

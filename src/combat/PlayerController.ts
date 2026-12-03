@@ -34,6 +34,8 @@ export class PlayerController {
   public readonly maxMana = 100;
 
   public autoDeflectCount = 0;
+  public perfectDodgeCount = 0;
+  public wallKickCount = 0;
 
   // Dash & casting timers
   private dashCooldown = 0;
@@ -193,6 +195,8 @@ export class PlayerController {
     this.energyBarMesh.scale.set(1, 1, 1);
     this.energyBarMat.color.setHex(0xffffff);
     this.autoDeflectCount = 0;
+    this.perfectDodgeCount = 0;
+    this.wallKickCount = 0;
     this.ribbon.clear();
     this.castSigil.setOpacity(0);
     this.group.position.copy(this.pos);
@@ -358,6 +362,7 @@ export class PlayerController {
         this.dashBurstTimer = 0.32;
         this.hurtInvuln = Math.max(this.hurtInvuln, 0.36);
         this.energyStripFlash = 1.0;
+        this.wallKickCount++;
         this.destruction.spawnCrater(nearWall.point, nearWall.normal, 3.4);
         this.sonicBooms.spawn(this.pos.clone(), kickDir, 11.6);
         this.audio.playWallKick();
@@ -398,6 +403,7 @@ export class PlayerController {
             .add(new THREE.Vector3(0, 0.22, 0))
             .normalize();
           dashSpd = 158;
+          this.wallKickCount++;
           this.destruction.spawnCrater(nearWall.point, nearWall.normal, 3.0);
           this.audio.playWallKick();
         } else {
@@ -418,6 +424,7 @@ export class PlayerController {
           this.hurtInvuln = Math.max(this.hurtInvuln, 0.45);
           this.mana = Math.min(this.maxMana, this.mana + 35);
           this.energyStripFlash = 1.0;
+          this.perfectDodgeCount++;
           this.sonicBooms.spawn(this.pos.clone(), dashDir.clone().negate(), 13.8);
           this.audio.playPerfectDodge();
           this.hooks.onPerfectDodge(this.pos.clone());
