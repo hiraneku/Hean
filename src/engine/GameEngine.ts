@@ -1,0 +1,357 @@
+import * as THREE from 'three';
+import type { HudState, ImpactFrameStyle, SandboxConfig } from '../types/game';
+import { InputManager } from './InputManager';
+import { AudioSystem } from './AudioSystem';
+import { PostProcessor } from './PostProcessor';
+import { ArenaWorld } from '../world/ArenaWorld';
+import { DestructionSystem } from '../world/DestructionSystem';
+import { HexShieldSystem } from '../vfx/HexShieldSystem';
+import { ExplosionSystem } from '../vfx/ExplosionSystem';
+import { SonicBoomSystem } from '../vfx/SonicBoom';
+import { ProjectileSystem } from '../combat/ProjectileSystem';
+import { PlayerController } from '../combat/PlayerController';
+import { BossAI } from '../combat/BossAI';
+
+export class GameEngine {
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private post: PostProcessor;
+
+  public readonly input: InputManager;
+  public readonly audio: AudioSystem;
+  private world: ArenaWorld;
+  private destruction: DestructionSystem;
+  private hexShields: HexShieldSystem;
+  private explosions: ExplosionSystem;
+  private sonicBooms: SonicBoomSystem;
+  private projectiles: ProjectileSystem;
+  private player: PlayerController;
+  private boss: BossAI;
+
+  public sandbox: SandboxConfig = {
+    autoDefense: true,
+    infiniteMana: false,
+    godMode: false,
+    bossActive: true,
+    impactFrames: true,
+    slowMo: false,
+  };
+
+  private rafId = 0;
+  private lastTime = 0;
+  private hitstopTimer = 0;
+  private cameraShake = 0;
+  private currentFov = 72;
+  private matchStatus: 'playing' | 'victory' | 'defeat' = 'playing';
+  private demoOrbitTime = 0;
+
+  // FPS measurement
+  private fpsFrames = 0;
+  private fpsAccum = 0;
+  private currentFps = 60;
+
+  private onHudUpdate?: (state: HudState) => void;
+  private onLockChange?: (locked: boolean) => void;
+
+  constructor(
+    container: HTMLElement,
+    onHudUpdate?: (state: HudState) => void,
+    onLockChange?: (locked: boolean) => void
+  ) {
+    this.onHudUpdate = onHudUpdate;
+    this.onLockChange = onLockChange;
+
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: false,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setSize(width, height);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.autoClear = false;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(72, width / height, 0.25, 800);
+
+    this.post = new PostProcessor(
+      this.renderer,
+      Math.floor(width * this.renderer.getPixelRatio()),
+      Math.floor(height * this.renderer.getPixelRatio())
+    );
+
+    this.audio = new AudioSystem();
+    this.input = new InputManager(this.renderer.domElement, (locked) => {
+      if (locked) this.audio.unlock();
+      this.onLockChange?.(locked);
+    });
+
+    this.world = new ArenaWorld(this.scene);
+    this.destruction = new DestructionSystem(this.scene);
+    this.hexShields = new HexShieldSystem(this.scene);
+    this.explosions = new ExplosionSystem(this.scene);
+    this.sonicBooms = new SonicBoomSystem(this.scene);
+
+    this.projectiles = new ProjectileSystem(
+      this.scene,
+      this.world,
+      this.destruction,
+      this.explosions,
+      this.audio,
+      (pos, _normal, _scale, massive) => {
+        if (massive) {
+          this.triggerImpactFrame('halftone', 0.085, pos);
+          this.triggerHitstop(0.055);
+          this.addCameraShake(1.1);
+          this.post.addFlash(0.26);
+        }
+      }
+    );
+
+    this.player = new PlayerController(
+      this.scene,
+      this.world,
+      this.destruction,
+      this.audio,
+      this.hexShields,
+      this.sonicBooms,
+      this.explosions,
+      this.projectiles,
+      {
+        onCameraShake: (a) => this.addCameraShake(a),
+        onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
+        onHitstop: (dur) => this.triggerHitstop(dur),
+        onChroma: (a) => this.post.addChromaPunch(a),
+        onFlash: (a) => this.post.addFlash(a),
+      }
+    );
+
+    this.boss = new BossAI(
+      this.scene,
+      this.world,
+      this.destruction,
+      this.audio,
+      this.hexShields,
+      this.explosions,
+      this.projectiles,
+      {
+        onCameraShake: (a) => this.addCameraShake(a),
+        onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
+        onHitstop: (dur) => this.triggerHitstop(dur),
+        onFlash: (a) => this.post.addFlash(a),
+      }
+    );
+
+    this.resetMatch();
+    window.addEventListener('resize', this.handleResize);
+    this.lastTime = performance.now();
+    this.loop(this.lastTime);
+  }
+
+  public startPlay(): void {
+    this.audio.unlock();
+    this.input.requestPointerLock();
+  }
+
+  public resetMatch(): void {
+    this.matchStatus = 'playing';
+    this.hitstopTimer = 0;
+    this.cameraShake = 0;
+    this.destruction.reset();
+    this.hexShields.reset();
+    this.explosions.reset();
+    this.sonicBooms.reset();
+    this.projectiles.reset();
+    this.player.reset();
+    this.boss.reset();
+    this.updateCamera(0.016, false);
+  }
+
+  /**
+   * Manual showcase trigger for testing both impact frame styles on demand.
+   */
+  public triggerImpactFrame(style: ImpactFrameStyle, duration: number, worldPos?: THREE.Vector3): void {
+    if (!this.sandbox.impactFrames) return;
+    this.post.triggerImpactFrame(style, duration, worldPos, this.camera);
+    this.audio.playImpactFrameSnap();
+  }
+
+  private triggerHitstop(duration: number): void {
+    this.hitstopTimer = Math.max(this.hitstopTimer, duration);
+  }
+
+  private addCameraShake(amount: number): void {
+    this.cameraShake = Math.min(2.6, this.cameraShake + amount);
+  }
+
+  private handleResize = (): void => {
+    const parent = this.renderer.domElement.parentElement;
+    const width = parent?.clientWidth || window.innerWidth;
+    const height = parent?.clientHeight || window.innerHeight;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height);
+    const pr = this.renderer.getPixelRatio();
+    this.post.resize(Math.floor(width * pr), Math.floor(height * pr));
+  };
+
+  private loop = (now: number): void => {
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const rawDt = Math.min(0.05, Math.max(0.0005, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+
+    // FPS counter
+    this.fpsFrames++;
+    this.fpsAccum += rawDt;
+    if (this.fpsAccum >= 0.4) {
+      this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsFrames = 0;
+      this.fpsAccum = 0;
+    }
+
+    // Global hotkeys (R = Reset, T = Slow-Mo toggle)
+    if (this.input.wasKeyPressed('KeyR')) {
+      this.resetMatch();
+    }
+    if (this.input.wasKeyPressed('KeyT') && this.input.isPlayActive) {
+      this.sandbox.slowMo = !this.sandbox.slowMo;
+    }
+
+    // Update post-processor timers in real time (impact frames stay snappy even during hitstop!)
+    this.post.update(rawDt);
+    this.cameraShake = Math.max(0, this.cameraShake - rawDt * 4.2);
+
+    // Hitstop freeze-frame pause
+    let simDt = rawDt;
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
+      simDt = rawDt * 0.04;
+    } else if (this.sandbox.slowMo) {
+      simDt = rawDt * 0.34;
+    }
+
+    this.world.update(simDt);
+
+    if (this.input.isPlayActive) {
+      if (this.matchStatus === 'playing') {
+        this.player.update(simDt, this.input, this.camera, this.boss.pos, this.sandbox);
+        this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
+        this.projectiles.update(simDt, this.camera.position, this.player.pos, this.boss.pos);
+
+        if (this.boss.isDefeated()) {
+          this.matchStatus = 'victory';
+        } else if (this.player.hp <= 0) {
+          this.matchStatus = 'defeat';
+          this.explosions.spawn(this.player.pos, 9.5, 1.0);
+          this.audio.playExplosion(1.6);
+          this.triggerImpactFrame('silhouette', 0.14, this.player.pos);
+        }
+      } else {
+        // Keep VFX/projectiles settling smoothly after victory or defeat
+        this.projectiles.update(simDt * 0.45, this.camera.position, this.player.pos, this.boss.pos);
+        this.audio.updateWind(0);
+      }
+
+      this.destruction.update(simDt);
+      this.hexShields.update(simDt);
+      this.explosions.update(simDt);
+      this.sonicBooms.update(simDt);
+
+      this.updateCamera(rawDt, true);
+    } else {
+      // Live scenic preview when paused / on title screen
+      this.demoOrbitTime += rawDt;
+      this.boss.syncIdleVisuals(rawDt, this.player.pos);
+      this.destruction.update(rawDt);
+      this.hexShields.update(rawDt);
+      this.explosions.update(rawDt);
+      this.sonicBooms.update(rawDt);
+      this.audio.updateWind(0);
+
+      // Gentle camera framing showing red player avatar + sunlit monoliths + glowing golden Boss sigil
+      const angle = Math.sin(this.demoOrbitTime * 0.25) * 0.28;
+      this.camera.position.set(
+        this.player.pos.x + Math.sin(angle) * 14,
+        this.player.pos.y + 4.8 + Math.sin(this.demoOrbitTime * 0.5) * 0.6,
+        this.player.pos.z + Math.cos(angle) * 14
+      );
+      this.camera.lookAt(0, 18, -28);
+      this.post.setSpeedLines(0);
+    }
+
+    this.post.render(this.scene, this.camera);
+    this.input.endFrame();
+
+    // Emit HUD state
+    this.onHudUpdate?.({
+      playerHp: this.player.hp,
+      playerMaxHp: this.player.maxHp,
+      playerMana: this.player.mana,
+      playerMaxMana: this.player.maxMana,
+      dashCooldownRatio: this.player.getDashCooldownRatio(),
+      beamChargeRatio: this.player.beamCharge,
+      overguardActive: this.player.overguardActive,
+      autoDeflectCount: this.player.autoDeflectCount,
+      speed: Math.round(this.player.vel.length()),
+      bossHp: this.boss.hp,
+      bossMaxHp: this.boss.maxHp,
+      bossPhase: this.boss.phase,
+      bossStateLabel: this.boss.stateLabel,
+      bossTelegraphWarning: this.boss.isTelegraphingBigAttack,
+      matchStatus: this.matchStatus,
+      fps: this.currentFps,
+      locked: this.input.isPlayActive,
+    });
+  };
+
+  private updateCamera(dt: number, applyShake: boolean): void {
+    const forward = this.player.getCameraForward();
+    const right = this.player.getCameraRight();
+    const speed = this.player.vel.length();
+
+    // Dynamic FOV kick & anime speed lines proportional to speed
+    const targetFov = 72 + THREE.MathUtils.clamp((speed - 28) * 0.34, 0, 18);
+    this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, Math.min(1, dt * 8));
+    this.camera.fov = this.currentFov;
+    this.camera.updateProjectionMatrix();
+
+    const speedLineAmt = THREE.MathUtils.clamp((speed - 34) / 48, 0, 1);
+    this.post.setSpeedLines(speedLineAmt);
+
+    // Third-person chase camera framing (exact low-hero angle from reference.mp4 & reference2.mp4)
+    const camDist = 11.2 + THREE.MathUtils.clamp((speed - 30) * 0.06, 0, 3.5);
+    const pivot = this.player.pos.clone().add(new THREE.Vector3(0, 1.55, 0)).addScaledVector(right, 0.55);
+    const backDir = forward.clone().negate();
+
+    // Prevent camera clipping through monoliths/ground
+    const camHit = this.world.raycast(pivot, backDir, camDist);
+    const safeDist = camHit ? Math.max(2.6, camHit.distance - 0.75) : camDist;
+    const camPos = pivot.clone().addScaledVector(backDir, safeDist);
+    if (camPos.y < 1.1) camPos.y = 1.1;
+
+    if (applyShake && this.cameraShake > 0.005) {
+      const s = this.cameraShake * this.cameraShake * 0.42;
+      camPos.x += (Math.random() - 0.5) * s;
+      camPos.y += (Math.random() - 0.5) * s;
+      camPos.z += (Math.random() - 0.5) * s;
+    }
+
+    this.camera.position.copy(camPos);
+    const lookTarget = pivot.clone().addScaledVector(forward, 48);
+    this.camera.lookAt(lookTarget);
+  }
+
+  public dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.handleResize);
+    this.input.dispose();
+    this.post.dispose();
+    this.renderer.dispose();
+  }
+}

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HEAN — Arcane Aerial Magic Duel</title>
+    <script type="module" crossorigin src="./assets/index-B-nCYfUU.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BORO12_6.css">
+  </head>
+  <body>
+    <div id="game-root"></div>
+
+    <!-- In-Game Minimal Tactical HUD -->
+    <div id="hud" class="hud">
+      <!-- Top center: iconic "R = Reset" + Boss Bar -->
+      <div class="hud-top">
+        <div class="reset-hint">R = Reset &nbsp;·&nbsp; ESC = Menu &nbsp;·&nbsp; T = Slow-Mo</div>
+        <div class="boss-panel">
+          <div class="boss-header">
+            <span class="boss-name">ARCHMAGE MONOLITH</span>
+            <span id="boss-phase" class="boss-phase">PHASE I</span>
+            <span id="boss-state" class="boss-state">ARCANE SKIRMISH</span>
+          </div>
+          <div class="bar-track boss-track">
+            <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
+          </div>
+        </div>
+        <div id="beam-warning" class="beam-warning hidden">
+          ⚠ ZOLTRAAK BEAM INCOMING — SHIFT TO AIR-DASH!
+        </div>
+      </div>
+
+      <!-- Center 4-Arc Tactical Reticle (matching reference videos!) -->
+      <div id="reticle" class="reticle">
+        <svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+          <circle cx="32" cy="32" r="14" class="reticle-arc" stroke-dasharray="11 11" stroke-dashoffset="5.5" />
+          <circle id="reticle-charge" cx="32" cy="32" r="22" class="reticle-charge" stroke-dasharray="138.2" stroke-dashoffset="138.2" />
+          <circle cx="32" cy="32" r="1.8" class="reticle-dot" />
+        </svg>
+      </div>
+
+      <!-- Bottom-left Player Vitals -->
+      <div class="hud-bottom-left">
+        <div class="vital-row">
+          <span class="vital-label">HP</span>
+          <div class="bar-track player-track">
+            <div id="player-hp-fill" class="bar-fill hp-fill"></div>
+          </div>
+          <span id="player-hp-text" class="vital-num">100</span>
+        </div>
+        <div class="vital-row">
+          <span class="vital-label">SHIELD MANA</span>
+          <div class="bar-track player-track">
+            <div id="player-mana-fill" class="bar-fill mana-fill"></div>
+          </div>
+          <span id="player-mana-text" class="vital-num">100</span>
+        </div>
+        <div class="status-pills">
+          <span id="pill-autodef" class="pill pill-cyan">AUTO HEX SHIELD: ON</span>
+          <span id="pill-overguard" class="pill pill-dim">RMB REFLECT</span>
+          <span id="pill-dash" class="pill pill-ready">SHIFT DASH READY</span>
+        </div>
+      </div>
+
+      <!-- Bottom-right Combat Telemetry -->
+      <div class="hud-bottom-right">
+        <div class="stat-box">
+          <div class="stat-label">DEFLECTS</div>
+          <div id="stat-deflects" class="stat-val">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">SPEED</div>
+          <div id="stat-speed" class="stat-val">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">FPS</div>
+          <div id="stat-fps" class="stat-val">60</div>
+        </div>
+      </div>
+
+      <!-- Victory / Defeat Banner -->
+      <div id="match-banner" class="match-banner hidden">
+        <div id="banner-title" class="banner-title">VICTORY</div>
+        <div id="banner-sub" class="banner-sub">Tekan R untuk memulai ulang duel</div>
+      </div>
+    </div>
+
+    <!-- Title / Pause Menu Overlay -->
+    <div id="menu-overlay" class="menu-overlay">
+      <div class="menu-card">
+        <div class="menu-badge">WEBGL 3D · ANIME MAGIC COMBAT PROTOTYPE</div>
+        <h1 class="menu-title">HEAN</h1>
+        <p class="menu-subtitle">
+          Duel sihir udara berkecepatan tinggi dengan <strong>Auto-Defense Hexagonal Barrier</strong>,
+          Zoltraak Barrage, Impact Frames, Cel-Shaded Explosions, &amp; Destruksi Kawah 3D.
+        </p>
+
+        <div class="menu-actions">
+          <button id="btn-play" class="btn-primary">MULAI DUEL (KLIK UNTUK LOCK MOUSE)</button>
+          <button id="btn-reset" class="btn-secondary">RESET ARENA (R)</button>
+        </div>
+
+        <div class="menu-grid">
+          <div class="menu-section">
+            <h3>KONTROL</h3>
+            <ul class="controls-list">
+              <li><kbd>W A S D</kbd> <span>Terbang 3D ke arah kamera</span></li>
+              <li><kbd>SPACE</kbd> / <kbd>CTRL</kbd> <span>Naik / Turun ketinggian</span></li>
+              <li><kbd>SHIFT</kbd> <span>Sonic Air-Dash (Shockwave + Speed Lines)</span></li>
+              <li><kbd>KLIK KIRI</kbd> <span>Tembak Zoltraak Bolts</span></li>
+              <li><kbd>TAHAN F / Q</kbd> <span>Charge Giant Piercing Beam</span></li>
+              <li><kbd>AUTO</kbd> <span>Hex Shield aktif otomatis saat proyektil mendekat</span></li>
+              <li><kbd>TAHAN KLIK KANAN</kbd> <span>Overguard Reflect (pantulkan balik ke Boss!)</span></li>
+              <li><kbd>R</kbd> / <kbd>T</kbd> <span>Reset Arena / Toggle Slow-Mo Sinematik</span></li>
+            </ul>
+          </div>
+
+          <div class="menu-section">
+            <h3>SANDBOX &amp; PENGATURAN</h3>
+            <div class="toggle-list">
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-autodef" checked />
+                <span>Auto-Defense Hex Shield</span>
+              </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-infmana" />
+                <span>Infinite Barrier Mana</span>
+              </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-godmode" />
+                <span>God Mode (Practice)</span>
+              </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-boss" checked />
+                <span>Archmage Boss AI Aktif</span>
+              </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-impact" checked />
+                <span>Anime Impact Frames (B&amp;W / Silhouette)</span>
+              </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-mute" />
+                <span>Mute Audio SFX</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>

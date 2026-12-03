@@ -1,0 +1,21 @@
+{
+  "name": "hean-arcane-duel",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "High-speed 3D anime aerial magic combat prototype inspired by Zoltraak & hexagonal defensive barriers",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}
