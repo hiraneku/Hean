@@ -185,8 +185,8 @@ export class GameEngine {
     this.projectiles.reset();
     this.player.reset();
     this.boss.reset();
-    this.currentCamDist = this.camera.aspect < 1 ? 24.5 : 21.0;
-    this.currentCamPos.set(0, 12.5, 48 + this.currentCamDist);
+    this.currentCamDist = this.camera.aspect < 1 ? 25.0 : 21.5;
+    this.currentCamPos.set(0, 13.5, this.player.pos.z + this.currentCamDist);
     this.updateCamera(0.016, false, true);
   }
 
@@ -248,22 +248,33 @@ export class GameEngine {
     this.post.update(rawDt);
     this.cameraShake = Math.max(0, this.cameraShake - rawDt * 4.2);
 
-    // Hitstop freeze-frame pause
+    // TRUE FREEZE-FRAME HIT-PAUSE ("jeda sementara di timing hit nya dan langsung melesat"!)
+    // Locks simulation completely frozen (simDt = 0) while the 4-stage Impact Frame flashes,
+    // then on the exact frame hitstop ends, releases queued supersonic knockback launches instantaneously!
     let simDt = rawDt;
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
-      simDt = rawDt * 0.04;
+      simDt = 0;
+      if (this.hitstopTimer <= 0) {
+        this.player.releaseQueuedLaunch();
+        this.boss.releaseQueuedLaunch();
+        simDt = rawDt;
+      }
     } else if (this.sandbox.slowMo) {
       simDt = rawDt * 0.34;
     }
 
-    this.world.update(simDt);
+    if (simDt > 0) {
+      this.world.update(simDt);
+    }
 
     if (this.input.isPlayActive) {
       if (this.matchStatus === 'playing') {
-        this.player.update(simDt, this.input, this.camera, this.boss.pos, this.sandbox);
-        this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
-        this.projectiles.update(simDt, this.camera.position, this.player.pos, this.boss.pos);
+        if (simDt > 0) {
+          this.player.update(simDt, this.input, this.camera, this.boss.pos, this.sandbox);
+          this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
+          this.projectiles.update(simDt, this.camera.position, this.player.pos, this.boss.pos);
+        }
 
         if (this.boss.isDefeated()) {
           this.matchStatus = 'victory';
@@ -271,18 +282,20 @@ export class GameEngine {
           this.matchStatus = 'defeat';
           this.explosions.spawn(this.player.pos, 9.5, 1.0);
           this.audio.playExplosion(1.6);
-          this.triggerImpactFrame('silhouette', 0.14, this.player.pos);
+          this.triggerImpactFrame('halftone', 0.17, this.player.pos);
         }
-      } else {
+      } else if (simDt > 0) {
         // Keep VFX/projectiles settling smoothly after victory or defeat
         this.projectiles.update(simDt * 0.45, this.camera.position, this.player.pos, this.boss.pos);
         this.audio.updateWind(0);
       }
 
-      this.destruction.update(simDt);
-      this.hexShields.update(simDt);
-      this.explosions.update(simDt);
-      this.sonicBooms.update(simDt);
+      if (simDt > 0) {
+        this.destruction.update(simDt);
+        this.hexShields.update(simDt);
+        this.explosions.update(simDt);
+        this.sonicBooms.update(simDt);
+      }
 
       this.updateCamera(rawDt, true);
     } else {

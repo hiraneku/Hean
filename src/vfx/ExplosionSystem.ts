@@ -66,22 +66,22 @@ const CEL_EXPLOSION_FRAG = /* glsl */ `
     float dissolve = vDisp + (1.0 - uProgress) * 0.92;
     if (dissolve < 0.42) discard;
 
-    // Stepped anime cel bands (reference2.mp4 @ 0.66s & 10.23s)
-    vec3 whiteCore = vec3(1.55, 1.48, 1.08);
-    vec3 orangeMid = vec3(1.18, 0.36, 0.06);
-    vec3 darkRim = vec3(0.11, 0.04, 0.04);
+    // Stepped anime cel bands matching reference.mp4 (f16-f18) & reference2.mp4 (f276-f282)!
+    vec3 whiteCore = vec3(1.65, 1.60, 1.24);
+    vec3 orangeMid = vec3(1.28, 0.36, 0.05);
+    vec3 darkRim = vec3(0.10, 0.04, 0.06);
 
-    float heat = ndotv * 0.72 + vDisp * 0.48 - uProgress * 0.45;
+    float heat = ndotv * 0.78 + vDisp * 0.44 - uProgress * 0.42;
     vec3 col;
-    if (ndotv < 0.24) {
-      // Crisp dark ink cel outline!
+    if (ndotv < 0.22) {
+      // Sharp dark cel comic ink outline!
       col = darkRim;
-    } else if (heat > 0.52) {
+    } else if (heat > 0.46) {
       col = whiteCore;
-    } else if (heat > 0.25) {
+    } else if (heat > 0.24) {
       col = orangeMid;
     } else {
-      col = vec3(0.32, 0.14, 0.22);
+      col = vec3(0.36, 0.20, 0.34);
     }
 
     float alpha = smoothstep(0.42, 0.50, dissolve) * (1.0 - smoothstep(0.76, 1.0, uProgress));
@@ -154,21 +154,21 @@ export class ExplosionSystem {
     ringMesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
     group.add(ringMesh);
 
-    // Radial anime flash needle streaks (reference2.mp4 @ 10.23s!)
+    // Long dramatic white-gold radial blast rays (exact match to reference2.mp4 f276-f282!)
     const spikesMesh = new THREE.Group();
     const spikeMat = new THREE.MeshBasicMaterial({
-      color: 0xfff8d6,
+      color: 0xfffce0,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const spikeCount = 14;
+    const spikeCount = 18;
     for (let i = 0; i < spikeCount; i++) {
       const spike = new THREE.Mesh(this.spikeGeo, spikeMat);
       const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
       spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-      spike.scale.set(0.7 + Math.random() * 0.7, 1.8 + Math.random() * 2.4, 0.7);
+      spike.scale.set(0.55 + Math.random() * 0.65, 2.4 + Math.random() * 3.4, 0.55);
       spikesMesh.add(spike);
     }
     group.add(spikesMesh);

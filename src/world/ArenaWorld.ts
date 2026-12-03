@@ -80,27 +80,29 @@ export class ArenaWorld {
           vec3 dir = normalize(vWorldDir);
           float y = dir.y;
 
-          vec3 seaCol = vec3(0.24, 0.38, 0.54);
-          vec3 horizonCol = vec3(0.68, 0.80, 0.93);
-          vec3 midSky = vec3(0.28, 0.48, 0.76);
-          vec3 zenithCol = vec3(0.16, 0.34, 0.64);
+          vec3 seaCol = vec3(0.22, 0.36, 0.54);
+          vec3 horizonCol = vec3(0.72, 0.83, 0.95);
+          vec3 midSky = vec3(0.29, 0.49, 0.77);
+          vec3 zenithCol = vec3(0.17, 0.35, 0.65);
 
           vec3 sky;
-          if (y < 0.0) {
-            sky = mix(seaCol * 0.85, seaCol, smoothstep(-0.25, 0.0, y));
+          if (y < 0.032) {
+            // Crisp deep blue ocean horizon strip matching reference.mp4 & reference2.mp4!
+            sky = mix(seaCol * 0.86, seaCol, smoothstep(-0.22, 0.032, y));
           } else {
-            sky = mix(horizonCol, midSky, smoothstep(0.0, 0.28, y));
-            sky = mix(sky, zenithCol, smoothstep(0.25, 0.85, y));
+            float skyY = (y - 0.032) / 0.968;
+            sky = mix(horizonCol, midSky, smoothstep(0.0, 0.24, skyY));
+            sky = mix(sky, zenithCol, smoothstep(0.24, 0.85, skyY));
 
-            vec2 cloudUv = dir.xz / (y + 0.16) * 0.68 + vec2(uTime * 0.008, uTime * 0.004);
+            vec2 cloudUv = dir.xz / (skyY + 0.16) * 0.68 + vec2(uTime * 0.008, uTime * 0.004);
             float n1 = fbm(cloudUv * 1.45);
             float n2 = fbm(cloudUv * 2.9 - vec2(uTime * 0.012, 0.0));
             float cloudShape = n1 * 0.72 + n2 * 0.28;
-            float cloudMask = smoothstep(0.50, 0.72, cloudShape) * smoothstep(0.02, 0.16, y);
+            float cloudMask = smoothstep(0.48, 0.70, cloudShape) * smoothstep(0.01, 0.12, skyY);
 
             float shade = smoothstep(0.45, 0.80, n1);
-            vec3 cloudCol = mix(vec3(0.70, 0.78, 0.88), vec3(0.98, 0.99, 1.0), shade);
-            sky = mix(sky, cloudCol, cloudMask * 0.92);
+            vec3 cloudCol = mix(vec3(0.72, 0.80, 0.90), vec3(0.99, 0.99, 1.0), shade);
+            sky = mix(sky, cloudCol, cloudMask * 0.94);
           }
 
           vec3 sunDir = normalize(vec3(0.48, 0.76, 0.38));

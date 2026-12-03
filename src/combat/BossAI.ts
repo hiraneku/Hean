@@ -50,11 +50,12 @@ export class BossAI {
   private shieldCooldown = 0;
   private beamDamageTick = 0;
 
-  // Boss Knockback / Launch ("Terhempas") State!
+  // Boss Knockback / Launch ("Terhempas") State + Queued Snap-Launch after Hitstop Freeze!
   private launchTimer = 0;
   private staggerMeter = 0;
   private hasSlammedThisLaunch = false;
   private tumbleSpin = new THREE.Vector3();
+  private pendingLaunchVel: THREE.Vector3 | null = null;
 
   // Visuals
   public readonly group: THREE.Group;
@@ -182,6 +183,7 @@ export class BossAI {
     this.launchTimer = 0;
     this.staggerMeter = 0;
     this.hasSlammedThisLaunch = false;
+    this.pendingLaunchVel = null;
     this.telegraphLine.visible = false;
     this.outerSigil.setOpacity(0);
     this.mainSigil.setPalette('gold');
@@ -216,6 +218,15 @@ export class BossAI {
 
   public isDefeated(): boolean {
     return this.hp <= 0;
+  }
+
+  /**
+   * Called on the exact tick hitstop freeze ends -> Boss snaps instantly into supersonic launch!
+   */
+  public releaseQueuedLaunch(): void {
+    if (!this.pendingLaunchVel) return;
+    this.vel.copy(this.pendingLaunchVel);
+    this.pendingLaunchVel = null;
   }
 
   public update(
@@ -420,10 +431,14 @@ export class BossAI {
           (Math.random() - 0.5) * 3.0
         );
         const origin = this.pos.clone().add(spawnOff);
-        // Wide deliberate angular spread around player dome -> crisp constellation of non-overlapping Hex Panels!
+        // Smart volley spread: ~70% aimed cleanly into player's defense dome (spawning crisp multi-panel hex shields),
+        // ~30% aimed slightly wider so stray bolts dramatically whiz past like reference2.mp4!
+        const wideMiss = Math.random() < 0.28;
+        const spreadXZ = wideMiss ? 26.0 : 12.5;
+        const spreadY = wideMiss ? 18.0 : 9.2;
         const aimOffset = new THREE.Vector3(
-          (Math.random() - 0.5) * 14.0,
-          (Math.random() - 0.5) * 10.5,
+          (Math.random() - 0.5) * spreadXZ,
+          (Math.random() - 0.5) * spreadY,
           (Math.random() - 0.5) * 4.0
         );
         const dir = predicted.add(aimOffset).sub(origin).normalize();
@@ -617,34 +632,31 @@ export class BossAI {
   }
 
   private processIncomingHits(dt: number, playerPos: THREE.Vector3): void {
+    const canBossDefend = this.launchTimer <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle';
+
     // 1. Player Bolts
     for (let i = this.projectiles.bolts.length - 1; i >= 0; i--) {
       const b = this.projectiles.bolts[i];
       if (!b.active || b.team !== 'player' || b.dispersed) continue;
 
+      const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
+
+      // Smart adaptive Boss Hex Shield (golden honeycomb panel) — only blocks shots hitting the actual panel!
+      if (canBossDefend) {
+        this.hexShields.planDefenseForThreat(this.pos, b.id, b.pos, b.vel, 'boss', 0xffd066);
+      }
+
+      const bossShieldHit = this.hexShields.interceptBolt(b.pos, nextPos, b.radius, 'boss');
+      if (bossShieldHit) {
+        this.projectiles.absorbBoltOnShield(b, bossShieldHit.point, bossShieldHit.normal);
+        this.audio.playHexDeflect(false);
+        this.shieldCooldown = 0.72;
+        continue;
+      }
+
       const dist = b.pos.distanceTo(this.pos);
       if (dist < this.radius + b.radius + 1.2) {
-        // Boss occasionally blocks with its own non-stacking Hex Shield (100% absorbs player shot — ZERO bounce!)
-        const canBossBlock = this.launchTimer <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle';
-        if (canBossBlock) {
-          const n = b.pos.clone().sub(this.pos).normalize();
-          const sp = this.pos.clone().addScaledVector(n, this.radius + 3.2);
-          const finalPos = this.hexShields.spawnCluster(sp, n, {
-            anchorCenter: this.pos,
-            shellRadius: this.radius + 3.2,
-            scale: 4.2,
-            duration: 0.72,
-            color: 0xffd066,
-            sparkCount: 9,
-            minSpacing: 4.8,
-          });
-          this.projectiles.absorbBoltOnShield(b, finalPos, n);
-          this.audio.playHexDeflect(false);
-          this.shieldCooldown = 0.85;
-          continue;
-        }
-
-        // Direct hit on Boss! Accumulate stagger -> blasts Boss 135 m/s backward across arena!
+        // Direct hit on Boss! Accumulate stagger -> Hit-pause freeze + 4-stage Impact Frame + Instant 155 m/s Snap-Launch!
         const hitDir = b.vel.clone().normalize();
         this.applyDamage(b.damage, false);
         this.staggerMeter += 16;
@@ -652,9 +664,9 @@ export class BossAI {
 
         if (this.staggerMeter >= 52 && this.launchTimer <= 0) {
           this.staggerMeter = 0;
-          this.hooks.onImpactFrame('silhouette', 0.085, this.pos);
-          this.hooks.onHitstop(0.055);
-          this.launchBoss(hitDir.multiplyScalar(135).add(new THREE.Vector3(0, 12, 0)), 1.25);
+          this.hooks.onImpactFrame('silhouette', 0.145, this.pos);
+          this.hooks.onHitstop(0.125);
+          this.launchBoss(hitDir.multiplyScalar(155).add(new THREE.Vector3(0, 14, 0)), 1.35, true);
         }
 
         this.explosions.spawn(b.pos, 2.4, 0.42);
@@ -663,7 +675,7 @@ export class BossAI {
       }
     }
 
-    // 2. Player Giant Charged Beams -> INSTANTLY LAUNCHES BOSS VIOLENTLY ACROSS ARENA!
+    // 2. Player Giant Charged Beams -> Hit-pause freeze + Impact Frame + INSTANT VIOLENT SNAP-LAUNCH!
     for (const bm of this.projectiles.beams) {
       if (!bm.active || bm.team !== 'player') continue;
       const toB = this.pos.clone().sub(bm.origin);
@@ -676,26 +688,35 @@ export class BossAI {
           if (!bm.hasTriggeredImpact) {
             bm.hasTriggeredImpact = true;
             this.explosions.spawn(this.pos, 10.5, 0.92);
-            this.hooks.onImpactFrame('halftone', 0.13, this.pos);
-            this.hooks.onHitstop(0.085);
-            this.hooks.onCameraShake(1.6);
+            this.hooks.onImpactFrame('halftone', 0.17, this.pos);
+            this.hooks.onHitstop(0.145);
+            this.hooks.onCameraShake(1.7);
             const away = this.pos.clone().sub(playerPos).normalize();
-            this.launchBoss(away.multiplyScalar(bm.knockbackForce).add(new THREE.Vector3(0, 14, 0)), 1.5);
+            this.launchBoss(away.multiplyScalar(bm.knockbackForce).add(new THREE.Vector3(0, 14, 0)), 1.55, true);
           }
         }
       }
     }
-    void dt;
   }
 
-  private launchBoss(launchVelocity: THREE.Vector3, duration: number): void {
+  private launchBoss(
+    launchVelocity: THREE.Vector3,
+    duration: number,
+    waitForHitstop = false
+  ): void {
     this.launchTimer = Math.max(this.launchTimer, duration);
     this.hasSlammedThisLaunch = false;
     this.attackMode = 'idle';
     this.attackTimer = 0.9;
     this.telegraphLine.visible = false;
     this.isTelegraphingBigAttack = false;
-    this.vel.copy(launchVelocity);
+    if (waitForHitstop) {
+      this.vel.set(0, 0, 0);
+      this.pendingLaunchVel = launchVelocity.clone();
+    } else {
+      this.vel.copy(launchVelocity);
+      this.pendingLaunchVel = null;
+    }
     this.tumbleSpin.set(
       (Math.random() - 0.5) * 10 + 5,
       (Math.random() - 0.5) * 10,

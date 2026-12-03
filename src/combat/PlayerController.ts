@@ -46,11 +46,12 @@ export class PlayerController {
   private readonly beamChargeTime = 0.65;
   private beamChargeSoundPlayed = false;
 
-  // Anime Knockback / Launch ("Terhempas") State!
+  // Anime Knockback / Launch ("Terhempas") State + Queued Snap-Launch after Hitstop Freeze!
   public launchTimer = 0;
   private launchElapsed = 0;
   private hasSlammedThisLaunch = false;
   private tumbleSpin = new THREE.Vector3();
+  private pendingLaunchVel: THREE.Vector3 | null = null;
 
   // Timers
   private skimTimer = 0;
@@ -142,6 +143,7 @@ export class PlayerController {
     this.launchTimer = 0;
     this.launchElapsed = 0;
     this.hasSlammedThisLaunch = false;
+    this.pendingLaunchVel = null;
     this.autoDeflectCount = 0;
     this.ribbon.clear();
     this.castSigil.setOpacity(0);
@@ -151,6 +153,20 @@ export class PlayerController {
 
   public isLaunched(): boolean {
     return this.launchTimer > 0;
+  }
+
+  /**
+   * Called on the EXACT frame hitstop freeze releases -> instantaneous supersonic snap-launch!
+   * Matches reference.mp4 (f25->f26) & reference2.mp4 (f291->f292): freeze dead still during impact frame,
+   * then BOOM — rocket away immediately!
+   */
+  public releaseQueuedLaunch(): void {
+    if (!this.pendingLaunchVel) return;
+    this.vel.copy(this.pendingLaunchVel);
+    const launchDir = this.pendingLaunchVel.clone().normalize();
+    this.sonicBooms.spawn(this.pos.clone(), launchDir, 12.0);
+    this.audio.playSonicDash();
+    this.pendingLaunchVel = null;
   }
 
   public getCameraForward(): THREE.Vector3 {
@@ -294,8 +310,8 @@ export class PlayerController {
         this.hooks.onCameraShake(1.85);
         this.hooks.onChroma(1.25);
         if (impactIntoSurface > 42) {
-          this.hooks.onImpactFrame('silhouette', 0.09, craterPos);
-          this.hooks.onHitstop(0.06);
+          this.hooks.onImpactFrame('silhouette', 0.14, craterPos);
+          this.hooks.onHitstop(0.10);
         }
 
         // Keep strong tangential skid velocity along the ground so player gouges a huge rock trench!
@@ -469,16 +485,41 @@ export class PlayerController {
   }
 
   private processAutoDefenseAndDamage(dt: number, sandbox: SandboxConfig): void {
-    // Wide spherical dome intercept radius so Hex Shields spread neatly with ZERO overlap (reference2.mp4!)
-    const interceptRadius = 11.2;
-    const domeShellRadius = 9.4;
+    const canAutoDefend =
+      sandbox.autoDefense && this.launchTimer <= 0 && (this.mana >= 3 || sandbox.infiniteMana);
 
     // A) Check incoming Boss Bolts & Heavy Cataclysm Orbs
     for (let i = this.projectiles.bolts.length - 1; i >= 0; i--) {
       const b = this.projectiles.bolts[i];
       if (!b.active || b.team !== 'boss' || b.dispersed) continue;
 
-      const stepVec = b.vel.clone().multiplyScalar(dt);
+      const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
+
+      // 1. SMART ADAPTIVE AUTO-DEFENSE:
+      //    a) Proactively materializes compact non-overlapping Hex Panels ONLY along trajectories
+      //       that genuinely threaten the player (wide misses fly past untouched!).
+      //    b) Physically blocks a bolt ONLY when the bolt actually hits an active Hex Panel's 3D face!
+      if (!b.piercesDefense) {
+        if (canAutoDefend) {
+          this.hexShields.planDefenseForThreat(this.pos, b.id, b.pos, b.vel, 'player', 0x76e6ff);
+        }
+
+        const shieldHit = this.hexShields.interceptBolt(b.pos, nextPos, b.radius, 'player');
+        if (shieldHit) {
+          // 100% ABSORB ON SHIELD FACE — ZERO BOUNCE, ZERO EXPLOSION (exact reference2.mp4 hit VFX!)
+          this.projectiles.absorbBoltOnShield(b, shieldHit.point, shieldHit.normal);
+          this.audio.playHexDeflect(false);
+          this.autoDeflectCount++;
+          if (!sandbox.infiniteMana) {
+            this.mana = Math.max(0, this.mana - 1.8);
+          }
+          this.hooks.onCameraShake(0.08);
+          continue;
+        }
+      }
+
+      // 2. Direct Hit Check (swept closest point to player body)
+      const stepVec = nextPos.clone().sub(b.pos);
       const stepLenSq = stepVec.lengthSq();
       let closestPt = b.pos;
       if (stepLenSq > 1e-6) {
@@ -490,52 +531,16 @@ export class PlayerController {
         closestPt = b.pos.clone().addScaledVector(stepVec, t);
       }
 
-      const toPlayer = this.pos.clone().sub(closestPt);
-      const dist = toPlayer.length();
-
-      // 1. Standard Bolts -> Auto-Defense STRICT NON-OVERLAPPING Hex Shield ABSORB (ZERO BOUNCE!)
-      if (!b.piercesDefense && dist <= interceptRadius && dist > this.radius + b.radius) {
-        const boltDir = b.vel.clone().normalize();
-        const approaching = boltDir.dot(this.pos.clone().sub(b.pos).normalize()) > 0.22;
-        const canAutoDefend =
-          sandbox.autoDefense && this.launchTimer <= 0 && (this.mana >= 3 || sandbox.infiniteMana);
-
-        if (approaching && canAutoDefend) {
-          const shieldNormal = closestPt.clone().sub(this.pos).normalize();
-          const rawShieldPos = this.pos.clone().addScaledVector(shieldNormal, domeShellRadius);
-
-          const finalShieldPos = this.hexShields.spawnCluster(rawShieldPos, shieldNormal, {
-            anchorCenter: this.pos,
-            shellRadius: domeShellRadius,
-            scale: 3.5,
-            duration: 0.92,
-            color: 0x74e4ff,
-            sparkCount: 8,
-            minSpacing: 4.8,
-          });
-
-          // 100% ABSORB & DISINTEGRATE ON SHIELD HIT — ZERO BOUNCE EVER!
-          this.projectiles.absorbBoltOnShield(b, finalShieldPos, shieldNormal);
-
-          this.audio.playHexDeflect(false);
-          this.autoDeflectCount++;
-          if (!sandbox.infiniteMana) {
-            this.mana = Math.max(0, this.mana - 2.2);
-          }
-          this.hooks.onCameraShake(0.11);
-          continue;
-        }
-      }
-
-      // 2. Direct Hit (Heavy Cataclysm Orb pierces defense, OR normal bolt when mana out / defense off!)
-      if (dist < this.radius + b.radius + (b.heavyOrb ? 2.4 : 0.5)) {
+      const dist = this.pos.distanceTo(closestPt);
+      if (dist < this.radius + b.radius + (b.heavyOrb ? 2.4 : 0.45)) {
         const hitDir = b.vel.clone().normalize();
         if (b.heavyOrb) {
           // Iconic reference2.mp4 @ 10.01s -> 11.63s sequence!
-          // Shatter shield -> Colossal Cel Explosion -> 2-Stage Hard-Cut Impact Frame -> Blazing Slam Launch!
+          // Shatter shield -> Colossal Cel Explosion -> True Freeze Hit-Pause + 4-Stage Impact Frame -> Instant 200 m/s Snap-Launch!
           const n = hitDir.clone().negate();
-          this.hexShields.spawnCluster(this.pos.clone().addScaledVector(n, 5.2), n, {
-            scale: 6.2,
+          this.hexShields.spawnCluster(this.pos.clone().addScaledVector(n, 4.5), n, {
+            team: 'player',
+            scale: 4.8,
             duration: 0.45,
             shatter: true,
             sparkCount: 24,
@@ -543,21 +548,21 @@ export class PlayerController {
           this.audio.playShieldBreak();
           this.explosions.spawn(this.pos, 13.5, 1.05);
           this.audio.playExplosion(2.0);
-          this.hooks.onImpactFrame('halftone', 0.135, this.pos);
-          this.hooks.onHitstop(0.095);
+          this.hooks.onImpactFrame('halftone', 0.17, this.pos);
+          this.hooks.onHitstop(0.145);
 
-          // Explosive anime impulse rocketing player 80-120m across arena/into ground crater!
           const launchVel = hitDir.clone().multiplyScalar(b.knockbackForce);
-          launchVel.y = Math.min(launchVel.y, -34);
-          this.launchPlayer(b.damage, launchVel, 1.55, true, sandbox);
+          launchVel.y = Math.min(launchVel.y, -38);
+          this.launchPlayer(b.damage, launchVel, 1.55, true, sandbox, true);
         } else {
-          this.explosions.spawn(closestPt, 3.8, 0.5);
+          // Regular bolt direct hit -> crisp brief hit-pause + snap knockback!
+          this.explosions.spawn(closestPt, 3.6, 0.48);
           this.audio.playExplosion(0.95);
-          this.hooks.onImpactFrame('silhouette', 0.085, closestPt);
-          this.hooks.onHitstop(0.055);
-          const launchVel = hitDir.clone().multiplyScalar(Math.max(110, b.knockbackForce));
+          this.hooks.onImpactFrame('silhouette', 0.125, closestPt);
+          this.hooks.onHitstop(0.105);
+          const launchVel = hitDir.clone().multiplyScalar(Math.max(125, b.knockbackForce));
           launchVel.y += 10;
-          this.launchPlayer(b.damage, launchVel, 0.95, false, sandbox);
+          this.launchPlayer(b.damage, launchVel, 0.95, false, sandbox, true);
         }
         this.projectiles.removeBoltAt(i);
       }
@@ -586,16 +591,17 @@ export class PlayerController {
           }
           if (this.beamShieldTick <= 0) {
             const shieldNormal = bm.dir.clone().negate();
-            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 6.2);
+            const shieldPos = this.pos.clone().addScaledVector(shieldNormal, 6.0);
             this.hexShields.spawnCluster(shieldPos, shieldNormal, {
+              team: 'player',
               anchorCenter: this.pos,
-              shellRadius: 6.2,
-              scale: 4.5,
+              shellRadius: 6.0,
+              scale: 3.8,
               duration: 0.45,
               color: 0x8ef5ff,
               shatter: this.mana < 22,
               sparkCount: 14,
-              minSpacing: 4.8,
+              minSpacing: 3.8,
             });
             this.audio.playHexDeflect(false);
             this.hooks.onCameraShake(0.42);
@@ -603,15 +609,16 @@ export class PlayerController {
           }
           this.vel.addScaledVector(bm.dir, 50 * dt);
         } else {
-          // SHIELD SHATTERED -> 2-Stage Impact Frame + Violent 195 m/s Launch + Long Rock Trench!
+          // SHIELD SHATTERED -> True Freeze Hit-Pause + 4-Stage Impact Frame + Instant 205 m/s Snap-Launch!
           if (!bm.hasTriggeredImpact) {
             bm.hasTriggeredImpact = true;
             this.audio.playShieldBreak();
             this.hexShields.spawnCluster(
-              this.pos.clone().addScaledVector(bm.dir, -5.0),
+              this.pos.clone().addScaledVector(bm.dir, -4.8),
               bm.dir.clone().negate(),
               {
-                scale: 6.2,
+                team: 'player',
+                scale: 4.8,
                 duration: 0.48,
                 shatter: true,
                 sparkCount: 24,
@@ -619,12 +626,12 @@ export class PlayerController {
             );
             this.explosions.spawn(this.pos, bm.massive ? 12.5 : 8.5, 0.95);
             this.audio.playExplosion(1.9);
-            this.hooks.onImpactFrame('halftone', 0.14, this.pos);
-            this.hooks.onHitstop(0.095);
+            this.hooks.onImpactFrame('halftone', 0.175, this.pos);
+            this.hooks.onHitstop(0.15);
           }
           const launchVel = bm.dir.clone().multiplyScalar(bm.knockbackForce);
-          launchVel.y = Math.min(launchVel.y + 2, -14);
-          this.launchPlayer(bm.damagePerSecond * 0.42, launchVel, bm.massive ? 1.55 : 1.15, true, sandbox);
+          launchVel.y = Math.min(launchVel.y + 2, -16);
+          this.launchPlayer(bm.damagePerSecond * 0.42, launchVel, bm.massive ? 1.55 : 1.15, true, sandbox, true);
         }
       }
     }
@@ -635,7 +642,8 @@ export class PlayerController {
     launchVelocity: THREE.Vector3,
     stunDuration: number,
     heavy: boolean,
-    sandbox: SandboxConfig
+    sandbox: SandboxConfig,
+    waitForHitstop = false
   ): void {
     if (this.hurtInvuln > 0) return;
     if (!sandbox.godMode) {
@@ -648,16 +656,23 @@ export class PlayerController {
     this.isChargingBeam = false;
     this.beamCharge = 0;
 
-    // Dramatic velocity impulse so player genuinely rockets across the arena!
-    this.vel.copy(launchVelocity);
+    if (waitForHitstop) {
+      // Lock player dead still during impact-frame hit-pause, then SNAP-ROCKET instantly on release!
+      this.vel.set(0, 0, 0);
+      this.pendingLaunchVel = launchVelocity.clone();
+    } else {
+      this.vel.copy(launchVelocity);
+      this.pendingLaunchVel = null;
+    }
+
     this.tumbleSpin.set(
       (Math.random() - 0.5) * 16 + 8,
       (Math.random() - 0.5) * 14,
       (Math.random() - 0.5) * 16 + 7
     );
 
-    this.hooks.onCameraShake(heavy ? 1.65 : 0.78);
-    this.hooks.onChroma(heavy ? 1.55 : 0.75);
-    this.hooks.onFlash(heavy ? 0.38 : 0.16);
+    this.hooks.onCameraShake(heavy ? 1.75 : 0.85);
+    this.hooks.onChroma(heavy ? 1.65 : 0.85);
+    this.hooks.onFlash(heavy ? 0.36 : 0.16);
   }
 }

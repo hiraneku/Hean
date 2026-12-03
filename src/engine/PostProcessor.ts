@@ -15,10 +15,14 @@ export class PostProcessor {
   private blurPassMat: THREE.ShaderMaterial;
   private compositeMat: THREE.ShaderMaterial;
 
-  // Hard-cut 2-stage anime impact frame state
+  // Exact 4-stage video-faithful anime Impact Frame state
+  // Stage 1: White bg + radially-stippled SOLID BLACK monoliths + dense black radial needle starburst (v1_f22 / v2_f287)
+  // Stage 2: Pitch-black center + huge jagged white radial spikes from edges + white trail (v1_f23)
+  // Stage 3: Pitch-black bg + ACTUAL scene monoliths INVERTED TO PURE WHITE with jagged radial spike-smear (v1_f24 / v2_f288-289)
+  // Stage 4: Crisp white flash + stippled black monolith ghost rapidly dissolving back to daylight (v1_f25-26 / v2_f290-291)
   private impactStyle: ImpactFrameStyle = 'none';
   private impactTimer = 0;
-  private impactDuration = 0.12;
+  private impactDuration = 0.16;
   private impactCenter = new THREE.Vector2(0.5, 0.5);
   private impactSeed = 0;
   private chromaStrength = 0;
@@ -29,7 +33,7 @@ export class PostProcessor {
 
   constructor(renderer: THREE.WebGLRenderer, width: number, height: number, isMobile = false) {
     this.renderer = renderer;
-    this.bloomScale = isMobile ? 0.3 : 0.4;
+    this.bloomScale = isMobile ? 0.32 : 0.42;
 
     const supportsHalfFloatRT =
       renderer.capabilities.isWebGL2 &&
@@ -70,10 +74,11 @@ export class PostProcessor {
       }
     `;
 
+    // Tuned bloom bright-pass so cyan hex shields, golden runes & explosions have crisp anime glow!
     this.brightPassMat = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null },
-        uThreshold: { value: 0.78 },
+        uThreshold: { value: 0.72 },
       },
       vertexShader,
       fragmentShader: /* glsl */ `
@@ -84,7 +89,10 @@ export class PostProcessor {
           vec3 col = texture2D(tDiffuse, vUv).rgb;
           float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
           float maxC = max(col.r, max(col.g, col.b));
-          float contrib = smoothstep(uThreshold, uThreshold + 0.35, max(lum, maxC * 0.92));
+          float sat = maxC - min(col.r, min(col.g, col.b));
+          // Let saturated bright cyan/gold magic & emissives bloom cleanly without blowing out the grey floor
+          float metric = max(lum, maxC * 0.88 + sat * 0.25);
+          float contrib = smoothstep(uThreshold, uThreshold + 0.30, metric);
           gl_FragColor = vec4(col * contrib, 1.0);
         }
       `,
@@ -115,18 +123,18 @@ export class PostProcessor {
       depthWrite: false,
     });
 
-    // Final Anime Sakuga Composite Shader with exact hard-cut Reference Impact Frames!
     this.compositeMat = new THREE.ShaderMaterial({
       uniforms: {
         tScene: { value: null },
         tBloom: { value: null },
         uResolution: { value: new THREE.Vector2(width, height) },
         uTime: { value: 0 },
-        uBloomStrength: { value: 0.7 },
+        uBloomStrength: { value: 0.78 },
         uChroma: { value: 0 },
         uFlash: { value: 0 },
         uSpeedLines: { value: 0 },
-        uImpactMode: { value: 0 }, // 0 = off, 1 = Reference White/Black Radial Ink Burst, 2 = Reference Pitch-Black + Huge Jagged White Spikes
+        uImpactMode: { value: 0 }, // 0=off, 1=White+StippledBlack+Burst, 2=BlackCenter+EdgeSpikes, 3=Black+InvertedSpikyWhiteGeometry, 4=WhiteGhostFade
+        uImpactFade: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
         uImpactSeed: { value: 0 },
       },
@@ -141,6 +149,7 @@ export class PostProcessor {
         uniform float uFlash;
         uniform float uSpeedLines;
         uniform int uImpactMode;
+        uniform float uImpactFade;
         uniform vec2 uImpactCenter;
         uniform float uImpactSeed;
         varying vec2 vUv;
@@ -158,29 +167,29 @@ export class PostProcessor {
           return mix(hash12(vec2(i, 1.7)), hash12(vec2(i + 1.0, 1.7)), u);
         }
 
-        // Sharp angular anime jagged spike-crown silhouette (matches reference.mp4 @ 0.87s/6.02s & reference2.mp4 @ 10.60s!)
-        float jaggedSpikeCrown(vec2 uv, float seed) {
-          // Horizontal spiky shockwave band across upper-mid horizon (reference2.mp4 @ 10.60s)
-          float xWarp = uv.x * 16.0 + seed * 3.1;
-          float colIdx = floor(xWarp);
-          float colF = fract(xWarp);
-          float r1 = hash12(vec2(colIdx, seed + 1.3));
-          float r2 = hash12(vec2(colIdx + 7.0, seed + 4.9));
+        // Detect dark scene geometry (monolith towers, dark rocks, horizon band, cast shadows)
+        // vs bright sky/concrete floor
+        float sampleDarkGeo(vec2 p) {
+          vec2 cp = clamp(p, vec2(0.001), vec2(0.999));
+          vec3 s = texture2D(tScene, cp).rgb;
+          float lum = dot(s, vec3(0.299, 0.587, 0.114));
+          // Also catch vivid crimson player body / dark blue horizon band cleanly
+          float isDark = 1.0 - smoothstep(0.41, 0.50, lum);
+          // Exclude super-bright hot emissive fire/beams from dark silhouette
+          float hot = step(0.85, s.r) * step(0.28, s.r - s.b);
+          return clamp(isDark * (1.0 - hot), 0.0, 1.0);
+        }
 
-          // Sawtooth triangular spike tips jutting sharply upward & diagonally
-          float skew = (uv.y - 0.42) * (r2 > 0.5 ? 1.8 : -1.8);
-          float tooth = 1.0 - abs(fract(xWarp + skew) * 2.0 - 1.0);
-          float spikeH = 0.08 + r1 * 0.34;
-          float bandBase = 0.43 + (r2 - 0.5) * 0.06;
-          float crown = step(bandBase, uv.y) * step(uv.y, bandBase + tooth * spikeH) * step(0.18, r1);
-
-          // Bold diagonal jagged anime flash blades tearing from top-left / bottom-left edges (reference.mp4 @ 6.02s)
-          vec2 pL = vec2(uv.x, uv.y);
-          float diag = pL.x * 1.35 + pL.y * 0.55;
-          float bladeTooth = 1.0 - abs(fract(pL.y * 9.5 + pL.x * 4.5 + seed) * 2.0 - 1.0);
-          float leftSlash = step(diag, 0.28 + bladeTooth * 0.24) * step(0.42, uv.y);
-
-          return clamp(crown + leftSlash, 0.0, 1.0);
+        // Detect pure-white ribbon trail / bright sparks / hot fiery emissives so they pop on black impact frames!
+        void detectEmissives(vec3 s, out float isWhiteTrail, out float isHotFire) {
+          float lum = dot(s, vec3(0.299, 0.587, 0.114));
+          float maxC = max(s.r, max(s.g, s.b));
+          float minC = min(s.r, min(s.g, s.b));
+          float sat = maxC - minC;
+          // Pure blazing white trail or flash core (high luma, very low saturation)
+          isWhiteTrail = smoothstep(0.90, 0.97, minC) * (1.0 - smoothstep(0.08, 0.22, sat));
+          // Fiery orange/yellow/red magic (Boss sigil, fireballs, beams)
+          isHotFire = smoothstep(0.70, 0.95, s.r) * smoothstep(0.22, 0.42, s.r - s.b);
         }
 
         void main() {
@@ -199,100 +208,168 @@ export class PostProcessor {
           vec3 bloom = texture2D(tBloom, uv).rgb;
           col += bloom * uBloomStrength;
 
-          // Anime white peripheral speed lines
-          if (uSpeedLines > 0.01) {
+          // Subtle anime radial speed lines during supersonic dashes & knockback flights
+          if (uSpeedLines > 0.02 && uImpactMode == 0) {
             float angle = atan(fromCenter.y, fromCenter.x);
-            float rayIdx = floor((angle + 3.14159265) * 44.0);
-            float timeStep = floor(uTime * 30.0);
-            float rnd = hash12(vec2(rayIdx, timeStep));
-            float raySharp = pow(fract((angle + 3.14159265) * 44.0), 0.35);
-            float lineMask = step(0.74 - uSpeedLines * 0.26, rnd) * step(0.16, raySharp) * step(raySharp, 0.34);
-            float edgeFade = smoothstep(0.30, 0.66, distCenter);
-            col = mix(col, vec3(1.0), lineMask * edgeFade * uSpeedLines * 0.78);
+            float rays = sin(angle * 46.0 + uTime * 34.0) * sin(angle * 23.0 - uTime * 21.0);
+            float streak = smoothstep(0.76, 0.98, rays) * smoothstep(0.32, 0.85, distCenter);
+            col = mix(col, vec3(1.0), streak * uSpeedLines * 0.42);
           }
 
           // =========================================================================
-          // HARD-CUT IMPACT FRAME STAGE 1: Stark White + Jet-Black Radial Ink Burst
-          // Exact match to reference.mp4 @ 0.79s!
+          // EXACT 4-STAGE VIDEO-FAITHFUL IMPACT FRAMES (reference.mp4 & reference2.mp4)
           // =========================================================================
-          if (uImpactMode == 1) {
-            vec2 delta = (uv - uImpactCenter) * aspect;
+          if (uImpactMode > 0) {
+            vec2 rawDelta = uv - uImpactCenter;
+            vec2 delta = rawDelta * aspect;
             float r = length(delta);
             float ang = atan(delta.y, delta.x);
+            vec2 radDir = rawDelta / max(0.001, length(rawDelta));
 
-            // Sample raw scene luminance -> dark monoliths turn pure ink black, sky/ground pure white
-            vec3 raw = texture2D(tScene, uv).rgb;
-            float lum = dot(raw, vec3(0.299, 0.587, 0.114));
+            vec3 rawScene = texture2D(tScene, uv).rgb;
+            float isWhiteTrail, isHotFire;
+            detectEmissives(rawScene, isWhiteTrail, isHotFire);
 
-            // Gritty ink-spray scatter along silhouette edges (like upper monoliths in reference.mp4 @ 0.79s)
-            float edgeNoise = hash12(floor(uv * uResolution * 0.5) + uImpactSeed);
-            vec2 jitterUv = uv + (vec2(edgeNoise, hash12(uv * 310.0 + uImpactSeed)) - 0.5) * 0.022;
-            float lumJ = dot(texture2D(tScene, jitterUv).rgb, vec3(0.299, 0.587, 0.114));
-            float silhouette = step(0.38, lum) * step(0.34, mix(lum, lumJ, 0.65));
+            // Pixel-crisp stipple noise along radial rays
+            float angBucketFine = floor(ang * 220.0);
+            float angBucketMed  = floor(ang * 58.0);
+            float angBucketWide = floor(ang * 19.0);
+            float rayHashFine   = hash12(vec2(angBucketFine, uImpactSeed));
+            float rayHashMed    = hash12(vec2(angBucketMed, uImpactSeed + 4.1));
+            float rayHashWide   = hash12(vec2(angBucketWide, uImpactSeed + 9.3));
+            float pxHash        = hash12(floor(gl_FragCoord.xy * 0.75) + uImpactSeed * 17.0);
 
-            // Dense radial black ink needles radiating outward from epicenter
-            float denseNeedles = hash12(vec2(floor((ang + 3.14159) * 180.0), uImpactSeed));
-            float radialStipple = hash12(vec2(floor((ang + 3.14159) * 320.0), floor(r * 220.0)));
-            float burstFalloff = smoothstep(0.015, 0.08, r) * (1.0 - smoothstep(0.26, 0.62, r));
-            float blackBurst = step(0.28, denseNeedles) * step(0.24 + r * 0.85, radialStipple) * burstFalloff;
+            // -----------------------------------------------------------------------
+            // STAGE 1: WHITE BG + RADIALLY-STIPPLED BLACK MONOLITHS + DENSE RADIAL
+            // INK NEEDLE/STIPPLE STARBURST (Exact match to v1_f22 & v2_f287!)
+            // -----------------------------------------------------------------------
+            if (uImpactMode == 1) {
+              // Sample actual scene geometry with radial shaggy ink-bristle jitter along rays!
+              float jitterLen = (rayHashFine - 0.35) * 0.042 + (pxHash - 0.5) * 0.016;
+              float darkMain = sampleDarkGeo(uv - radDir * jitterLen);
+              // Second shorter sample thickens & stipples silhouette edges like real ink bristles
+              float darkEdge = sampleDarkGeo(uv - radDir * (jitterLen * 1.9 + 0.012));
+              float stippleMask = step(0.46, hash12(vec2(angBucketFine, floor(r * 190.0) + uImpactSeed)));
+              float silhouette = max(darkMain, darkEdge * stippleMask);
 
-            // Thick dark radial manga spokes near core
-            float boldSpokes = step(0.58, noise1D(ang * 90.0 + uImpactSeed * 9.0)) * smoothstep(0.02, 0.10, r) * (1.0 - smoothstep(0.20, 0.52, r));
+              // Dense radial black ink needle / halftone starburst centered on uImpactCenter!
+              // Tiny dark core dot -> brief white inner ring -> dense black grainy radial burst -> feathers out
+              float needleFreq1 = sin(ang * 175.0 + uImpactSeed * 5.0);
+              float needleFreq2 = sin(ang * 93.0 - uImpactSeed * 3.2);
+              float needleVal = (needleFreq1 * 0.5 + 0.5) * 0.65 + (needleFreq2 * 0.5 + 0.5) * 0.35;
+              // Radial dash/stipple breakup along each ink ray
+              float dashBreak = hash12(vec2(floor(ang * 195.0), floor(r * 160.0 + uImpactSeed * 7.0)));
+              float ringEnvelope = smoothstep(0.025, 0.14, r) * (1.0 - smoothstep(0.28, 0.78 + rayHashFine * 0.35, r));
+              float innerCoreDot = 1.0 - smoothstep(0.012, 0.022, r);
+              float radialInk = step(0.32, needleVal * (0.45 + 0.75 * dashBreak) * ringEnvelope * 1.85);
 
-            float bw = silhouette;
-            bw = min(bw, 1.0 - max(blackBurst, boldSpokes));
+              // Also add crisp full-screen fine radial anime speed lines like v2_f287!
+              float longLines = step(0.84, rayHashFine) * step(0.24, dashBreak) * smoothstep(0.08, 0.25, r);
+              float burstMask = clamp(innerCoreDot + radialInk + longLines * 0.85, 0.0, 1.0);
 
-            // Tiny solid black dot right at center of burst
-            bw *= step(0.016, r);
+              vec3 outCol = vec3(1.0);
+              outCol = mix(outCol, vec3(0.0), clamp(silhouette + burstMask, 0.0, 1.0));
 
-            // 3 razor-sharp pure white laser/crack lines slicing cleanly across the black & white frame
-            float slash1 = 1.0 - smoothstep(0.002, 0.006, abs(dot(delta, normalize(vec2(0.45, 0.89)))));
-            float slash2 = 1.0 - smoothstep(0.0015, 0.0045, abs(dot(delta - vec2(0.0, 0.24), normalize(vec2(-0.32, 0.94)))));
-            bw = max(bw, max(slash1, slash2));
+              // Crisp pure-white motion slash lines & white player trail cutting cleanly through black silhouettes!
+              float whiteSlash = step(0.965, rayHashMed) * smoothstep(0.05, 0.15, r);
+              outCol = mix(outCol, vec3(1.0), clamp(isWhiteTrail + whiteSlash, 0.0, 1.0));
 
-            gl_FragColor = vec4(vec3(bw * 0.95 + 0.02), 1.0);
-            return;
+              // Preserve blazing orange-gold magic cores (like Boss sigil in v1_imp2_f165!)
+              if (isHotFire > 0.25) {
+                outCol = mix(outCol, clamp(rawScene * 1.45, 0.0, 1.0), isHotFire);
+              }
+              col = outCol;
+            }
+            // -----------------------------------------------------------------------
+            // STAGE 2: PITCH-BLACK CENTER + MASSIVE JAGGED WHITE RADIAL EDGE SPIKES
+            // + PURE WHITE TRAIL & SPARKS (Exact match to v1_f23!)
+            // -----------------------------------------------------------------------
+            else if (uImpactMode == 2) {
+              // Huge angular jagged white manga spikes stabbing inward from all screen edges!
+              float saw = 1.0 - abs(fract(ang * 7.5 / 3.14159 + uImpactSeed * 0.37) * 2.0 - 1.0);
+              float saw2 = 1.0 - abs(fract(ang * 16.0 / 3.14159 - uImpactSeed * 0.61) * 2.0 - 1.0);
+              float edgeThresh = 0.32 + saw * 0.34 + saw2 * 0.16 + rayHashWide * 0.12;
+              float edgeSpikes = step(edgeThresh, r);
+
+              // Thin razor white speed slashes radiating from impact
+              float thinSlash = step(0.955, rayHashMed) * smoothstep(0.06, 0.20, r);
+
+              // Crisp stippled white spark cluster right around impact point
+              float hitSparks = (1.0 - smoothstep(0.02, 0.13, r)) * step(0.68, pxHash);
+
+              vec3 outCol = vec3(0.0);
+              outCol = mix(outCol, vec3(1.0), clamp(edgeSpikes + thinSlash + hitSparks + isWhiteTrail, 0.0, 1.0));
+              if (isHotFire > 0.25) {
+                outCol = mix(outCol, clamp(rawScene * 1.6, 0.0, 1.0), isHotFire);
+              }
+              col = outCol;
+            }
+            // -----------------------------------------------------------------------
+            // STAGE 3: 100% PITCH-BLACK BG + ACTUAL SCENE MONOLITHS INVERTED TO PURE
+            // WHITE WITH JAGGED RADIAL SPIKE-SMEAR DISPLACEMENT!
+            // (Exact match to v1_f24, v1_imp2_f167, v2_f288, v2_f289!)
+            // -----------------------------------------------------------------------
+            else if (uImpactMode == 3) {
+              // Jagged spiky displacement along radial rays from impact point so the actual
+              // scene monolith towers stretch into dramatic sharp white anime silhouettes!
+              float spikeTooth1 = 1.0 - abs(fract(ang * 14.0 / 3.14159 + uImpactSeed * 0.23) * 2.0 - 1.0);
+              float spikeTooth2 = 1.0 - abs(fract(ang * 31.0 / 3.14159 - uImpactSeed * 0.51) * 2.0 - 1.0);
+              float stretchAmt = (spikeTooth1 * 0.075 + spikeTooth2 * 0.045) * (0.35 + rayHashMed * 0.95);
+
+              // Multi-tap radial smear of the real dark monolith geometry -> crisp jagged white spikes!
+              float g0 = sampleDarkGeo(uv);
+              float g1 = sampleDarkGeo(uv - radDir * (stretchAmt * 0.45));
+              float g2 = sampleDarkGeo(uv - radDir * (stretchAmt * 0.95));
+              float g3 = sampleDarkGeo(uv + radDir * (stretchAmt * 0.30));
+              float smearedGeo = step(0.45, max(max(g0, g1), max(g2, g3)));
+
+              // Carve sharp black radial slash-cuts right through the stretched white monoliths
+              // (gives that exact sliced white-block look in v1_f24 & v2_f288-289!)
+              float blackCut = step(0.84, rayHashMed) * step(0.35, spikeTooth2);
+              float whiteGeo = smearedGeo * (1.0 - blackCut * 0.92);
+
+              // Razor-thin white motion rays streaking cleanly across the pitch-black void
+              float thinRay = step(0.968, rayHashFine) * smoothstep(0.18, 0.35, r);
+
+              // Crisp white hit spark speck burst at center
+              float centerSparks = (1.0 - smoothstep(0.015, 0.11, r)) * step(0.74, pxHash);
+
+              vec3 outCol = vec3(0.0);
+              outCol = mix(outCol, vec3(1.0), clamp(whiteGeo + isWhiteTrail + thinRay + centerSparks, 0.0, 1.0));
+
+              // Glowing orange-red enemy shots & Boss sigil pop fiercely on the pitch-black frame (v1_imp2_f167!)
+              if (isHotFire > 0.22) {
+                outCol = mix(outCol, clamp(rawScene * 1.65, 0.0, 1.0), isHotFire);
+              }
+              col = outCol;
+            }
+            // -----------------------------------------------------------------------
+            // STAGE 4: CRISP WHITE FLASH + RADIALLY-STIPPLED BLACK MONOLITH GHOST
+            // RAPIDLY FADING BACK INTO NORMAL DAYLIGHT (Exact match to v1_f25-27 & v2_f290-291!)
+            // -----------------------------------------------------------------------
+            else if (uImpactMode == 4) {
+              float jitterLen = (rayHashFine - 0.4) * 0.030 * uImpactFade;
+              float darkMain = sampleDarkGeo(uv - radDir * jitterLen);
+              float darkEdge = sampleDarkGeo(uv - radDir * (jitterLen * 2.0 + 0.010));
+              float stipple = step(0.48, hash12(vec2(angBucketFine, floor(r * 160.0) + uImpactSeed)));
+              float sil = max(darkMain, darkEdge * stipple);
+
+              vec3 ghostCol = mix(vec3(1.0), vec3(0.0), sil);
+              ghostCol = mix(ghostCol, vec3(1.0), isWhiteTrail);
+              if (isHotFire > 0.28) {
+                ghostCol = mix(ghostCol, clamp(rawScene * 1.4, 0.0, 1.0), isHotFire);
+              }
+              // Crisp snap-fade from ghost frame back to full daylight scene
+              col = mix(col, ghostCol, uImpactFade);
+            }
+          } else {
+            // Normal daylight: Filmic ACES tone mapping + clean anime contrast
+            col = col / (col + vec3(0.84));
+            col = pow(clamp(col, 0.0, 1.0), vec3(0.95));
+            col = mix(col, vec3(1.0), clamp(uFlash, 0.0, 0.85));
+            float vig = smoothstep(1.38, 0.56, distCenter);
+            col *= mix(0.88, 1.0, vig);
           }
-
-          // =========================================================================
-          // HARD-CUT IMPACT FRAME STAGE 2: Pitch-Black + Huge Jagged White Crown & Emissives
-          // Exact match to reference.mp4 @ 0.87s, 6.02s & reference2.mp4 @ 10.60s!
-          // =========================================================================
-          if (uImpactMode == 2) {
-            vec3 raw = texture2D(tScene, uv).rgb;
-            float lum = dot(raw, vec3(0.299, 0.587, 0.114));
-            float maxC = max(raw.r, max(raw.g, raw.b));
-            float sat = maxC - min(raw.r, min(raw.g, raw.b));
-
-            // Start with 100% pure pitch black!
-            vec3 sil = vec3(0.0);
-
-            // Preserve pure-white ribbon trails & bright white flash cores
-            float pureWhiteTrail = step(0.92, lum);
-            sil = max(sil, vec3(pureWhiteTrail));
-
-            // Preserve vivid glowing red/orange magic bolts & explosion cores (reference.mp4 @ 6.02s!)
-            float hotEmissive = step(0.46, sat) * step(0.62, maxC);
-            sil += vec3(1.0, 0.24, 0.04) * hotEmissive * 1.8;
-
-            // Huge bold angular white jagged anime impact crown/slashes!
-            float crown = jaggedSpikeCrown(uv, uImpactSeed);
-            sil = max(sil, vec3(crown));
-
-            // Razor-thin scattered white speed-scratch lines on black void
-            vec2 delta = (uv - uImpactCenter) * aspect;
-            float ang = atan(delta.y, delta.x);
-            float scratch = step(0.955, hash12(vec2(floor((ang + 3.14159) * 85.0), uImpactSeed + 2.0)))
-                          * step(0.22, length(delta));
-            sil = max(sil, vec3(scratch * 0.95));
-
-            gl_FragColor = vec4(clamp(sil, 0.0, 1.0), 1.0);
-            return;
-          }
-
-          col += vec3(1.0, 0.98, 0.94) * uFlash;
-          col = col / (1.0 + col * 0.28);
-          col = pow(max(col, 0.0), vec3(1.0 / 1.04));
 
           gl_FragColor = vec4(col, 1.0);
         }
@@ -301,67 +378,64 @@ export class PostProcessor {
       depthWrite: false,
     });
 
-    this.quadMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.compositeMat);
+    const quadGeo = new THREE.PlaneGeometry(2, 2);
+    this.quadMesh = new THREE.Mesh(quadGeo, this.compositeMat);
     this.quadScene.add(this.quadMesh);
   }
 
   public triggerImpactFrame(
     style: ImpactFrameStyle,
-    duration: number,
+    duration = 0.17,
     worldPos?: THREE.Vector3,
     camera?: THREE.Camera
   ): void {
-    if (style === 'none') return;
     this.impactStyle = style;
-    this.impactDuration = Math.max(0.08, duration);
+    this.impactDuration = Math.max(0.11, duration);
     this.impactTimer = this.impactDuration;
-    this.impactSeed = Math.floor(Math.random() * 1000);
-    this.chromaStrength = Math.max(this.chromaStrength, 1.45);
-
+    this.impactSeed = Math.random() * 100;
     if (worldPos && camera) {
-      const proj = worldPos.clone().project(camera);
+      const ndc = worldPos.clone().project(camera);
       this.impactCenter.set(
-        THREE.MathUtils.clamp(proj.x * 0.5 + 0.5, 0.12, 0.88),
-        THREE.MathUtils.clamp(proj.y * 0.5 + 0.5, 0.12, 0.88)
+        THREE.MathUtils.clamp(ndc.x * 0.5 + 0.5, 0.12, 0.88),
+        THREE.MathUtils.clamp(ndc.y * 0.5 + 0.5, 0.12, 0.88)
       );
     } else {
       this.impactCenter.set(0.5, 0.5);
     }
+    this.chromaStrength = Math.max(this.chromaStrength, 1.35);
   }
 
   public addChromaPunch(amount: number): void {
-    this.chromaStrength = Math.min(2.2, this.chromaStrength + amount);
+    this.chromaStrength = Math.min(2.0, Math.max(this.chromaStrength, amount));
   }
 
   public addFlash(amount: number): void {
-    this.flashStrength = Math.min(0.85, this.flashStrength + amount);
+    this.flashStrength = Math.min(1.0, Math.max(this.flashStrength, amount));
   }
 
   public setSpeedLines(amount: number): void {
     this.speedLinesStrength = THREE.MathUtils.clamp(amount, 0, 1);
   }
 
-  public update(realDt: number): void {
-    this.elapsedTime += realDt;
+  public update(dt: number): void {
+    this.elapsedTime += dt;
+    this.chromaStrength = Math.max(0, this.chromaStrength - dt * 5.2);
+    this.flashStrength = Math.max(0, this.flashStrength - dt * 6.5);
     if (this.impactTimer > 0) {
-      this.impactTimer = Math.max(0, this.impactTimer - realDt);
+      this.impactTimer = Math.max(0, this.impactTimer - dt);
       if (this.impactTimer <= 0) {
         this.impactStyle = 'none';
       }
     }
-    this.chromaStrength = Math.max(0, this.chromaStrength - realDt * 4.5);
-    this.flashStrength = Math.max(0, this.flashStrength - realDt * 6.5);
   }
 
   public resize(width: number, height: number): void {
-    const w = Math.max(2, width);
-    const h = Math.max(2, height);
-    this.sceneRT.setSize(w, h);
-    const bw = Math.max(2, Math.floor(w * this.bloomScale));
-    const bh = Math.max(2, Math.floor(h * this.bloomScale));
+    this.sceneRT.setSize(width, height);
+    const bw = Math.max(2, Math.floor(width * this.bloomScale));
+    const bh = Math.max(2, Math.floor(height * this.bloomScale));
     this.bloomRT1.setSize(bw, bh);
     this.bloomRT2.setSize(bw, bh);
-    this.compositeMat.uniforms.uResolution.value.set(w, h);
+    this.compositeMat.uniforms.uResolution.value.set(width, height);
   }
 
   public render(scene: THREE.Scene, camera: THREE.Camera): void {
@@ -369,45 +443,76 @@ export class PostProcessor {
     this.renderer.clear();
     this.renderer.render(scene, camera);
 
-    this.brightPassMat.uniforms.tDiffuse.value = this.sceneRT.texture;
     this.quadMesh.material = this.brightPassMat;
+    this.brightPassMat.uniforms.tDiffuse.value = this.sceneRT.texture;
     this.renderer.setRenderTarget(this.bloomRT1);
     this.renderer.render(this.quadScene, this.quadCamera);
 
-    this.blurPassMat.uniforms.tDiffuse.value = this.bloomRT1.texture;
-    this.blurPassMat.uniforms.uDirection.value.set(1.6 / this.bloomRT1.width, 0);
+    const bw = this.bloomRT1.width;
+    const bh = this.bloomRT1.height;
     this.quadMesh.material = this.blurPassMat;
+
+    this.blurPassMat.uniforms.tDiffuse.value = this.bloomRT1.texture;
+    this.blurPassMat.uniforms.uDirection.value.set(1.6 / bw, 0);
     this.renderer.setRenderTarget(this.bloomRT2);
     this.renderer.render(this.quadScene, this.quadCamera);
 
     this.blurPassMat.uniforms.tDiffuse.value = this.bloomRT2.texture;
-    this.blurPassMat.uniforms.uDirection.value.set(0, 1.6 / this.bloomRT2.height);
-    this.quadMesh.material = this.blurPassMat;
+    this.blurPassMat.uniforms.uDirection.value.set(0, 1.6 / bh);
     this.renderer.setRenderTarget(this.bloomRT1);
     this.renderer.render(this.quadScene, this.quadCamera);
 
-    // Hard-cut 2-stage sequencing (halftone -> immediately snaps to pitch-black jagged crown -> snaps back to daylight!)
-    let modeInt = 0;
-    if (this.impactTimer > 0) {
-      const progress = 1 - this.impactTimer / this.impactDuration;
+    this.quadMesh.material = this.compositeMat;
+    const u = this.compositeMat.uniforms;
+    u.tScene.value = this.sceneRT.texture;
+    u.tBloom.value = this.bloomRT1.texture;
+    u.uTime.value = this.elapsedTime;
+    u.uChroma.value = this.chromaStrength;
+    u.uFlash.value = this.flashStrength;
+    u.uSpeedLines.value = this.speedLinesStrength;
+    u.uImpactCenter.value.copy(this.impactCenter);
+
+    // Exact 4-stage hard-cut anime sakuga Impact Frame choreography!
+    let mode = 0;
+    let fade = 1.0;
+    let frameSeed = this.impactSeed;
+
+    if (this.impactTimer > 0 && this.impactStyle !== 'none') {
+      const progress = 1 - this.impactTimer / Math.max(0.001, this.impactDuration);
+
       if (this.impactStyle === 'halftone') {
-        modeInt = progress < 0.48 ? 1 : 2;
-      } else if (this.impactStyle === 'silhouette') {
-        modeInt = 2;
+        // Full 4-stage heavy sequence (v1_f22 -> f23 -> f24 -> f25-26 / v2_f287 -> f288-289 -> f290-291):
+        if (progress < 0.25) {
+          mode = 1; // White + Stippled Black Monoliths + Dense Radial Ink Burst
+        } else if (progress < 0.44) {
+          mode = 2; // Pitch-Black Center + Huge Jagged White Edge Spikes
+          frameSeed += 3.7;
+        } else if (progress < 0.78) {
+          mode = 3; // Pitch-Black + ACTUAL Monoliths Inverted to Spiky White!
+          // Subtle step-jitter mid-hold just like v2_f288 -> v2_f289!
+          frameSeed += progress > 0.62 ? 11.4 : 7.1;
+        } else {
+          mode = 4; // Crisp White Stippled-Black Ghost rapidly clearing to daylight!
+          fade = 1.0 - (progress - 0.78) / 0.22;
+        }
+      } else {
+        // Crisp 3-stage punch sequence (Stage 1 -> Stage 3 -> Stage 4) for fast heavy impacts!
+        if (progress < 0.34) {
+          mode = 1;
+        } else if (progress < 0.76) {
+          mode = 3;
+          frameSeed += 6.3;
+        } else {
+          mode = 4;
+          fade = 1.0 - (progress - 0.76) / 0.24;
+        }
       }
     }
 
-    this.compositeMat.uniforms.tScene.value = this.sceneRT.texture;
-    this.compositeMat.uniforms.tBloom.value = this.bloomRT1.texture;
-    this.compositeMat.uniforms.uTime.value = this.elapsedTime;
-    this.compositeMat.uniforms.uChroma.value = this.chromaStrength;
-    this.compositeMat.uniforms.uFlash.value = this.flashStrength;
-    this.compositeMat.uniforms.uSpeedLines.value = this.speedLinesStrength;
-    this.compositeMat.uniforms.uImpactMode.value = modeInt;
-    this.compositeMat.uniforms.uImpactCenter.value.copy(this.impactCenter);
-    this.compositeMat.uniforms.uImpactSeed.value = this.impactSeed;
+    u.uImpactMode.value = mode;
+    u.uImpactFade.value = THREE.MathUtils.clamp(fade, 0, 1);
+    u.uImpactSeed.value = frameSeed;
 
-    this.quadMesh.material = this.compositeMat;
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.quadScene, this.quadCamera);
   }

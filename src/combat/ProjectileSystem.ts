@@ -142,8 +142,8 @@ export class ProjectileSystem {
     const radius = opts.radius ?? 0.65;
     const heavyOrb = !!opts.heavyOrb;
 
-    const defaultCore = heavyOrb ? 0xfffad0 : opts.team === 'player' ? 0xe8fdff : 0xfff7c2;
-    const defaultGlow = heavyOrb ? 0xff4fa0 : opts.team === 'player' ? 0x3ec8ff : 0xff5a20;
+    const defaultCore = heavyOrb ? 0xfffce0 : opts.team === 'player' ? 0xe8fdff : 0xfffce0;
+    const defaultGlow = heavyOrb ? 0xff5a22 : opts.team === 'player' ? 0x3ec8ff : 0xff6228;
 
     const coreMat = new THREE.MeshBasicMaterial({
       color: opts.colorCore ?? defaultCore,
@@ -151,7 +151,7 @@ export class ProjectileSystem {
     const glowMat = new THREE.MeshBasicMaterial({
       color: opts.colorGlow ?? defaultGlow,
       transparent: true,
-      opacity: heavyOrb ? 0.52 : 0.72,
+      opacity: heavyOrb ? 0.56 : 0.78,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -287,9 +287,10 @@ export class ProjectileSystem {
   }
 
   /**
-   * 100% ABSORB / DISINTEGRATE ON HEX SHIELD HIT (ZERO BOUNCE EVER!).
-   * Exact match to reference2.mp4 @ 6.53s-8.11s: bolts stop dead on the hex barrier,
-   * puffing into a crisp small fiery flash + soft dark smoke puff.
+   * 100% ABSORB / DISINTEGRATE ON HEX SHIELD HIT (ZERO BOUNCE, ZERO FIREBALL EXPLOSION!).
+   * Exact match to reference2.mp4 (zoom_v2_f179/f183/f193/f232):
+   * HexShieldSystem renders the crisp white-gold flash ring + dark/bright micro-specks,
+   * while ProjectileSystem spawns ONLY a tiny wispy grey-black smoke puff and removes the bolt!
    */
   public absorbBoltOnShield(
     bolt: MagicBolt,
@@ -297,14 +298,15 @@ export class ProjectileSystem {
     shieldNormal: THREE.Vector3
   ): void {
     bolt.dispersed = true;
-    this.explosions.spawn(shieldPos, 1.35, 0.22);
     this.destruction.spawnDust(
-      shieldPos.clone().addScaledVector(shieldNormal, 0.5),
-      shieldNormal.clone().multiplyScalar(3.5),
-      1.3,
-      3.8,
-      0.55,
-      0.42
+      shieldPos.clone().addScaledVector(shieldNormal, 0.35),
+      shieldNormal.clone().multiplyScalar(2.4),
+      0.85,
+      2.3,
+      0.42,
+      0.34,
+      false,
+      0x5e6068
     );
     this.removeBoltByRef(bolt);
   }
