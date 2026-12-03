@@ -135,8 +135,8 @@ function createAnimeDustTexture(): THREE.CanvasTexture {
 }
 
 export class DestructionSystem {
-  private readonly maxStaticSlabs = 560;
-  private readonly maxFlyingChunks = 260;
+  private readonly maxStaticSlabs = 960;
+  private readonly maxFlyingChunks = 380;
   private readonly maxEdgeBlocks = 48;
   private readonly maxDustPuffs = 240;
 
@@ -281,86 +281,100 @@ export class DestructionSystem {
     const tangent = new THREE.Vector3().crossVectors(n, upRef).normalize();
     const bitangent = new THREE.Vector3().crossVectors(n, tangent).normalize();
 
-    // 1. Dense jagged dark-charcoal crater rim & embedded center rubble slabs
-    const slabCount = Math.min(30, Math.max(12, Math.floor(radius * (isWall ? 2.4 : 2.8))));
+    // 1. MASSIVE & WIDE stacked dark-charcoal concrete cube embankment ("bendungan bebatuan", v2 f306 & v1 f28-f42!)
+    const wideR = isWall ? radius * 1.15 : radius * 1.48;
+    const slabCount = Math.min(48, Math.max(18, Math.floor(wideR * (isWall ? 2.6 : 3.4))));
     for (let i = 0; i < slabCount; i++) {
-      const isInnerRubble = i < slabCount * 0.25;
-      const angle = (i / slabCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const tier = i / slabCount;
+      const isInnerRubble = tier < 0.22;
+      const isTallDamWall = tier >= 0.22 && tier < 0.72;
+      const angle = (i / slabCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.42;
       const radialDir = tangent
         .clone()
         .multiplyScalar(Math.cos(angle))
         .addScaledVector(bitangent, Math.sin(angle));
 
       const dist = isInnerRubble
-        ? radius * (0.08 + Math.random() * 0.32)
-        : radius * (0.42 + Math.random() * 0.54);
-      const outOff = isWall ? 0.18 + Math.random() * 0.52 : 0.28 + Math.random() * 0.65;
+        ? wideR * (0.08 + Math.random() * 0.34)
+        : isTallDamWall
+          ? wideR * (0.46 + Math.random() * 0.42)
+          : wideR * (0.85 + Math.random() * 0.48);
+      const outOff = isWall
+        ? 0.26 + Math.random() * 0.85
+        : isTallDamWall
+          ? 0.95 + Math.random() * 1.85
+          : 0.42 + Math.random() * 0.95;
       const pos = point.clone().addScaledVector(radialDir, dist).addScaledVector(n, outOff);
 
       const tiltAxis = new THREE.Vector3().crossVectors(n, radialDir).normalize();
       const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
-      const tiltQ = new THREE.Quaternion().setFromAxisAngle(tiltAxis, 0.32 + Math.random() * 0.72);
+      const tiltQ = new THREE.Quaternion().setFromAxisAngle(tiltAxis, 0.28 + Math.random() * 0.82);
       const spinQ = new THREE.Quaternion().setFromAxisAngle(n, Math.random() * Math.PI * 2);
       quat.premultiply(tiltQ).multiply(spinQ);
 
-      const baseSize = isInnerRubble ? 0.75 + Math.random() * 0.9 : 1.05 + Math.random() * 1.65;
+      // Colossal concrete cubes (up to 3.8-4.6m on main dam wall — bigger than the 2.5m player, matching v2 f60-f68 & f306!)
+      const baseSize = isInnerRubble
+        ? 1.15 + Math.random() * 1.25
+        : isTallDamWall
+          ? 2.1 + Math.random() * 2.15
+          : 1.55 + Math.random() * 1.65;
       const scale = new THREE.Vector3(
-        baseSize * (0.85 + Math.random() * 0.6),
-        baseSize * (isWall ? 0.48 + Math.random() * 0.42 : 0.65 + Math.random() * 0.52),
-        baseSize * (0.85 + Math.random() * 0.6)
+        baseSize * (0.85 + Math.random() * 0.58),
+        baseSize * (isWall ? 0.6 + Math.random() * 0.48 : 0.85 + Math.random() * 0.56),
+        baseSize * (0.85 + Math.random() * 0.58)
       );
 
-      this.addStaticSlab({ pos, quat, scale, age: 0, maxAge: 28 + Math.random() * 12 });
+      this.addStaticSlab({ pos, quat, scale, age: 0, maxAge: 30 + Math.random() * 14 });
     }
 
-    // 2. Flying rock chunks & cascading pebbles
-    const flyCount = Math.min(34, Math.max(14, Math.floor(radius * 3.2)));
+    // 2. Massive flying concrete cubes & cascading boulders
+    const flyCount = Math.min(44, Math.max(18, Math.floor(radius * 4.0)));
     for (let i = 0; i < flyCount; i++) {
       const angle = Math.random() * Math.PI * 2;
       if (isWall) {
-        // Wall blast: boulders erupt sharply OUTWARD from wall face and cascade downward with gravity!
+        // Wall blast: giant concrete cubes erupt sharply OUTWARD from wall face and cascade downward!
         const spread = 0.35 + Math.random() * 0.65;
         const launchDir = n
           .clone()
           .multiplyScalar(0.85 + Math.random() * 0.5)
           .addScaledVector(tangent, Math.cos(angle) * spread)
           .addScaledVector(bitangent, Math.sin(angle) * spread)
-          .add(new THREE.Vector3(0, 0.15 + Math.random() * 0.45, 0))
+          .add(new THREE.Vector3(0, 0.18 + Math.random() * 0.5, 0))
           .normalize();
-        const speed = 15 + Math.random() * 28;
-        const isShard = i < flyCount * 0.5;
-        const s = isShard ? 0.32 + Math.random() * 0.45 : 0.72 + Math.random() * 1.05;
+        const speed = 16 + Math.random() * 30;
+        const isShard = i < flyCount * 0.38;
+        const s = isShard ? 0.55 + Math.random() * 0.65 : 1.35 + Math.random() * 1.85;
         this.spawnFlyingChunk(
-          point.clone().addScaledVector(n, 0.6 + Math.random() * 0.9),
+          point.clone().addScaledVector(n, 0.8 + Math.random() * 1.2),
           launchDir.multiplyScalar(speed),
           new THREE.Vector3(
-            s * (0.8 + Math.random() * 0.5),
-            s * (0.65 + Math.random() * 0.45),
-            s * (0.8 + Math.random() * 0.5)
+            s * (0.85 + Math.random() * 0.45),
+            s * (0.78 + Math.random() * 0.45),
+            s * (0.85 + Math.random() * 0.45)
           ),
-          2.2 + Math.random() * 1.4
+          2.6 + Math.random() * 1.5
         );
       } else {
-        // Ground blast: sky-high dark chips + wide angled crater boulders (reference2.mp4 @ 10.90s!)
-        const isSkyChip = i < flyCount * 0.48;
-        const spread = isSkyChip ? 0.14 + Math.random() * 0.25 : 0.45 + Math.random() * 0.58;
+        // Ground blast: towering dark concrete cubes erupting wide + sky-high shards (v2 f306!)
+        const isSkyChip = i < flyCount * 0.38;
+        const spread = isSkyChip ? 0.16 + Math.random() * 0.28 : 0.45 + Math.random() * 0.65;
         const launchDir = n
           .clone()
-          .multiplyScalar(isSkyChip ? 1.0 : 0.6 + Math.random() * 0.45)
+          .multiplyScalar(isSkyChip ? 1.0 : 0.65 + Math.random() * 0.45)
           .addScaledVector(tangent, Math.cos(angle) * spread)
           .addScaledVector(bitangent, Math.sin(angle) * spread)
           .normalize();
-        const speed = isSkyChip ? 24 + Math.random() * 26 : 14 + Math.random() * 24;
-        const s = isSkyChip ? 0.36 + Math.random() * 0.52 : 0.78 + Math.random() * 1.15;
+        const speed = isSkyChip ? 26 + Math.random() * 28 : 16 + Math.random() * 26;
+        const s = isSkyChip ? 0.65 + Math.random() * 0.8 : 1.45 + Math.random() * 1.95;
         this.spawnFlyingChunk(
-          point.clone().addScaledVector(n, 0.5 + Math.random() * 0.9),
+          point.clone().addScaledVector(n, 0.7 + Math.random() * 1.2),
           launchDir.multiplyScalar(speed),
           new THREE.Vector3(
+            s * (0.85 + Math.random() * 0.45),
             s * (0.8 + Math.random() * 0.45),
-            s * (0.75 + Math.random() * 0.45),
-            s * (0.8 + Math.random() * 0.45)
+            s * (0.85 + Math.random() * 0.45)
           ),
-          2.5 + Math.random() * 1.7
+          2.8 + Math.random() * 1.8
         );
       }
     }
@@ -509,113 +523,121 @@ export class DestructionSystem {
     const clampedI = THREE.MathUtils.clamp(intensity, 0.5, 2.0);
     const onRoof = surfaceY > 0.5;
 
-    // 1. Center crushed dark-charcoal rubble bed along the trench floor / rooftop
-    for (let c = 0; c < (clampedI > 1.0 ? 2 : 1); c++) {
+    // 1. Wide, chunky dark-charcoal crushed rock bed along the carved trench floor / rooftop (v1 f32-42 & v2 f48-68!)
+    for (let c = 0; c < (clampedI > 0.9 ? 2 : 1); c++) {
       const centerPos = new THREE.Vector3(
-        pos.x + right.x * (Math.random() - 0.5) * 1.9 - dir.x * (c * 1.3 + Math.random() * 0.9),
-        surfaceY + 0.18 + Math.random() * 0.24,
-        pos.z + right.z * (Math.random() - 0.5) * 1.9 - dir.z * (c * 1.3 + Math.random() * 0.9)
+        pos.x + right.x * (Math.random() - 0.5) * 4.4 - dir.x * (c * 1.8 + Math.random() * 1.3),
+        surfaceY + 0.38 + Math.random() * 0.48,
+        pos.z + right.z * (Math.random() - 0.5) * 4.4 - dir.z * (c * 1.8 + Math.random() * 1.3)
       );
       const centerQuat = new THREE.Quaternion().setFromEuler(
-        new THREE.Euler((Math.random() - 0.5) * 0.9, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.9)
+        new THREE.Euler((Math.random() - 0.5) * 1.0, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 1.0)
       );
-      const cSize = (0.75 + Math.random() * 0.95) * (0.78 + clampedI * 0.2);
+      const cSize = (1.35 + Math.random() * 1.35) * (0.82 + clampedI * 0.24);
       this.addStaticSlab({
         pos: centerPos,
         quat: centerQuat,
-        scale: new THREE.Vector3(cSize * 1.15, cSize * 0.42, cSize * 1.15),
+        scale: new THREE.Vector3(cSize * 1.2, cSize * 0.62, cSize * 1.2),
         age: 0,
-        maxAge: 22 + Math.random() * 10,
+        maxAge: 28 + Math.random() * 12,
       });
     }
 
-    // 2. Dense jagged twin ridges of angular dark-charcoal rocks pushed up along both sides
-    const ridgePairs = clampedI > 1.05 ? 2 : 1;
+    // 2. COLOSSAL & WIDE twin stacked rock-dam embankments ("bendungan bebatuan", v2 f48, f60, f68 & v1 f32-f42!)
+    //    Inner towering concrete cube wall (2.8m-5.4m out, stacked up to ~3m high) + outer wide bank (5.2m-9.0m out)!
+    const ridgePairs = clampedI > 0.95 ? 2 : 1;
     for (let p = 0; p < ridgePairs; p++) {
       for (const side of [-1, 1]) {
-        const lateral = (1.55 + Math.random() * 1.85) * (0.75 + clampedI * 0.28);
-        const backOff = -p * 1.35 - Math.random() * 1.3;
+        const isOuterBank = p === 1;
+        const lateral = isOuterBank
+          ? (4.8 + Math.random() * 3.8) * (0.82 + clampedI * 0.26)
+          : (2.6 + Math.random() * 2.5) * (0.82 + clampedI * 0.26);
+        const backOff = -p * 1.9 - Math.random() * 1.8;
+        const stackHeight = isOuterBank
+          ? 0.55 + Math.random() * 1.15
+          : 0.95 + Math.random() * (1.85 * Math.min(1.4, clampedI));
         const slabPos = new THREE.Vector3(
           pos.x + right.x * side * lateral + dir.x * backOff,
-          surfaceY + 0.36 + Math.random() * 0.48,
+          surfaceY + stackHeight,
           pos.z + right.z * side * lateral + dir.z * backOff
         );
 
         const quat = new THREE.Quaternion().setFromEuler(
           new THREE.Euler(
-            (Math.random() - 0.5) * 1.2,
+            (Math.random() - 0.5) * 1.4,
             Math.random() * Math.PI * 2,
-            side * (0.34 + Math.random() * 0.58)
+            side * (0.35 + Math.random() * 0.65)
           )
         );
 
-        const baseSize = (0.72 + Math.random() * 1.2) * (0.78 + clampedI * 0.25);
+        // Giant angular concrete cubes (1.8m .. 4.1m — towering wider & taller than the 2.5m player like v2 f60-f68!)
+        const baseSize = (isOuterBank ? 1.45 + Math.random() * 1.55 : 1.85 + Math.random() * 2.15) * (0.82 + clampedI * 0.26);
         const scale = new THREE.Vector3(
-          baseSize * (0.85 + Math.random() * 0.52),
-          baseSize * (0.68 + Math.random() * 0.48),
-          baseSize * (0.85 + Math.random() * 0.55)
+          baseSize * (0.88 + Math.random() * 0.5),
+          baseSize * (0.82 + Math.random() * 0.52),
+          baseSize * (0.88 + Math.random() * 0.5)
         );
-        this.addStaticSlab({ pos: slabPos, quat, scale, age: 0, maxAge: 22 + Math.random() * 10 });
+        this.addStaticSlab({ pos: slabPos, quat, scale, age: 0, maxAge: 28 + Math.random() * 12 });
       }
     }
 
-    // 3. Flying boulders & crisp dark rock chips (extra forward spill on rooftops so rocks cascade over ledges!)
-    const chunkCount = Math.max(4, Math.floor((onRoof ? 6.2 : 4.8) * clampedI));
+    // 3. Giant tumbling concrete cubes erupting outward & cascading over rooftop ledges (v2 f60-f68!)
+    const chunkCount = Math.max(5, Math.floor((onRoof ? 7.5 : 5.8) * clampedI));
     for (let i = 0; i < chunkCount; i++) {
       const side = i % 2 === 0 ? 1 : -1;
-      const isTinyPebble = i >= chunkCount * 0.45;
+      const isSmallerCube = i >= chunkCount * 0.58;
       const spawnP = new THREE.Vector3(
-        pos.x + right.x * side * (1.0 + Math.random() * 1.4),
-        surfaceY + 0.45 + Math.random() * 0.65,
-        pos.z + right.z * side * (1.0 + Math.random() * 1.4)
+        pos.x + right.x * side * (1.8 + Math.random() * 3.0),
+        surfaceY + 0.8 + Math.random() * 1.4,
+        pos.z + right.z * side * (1.8 + Math.random() * 3.0)
       );
-      const fwdPush = onRoof ? (4 + Math.random() * 14) : -(3 + Math.random() * 8);
+      const fwdPush = onRoof ? (6 + Math.random() * 16) : -(2 + Math.random() * 8);
       const launchVel = right
         .clone()
-        .multiplyScalar(side * (9.5 + Math.random() * 16.5) * clampedI)
+        .multiplyScalar(side * (11.5 + Math.random() * 18.5) * clampedI)
         .addScaledVector(dir, fwdPush)
-        .add(new THREE.Vector3(0, (isTinyPebble ? 7.5 : 11.5) + Math.random() * 14 * clampedI, 0));
+        .add(new THREE.Vector3(0, (isSmallerCube ? 9.0 : 13.5) + Math.random() * 16 * clampedI, 0));
 
-      const s = isTinyPebble ? 0.28 + Math.random() * 0.36 : 0.78 + Math.random() * 0.95;
+      const s = isSmallerCube ? 0.65 + Math.random() * 0.72 : 1.35 + Math.random() * 1.85;
       this.spawnFlyingChunk(
         spawnP,
         launchVel,
-        new THREE.Vector3(s, s * (0.78 + Math.random() * 0.4), s * (0.85 + Math.random() * 0.4)),
-        onRoof ? 2.4 + Math.random() * 1.3 : 1.5 + Math.random() * 1.1
+        new THREE.Vector3(s, s * (0.85 + Math.random() * 0.4), s * (0.88 + Math.random() * 0.4)),
+        onRoof ? 2.8 + Math.random() * 1.4 : 1.9 + Math.random() * 1.2
       );
     }
 
-    // 4. Low-hugging translucent dusty smoke clouds billowing smoothly off both trench edges
+    // 4. Wide billowing pale dusty smoke clouds sweeping off both embankment flanks
     this.spawnDust(
-      new THREE.Vector3(pos.x, surfaceY + 0.95, pos.z),
-      dir.clone().multiplyScalar(-4.5).add(new THREE.Vector3(0, 1.1, 0)),
-      2.6 * clampedI,
-      7.4 * clampedI,
-      0.95 + Math.random() * 0.35,
-      0.54,
+      new THREE.Vector3(pos.x, surfaceY + 1.45, pos.z),
+      dir.clone().multiplyScalar(-4.5).add(new THREE.Vector3(0, 1.4, 0)),
+      3.8 * clampedI,
+      10.8 * clampedI,
+      1.1 + Math.random() * 0.4,
+      0.56,
       !onRoof,
       0xded8cf
     );
 
     for (const side of [-1, 1]) {
       const dustPos = new THREE.Vector3(
-        pos.x + right.x * side * (2.3 + Math.random() * 1.7),
-        surfaceY + 1.05 + Math.random() * 0.85,
-        pos.z + right.z * side * (2.3 + Math.random() * 1.7)
+        pos.x + right.x * side * (4.2 + Math.random() * 2.6),
+        surfaceY + 1.5 + Math.random() * 1.1,
+        pos.z + right.z * side * (4.2 + Math.random() * 2.6)
       );
       const dustVel = right
         .clone()
-        .multiplyScalar(side * (10.5 + Math.random() * 10.5) * clampedI)
+        .multiplyScalar(side * (12.5 + Math.random() * 12.5) * clampedI)
         .addScaledVector(dir, -(2 + Math.random() * 5.5))
-        .add(new THREE.Vector3(0, 1.3 + Math.random() * 2.0, 0));
+        .add(new THREE.Vector3(0, 1.8 + Math.random() * 2.6, 0));
 
       this.spawnDust(
         dustPos,
         dustVel,
-        3.5 * clampedI,
-        12.4 * clampedI,
-        1.2 + Math.random() * 0.65,
-        0.48,
+        4.8 * clampedI,
+        16.8 * clampedI,
+        1.35 + Math.random() * 0.7,
+        0.5,
         !onRoof,
         0xcbc8c2
       );
@@ -645,12 +667,12 @@ export class DestructionSystem {
         .multiplyScalar((9 + Math.random() * 15) * clampedI)
         .addScaledVector(tangent, side * (6 + Math.random() * 10))
         .add(new THREE.Vector3(0, (Math.random() - 0.35) * 14 + velocity.y * 0.25, 0));
-      const s = 0.42 + Math.random() * 0.72;
+      const s = 0.88 + Math.random() * 1.45;
       this.spawnFlyingChunk(
-        pos.clone().addScaledVector(n, 0.35),
+        pos.clone().addScaledVector(n, 0.55),
         launchVel,
-        new THREE.Vector3(s, s * 0.85, s),
-        1.9 + Math.random() * 1.1
+        new THREE.Vector3(s, s * 0.88, s),
+        2.3 + Math.random() * 1.3
       );
     }
 

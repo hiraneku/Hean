@@ -505,14 +505,14 @@ export class HexShieldSystem {
     const toDefender = defenderPos.clone().sub(boltPos);
     const distToDefender = toDefender.length();
 
-    if (distToDefender > 58 || distToDefender < 2.6) return false;
+    if (distToDefender > 78 || distToDefender < 2.4) return false;
     const along = toDefender.dot(dir);
     if (along <= 1.2) return false;
 
     const closestPt = boltPos.clone().addScaledVector(dir, along);
     const missDist = closestPt.distanceTo(defenderPos);
 
-    const threatRadius = 13.4;
+    const threatRadius = 15.5;
     if (missDist > threatRadius) return false;
 
     // 1. Check active panels: ONLY reuse if bolt hits CLEANLY inside inner center sweet-spot (<= 0.52 * radius)!
@@ -548,15 +548,16 @@ export class HexShieldSystem {
       }
     }
 
-    // 2. Adaptive Far-to-Close Depth Placement (3.6m .. 13.0m) with BIG video-scale Hex Panels (`5.8m – 6.8m`)!
-    const maxPhysDist = Math.max(3.6, Math.min(13.0, along - 1.35));
+    // 2. Adaptive Far-to-Close Depth Placement (3.6m .. 21.5m) — deploys further out like reference.mp4 f110-145 & reference2.mp4 f154-224
+    //    while STILL guaranteeing tight close-range blocking all the way down to 3.6m!
+    const maxPhysDist = Math.max(3.6, Math.min(21.5, along - 1.4));
     let desiredShellDist: number;
-    if (along >= 22) {
-      desiredShellDist = Math.min(maxPhysDist, 9.4 + Math.random() * 3.4);
-    } else if (along >= 11) {
-      desiredShellDist = THREE.MathUtils.clamp(along * 0.58, 5.4, maxPhysDist);
+    if (along >= 30) {
+      desiredShellDist = Math.min(maxPhysDist, 14.5 + Math.random() * 6.0);
+    } else if (along >= 15) {
+      desiredShellDist = THREE.MathUtils.clamp(along * 0.64, 9.5, maxPhysDist);
     } else {
-      desiredShellDist = THREE.MathUtils.clamp(along * 0.62, 3.6, maxPhysDist);
+      desiredShellDist = THREE.MathUtils.clamp(along * 0.64, 3.6, maxPhysDist);
     }
 
     const shellSq = desiredShellDist * desiredShellDist;
@@ -564,12 +565,12 @@ export class HexShieldSystem {
     const rayBack = Math.sqrt(Math.max(1.2, shellSq - perpSq));
     const baseT = Math.max(1.2, along - rayBack);
 
-    // Big bold video-faithful Hex Barrier size (`5.8m – 6.8m`, exact match to reference2.mp4!)
-    const depthBonus = THREE.MathUtils.clamp((desiredShellDist - 5.0) * 0.08, 0, 0.65);
-    const panelSize = 5.85 + depthBonus + (Math.random() - 0.5) * 0.55; // ~5.6m .. 6.8m!
-    const minSpacing = panelSize * 0.88;
+    // Big bold video-faithful Hex Barrier size (`6.0m – 7.8m`, scaling cleanly with standoff depth!)
+    const depthBonus = THREE.MathUtils.clamp((desiredShellDist - 5.5) * 0.09, 0, 1.35);
+    const panelSize = 5.95 + depthBonus + (Math.random() - 0.5) * 0.6;
+    const minSpacing = panelSize * 0.86;
 
-    const candidateOffsets = [0, 2.6, -2.6, 5.0, -4.8, 7.2, -6.6];
+    const candidateOffsets = [0, 3.0, -3.0, 5.8, -5.4, 8.6, -7.8];
     let chosenPos: THREE.Vector3 | null = null;
     for (const off of candidateOffsets) {
       const t = baseT + off;
@@ -577,7 +578,7 @@ export class HexShieldSystem {
       const cand = boltPos.clone().addScaledVector(dir, t);
       if (cand.y < 2.6) cand.y = 2.6;
       const dDef = cand.distanceTo(defenderPos);
-      if (dDef < 3.4 || dDef > 14.0) continue;
+      if (dDef < 3.4 || dDef > 23.0) continue;
       if (this.isClearOfActivePanels(cand, minSpacing, team)) {
         chosenPos = cand;
         break;
@@ -586,7 +587,7 @@ export class HexShieldSystem {
 
     // Urgent close-range guarantee: NEVER let a threatening bolt leak through unblocked!
     if (!chosenPos) {
-      const urgentT = Math.max(1.0, along - Math.min(5.2, along * 0.54));
+      const urgentT = Math.max(1.0, along - Math.min(5.6, along * 0.56));
       const fallbackPos = boltPos.clone().addScaledVector(dir, urgentT);
       if (fallbackPos.y < 2.5) fallbackPos.y = 2.5;
       chosenPos = fallbackPos;
@@ -647,8 +648,8 @@ export class HexShieldSystem {
       }
     }
 
-    // 2. Spawn a properly-sized, DEAD-CENTER Hex Barrier right across the beam's axis!
-    const adaptiveDist = THREE.MathUtils.clamp(along * 0.42, 4.8, Math.min(12.2, along - 2.0));
+    // 2. Spawn a properly-sized, DEAD-CENTER Hex Barrier further out along the beam (while still blocking close-range down to 4.8m!)
+    const adaptiveDist = THREE.MathUtils.clamp(along * 0.48, 4.8, Math.min(18.5, along - 2.2));
     const spawnT = Math.max(2.0, along - adaptiveDist);
     const panelPos = beamOrigin.clone().addScaledVector(dir, spawnT);
     if (panelPos.y < requiredScale * 0.36) panelPos.y = requiredScale * 0.36;
