@@ -22,6 +22,14 @@ export interface DismantleCastPayload {
   isOvercharge: boolean;
 }
 
+export interface CleaveCastPayload {
+  origin: THREE.Vector3;
+  direction: THREE.Vector3;
+  aimPoint: THREE.Vector3;
+  slashIndex: number;
+  isOvercharge: boolean;
+}
+
 export interface PlayerCombatHooks {
   onCameraShake: (amount: number) => void;
   onImpactFrame: (style: 'halftone' | 'silhouette', duration: number, worldPos: THREE.Vector3) => void;
@@ -40,6 +48,7 @@ export interface PlayerCombatHooks {
     isOvercharge: boolean
   ) => void;
   onExecuteDismantle: (payload: DismantleCastPayload) => void;
+  onExecuteCleave: (payload: CleaveCastPayload) => boolean;
   onBlinkPreview: (
     visible: boolean,
     originPos: THREE.Vector3,
@@ -87,6 +96,8 @@ export class PlayerController {
   private blinkAimSoundPlayed = false;
   private readonly blinkHoldThreshold = 0.14;
   private readonly blinkMaxHoldTime = 1.35;
+  private blinkCleaveBoostTimer = 0;
+  private cleaveSlashIndex = 0;
 
   // Hybrid Ground + Flight Locomotion State (Walk / Super-Sprint / Arcane Leap / Wall-Jump / Power Slide / Double-Tap Take-Off!)
   public movementMode: 'ground' | 'flight' = 'ground';
@@ -383,6 +394,8 @@ export class PlayerController {
     this.isHoldingBlink = false;
     this.blinkHoldTime = 0;
     this.blinkAimSoundPlayed = false;
+    this.blinkCleaveBoostTimer = 0;
+    this.cleaveSlashIndex = 0;
     this.grimoireSwapTimer = 0;
     this.grimoireSwapSigil.setOpacity(0);
     this.grimoireSwapSigil.mesh.visible = false;
@@ -685,6 +698,7 @@ export class PlayerController {
     this.wallScrapeTimer = Math.max(0, this.wallScrapeTimer - dt);
     this.perfectDodgeTimer = Math.max(0, this.perfectDodgeTimer - dt);
     this.perfectDodgeCooldown = Math.max(0, this.perfectDodgeCooldown - dt);
+    this.blinkCleaveBoostTimer = Math.max(0, this.blinkCleaveBoostTimer - dt);
     this.slideCooldown = Math.max(0, this.slideCooldown - dt);
     this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - rawDt);
     this.doubleTapSpaceTimer = Math.max(0, this.doubleTapSpaceTimer - rawDt);
@@ -797,6 +811,8 @@ export class PlayerController {
       }
 
       // Arrival Spatial Shock-Pulse: vaporizes & parries nearby Boss bolts around arrival point!
+      // Also empowers CLEAVE for 1.65s into OVERCHARGED Spiderweb Mode for brutal Blink-Ambush combos!
+      this.blinkCleaveBoostTimer = 1.65;
       const parriedCount = this.projectiles.deflectEnemyProjectilesInSphere(this.pos, 18.5);
       if (parriedCount > 0) {
         this.mana = Math.min(this.maxMana, this.mana + parriedCount * 10);
@@ -1502,8 +1518,30 @@ export class PlayerController {
       }
     }
 
-    // Rapid Zoltraak Bolts (LMB / Mobile FIRE) — data-driven via Grimoire Primary slot!
+    // Rapid Zoltraak Bolts OR Hybrid Adaptive CLEAVE (LMB / Mobile FIRE) — data-driven via Grimoire Primary slot!
     if (
+      primarySpell === 'cleave' &&
+      canCast &&
+      input.isFireHeld() &&
+      !this.isChargingBeam &&
+      !this.isChargingDismantle &&
+      this.boltFireTimer <= 0
+    ) {
+      const cleaveOver = this.perfectDodgeTimer > 0 || this.blinkCleaveBoostTimer > 0;
+      const wasTrueCleave = this.hooks.onExecuteCleave({
+        origin: castOrigin,
+        direction: aimDir,
+        aimPoint,
+        slashIndex: this.cleaveSlashIndex++,
+        isOvercharge: cleaveOver,
+      });
+      this.boltFireTimer = wasTrueCleave ? 0.24 : 0.145;
+      this.fpRightRecoil = Math.min(1.35, this.fpRightRecoil + (wasTrueCleave ? 0.92 : 0.52));
+      this.fpPitchKick = Math.min(0.055, this.fpPitchKick + (wasTrueCleave ? 0.022 : 0.01));
+      this.castSigil.setPalette('crimson');
+      this.castSigil.setOpacity(wasTrueCleave ? 0.92 : 0.62);
+      this.castSigil.mesh.scale.setScalar(wasTrueCleave ? 1.15 : 0.72);
+    } else if (
       primarySpell === 'zoltraak_rapid' &&
       canCast &&
       input.isFireHeld() &&

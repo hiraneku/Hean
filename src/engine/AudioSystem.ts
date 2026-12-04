@@ -838,6 +838,126 @@ export class AudioSystem {
   }
 
   /**
+   * Cleave Ranged Razor SFX: Crisp high-velocity metallic air-rending slash!
+   */
+  public playCleaveRazor(overcharge = false): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(overcharge ? 6400 : 5200, t);
+      bp.frequency.exponentialRampToValueAtTime(1400, t + 0.085);
+      bp.Q.value = 2.4;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(overcharge ? 0.28 : 0.2, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+      n.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      n.start(t);
+      n.stop(t + 0.1);
+    }
+
+    const osc = this.ctx.createOscillator();
+    const g2 = this.ctx.createGain();
+    osc.type = 'triangle';
+    const baseFreq = (overcharge ? 2600 : 2100) + Math.random() * 420;
+    osc.frequency.setValueAtTime(baseFreq, t);
+    osc.frequency.exponentialRampToValueAtTime(680, t + 0.075);
+    g2.gain.setValueAtTime(overcharge ? 0.13 : 0.09, t);
+    g2.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    osc.connect(g2);
+    g2.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.085);
+  }
+
+  /**
+   * TRUE CLEAVE Web Etching SFX: Rapid 4-tick Sukuna spiderweb carving sound ("tkt-tkt-tkt-tkt!")
+   */
+  public playCleaveWebEtch(overcharge = false): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t0 = this.ctx.currentTime;
+
+    const ticks = overcharge ? 5 : 4;
+    for (let i = 0; i < ticks; i++) {
+      const dt = i * 0.032;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      const fStart = 3200 + i * 380 + (overcharge ? 500 : 0);
+      osc.frequency.setValueAtTime(fStart, t0 + dt);
+      osc.frequency.exponentialRampToValueAtTime(1150, t0 + dt + 0.028);
+      g.gain.setValueAtTime(0.095, t0 + dt);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dt + 0.032);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t0 + dt);
+      osc.stop(t0 + dt + 0.036);
+    }
+
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(3400, t0);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.18, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
+      n.connect(hp);
+      hp.connect(g);
+      g.connect(this.masterGain);
+      n.start(t0);
+      n.stop(t0 + 0.16);
+    }
+  }
+
+  /**
+   * TRUE CLEAVE SNAP & Cube Shatter SFX: Sharp spatial snap + crisp tumbling rock cube burst!
+   */
+  public playCleaveShatter(isBossHit: boolean, overcharge = false): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // 1. Crisp spatial SNAP transient
+    const snap = this.ctx.createOscillator();
+    const sG = this.ctx.createGain();
+    snap.type = 'sine';
+    snap.frequency.setValueAtTime(isBossHit ? 210 : 165, t);
+    snap.frequency.exponentialRampToValueAtTime(38, t + 0.19);
+    sG.gain.setValueAtTime(overcharge ? 0.44 : 0.34, t);
+    sG.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
+    snap.connect(sG);
+    sG.connect(this.masterGain);
+    snap.start(t);
+    snap.stop(t + 0.22);
+
+    // 2. High razor resonance + concrete cube crunch
+    if (this.noiseBuffer) {
+      const crunch = this.ctx.createBufferSource();
+      crunch.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(isBossHit ? 3800 : 1600, t);
+      bp.frequency.exponentialRampToValueAtTime(isBossHit ? 1200 : 380, t + 0.24);
+      bp.Q.value = 1.1;
+      const cG = this.ctx.createGain();
+      cG.gain.setValueAtTime(overcharge ? 0.38 : 0.28, t);
+      cG.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      crunch.connect(bp);
+      bp.connect(cG);
+      cG.connect(this.masterGain);
+      crunch.start(t);
+      crunch.stop(t + 0.28);
+    }
+  }
+
+  /**
    * Heavy rumble when a sliced upper monolith half slams onto the arena floor!
    */
   public playBuildingCollapse(intensity = 0.75): void {

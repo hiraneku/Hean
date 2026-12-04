@@ -8,6 +8,7 @@ export type DeckId = 'A' | 'B';
  */
 export type SpellId =
   | 'zoltraak_rapid'
+  | 'cleave'
   | 'giant_zoltraak_beam'
   | 'dismantle'
   | 'homing_zoltraak_barrage'
@@ -40,7 +41,7 @@ export interface SpellDefinition {
   colorHex: string;
   accentHex: string;
   sigilPalette: 'cyan' | 'gold' | 'crimson' | 'violet';
-  sigilVariant: 'lance' | 'beam' | 'dismantle' | 'barrage' | 'blink';
+  sigilVariant: 'lance' | 'cleave' | 'beam' | 'dismantle' | 'barrage' | 'blink';
   stats: SpellStats;
   summary: string;
   guide: SpellGuide;

@@ -1853,4 +1853,41 @@ export class BossAI {
     }
     return true;
   }
+
+  /**
+   * Adaptive JJK CLEAVE strike:
+   * - Scales cutting output automatically to Boss toughness (Phase I/II/III + remaining HP ratio!)
+   * - True Cleave (<=28m Spiderweb Grid) builds high stagger and can knock the Boss back on break!
+   */
+  public takeCleaveHit(
+    baseDamage: number,
+    slashDir: THREE.Vector3,
+    isTrueCleave: boolean,
+    isOvercharge: boolean
+  ): { hit: boolean; finalDamage: number; staggered: boolean } {
+    if (this.hp <= 0) return { hit: false, finalDamage: 0, staggered: false };
+
+    const phaseMult = this.phase === 3 ? 1.52 : this.phase === 2 ? 1.26 : 1.0;
+    const toughnessBonus = 1.0 + (this.hp / this.maxHp) * (isTrueCleave ? 0.34 : 0.14);
+    const overMult = isOvercharge ? 1.25 : 1.0;
+    const finalDamage = Math.round(baseDamage * phaseMult * toughnessBonus * overMult);
+
+    this.applyDamage(finalDamage, isTrueCleave);
+
+    const staggerAdd = isTrueCleave ? (isOvercharge ? 28 : 20) : 7;
+    this.staggerMeter += staggerAdd;
+    let staggered = false;
+
+    if (this.staggerMeter >= 100 && this.hp > 0) {
+      this.staggerMeter = 0;
+      staggered = true;
+      const knock = slashDir.clone().normalize().multiplyScalar(isTrueCleave ? 115 : 68);
+      knock.y += 14;
+      this.launchBoss(knock, isTrueCleave ? 1.05 : 0.72, false);
+    } else if (isTrueCleave && this.hp > 0) {
+      this.vel.addScaledVector(slashDir, 10);
+    }
+
+    return { hit: true, finalDamage, staggered };
+  }
 }

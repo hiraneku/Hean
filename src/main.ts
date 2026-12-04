@@ -249,6 +249,7 @@ function updateHud(state: HudState): void {
   syncDockSlot(gdockSlotUtility, gdockLabelUtility, gHud.slots.utility);
 
   tbtnFire.classList.toggle('sealed', !gHud.slots.primary.equipped);
+  tbtnFire.classList.toggle('cleave-mode', gHud.slots.primary.spellId === 'cleave');
   tbtnFireLabel.textContent = gHud.slots.primary.shortLabel;
   tbtnBeam.classList.toggle('sealed', !gHud.slots.heavy.equipped);
   tbtnBeam.classList.toggle('dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');

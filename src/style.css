@@ -546,6 +546,19 @@ body,
   box-shadow: 0 0 26px rgba(105, 238, 255, 0.7);
 }
 
+.tbtn-fire.cleave-mode {
+  border-color: rgba(255, 72, 112, 0.88);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 48, 92, 0.42), rgba(38, 10, 24, 0.72));
+  color: #ffe2ec;
+  box-shadow: 0 0 18px rgba(255, 52, 96, 0.34);
+}
+
+.tbtn-fire.cleave-mode.pressed {
+  background: radial-gradient(circle at 35% 30%, rgba(255, 130, 162, 0.85), rgba(188, 22, 66, 0.9));
+  color: #1c050c;
+  box-shadow: 0 0 28px rgba(255, 62, 108, 0.85);
+}
+
 .tbtn-dash {
   right: 106px;
   bottom: 10px;

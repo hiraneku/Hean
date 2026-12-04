@@ -18,9 +18,14 @@ import { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { ExplosionSystem } from '../vfx/ExplosionSystem';
 import { SonicBoomSystem } from '../vfx/SonicBoom';
 import { DismantleSlashVFX } from '../vfx/DismantleSlashVFX';
+import { CleaveVFX } from '../vfx/CleaveVFX';
 import { ArcaneBlinkVFX } from '../vfx/ArcaneBlinkVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
-import { PlayerController, type DismantleCastPayload } from '../combat/PlayerController';
+import {
+  PlayerController,
+  type CleaveCastPayload,
+  type DismantleCastPayload,
+} from '../combat/PlayerController';
 import { BossAI } from '../combat/BossAI';
 import { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
@@ -41,6 +46,7 @@ export class GameEngine {
   private explosions: ExplosionSystem;
   private sonicBooms: SonicBoomSystem;
   private dismantleVfx: DismantleSlashVFX;
+  private cleaveVfx: CleaveVFX;
   private blinkVfx: ArcaneBlinkVFX;
   private projectiles: ProjectileSystem;
   private player: PlayerController;
@@ -151,6 +157,7 @@ export class GameEngine {
     this.explosions = new ExplosionSystem(this.scene);
     this.sonicBooms = new SonicBoomSystem(this.scene);
     this.dismantleVfx = new DismantleSlashVFX(this.scene);
+    this.cleaveVfx = new CleaveVFX(this.scene, this.isMobile);
     this.blinkVfx = new ArcaneBlinkVFX(this.scene);
 
     this.projectiles = new ProjectileSystem(
@@ -195,6 +202,7 @@ export class GameEngine {
           this.dismantleVfx.setChargePreview(vis, pos, fwd, normal, charge, over);
         },
         onExecuteDismantle: (payload) => this.executeDismantle(payload),
+        onExecuteCleave: (payload) => this.executeCleave(payload),
         onBlinkPreview: (vis, origin, target, mode) => {
           this.blinkVfx.setBeaconPreview(vis, origin, target, mode, this.camera.position);
         },
@@ -253,6 +261,7 @@ export class GameEngine {
     this.epicNoticeTimer = 0;
     this.monolithSlicer.reset(this.world.obstacles);
     this.dismantleVfx.reset();
+    this.cleaveVfx.reset();
     this.blinkVfx.reset();
     this.blinkFovPunch = 0;
     this.post.setBlinkAimTint(0);
@@ -428,6 +437,167 @@ export class GameEngine {
     } else {
       this.pushEpicNotice('DISMANTLE', 'crimson', 1.3);
     }
+  }
+
+  /**
+   * Executes Hybrid Adaptive JJK CLEAVE (Slot I · Primary):
+   * - Close Range (<=28m, or <=34m after Arcane Blink Ambush): TRUE CLEAVE 3D Spiderweb Cross-Grid!
+   *   * On Boss: Wraps Boss in 3D Spiderweb lattice -> rapid multi-hit Adaptive Damage + Stagger!
+   *   * On Rock/Slab/Floor: Rapid Spiderweb etching -> SNAP explosion shattering 16-24 diced 3D rock cubes!
+   * - Long Range (>28m): Rapid alternating Razor Crescents that sever enemy projectiles & slash Boss!
+   */
+  private executeCleave(payload: CleaveCastPayload): boolean {
+    const { origin, direction, slashIndex, isOvercharge } = payload;
+    const trueRange = isOvercharge ? 34 : 28;
+    const maxRange = 230;
+
+    // 1. Ray-sphere check against Archmage Boss (generous anime hit envelope)
+    let bossDist = Infinity;
+    let bossHitPt: THREE.Vector3 | null = null;
+    if (!this.boss.isDefeated()) {
+      const toBoss = this.boss.pos.clone().sub(origin);
+      const proj = toBoss.dot(direction);
+      const bossEnvelope = this.boss.radius + 3.4;
+      if (proj > 0 && proj < maxRange) {
+        const perpSq = toBoss.lengthSq() - proj * proj;
+        if (perpSq <= bossEnvelope * bossEnvelope) {
+          bossDist = Math.max(1.5, proj - Math.sqrt(Math.max(0, bossEnvelope * bossEnvelope - perpSq)));
+          bossHitPt = origin.clone().addScaledVector(direction, bossDist);
+        }
+      }
+      // Also allow immediate proximity True Cleave when right beside Boss even at steep angle!
+      const directDist = this.player.pos.distanceTo(this.boss.pos);
+      if (directDist <= trueRange * 0.72 && toBoss.normalize().dot(direction) > 0.55) {
+        bossDist = Math.min(bossDist, directDist);
+        bossHitPt = this.boss.pos.clone();
+      }
+    }
+
+    // 2. Exact triangle-mesh raycast against ArenaWorld (monoliths, sliced Dismantle slabs, & floor!)
+    const worldHit = this.world.raycast(origin, direction, maxRange);
+    const worldDist = worldHit ? worldHit.distance : Infinity;
+
+    const hitBossFirst = bossHitPt !== null && bossDist <= worldDist;
+    const nearestDist = hitBossFirst ? bossDist : worldDist;
+
+    // =========================================================================
+    // MODE A: TRUE CLEAVE — ADAPTIVE SPIDERWEB CROSS-GRID (<= 28m / 34m Overcharge)
+    // =========================================================================
+    if (nearestDist <= trueRange) {
+      this.audio.playCleaveWebEtch(isOvercharge);
+
+      if (hitBossFirst && bossHitPt) {
+        const hitNormal = origin.clone().sub(this.boss.pos).normalize();
+        const slashDir = direction.clone();
+        this.cleaveVfx.spawnSpiderwebGrid({
+          point: this.boss.pos.clone(),
+          normal: hitNormal,
+          size: isOvercharge ? 16.5 : 13.5,
+          isBossWeb: true,
+          overcharge: isOvercharge,
+          trackTarget: () => (this.boss.isDefeated() ? null : this.boss.pos),
+          onDetonate: () => {
+            if (this.boss.isDefeated()) return;
+            const res = this.boss.takeCleaveHit(28, slashDir, true, isOvercharge);
+            if (res.hit) {
+              // Rapid 3-flash spatial cross-slashes bursting around Boss!
+              for (let k = 0; k < 3; k++) {
+                const jitter = new THREE.Vector3(
+                  (Math.random() - 0.5) * 5.2,
+                  (Math.random() - 0.5) * 5.8,
+                  (Math.random() - 0.5) * 5.2
+                );
+                this.cleaveVfx.spawnCrossSlashFlash(
+                  this.boss.pos.clone().add(jitter),
+                  isOvercharge ? 11.5 : 8.8,
+                  isOvercharge
+                );
+              }
+              this.projectiles.deflectEnemyProjectilesInSphere(this.boss.pos, 10.5);
+              this.audio.playCleaveShatter(true, isOvercharge);
+              this.addCameraShake(res.staggered ? 0.95 : isOvercharge ? 0.52 : 0.38);
+              this.post.addChromaPunch(res.staggered ? 1.0 : 0.48);
+              if (res.staggered) {
+                this.triggerHitstop(0.055);
+                this.pushEpicNotice('TRUE CLEAVE · STAGGER BREAK!', 'crimson', 1.45);
+              } else if (isOvercharge) {
+                this.triggerHitstop(0.022);
+              }
+            }
+          },
+        });
+        return true;
+      }
+
+      if (worldHit) {
+        const surfPt = worldHit.point.clone();
+        const surfNorm = worldHit.normal.clone().normalize();
+        this.cleaveVfx.spawnSpiderwebGrid({
+          point: surfPt,
+          normal: surfNorm,
+          size: isOvercharge ? 17.5 : 13.5,
+          isBossWeb: false,
+          overcharge: isOvercharge,
+          onDetonate: () => {
+            // SPIDERWEB SHATTER: explodes the diced lattice into 16-24 tumbling 3D rock cubes!
+            this.cleaveVfx.spawnCubeShatter(surfPt, surfNorm, isOvercharge);
+            this.cleaveVfx.spawnCrossSlashFlash(surfPt, isOvercharge ? 11.0 : 8.5, isOvercharge);
+            this.destruction.spawnCrater(surfPt, surfNorm, isOvercharge ? 5.2 : 3.8);
+            this.projectiles.deflectEnemyProjectilesInSphere(surfPt, 9.0);
+            this.audio.playCleaveShatter(false, isOvercharge);
+            this.addCameraShake(isOvercharge ? 0.36 : 0.24);
+            this.post.addChromaPunch(0.28);
+          },
+        });
+        return true;
+      }
+    }
+
+    // =========================================================================
+    // MODE B: RANGED RAZOR FLURRY (> 28m) — Fast alternating spatial crescents!
+    // =========================================================================
+    const endPt = hitBossFirst && bossHitPt
+      ? bossHitPt
+      : worldHit
+        ? worldHit.point.clone()
+        : origin.clone().addScaledVector(direction, 135);
+
+    // Alternating dynamic diagonal slash tilts (X-pattern flurry!)
+    const tiltAngles = [0.58, -0.58, 0.14, -0.92, 0.92, -0.18];
+    const tiltRad = tiltAngles[slashIndex % tiltAngles.length];
+    this.cleaveVfx.spawnRangedSlash(origin, endPt, tiltRad, isOvercharge);
+    this.audio.playCleaveRazor(isOvercharge);
+
+    // Sever enemy projectiles along the razor's path!
+    const upTmp = Math.abs(direction.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const rightTmp = new THREE.Vector3().crossVectors(direction, upTmp).normalize();
+    const planeNorm = new THREE.Vector3()
+      .crossVectors(rightTmp, direction)
+      .normalize()
+      .applyAxisAngle(direction, tiltRad);
+    this.projectiles.severEnemyProjectilesAlongPlane(
+      origin,
+      direction,
+      planeNorm,
+      Math.min(maxRange, origin.distanceTo(endPt) + 6),
+      isOvercharge ? 6.5 : 4.6
+    );
+
+    if (hitBossFirst && bossHitPt) {
+      const res = this.boss.takeCleaveHit(13, direction, false, isOvercharge);
+      if (res.hit) {
+        this.cleaveVfx.spawnCrossSlashFlash(bossHitPt, isOvercharge ? 8.2 : 6.4, isOvercharge);
+        this.addCameraShake(res.staggered ? 0.65 : 0.12);
+        if (res.staggered) {
+          this.pushEpicNotice('CLEAVE · BOSS STAGGERED!', 'crimson', 1.35);
+        }
+      }
+    } else if (worldHit) {
+      this.cleaveVfx.spawnCrossSlashFlash(worldHit.point, 5.4, isOvercharge);
+      this.destruction.spawnCrater(worldHit.point, worldHit.normal, 1.55);
+    }
+
+    return false;
   }
 
   private triggerHitstop(duration: number): void {
@@ -608,6 +778,7 @@ export class GameEngine {
         this.explosions.update(simDt, this.camera.position);
         this.sonicBooms.update(simDt);
         this.dismantleVfx.update(simDt);
+        this.cleaveVfx.update(simDt, this.camera.position);
         this.blinkVfx.update(rawDt, this.camera.position);
       }
 
@@ -623,6 +794,7 @@ export class GameEngine {
       this.explosions.update(rawDt, this.camera.position);
       this.sonicBooms.update(rawDt);
       this.dismantleVfx.update(rawDt);
+      this.cleaveVfx.update(rawDt, this.camera.position);
       this.blinkVfx.update(rawDt, this.camera.position);
       this.audio.updateWind(0);
 

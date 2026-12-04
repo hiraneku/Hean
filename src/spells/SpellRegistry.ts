@@ -88,6 +88,42 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     },
   },
 
+  cleave: {
+    id: 'cleave',
+    name: 'Cleave',
+    arcaneTitle: 'ADAPTIVE SPIDERWEB SEVERANCE · HYBRID PRIMARY',
+    shortLabel: 'CLEAVE',
+    slot: 'primary',
+    element: 'Spatial Crimson',
+    castType: 'TAP / TAHAN · HYBRID',
+    manaCostLabel: '0 MANA',
+    cooldownLabel: '0.15s / 0.25s',
+    colorHex: '#ff3660',
+    accentHex: '#7ef3ff',
+    sigilPalette: 'crimson',
+    sigilVariant: 'cleave',
+    stats: {
+      power: 84,
+      speed: 92,
+      control: 88,
+      impact: 90,
+    },
+    summary:
+      'Tebasan adaptif bergaya JJK: dari jarak jauh melontarkan rentetan sabit sayatan kilat yang memotong peluru musuh; di jarak dekat (≤28m) berubah menjadi TRUE CLEAVE berupa jaring kisi-kisi Spiderweb 3D yang mencacah batu menjadi pecahan kubus & menyesuaikan damage dengan ketahanan Boss!',
+    guide: {
+      pc: 'Tahan KLIK KIRI untuk menebas. Dari jauh = Rapid Razor Flurry; dekati Boss atau batu (≤28m, misal setelah Arcane Blink Ambush) = TRUE CLEAVE Spiderweb Grid!',
+      mobile: 'Tahan tombol CLEAVE lalu geser jempol untuk membidik. Dekati target atau tekan BLINK Ambush untuk langsung memasang Jaring Spiderweb 3D!',
+      mechanics: [
+        'HYBRID ADAPTIVE RANGE: >28m melepaskan sabit sayatan super cepat yang memotong proyektil Boss; ≤28m memicu TRUE CLEAVE (jaring kisi-kisi Spiderweb 3D menempel langsung di target)!',
+        'ADAPTIVE MULTI-HIT (BOSS): Semakin kuat fase Boss (Phase II/III) dan semakin tebal HP-nya, damage Cleave otomatis meningkat hingga +85% dengan 3-4 sayatan beruntun + Stagger tinggi!',
+        'SPIDERWEB SHATTER (BATU & LANTAI): Jaring yang mengenai dinding batu, lempengan Dismantle, atau lantai arena akan menggores cepat lalu MELEDAK mencacah permukaan menjadi pecahan kubus batu 3D!',
+        'SINERGI BLINK AMBUSH: Setelah Arcane Blink, jangkauan True Cleave melebar ke 34m dalam kondisi OVERCHARGED (+25% damage & pecahan kubus lebih masif)!',
+      ],
+      proTip:
+        'Kombo maut Deck B: tekan BLINK (X) ke punggung Boss → tahan CLEAVE (LMB) untuk mencacah Boss dengan Overcharged Spiderweb → akhiri dengan DISMANTLE (RMB)!',
+    },
+  },
+
   giant_zoltraak_beam: {
     id: 'giant_zoltraak_beam',
     name: 'Grand Zoltraak Beam',
@@ -254,12 +290,12 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
     },
     B: {
       id: 'B',
-      name: 'DECK B · ECLIPSE',
-      subtitle: 'Dismantle World-Slicing Loadout (Quick-Swap)',
-      accentHex: '#c98aff',
+      name: 'DECK B · SHRINE',
+      subtitle: 'Cleave Spiderweb + Dismantle World-Slicing Loadout',
+      accentHex: '#ff4870',
       sigilPalette: 'violet',
       slots: {
-        primary: 'zoltraak_rapid',
+        primary: 'cleave',
         heavy: 'dismantle',
         signature: 'homing_zoltraak_barrage',
         utility: 'arcane_blink',
@@ -292,6 +328,24 @@ export function renderSpellSigilSvg(
       <polygon points="50,10 61,40 90,50 61,60 50,90 39,60 10,50 39,40" fill="none" stroke="${colorHex}" stroke-width="1.6" opacity="0.88"/>
       <polygon points="50,21 71,50 50,79 29,50" fill="none" stroke="${accentHex}" stroke-width="1.4" opacity="0.95"/>
       <circle cx="50" cy="50" r="7" fill="${accentHex}" opacity="0.85"/>
+    </svg>`;
+  }
+
+  if (variant === 'cleave') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="44" fill="none" stroke="${colorHex}" stroke-width="1.7" stroke-dasharray="10 4"/>
+      <!-- 3x3 Cross-Grid Spiderweb Lattice -->
+      <line x1="20" y1="34" x2="80" y2="34" stroke="${colorHex}" stroke-width="1.7"/>
+      <line x1="20" y1="50" x2="80" y2="50" stroke="#ffffff" stroke-width="1.9"/>
+      <line x1="20" y1="66" x2="80" y2="66" stroke="${colorHex}" stroke-width="1.7"/>
+      <line x1="34" y1="20" x2="34" y2="80" stroke="${colorHex}" stroke-width="1.7"/>
+      <line x1="50" y1="20" x2="50" y2="80" stroke="#ffffff" stroke-width="1.9"/>
+      <line x1="66" y1="20" x2="66" y2="80" stroke="${colorHex}" stroke-width="1.7"/>
+      <!-- Diagonal Spiderweb Sever Lines -->
+      <line x1="14" y1="14" x2="86" y2="86" stroke="${accentHex}" stroke-width="1.4" opacity="0.9"/>
+      <line x1="86" y1="14" x2="14" y2="86" stroke="${accentHex}" stroke-width="1.4" opacity="0.9"/>
+      <polygon points="50,24 76,50 50,76 24,50" fill="none" stroke="#ffffff" stroke-width="1.2" opacity="0.78"/>
+      <circle cx="50" cy="50" r="4.8" fill="#ffffff"/>
     </svg>`;
   }
 
