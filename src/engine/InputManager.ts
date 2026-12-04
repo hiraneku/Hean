@@ -29,7 +29,9 @@ export class InputManager {
   private virtualDashQueued = false;
   private virtualSalvoQueued = false;
   private virtualBlinkQueued = false;
+  private virtualDeckSwapQueued = false;
   private virtualClashTapQueued = false;
+  private lastWheelSwapMs = 0;
 
   private lastClientX: number | null = null;
   private lastClientY: number | null = null;
@@ -47,6 +49,7 @@ export class InputManager {
     window.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
     window.addEventListener('mousemove', this.handleMouseMove);
+    window.addEventListener('wheel', this.handleWheel, { passive: true });
     window.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('blur', this.handleBlur);
     document.addEventListener('pointerlockchange', this.handlePointerLockChange);
@@ -130,6 +133,7 @@ export class InputManager {
     this.virtualDashQueued = false;
     this.virtualSalvoQueued = false;
     this.virtualBlinkQueued = false;
+    this.virtualDeckSwapQueued = false;
     this.virtualClashTapQueued = false;
   }
 
@@ -155,6 +159,11 @@ export class InputManager {
   public triggerVirtualBlink(): void {
     if (!this.isPlayActive) return;
     this.virtualBlinkQueued = true;
+  }
+
+  public triggerVirtualDeckSwap(): void {
+    if (!this.isPlayActive) return;
+    this.virtualDeckSwapQueued = true;
   }
 
   public triggerVirtualClashTap(): void {
@@ -212,6 +221,14 @@ export class InputManager {
     );
   }
 
+  public wasDeckSwapPressed(): boolean {
+    return (
+      this.justPressedKeys.has('KeyZ') ||
+      this.justPressedKeys.has('Digit1') ||
+      this.virtualDeckSwapQueued
+    );
+  }
+
   public wasClashTapPressed(): boolean {
     return (
       this.justPressedButtons.has(0) ||
@@ -258,6 +275,7 @@ export class InputManager {
     this.virtualDashQueued = false;
     this.virtualSalvoQueued = false;
     this.virtualBlinkQueued = false;
+    this.virtualDeckSwapQueued = false;
     this.virtualClashTapQueued = false;
   }
 
@@ -314,6 +332,15 @@ export class InputManager {
       this.lastClientX = e.clientX;
       this.lastClientY = e.clientY;
     }
+  };
+
+  private handleWheel = (e: WheelEvent): void => {
+    if (!this.isPlayActive || this.isTouchMode) return;
+    if (Math.abs(e.deltaY) < 4) return;
+    const now = performance.now();
+    if (now - this.lastWheelSwapMs < 180) return;
+    this.lastWheelSwapMs = now;
+    this.virtualDeckSwapQueued = true;
   };
 
   private handleContextMenu = (e: MouseEvent): void => {

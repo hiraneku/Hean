@@ -1,0 +1,76 @@
+export type SpellSlot = 'primary' | 'heavy' | 'signature' | 'utility';
+
+export type DeckId = 'A' | 'B';
+
+/**
+ * Modular registry of implemented spell IDs.
+ * Adding future spells only requires registering a new ID here + in SpellRegistry + its cast behavior!
+ */
+export type SpellId =
+  | 'zoltraak_rapid'
+  | 'giant_zoltraak_beam'
+  | 'homing_zoltraak_barrage'
+  | 'arcane_blink';
+
+export interface SpellStats {
+  power: number; // 0..100
+  speed: number; // 0..100
+  control: number; // 0..100
+  impact: number; // 0..100
+}
+
+export interface SpellGuide {
+  pc: string;
+  mobile: string;
+  mechanics: string[];
+  proTip: string;
+}
+
+export interface SpellDefinition {
+  id: SpellId;
+  name: string;
+  arcaneTitle: string;
+  shortLabel: string;
+  slot: SpellSlot;
+  element: string;
+  castType: string;
+  manaCostLabel: string;
+  cooldownLabel: string;
+  colorHex: string;
+  accentHex: string;
+  sigilPalette: 'cyan' | 'gold' | 'crimson' | 'violet';
+  sigilVariant: 'lance' | 'beam' | 'barrage' | 'blink';
+  stats: SpellStats;
+  summary: string;
+  guide: SpellGuide;
+}
+
+export interface GrimoireDeck {
+  id: DeckId;
+  name: string;
+  subtitle: string;
+  accentHex: string;
+  sigilPalette: 'cyan' | 'violet';
+  slots: Record<SpellSlot, SpellId | null>;
+}
+
+export interface GrimoireState {
+  activeDeck: DeckId;
+  decks: Record<DeckId, GrimoireDeck>;
+}
+
+export interface ActiveDeckSlotHud {
+  slot: SpellSlot;
+  spellId: SpellId | null;
+  shortLabel: string;
+  name: string;
+  colorHex: string;
+  equipped: boolean;
+}
+
+export interface ActiveGrimoireHud {
+  activeDeck: DeckId;
+  activeDeckName: string;
+  activeDeckAccent: string;
+  slots: Record<SpellSlot, ActiveDeckSlotHud>;
+}

@@ -618,4 +618,51 @@ export class AudioSystem {
     shimmer.start(t);
     shimmer.stop(t + 0.26);
   }
+
+  /**
+   * Grimoire 2-Deck Quick-Swap SFX: crisp arcane folio flutter + crystalline harmonic shift!
+   */
+  public playGrimoireSwap(toDeckB: boolean): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // 1. Crisp magical page-turn / rune-circle whoosh (short filtered noise burst)
+    if (this.noiseBuffer) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(toDeckB ? 1600 : 1200, t);
+      bp.frequency.exponentialRampToValueAtTime(toDeckB ? 2800 : 3400, t + 0.14);
+      bp.Q.value = 2.2;
+      const nG = this.ctx.createGain();
+      nG.gain.setValueAtTime(0.001, t);
+      nG.gain.linearRampToValueAtTime(0.18, t + 0.025);
+      nG.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      noise.connect(bp);
+      bp.connect(nG);
+      nG.connect(this.masterGain);
+      noise.start(t);
+      noise.stop(t + 0.18);
+    }
+
+    // 2. Signature 3-note arcane chime chord (Deck A = luminous cyan major-9, Deck B = deep eclipse violet)
+    const notes = toDeckB ? [587.3, 739.9, 1174.6] : [523.25, 783.99, 1318.5];
+    notes.forEach((freq, i) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      const st = t + i * 0.032;
+      osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, st + 0.24);
+      g.gain.setValueAtTime(0.001, st);
+      g.gain.linearRampToValueAtTime(0.14 - i * 0.02, st + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.28);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(st);
+      osc.stop(st + 0.3);
+    });
+  }
 }

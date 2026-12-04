@@ -19,6 +19,8 @@ import { SonicBoomSystem } from '../vfx/SonicBoom';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import { PlayerController } from '../combat/PlayerController';
 import { BossAI } from '../combat/BossAI';
+import { GrimoireManager } from '../spells/GrimoireManager';
+import type { DeckId } from '../spells/SpellTypes';
 
 export class GameEngine {
   private renderer: THREE.WebGLRenderer;
@@ -28,6 +30,7 @@ export class GameEngine {
 
   public readonly input: InputManager;
   public readonly audio: AudioSystem;
+  public readonly grimoire: GrimoireManager;
   private world: ArenaWorld;
   private destruction: DestructionSystem;
   private hexShields: HexShieldSystem;
@@ -128,6 +131,7 @@ export class GameEngine {
     );
 
     this.audio = new AudioSystem();
+    this.grimoire = new GrimoireManager();
     this.input = new InputManager(this.renderer.domElement, (locked) => {
       if (locked) this.audio.unlock();
       this.onLockChange?.(locked);
@@ -165,6 +169,7 @@ export class GameEngine {
       this.sonicBooms,
       this.explosions,
       this.projectiles,
+      this.grimoire,
       {
         onCameraShake: (a) => this.addCameraShake(a),
         onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
@@ -294,6 +299,26 @@ export class GameEngine {
     this.setFirstPerson(!this.sandbox.firstPerson);
   }
 
+  public swapGrimoireDeck(): DeckId {
+    const next = this.grimoire.swapActiveDeck();
+    const deck = this.grimoire.getDeck(next);
+    this.player.triggerGrimoireSwapVfx(next);
+    this.audio.playGrimoireSwap(next === 'B');
+    this.post.addChromaPunch(0.45);
+    this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, next === 'B' ? 'violet' : 'cyan', 1.35);
+    return next;
+  }
+
+  public setActiveGrimoireDeck(deckId: DeckId): void {
+    const changed = this.grimoire.setActiveDeck(deckId);
+    if (!changed) return;
+    const deck = this.grimoire.getDeck(deckId);
+    this.player.triggerGrimoireSwapVfx(deckId);
+    this.audio.playGrimoireSwap(deckId === 'B');
+    this.post.addChromaPunch(0.45);
+    this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, deckId === 'B' ? 'violet' : 'cyan', 1.35);
+  }
+
   /**
    * Manual showcase trigger for testing both impact frame styles on demand.
    */
@@ -356,6 +381,9 @@ export class GameEngine {
     }
     if (this.input.wasKeyPressed('KeyV') && this.input.isPlayActive) {
       this.toggleFirstPerson();
+    }
+    if (this.input.wasDeckSwapPressed() && this.input.isPlayActive) {
+      this.swapGrimoireDeck();
     }
 
     // Update post-processor timers in real time (impact frames stay snappy even during hitstop!)
@@ -527,6 +555,7 @@ export class GameEngine {
       slowMo: this.sandbox.slowMo,
       autoDefense: this.sandbox.autoDefense,
       epicNotice: this.epicNotice,
+      grimoire: this.grimoire.buildActiveHudSnapshot(),
     });
   };
 

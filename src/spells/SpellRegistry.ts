@@ -1,0 +1,300 @@
+import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
+
+export const SPELL_SLOT_ORDER: readonly SpellSlot[] = [
+  'primary',
+  'heavy',
+  'signature',
+  'utility',
+];
+
+export const SPELL_SLOT_META: Record<
+  SpellSlot,
+  {
+    roman: string;
+    label: string;
+    pcKey: string;
+    mobileBtn: string;
+    roleDesc: string;
+    accentHex: string;
+  }
+> = {
+  primary: {
+    roman: 'I',
+    label: 'PRIMARY',
+    pcKey: 'KLIK KIRI',
+    mobileBtn: 'FIRE',
+    roleDesc: 'Sihir tembak utama berulang',
+    accentHex: '#4be4ff',
+  },
+  heavy: {
+    roman: 'II',
+    label: 'HEAVY',
+    pcKey: 'KLIK KANAN / F / Q',
+    mobileBtn: 'BEAM',
+    roleDesc: 'Sihir charge berat & Beam Clash',
+    accentHex: '#ffbe48',
+  },
+  signature: {
+    roman: 'III',
+    label: 'SIGNATURE',
+    pcKey: 'E / 3',
+    mobileBtn: 'SALVO',
+    roleDesc: 'Jurus ikonik burst / salvo',
+    accentHex: '#7ef3ff',
+  },
+  utility: {
+    roman: 'IV',
+    label: 'UTILITY',
+    pcKey: 'X / 2 / B',
+    mobileBtn: 'BLINK',
+    roleDesc: 'Manuver ruang, escape & utilitas',
+    accentHex: '#c682ff',
+  },
+};
+
+export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
+  zoltraak_rapid: {
+    id: 'zoltraak_rapid',
+    name: 'Zoltraak: Rapid Lance',
+    arcaneTitle: 'ORDINARY OFFENSIVE MAGIC · RAPID ARRAY',
+    shortLabel: 'FIRE',
+    slot: 'primary',
+    element: 'Aether Cyan',
+    castType: 'TAHAN · RAPID',
+    manaCostLabel: '0 MANA',
+    cooldownLabel: '0.13s / SHOT',
+    colorHex: '#46e2ff',
+    accentHex: '#bff7ff',
+    sigilPalette: 'cyan',
+    sigilVariant: 'lance',
+    stats: {
+      power: 46,
+      speed: 96,
+      control: 90,
+      impact: 58,
+    },
+    summary:
+      'Menembakkan rentetan tombak sihir Zoltraak berkecepatan tinggi dengan cincin akselerasi ganda dan sedikit pelacakan otomatis ke arah target.',
+    guide: {
+      pc: 'Tahan KLIK KIRI sambil terbang untuk menembak terus-menerus. Otomatis lebih akurat saat CAM: LOCK aktif.',
+      mobile: 'Tahan tombol FIRE lalu GESER jempol di atas tombol untuk membidik sambil menembak tanpa melepas jari.',
+      mechanics: [
+        'Tanpa biaya Mana — ideal untuk menekan Boss secara konstan sambil menjaga regenerasi Barrier Mana.',
+        'Setiap proyektil membangun Stagger Meter Boss; rentetan tembakan beruntun dapat menghempaskan Boss!',
+        'Otomatis membantu mendorong balik saat terjadi adu energi (Beam Clash).',
+      ],
+      proTip:
+        'Kombinasikan dengan terbang melingkar (strafe) berkecepatan tinggi untuk menghujani Boss sembari menghindari barrage oranye.',
+    },
+  },
+
+  giant_zoltraak_beam: {
+    id: 'giant_zoltraak_beam',
+    name: 'Grand Zoltraak Beam',
+    arcaneTitle: 'HIGH-OUTPUT ANNIHILATION RAY · CLASH GRADE',
+    shortLabel: 'BEAM',
+    slot: 'heavy',
+    element: 'Solar-Cyan',
+    castType: 'CHARGE · CLASH',
+    manaCostLabel: '30 MANA (12 OVERCHARGE)',
+    cooldownLabel: 'CHARGE 0.55s',
+    colorHex: '#ffbe44',
+    accentHex: '#7ef3ff',
+    sigilPalette: 'gold',
+    sigilVariant: 'beam',
+    stats: {
+      power: 96,
+      speed: 82,
+      control: 74,
+      impact: 100,
+    },
+    summary:
+      'Memusatkan energi pada lingkaran sihir raksasa lalu melepaskan sinar penghancur kolosal yang membelah arena, memicu Impact Frame, dan mampu beradu langsung dalam Beam Clash.',
+    guide: {
+      pc: 'Tahan KLIK KANAN (atau F / Q) hingga cincin reticle penuh, lalu LEPASKAN untuk menembak. Saat Beam Clash, tap/tahan FIRE untuk menang!',
+      mobile: 'Tahan tombol BEAM sampai reticle melingkar penuh, lalu lepas. Saat menyala emas (Overcharge), cukup tap cepat!',
+      mechanics: [
+        'Memicu Freeze Hitstop + 4-Stage Anime Impact Frame dan melontarkan Boss keras menabrak monolit.',
+        'Jika berbenturan dengan Giant Beam milik Boss, memicu adu kekuatan sinematik BEAM CLASH.',
+        'Setelah PERFECT DODGE, biaya Mana turun drastis (12 Mana) dan charge selesai secara INSTAN!',
+      ],
+      proTip:
+        'Tunggu Boss melakukan telegraph beam raksasa, lalu lepaskan Grand Zoltraak Beam tepat ke arahnya untuk memaksa Beam Clash yang menguntungkan.',
+    },
+  },
+
+  homing_zoltraak_barrage: {
+    id: 'homing_zoltraak_barrage',
+    name: 'Octa-Halo Homing Barrage',
+    arcaneTitle: 'MULTI-CIRCLE TRACKING ART · 8 HALOS',
+    shortLabel: 'SALVO',
+    slot: 'signature',
+    element: 'Prism Aether',
+    castType: 'BURST · 12 LANCES',
+    manaCostLabel: '24 MANA (12 OVERCHARGE)',
+    cooldownLabel: '5.0s CD',
+    colorHex: '#5ef0ff',
+    accentHex: '#8d9bff',
+    sigilPalette: 'cyan',
+    sigilVariant: 'barrage',
+    stats: {
+      power: 84,
+      speed: 86,
+      control: 98,
+      impact: 78,
+    },
+    summary:
+      'Memanggil 8 lingkaran sihir melayang membentuk sayap di sekeliling penyihir, lalu meluncurkan 12 tombak pelacak melengkung bergaya anime secara beruntun ke arah Boss.',
+    guide: {
+      pc: 'Tekan E (atau tombol angka 3) kapan saja saat terbang bebas untuk langsung memanggil 8 lingkaran sihir.',
+      mobile: 'Tap tombol SALVO di busur kanan. Kamu tetap bebas terbang, dash, dan menghindar selagi ke-12 tombak meluncur.',
+      mechanics: [
+        'Setiap tombak melesat melebar ke samping sebelum melengkung tajam mengejar Boss (homing 5.5x).',
+        'Tetap menembak otomatis walaupun kamu terus bermanuver mengelilingi monolit atau menghindar.',
+        'Biaya Mana dipotong setengah (12 Mana) bila diaktifkan dalam kondisi Perfect Dodge Overcharge.',
+      ],
+      proTip:
+        'Aktifkan tepat saat Boss mulai berputar cepat di Phase II/III — lengkungan homing-nya mampu mematahkan ritme Boss sambil terus memberi damage.',
+    },
+  },
+
+  arcane_blink: {
+    id: 'arcane_blink',
+    name: 'Arcane Blink',
+    arcaneTitle: 'SPATIAL DISPLACEMENT · INSTANT 35M WARP',
+    shortLabel: 'BLINK',
+    slot: 'utility',
+    element: 'Void Violet',
+    castType: 'INSTANT · 35M',
+    manaCostLabel: '14 MANA',
+    cooldownLabel: '3.6s CD',
+    colorHex: '#c47dff',
+    accentHex: '#7ef3ff',
+    sigilPalette: 'violet',
+    sigilVariant: 'blink',
+    stats: {
+      power: 28,
+      speed: 100,
+      control: 96,
+      impact: 64,
+    },
+    summary:
+      'Melipat ruang untuk berpindah seketika sejauh 35 meter ke arah gerakan atau bidikan kamera, memutus momentum hempasan, serta lolos instan dari jebakan serangan.',
+    guide: {
+      pc: 'Tekan X (atau 2 / B) untuk teleportasi instan ke arah tombol WASD (atau arah pandang kamera jika sedang diam).',
+      mobile: 'Arahkan joystick kiri ke rute kabur yang diinginkan, lalu tap tombol ungu BLINK.',
+      mechanics: [
+        'Raycast pelindung otomatis mencegah tubuh menembus atau tersangkut di dalam dinding monolit.',
+        'DAPAT DIGUNAKAN SAAT TERHEMPAS / RAGDOLL — langsung memutus knockback dan memulihkan keseimbangan kamera!',
+        'Menghindari proyektil/beam mematikan di detik terakhir dengan Blink akan memicu BLINK PERFECT DODGE!',
+      ],
+      proTip:
+        'Simpan Arcane Blink untuk keluar seketika dari Cross-Laser Cage (Phase II+) atau membatalkan hempasan keras sebelum menabrak tembok.',
+    },
+  },
+};
+
+export const SPELL_LIST: SpellDefinition[] = [
+  SPELL_CATALOG.zoltraak_rapid,
+  SPELL_CATALOG.giant_zoltraak_beam,
+  SPELL_CATALOG.homing_zoltraak_barrage,
+  SPELL_CATALOG.arcane_blink,
+];
+
+export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
+  return {
+    A: {
+      id: 'A',
+      name: 'DECK A · AETHER',
+      subtitle: 'Loadout Standar Lengkap (4 Slot Aktif)',
+      accentHex: '#5eeeff',
+      sigilPalette: 'cyan',
+      slots: {
+        primary: 'zoltraak_rapid',
+        heavy: 'giant_zoltraak_beam',
+        signature: 'homing_zoltraak_barrage',
+        utility: 'arcane_blink',
+      },
+    },
+    B: {
+      id: 'B',
+      name: 'DECK B · ECLIPSE',
+      subtitle: 'Deck Cadangan Quick-Swap (Bebas Kustom)',
+      accentHex: '#c98aff',
+      sigilPalette: 'violet',
+      slots: {
+        primary: 'zoltraak_rapid',
+        heavy: 'giant_zoltraak_beam',
+        signature: 'homing_zoltraak_barrage',
+        utility: 'arcane_blink',
+      },
+    },
+  };
+}
+
+/**
+ * Generates crisp procedural SVG Arcane Sigils tailored to each spell's identity!
+ */
+export function renderSpellSigilSvg(
+  variant: SpellDefinition['sigilVariant'] | 'empty',
+  colorHex: string,
+  accentHex = '#ffffff'
+): string {
+  if (variant === 'empty') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg empty" aria-hidden="true">
+      <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(160,185,220,0.28)" stroke-width="1.5" stroke-dasharray="5 6"/>
+      <circle cx="50" cy="50" r="24" fill="none" stroke="rgba(160,185,220,0.2)" stroke-width="1.2"/>
+      <line x1="36" y1="50" x2="64" y2="50" stroke="rgba(160,185,220,0.32)" stroke-width="1.5"/>
+      <line x1="50" y1="36" x2="50" y2="64" stroke="rgba(160,185,220,0.32)" stroke-width="1.5"/>
+    </svg>`;
+  }
+
+  if (variant === 'lance') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="none" stroke="${colorHex}" stroke-width="1.8" opacity="0.9"/>
+      <circle cx="50" cy="50" r="37" fill="none" stroke="${accentHex}" stroke-width="1" stroke-dasharray="4 4" opacity="0.7"/>
+      <polygon points="50,10 61,40 90,50 61,60 50,90 39,60 10,50 39,40" fill="none" stroke="${colorHex}" stroke-width="1.6" opacity="0.88"/>
+      <polygon points="50,21 71,50 50,79 29,50" fill="none" stroke="${accentHex}" stroke-width="1.4" opacity="0.95"/>
+      <circle cx="50" cy="50" r="7" fill="${accentHex}" opacity="0.85"/>
+    </svg>`;
+  }
+
+  if (variant === 'beam') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="46" fill="none" stroke="${colorHex}" stroke-width="2.2"/>
+      <circle cx="50" cy="50" r="38" fill="none" stroke="${accentHex}" stroke-width="1.2" stroke-dasharray="7 3"/>
+      <circle cx="50" cy="50" r="24" fill="none" stroke="${colorHex}" stroke-width="1.8"/>
+      <polygon points="50,6 88,72 12,72" fill="none" stroke="${colorHex}" stroke-width="1.5" opacity="0.9"/>
+      <polygon points="50,94 12,28 88,28" fill="none" stroke="${accentHex}" stroke-width="1.5" opacity="0.9"/>
+      <circle cx="50" cy="50" r="10" fill="${colorHex}" opacity="0.9"/>
+      <circle cx="50" cy="50" r="5" fill="#ffffff"/>
+    </svg>`;
+  }
+
+  if (variant === 'barrage') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="44" fill="none" stroke="${colorHex}" stroke-width="1.6" stroke-dasharray="10 4"/>
+      <circle cx="50" cy="50" r="30" fill="none" stroke="${accentHex}" stroke-width="1.4"/>
+      <rect x="23" y="23" width="54" height="54" fill="none" stroke="${colorHex}" stroke-width="1.3" opacity="0.85"/>
+      <rect x="23" y="23" width="54" height="54" transform="rotate(45 50 50)" fill="none" stroke="${accentHex}" stroke-width="1.3" opacity="0.85"/>
+      <circle cx="50" cy="11" r="3.4" fill="${colorHex}"/>
+      <circle cx="89" cy="50" r="3.4" fill="${colorHex}"/>
+      <circle cx="50" cy="89" r="3.4" fill="${colorHex}"/>
+      <circle cx="11" cy="50" r="3.4" fill="${colorHex}"/>
+      <circle cx="77" cy="23" r="2.8" fill="${accentHex}"/>
+      <circle cx="77" cy="77" r="2.8" fill="${accentHex}"/>
+      <circle cx="23" cy="77" r="2.8" fill="${accentHex}"/>
+      <circle cx="23" cy="23" r="2.8" fill="${accentHex}"/>
+      <circle cx="50" cy="50" r="6" fill="#ffffff" opacity="0.9"/>
+    </svg>`;
+  }
+
+  // blink (Spatial Void Geometric Sigil)
+  return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+    <circle cx="50" cy="50" r="45" fill="none" stroke="${colorHex}" stroke-width="1.8" stroke-dasharray="14 5"/>
+    <ellipse cx="50" cy="50" rx="40" ry="18" transform="rotate(30 50 50)" fill="none" stroke="${accentHex}" stroke-width="1.3" opacity="0.85"/>
+    <ellipse cx="50" cy="50" rx="40" ry="18" transform="rotate(-30 50 50)" fill="none" stroke="${colorHex}" stroke-width="1.3" opacity="0.85"/>
+    <polygon points="50,16 66,50 50,84 34,50" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+    <circle cx="50" cy="50" r="6.5" fill="${colorHex}"/>
+  </svg>`;
+}

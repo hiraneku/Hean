@@ -1,9 +1,12 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
+import { GrimoireUI } from './ui/GrimoireUI';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
 const menuOverlay = document.getElementById('menu-overlay')!;
+const menuCard = menuOverlay.querySelector('.menu-card') as HTMLElement;
+const grimoireRoot = document.getElementById('grimoire-root')!;
 const btnPlay = document.getElementById('btn-play') as HTMLButtonElement;
 const btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
 const btnFullscreen = document.getElementById('btn-fullscreen') as HTMLButtonElement;
@@ -37,11 +40,24 @@ const statSalvo = document.getElementById('stat-salvo')!;
 const statBlink = document.getElementById('stat-blink')!;
 const statDash = document.getElementById('stat-dash')!;
 
+const btnHudDeck = document.getElementById('btn-hud-deck') as HTMLButtonElement;
 const btnHudPov = document.getElementById('btn-hud-pov') as HTMLButtonElement;
 const btnHudLock = document.getElementById('btn-hud-lock') as HTMLButtonElement;
 const btnHudSlow = document.getElementById('btn-hud-slow') as HTMLButtonElement;
 const btnHudReset = document.getElementById('btn-hud-reset') as HTMLButtonElement;
 const btnHudMenu = document.getElementById('btn-hud-menu') as HTMLButtonElement;
+
+// Desktop Bottom-Center Grimoire Loadout Dock
+const hudDockDeckBtn = document.getElementById('hud-dock-deck-btn') as HTMLButtonElement;
+const hudDockDeckLabel = document.getElementById('hud-dock-deck-label')!;
+const gdockSlotPrimary = document.getElementById('gdock-slot-primary')!;
+const gdockSlotHeavy = document.getElementById('gdock-slot-heavy')!;
+const gdockSlotSignature = document.getElementById('gdock-slot-signature')!;
+const gdockSlotUtility = document.getElementById('gdock-slot-utility')!;
+const gdockLabelPrimary = document.getElementById('gdock-label-primary')!;
+const gdockLabelHeavy = document.getElementById('gdock-label-heavy')!;
+const gdockLabelSignature = document.getElementById('gdock-label-signature')!;
+const gdockLabelUtility = document.getElementById('gdock-label-utility')!;
 
 const matchBanner = document.getElementById('match-banner')!;
 const bannerRank = document.getElementById('banner-rank')!;
@@ -70,8 +86,10 @@ const gfxBalancedBtn = document.getElementById('gfx-balanced') as HTMLButtonElem
 const gfxLiteBtn = document.getElementById('gfx-lite') as HTMLButtonElement;
 
 const tabBtnVisual = document.getElementById('tab-btn-visual') as HTMLButtonElement;
+const tabBtnGrimoire = document.getElementById('tab-btn-grimoire') as HTMLButtonElement;
 const tabBtnControls = document.getElementById('tab-btn-controls') as HTMLButtonElement;
 const tabPanelVisual = document.getElementById('tab-panel-visual')!;
+const tabPanelGrimoire = document.getElementById('tab-panel-grimoire')!;
 const tabPanelControls = document.getElementById('tab-panel-controls')!;
 
 const sliderSens = document.getElementById('slider-sens') as HTMLInputElement;
@@ -87,13 +105,17 @@ const joyBase = document.getElementById('joy-base')!;
 const joyKnob = document.getElementById('joy-knob')!;
 
 const tbtnFire = document.getElementById('tbtn-fire') as HTMLButtonElement;
+const tbtnFireLabel = document.getElementById('tbtn-fire-label')!;
 const tbtnDash = document.getElementById('tbtn-dash') as HTMLButtonElement;
 const tbtnDashLabel = document.getElementById('tbtn-dash-label')!;
 const tbtnSalvo = document.getElementById('tbtn-salvo') as HTMLButtonElement;
 const tbtnSalvoLabel = document.getElementById('tbtn-salvo-label')!;
 const tbtnBlink = document.getElementById('tbtn-blink') as HTMLButtonElement;
 const tbtnBlinkLabel = document.getElementById('tbtn-blink-label')!;
+const tbtnDeck = document.getElementById('tbtn-deck') as HTMLButtonElement;
+const tbtnDeckSub = document.getElementById('tbtn-deck-sub')!;
 const tbtnBeam = document.getElementById('tbtn-beam') as HTMLButtonElement;
+const tbtnBeamLabel = document.getElementById('tbtn-beam-label')!;
 const tbtnUp = document.getElementById('tbtn-up') as HTMLButtonElement;
 const tbtnDown = document.getElementById('tbtn-down') as HTMLButtonElement;
 
@@ -193,10 +215,50 @@ function updateHud(state: HudState): void {
   btnHudSlow.classList.toggle('active', state.slowMo);
   optLock.checked = state.targetLock;
 
-  // Desktop telemetry
+  // Active Grimoire 2-Deck HUD Synchronization (Top Chip, Desktop Dock, and Mobile Action Buttons!)
+  const gHud = state.grimoire;
+  const isDeckB = gHud.activeDeck === 'B';
+  btnHudDeck.textContent = `DECK ${gHud.activeDeck}`;
+  btnHudDeck.classList.toggle('deck-a', !isDeckB);
+  btnHudDeck.classList.toggle('deck-b', isDeckB);
+
+  hudDockDeckBtn.classList.toggle('deck-a', !isDeckB);
+  hudDockDeckBtn.classList.toggle('deck-b', isDeckB);
+  hudDockDeckLabel.textContent = `DECK ${gHud.activeDeck}`;
+
+  tbtnDeck.classList.toggle('deck-a', !isDeckB);
+  tbtnDeck.classList.toggle('deck-b', isDeckB);
+  tbtnDeckSub.textContent = gHud.activeDeck;
+
+  const syncDockSlot = (
+    el: HTMLElement,
+    labelEl: HTMLElement,
+    slotHud: HudState['grimoire']['slots']['primary']
+  ) => {
+    el.classList.toggle('sealed', !slotHud.equipped);
+    el.style.setProperty('--slot-col', slotHud.colorHex);
+    labelEl.textContent = slotHud.shortLabel;
+  };
+  syncDockSlot(gdockSlotPrimary, gdockLabelPrimary, gHud.slots.primary);
+  syncDockSlot(gdockSlotHeavy, gdockLabelHeavy, gHud.slots.heavy);
+  syncDockSlot(gdockSlotSignature, gdockLabelSignature, gHud.slots.signature);
+  syncDockSlot(gdockSlotUtility, gdockLabelUtility, gHud.slots.utility);
+
+  tbtnFire.classList.toggle('sealed', !gHud.slots.primary.equipped);
+  tbtnFireLabel.textContent = gHud.slots.primary.shortLabel;
+  tbtnBeam.classList.toggle('sealed', !gHud.slots.heavy.equipped);
+  tbtnBeamLabel.textContent = gHud.slots.heavy.shortLabel;
+
+  // Desktop telemetry & dynamic slot cooldowns
   statDeflects.textContent = `${state.autoDeflectCount}`;
   statSpeed.textContent = `${state.speed}`;
-  if (state.salvoActive) {
+  const sigEquipped = gHud.slots.signature.equipped;
+  tbtnSalvo.classList.toggle('sealed', !sigEquipped);
+  if (!sigEquipped) {
+    statSalvo.textContent = '--';
+    tbtnSalvo.classList.remove('cooldown', 'active-salvo');
+    tbtnSalvoLabel.textContent = 'SEALED';
+  } else if (state.salvoActive) {
     statSalvo.textContent = 'FIRE!';
     tbtnSalvo.classList.remove('cooldown');
     tbtnSalvo.classList.add('active-salvo');
@@ -204,7 +266,7 @@ function updateHud(state: HudState): void {
   } else if (state.salvoCooldownRatio <= 0.01) {
     statSalvo.textContent = 'RDY';
     tbtnSalvo.classList.remove('cooldown', 'active-salvo');
-    tbtnSalvoLabel.textContent = 'SALVO';
+    tbtnSalvoLabel.textContent = gHud.slots.signature.shortLabel;
   } else {
     const pct = Math.round((1 - state.salvoCooldownRatio) * 100);
     statSalvo.textContent = `${pct}%`;
@@ -212,11 +274,17 @@ function updateHud(state: HudState): void {
     tbtnSalvo.classList.remove('active-salvo');
     tbtnSalvoLabel.textContent = `${pct}%`;
   }
-  // Stage 10 (C3): Arcane Blink Cooldown Display (PC HUD + Mobile Button)
-  if (state.blinkCooldownRatio <= 0.01) {
+
+  const utilEquipped = gHud.slots.utility.equipped;
+  tbtnBlink.classList.toggle('sealed', !utilEquipped);
+  if (!utilEquipped) {
+    statBlink.textContent = '--';
+    tbtnBlink.classList.remove('cooldown');
+    tbtnBlinkLabel.textContent = 'SEALED';
+  } else if (state.blinkCooldownRatio <= 0.01) {
     statBlink.textContent = 'RDY';
     tbtnBlink.classList.remove('cooldown');
-    tbtnBlinkLabel.textContent = 'BLINK';
+    tbtnBlinkLabel.textContent = gHud.slots.utility.shortLabel;
   } else {
     const pctBlink = Math.round((1 - state.blinkCooldownRatio) * 100);
     statBlink.textContent = `${pctBlink}%`;
@@ -294,18 +362,45 @@ optFpv.checked = engine.sandbox.firstPerson;
 optRagdoll.checked = engine.sandbox.ragdollCamera;
 optLock.checked = engine.sandbox.targetLock;
 
-// Stage 8 (D2): 2-Tab Menu Switcher
-const setMenuTab = (tab: 'visual' | 'controls') => {
+// Initialize Grimoire Codex & 2-Deck Builder UI
+const grimoireUi = new GrimoireUI(
+  grimoireRoot,
+  engine.grimoire,
+  (deckId) => {
+    engine.audio.unlock();
+    engine.setActiveGrimoireDeck(deckId);
+  },
+  (toDeckB) => {
+    engine.audio.unlock();
+    engine.audio.playGrimoireSwap(toDeckB);
+  }
+);
+
+// 3-Tab Menu Switcher (Duel & Visual | Grimoire Codex | Kontrol & Sandbox)
+const setMenuTab = (tab: 'visual' | 'grimoire' | 'controls') => {
   const isVisual = tab === 'visual';
+  const isGrimoire = tab === 'grimoire';
+  const isControls = tab === 'controls';
+
   tabBtnVisual.classList.toggle('active', isVisual);
   tabBtnVisual.setAttribute('aria-selected', String(isVisual));
   tabPanelVisual.classList.toggle('active', isVisual);
 
-  tabBtnControls.classList.toggle('active', !isVisual);
-  tabBtnControls.setAttribute('aria-selected', String(!isVisual));
-  tabPanelControls.classList.toggle('active', !isVisual);
+  tabBtnGrimoire.classList.toggle('active', isGrimoire);
+  tabBtnGrimoire.setAttribute('aria-selected', String(isGrimoire));
+  tabPanelGrimoire.classList.toggle('active', isGrimoire);
+
+  tabBtnControls.classList.toggle('active', isControls);
+  tabBtnControls.setAttribute('aria-selected', String(isControls));
+  tabPanelControls.classList.toggle('active', isControls);
+
+  menuCard.classList.toggle('grimoire-wide', isGrimoire);
+  if (isGrimoire) {
+    grimoireUi.syncEditingDeckToActive();
+  }
 };
 tabBtnVisual.addEventListener('click', () => setMenuTab('visual'));
+tabBtnGrimoire.addEventListener('click', () => setMenuTab('grimoire'));
 tabBtnControls.addEventListener('click', () => setMenuTab('controls'));
 
 // ==================== MENU & TOP-CHIP ACTIONS ====================
@@ -331,6 +426,18 @@ btnFullscreen.addEventListener('click', () => {
   } else {
     document.exitFullscreen?.().catch?.(() => {});
   }
+});
+
+btnHudDeck.addEventListener('click', (e) => {
+  e.stopPropagation();
+  engine.audio.unlock();
+  engine.swapGrimoireDeck();
+});
+
+hudDockDeckBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  engine.audio.unlock();
+  engine.swapGrimoireDeck();
 });
 
 btnHudPov.addEventListener('click', (e) => {
@@ -686,6 +793,15 @@ function setupMobileTouchControls(): void {
     tbtnBlink.classList.add('pressed');
     engine.input.triggerVirtualBlink();
     window.setTimeout(() => tbtnBlink.classList.remove('pressed'), 140);
+  });
+
+  tbtnDeck.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    engine.audio.unlock();
+    tbtnDeck.classList.add('pressed');
+    engine.input.triggerVirtualDeckSwap();
+    window.setTimeout(() => tbtnDeck.classList.remove('pressed'), 140);
   });
 }
 

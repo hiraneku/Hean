@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ActiveGrimoireHud } from '../spells/SpellTypes';
 
 export type Team = 'player' | 'boss';
 
@@ -90,4 +91,5 @@ export interface HudState {
   slowMo: boolean;
   autoDefense: boolean;
   epicNotice: EpicNotice | null;
+  grimoire: ActiveGrimoireHud;
 }

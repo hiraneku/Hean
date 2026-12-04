@@ -10,6 +10,8 @@ import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { ProjectileSystem } from './ProjectileSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
+import type { GrimoireManager } from '../spells/GrimoireManager';
+import type { DeckId } from '../spells/SpellTypes';
 
 export interface PlayerCombatHooks {
   onCameraShake: (amount: number) => void;
@@ -114,6 +116,11 @@ export class PlayerController {
   private fpVisualActive = false;
   private fpRightFocusSigil: ArcaneSigil;
   private fpLeftFocusSigil: ArcaneSigil;
+  // 3D Grimoire 2-Deck Quick-Swap Resonance Ring VFX (3RD & 1ST Person!)
+  private grimoireSwapSigil: ArcaneSigil;
+  private grimoireSwapTimer = 0;
+  private readonly grimoireSwapDur = 0.46;
+  private grimoireSwapDeck: DeckId = 'A';
   private fpRightRecoil = 0;
   private fpSwayX = 0;
   private fpSwayY = 0;
@@ -133,6 +140,7 @@ export class PlayerController {
   private sonicBooms: SonicBoomSystem;
   private explosions: ExplosionSystem;
   private projectiles: ProjectileSystem;
+  private grimoire: GrimoireManager;
   private hooks: PlayerCombatHooks;
 
   constructor(
@@ -144,6 +152,7 @@ export class PlayerController {
     sonicBooms: SonicBoomSystem,
     explosions: ExplosionSystem,
     projectiles: ProjectileSystem,
+    grimoire: GrimoireManager,
     hooks: PlayerCombatHooks
   ) {
     this.world = world;
@@ -153,6 +162,7 @@ export class PlayerController {
     this.sonicBooms = sonicBooms;
     this.explosions = explosions;
     this.projectiles = projectiles;
+    this.grimoire = grimoire;
     this.hooks = hooks;
 
     // Iconic crimson-orange vertical mage monolith (exact reference.mp4 & reference2.mp4 silhouette)
@@ -218,6 +228,12 @@ export class PlayerController {
     this.fpLeftFocusSigil.mesh.visible = false;
     scene.add(this.fpLeftFocusSigil.mesh);
 
+    // 3D Grimoire Quick-Swap Resonance Ring (expands & spins rapidly on Deck A <-> Deck B switch!)
+    this.grimoireSwapSigil = new ArcaneSigil('cyan', 3.4);
+    this.grimoireSwapSigil.setOpacity(0);
+    this.grimoireSwapSigil.mesh.visible = false;
+    scene.add(this.grimoireSwapSigil.mesh);
+
     // 2A: 8 Floating Cyan Arcane Halo Circles flanking player's back for Homing Zoltraak Barrage!
     for (let i = 0; i < this.salvoSigilOffsets.length; i++) {
       const s = new ArcaneSigil('cyan', 1.48);
@@ -280,6 +296,9 @@ export class PlayerController {
     this.ragdollAngVel.set(0, 0, 0);
     this.ragdollBlend = 0;
     this.blinkCooldown = 0;
+    this.grimoireSwapTimer = 0;
+    this.grimoireSwapSigil.setOpacity(0);
+    this.grimoireSwapSigil.mesh.visible = false;
     this.fpRightFocusSigil.setOpacity(0);
     this.fpRightFocusSigil.mesh.visible = false;
     this.fpLeftFocusSigil.setOpacity(0);
@@ -304,6 +323,22 @@ export class PlayerController {
 
   public getFirstPersonPitchKick(): number {
     return this.fpPitchKick;
+  }
+
+  /**
+   * Triggers dramatic 3D Grimoire Quick-Swap ring VFX & hand-sigil pulse when toggling Deck A <-> Deck B!
+   */
+  public triggerGrimoireSwapVfx(deckId: DeckId): void {
+    this.grimoireSwapDeck = deckId;
+    this.grimoireSwapTimer = this.grimoireSwapDur;
+    this.grimoireSwapSigil.setPalette(deckId === 'B' ? 'violet' : 'cyan');
+    this.grimoireSwapSigil.mesh.visible = true;
+    this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.72);
+    // Cancel active beam charge cleanly if the newly active deck has no heavy spell equipped
+    if (this.isChargingBeam && !this.grimoire.getActiveSlotSpellId('heavy')) {
+      this.isChargingBeam = false;
+      this.beamCharge = 0;
+    }
   }
 
   public isLaunched(): boolean {
@@ -449,9 +484,11 @@ export class PlayerController {
 
     const inBeamClash = this.projectiles.isBeamClashActive();
 
-    // Stage 10 (C3): ARCANE BLINK (~35m Instant Spatial Teleport — works even to escape Knockback or Laser Cage!)
+    // Stage 10 (C3): ARCANE BLINK (~35m Instant Spatial Teleport — data-driven via Grimoire Utility slot!)
+    const utilitySpell = this.grimoire.getActiveSlotSpellId('utility');
     const blinkCost = 14;
     if (
+      utilitySpell === 'arcane_blink' &&
       !inBeamClash &&
       input.wasBlinkPressed() &&
       this.blinkCooldown <= 0 &&
@@ -801,10 +838,14 @@ export class PlayerController {
     const aimDir = aimPoint.clone().sub(castOrigin).normalize();
 
     const canCast = this.launchTimer <= 0.15 && !inBeamClash;
+    const primarySpell = this.grimoire.getActiveSlotSpellId('primary');
+    const heavySpell = this.grimoire.getActiveSlotSpellId('heavy');
+    const signatureSpell = this.grimoire.getActiveSlotSpellId('signature');
 
-    // 2A: HOMING ZOLTRAAK BARRAGE (Key E / 3 / Mobile SALVO) — 8 Floating Cyan Halo Circles firing 12 Curved Homing Lances!
+    // 2A: HOMING ZOLTRAAK BARRAGE (Key E / 3 / Mobile SALVO) — data-driven via Grimoire Signature slot!
     const salvoManaCost = this.perfectDodgeTimer > 0 ? 12 : 24;
     if (
+      signatureSpell === 'homing_zoltraak_barrage' &&
       canCast &&
       input.wasSalvoPressed() &&
       this.salvoCooldown <= 0 &&
@@ -916,8 +957,14 @@ export class PlayerController {
       }
     }
 
-    // Rapid Zoltraak Bolts (LMB / Mobile FIRE) — High-Quality Crystalline Energy Spears with Dual Collar Rings!
-    if (canCast && input.isFireHeld() && !this.isChargingBeam && this.boltFireTimer <= 0) {
+    // Rapid Zoltraak Bolts (LMB / Mobile FIRE) — data-driven via Grimoire Primary slot!
+    if (
+      primarySpell === 'zoltraak_rapid' &&
+      canCast &&
+      input.isFireHeld() &&
+      !this.isChargingBeam &&
+      this.boltFireTimer <= 0
+    ) {
       this.projectiles.spawnBolt({
         team: 'player',
         style: 'arcane_lance',
@@ -943,8 +990,8 @@ export class PlayerController {
       this.castSigil.mesh.scale.setScalar(0.56);
     }
 
-    // Charged Giant Piercing Beam (F / Q / Mobile BEAM) — Instant Overcharge after Perfect Dodge!
-    const wantsCharge = canCast && input.isBeamChargeHeld();
+    // Charged Giant Piercing Beam (F / Q / Mobile BEAM) — data-driven via Grimoire Heavy slot!
+    const wantsCharge = heavySpell === 'giant_zoltraak_beam' && canCast && input.isBeamChargeHeld();
     const isInstantOvercharge = this.perfectDodgeTimer > 0;
     const manaCost = isInstantOvercharge ? 12 : 30;
     if (wantsCharge && (this.mana >= (isInstantOvercharge ? 10 : 24) || sandbox.infiniteMana || this.isChargingBeam)) {
@@ -1069,6 +1116,32 @@ export class PlayerController {
     this.ribbon.update(dt, camera.position);
 
     this.castSigil.update(dt);
+    // 3D Grimoire Quick-Swap Resonance Ring animation (works in both 3RD & 1ST Person!)
+    if (this.grimoireSwapTimer > 0) {
+      this.grimoireSwapTimer = Math.max(0, this.grimoireSwapTimer - dt);
+      const t = 1 - this.grimoireSwapTimer / this.grimoireSwapDur;
+      const alpha = Math.sin(t * Math.PI) * 0.94;
+      this.grimoireSwapSigil.mesh.visible = alpha > 0.02;
+      this.grimoireSwapSigil.setOpacity(alpha);
+      this.grimoireSwapSigil.setCharge(0.55 + (1 - t) * 0.45);
+      if (this.fpVisualActive) {
+        this.grimoireSwapSigil.mesh.position
+          .copy(eyePos)
+          .addScaledVector(forward, 2.35 + t * 1.45)
+          .addScaledVector(upDir, -0.18);
+        this.grimoireSwapSigil.mesh.lookAt(aimPoint);
+        this.grimoireSwapSigil.mesh.scale.setScalar(0.32 + t * 0.72);
+      } else {
+        this.grimoireSwapSigil.mesh.position.copy(this.pos);
+        this.grimoireSwapSigil.mesh.rotation.set(Math.PI / 2, 0, t * 4.5);
+        this.grimoireSwapSigil.mesh.scale.setScalar(0.55 + t * 1.35);
+      }
+      this.grimoireSwapSigil.update(dt * (this.grimoireSwapDeck === 'B' ? -3.4 : 3.4));
+    } else if (this.grimoireSwapSigil.mesh.visible) {
+      this.grimoireSwapSigil.mesh.visible = false;
+    }
+
+    const deckSigilPalette = this.grimoire.getActiveDeckId() === 'B' ? 'violet' : 'cyan';
     if (this.fpVisualActive) {
       // First-Person Mode: replace bulky 3rd-person cast sigil with sleek Dual Arcane Hand-Sigil Viewmodel!
       this.castSigil.setOpacity(0);
@@ -1092,7 +1165,7 @@ export class PlayerController {
       this.fpRightFocusSigil.mesh.visible = this.launchTimer <= 0.1;
       this.fpRightFocusSigil.mesh.position.copy(rPos);
       this.fpRightFocusSigil.mesh.lookAt(aimPoint);
-      this.fpRightFocusSigil.setPalette(this.perfectDodgeTimer > 0 ? 'gold' : 'cyan');
+      this.fpRightFocusSigil.setPalette(this.perfectDodgeTimer > 0 ? 'gold' : deckSigilPalette);
       this.fpRightFocusSigil.setOpacity(
         this.isChargingBeam ? 0.95 : 0.42 + this.fpRightRecoil * 0.54 + (this.perfectDodgeTimer > 0 ? 0.22 : 0)
       );
@@ -1122,7 +1195,7 @@ export class PlayerController {
       if (leftActiveVisible) {
         this.fpLeftFocusSigil.mesh.position.copy(lPos);
         this.fpLeftFocusSigil.mesh.lookAt(aimPoint);
-        this.fpLeftFocusSigil.setPalette(this.perfectDodgeTimer > 0 ? 'gold' : 'cyan');
+        this.fpLeftFocusSigil.setPalette(this.perfectDodgeTimer > 0 ? 'gold' : deckSigilPalette);
         this.fpLeftFocusSigil.setOpacity(this.isChargingBeam ? 0.84 : 0.48);
         this.fpLeftFocusSigil.setCharge(this.isChargingBeam ? chargeT * 0.9 : 0.35);
         this.fpLeftFocusSigil.mesh.scale.setScalar(
