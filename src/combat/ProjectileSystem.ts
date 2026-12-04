@@ -1458,6 +1458,25 @@ export class ProjectileSystem {
   /**
    * Dismantle Spatial Severance: slices & destroys all enemy bolts/orbs/meteors crossing the cut plane!
    */
+  /**
+   * Arcane Blink Arrival Spatial Shockwave: repels & vaporizes any enemy projectiles within `radius`
+   * around the arrival point so the player NEVER spawns face-first into a stray fireball!
+   */
+  public deflectEnemyProjectilesInSphere(center: THREE.Vector3, radius = 18.0): number {
+    let deflected = 0;
+    const rSq = radius * radius;
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      const b = this.bolts[i];
+      if (!b.active || b.team !== 'boss' || b.dispersed) continue;
+      if (b.pos.distanceToSquared(center) <= rSq) {
+        this.explosions.spawn(b.pos, 2.4 + b.radius * 0.6, 0.34);
+        this.removeBoltAt(i);
+        deflected++;
+      }
+    }
+    return deflected;
+  }
+
   public severEnemyProjectilesAlongPlane(
     rayOrigin: THREE.Vector3,
     rayDir: THREE.Vector3,

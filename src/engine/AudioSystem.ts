@@ -608,54 +608,61 @@ export class AudioSystem {
     if (!this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
 
-    // 1. Vacuum glass-tear spatial fold sub-implosion
-    const sub = this.ctx.createOscillator();
-    const subG = this.ctx.createGain();
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(mode === 'ambush' ? 280 : 230, t);
-    sub.frequency.exponentialRampToValueAtTime(42, t + 0.17);
-    subG.gain.setValueAtTime(0.46, t);
-    subG.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
-    sub.connect(subG);
-    subG.connect(this.masterGain);
-    sub.start(t);
-    sub.stop(t + 0.21);
+    // 1. Reverse-suction vacuum bass implosion (air getting ripped into a fold in space!)
+    const vac = this.ctx.createOscillator();
+    const vacG = this.ctx.createGain();
+    vac.type = 'sine';
+    vac.frequency.setValueAtTime(52, t);
+    vac.frequency.exponentialRampToValueAtTime(mode === 'ambush' ? 240 : 185, t + 0.045);
+    vac.frequency.exponentialRampToValueAtTime(34, t + 0.24);
+    vacG.gain.setValueAtTime(0.08, t);
+    vacG.gain.linearRampToValueAtTime(0.56, t + 0.048);
+    vacG.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    vac.connect(vacG);
+    vacG.connect(this.masterGain);
+    vac.start(t);
+    vac.stop(t + 0.3);
 
-    // 2. Crisp dimensional tear noise burst
+    // 2. Razor dimensional glass-crack burst right at snap frame (t + 0.038s)
     if (this.noiseBuffer) {
       const tear = this.ctx.createBufferSource();
       tear.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(mode === 'phase' ? 4200 : 3200, t);
-      bp.frequency.exponentialRampToValueAtTime(880, t + 0.16);
-      bp.Q.value = 3.2;
+      bp.frequency.setValueAtTime(mode === 'phase' ? 5400 : 4200, t + 0.03);
+      bp.frequency.exponentialRampToValueAtTime(920, t + 0.22);
+      bp.Q.value = 3.6;
       const tG = this.ctx.createGain();
-      tG.gain.setValueAtTime(0.28, t);
-      tG.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      tG.gain.setValueAtTime(0.38, t + 0.03);
+      tG.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       tear.connect(bp);
       bp.connect(tG);
       tG.connect(this.masterGain);
-      tear.start(t);
-      tear.stop(t + 0.19);
+      tear.start(t + 0.03);
+      tear.stop(t + 0.25);
     }
 
-    // 3. Crystalline spatial chime arrival chord (distinct from Dash whoosh!)
-    const freqs = mode === 'ambush' ? [880, 1320, 1760] : mode === 'phase' ? [740, 1180, 1660] : [660, 1046, 1568];
+    // 3. Ethereal crystalline spatial chime chord tail (unmistakably Arcane Dimensional Magic!)
+    const freqs =
+      mode === 'ambush'
+        ? [880, 1318, 1760, 2637]
+        : mode === 'phase'
+          ? [740, 1174, 1661, 2217]
+          : [659, 987, 1480, 2093];
     freqs.forEach((f, idx) => {
       if (!this.ctx || !this.masterGain) return;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.type = 'triangle';
-      const st = t + 0.025 + idx * 0.018;
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      const st = t + 0.038 + idx * 0.016;
       osc.frequency.setValueAtTime(f, st);
-      osc.frequency.exponentialRampToValueAtTime(f * 1.18, st + 0.16);
-      g.gain.setValueAtTime(0.14 - idx * 0.025, st);
-      g.gain.exponentialRampToValueAtTime(0.001, st + 0.22);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.12, st + 0.22);
+      g.gain.setValueAtTime(0.15 - idx * 0.022, st);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.28);
       osc.connect(g);
       g.connect(this.masterGain);
       osc.start(st);
-      osc.stop(st + 0.24);
+      osc.stop(st + 0.3);
     });
   }
 

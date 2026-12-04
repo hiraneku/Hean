@@ -33,9 +33,9 @@ export class PostProcessor {
   private spaceWarpTimer = 0;
   private readonly spaceWarpDur = 0.36;
   private slashAngle = 0;
-  // Arcane Blink Spatial Folding Lens Pull & Slow-Mo Violet Vignette!
+  // Arcane Blink Spatial Folding Lens Pull & 2-Frame Void-Violet Inversion Snap!
   private blinkWarpTimer = 0;
-  private readonly blinkWarpDur = 0.26;
+  private readonly blinkWarpDur = 0.34;
   private blinkAimActive = 0;
   private elapsedTime = 0;
   private bloomScale: number;
@@ -241,15 +241,21 @@ export class PostProcessor {
             warpRingVis = (crispRing * 0.55 + innerRing * 0.35) * uSpaceWarp;
           }
 
-          // Arcane Blink Spatial Folding Lens Pull (distinct violet-cyan radial warp!)
+          // Arcane Blink Spatial Folding Lens Pull + Refractive Glass Ripple Ring!
+          float blinkRingVis = 0.0;
           if (uBlinkWarp > 0.001 && uImpactMode == 0) {
-            float pull = sin(uBlinkWarp * 3.14159) * 0.055;
+            float prog = 1.0 - uBlinkWarp; // 0 -> 1
+            float pull = sin(clamp(uBlinkWarp * 3.14159, 0.0, 3.14159)) * 0.095;
+            float ringR = mix(0.06, 1.38, prog);
+            float ringBand = 1.0 - smoothstep(0.0, 0.16, abs(distCenter - ringR));
+            float ripple = sin((distCenter - ringR) * 42.0) * ringBand * uBlinkWarp * 0.032;
             vec2 warpDir = fromCenter / max(0.001, distCenter);
-            uv -= warpDir * pull * smoothstep(0.08, 0.85, distCenter);
+            uv -= warpDir * (pull * smoothstep(0.06, 0.85, distCenter) - ripple);
+            blinkRingVis = (1.0 - smoothstep(0.0, 0.024, abs(distCenter - ringR))) * uBlinkWarp;
           }
 
           vec2 dir = normalize(uv - 0.5 + 1e-5);
-          float ca = (uChroma + uSpaceWarp * 0.95 + uBlinkWarp * 1.45) * distCenter * 0.018;
+          float ca = (uChroma + uSpaceWarp * 0.95 + uBlinkWarp * 2.2) * distCenter * 0.018;
           vec3 col;
           col.r = texture2D(tScene, uv + dir * ca).r;
           col.g = texture2D(tScene, uv).g;
@@ -262,12 +268,22 @@ export class PostProcessor {
           }
           // Subtle violet-indigo spatial focus vignette while holding Slow-Mo Blink Beacon!
           if (uBlinkAim > 0.01 && uImpactMode == 0) {
-            float vig = smoothstep(0.32, 0.96, distCenter) * uBlinkAim;
-            col = mix(col, col * vec3(0.76, 0.72, 1.12) + vec3(0.12, 0.04, 0.24), vig * 0.55);
+            float vig = smoothstep(0.28, 0.96, distCenter) * uBlinkAim;
+            col = mix(col, col * vec3(0.72, 0.68, 1.18) + vec3(0.16, 0.05, 0.30), vig * 0.62);
           }
+          // 2-Frame Anime Dimensional Snap: brief high-contrast Void-Violet Inversion + Prism Ripple!
           if (uBlinkWarp > 0.01 && uImpactMode == 0) {
-            float edgeFlash = smoothstep(0.28, 0.95, distCenter) * uBlinkWarp;
-            col += vec3(0.45, 0.22, 0.88) * edgeFlash * 0.42;
+            float snapT = smoothstep(0.76, 0.96, uBlinkWarp);
+            if (snapT > 0.01) {
+              vec3 invCol = vec3(1.0) - col;
+              vec3 voidTint = mix(invCol * vec3(0.78, 0.46, 1.15), vec3(0.12, 0.04, 0.26), 0.28);
+              col = mix(col, voidTint, snapT * 0.72);
+            }
+            float edgeFlash = smoothstep(0.24, 0.96, distCenter) * uBlinkWarp;
+            col += vec3(0.55, 0.25, 0.98) * edgeFlash * 0.55;
+            if (blinkRingVis > 0.005) {
+              col = mix(col, vec3(0.78, 0.55, 1.0) * 1.4, clamp(blinkRingVis * 0.65, 0.0, 0.65));
+            }
           }
 
           // Subtle anime radial speed lines during supersonic dashes & knockback flights

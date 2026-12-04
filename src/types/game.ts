@@ -75,6 +75,8 @@ export interface HudState {
   salvoCooldownRatio: number; // 0 = ready, 1 = just used (2A Homing Zoltraak Barrage)
   salvoActive: boolean;
   blinkCooldownRatio: number; // 0 = ready, 1 = just used (Stage 10 C3 Arcane Blink)
+  blinkCharges: number;
+  blinkMaxCharges: number;
   beamChargeRatio: number; // 0..1
   playerLaunched: boolean;
   nearWallForKick: boolean;

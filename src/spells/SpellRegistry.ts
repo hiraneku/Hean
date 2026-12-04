@@ -200,9 +200,9 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     shortLabel: 'BLINK',
     slot: 'utility',
     element: 'Astral-Violet',
-    castType: 'TAP WARP / HOLD BEACON',
-    manaCostLabel: '12 MANA (+30 ON DODGE)',
-    cooldownLabel: '2.2s CD',
+    castType: '2 CHARGES · FLIGHT WARP',
+    manaCostLabel: '10 MANA (+30 ON DODGE)',
+    cooldownLabel: '1.9s / CHARGE',
     colorHex: '#c47dff',
     accentHex: '#7ef3ff',
     sigilPalette: 'violet',
@@ -216,12 +216,12 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     summary:
       'Melipat ruang sejauh ~105m menembus monolit padat, menyergap tepat di belakang punggung Boss, dan meninggalkan Astral Afterimage Decoy yang mengecoh proyektil homing musuh.',
     guide: {
-      pc: 'TAP X (atau 2 / B) untuk Warp instan / Ambush ke belakang Boss. TAHAN tombol untuk Slow-Mo & membidik Portal Beacon 3D secara presisi, lalu LEPAS untuk teleport!',
-      mobile: 'TAP tombol ungu BLINK untuk Warp cepat atau Ambush Boss; TAHAN tombol untuk mengarahkan Portal Beacon dalam slow-mo lalu lepaskan!',
+      pc: 'TAP X (atau 2 / B) untuk Warp instan SEARAH TERBANGMU (WASD/Space/C) — atau bidik Boss untuk AMBUSH! TAHAN tombol untuk Slow-Mo Portal Beacon 3D. Punya 2 Charge!',
+      mobile: 'Arahkan joystick ke arah terbangmu lalu TAP BLINK (punya 2 Charge!), atau TAHAN untuk membidik Portal Beacon dalam slow-mo!',
       mechanics: [
-        'PHASE-THROUGH & AMBUSH: Dapat menembus langsung dinding monolit Titanic ke sisi seberang, atau otomatis muncul di titik buta belakang Boss jika crosshair mengarah padanya!',
-        'ASTRAL AFTERIMAGE DECOY: Meninggalkan siluet bayangan ruang selama 2,4 detik yang mengecoh dan menyerap proyektil homing Boss hingga pecah menjadi serpihan kaca dimensi.',
-        'CHARGE-PRESERVING COMBO: Tidak membatalkan charge Dismantle atau Grand Beam — tahan tebasan, Blink ke belakang Boss, lalu lepas di titik buta!',
+        'FLIGHT-DIRECTION WARP & 2-CHARGE STACK: Warp mengikuti arah terbang/gerakmu (kiri, kanan, mundur, naik, turun) dengan 2 Charge cepat (1,9 detik/charge)!',
+        'PHASE-THROUGH, AMBUSH & SPATIAL PARRY: Menembus dinding monolit Titanic, menyergap punggung Boss, dan gelombang kedatangannya otomatis memusnahkan peluru Boss di sekitar titik mendarat!',
+        '5-GHOST AFTERIMAGE DECOY & CHARGE COMBO: Meninggalkan 5 bayangan astral + Decoy yang mengecoh homing Boss, serta TIDAK membatalkan charge Dismantle / Beam!',
       ],
       proTip:
         'Tahan Dismantle sampai hampir penuh, lalu TAP X sambil membidik Boss untuk muncul tepat di punggungnya dan langsung melepas tebasan!',

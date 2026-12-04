@@ -282,10 +282,10 @@ function updateHud(state: HudState): void {
     statBlink.textContent = '--';
     tbtnBlink.classList.remove('cooldown');
     tbtnBlinkLabel.textContent = 'SEALED';
-  } else if (state.blinkCooldownRatio <= 0.01) {
-    statBlink.textContent = 'RDY';
+  } else if (state.blinkCharges > 0) {
+    statBlink.textContent = `${state.blinkCharges}/${state.blinkMaxCharges}`;
     tbtnBlink.classList.remove('cooldown');
-    tbtnBlinkLabel.textContent = gHud.slots.utility.shortLabel;
+    tbtnBlinkLabel.textContent = `${gHud.slots.utility.shortLabel} ${state.blinkCharges}`;
   } else {
     const pctBlink = Math.round((1 - state.blinkCooldownRatio) * 100);
     statBlink.textContent = `${pctBlink}%`;

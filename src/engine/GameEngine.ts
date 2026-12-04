@@ -201,9 +201,9 @@ export class GameEngine {
         onExecuteBlinkWarp: (origin, dest, yaw, mode) => {
           this.blinkVfx.spawnWarp(origin, dest, yaw, mode);
           this.post.triggerBlinkWarp();
-          this.blinkFovPunch = mode === 'ambush' ? 20 : 15;
-          // Snap 3rd-person camera smoothly closer to destination so long 105m warps feel instant!
-          this.currentCamPos.lerp(dest, 0.72);
+          this.blinkFovPunch = mode === 'ambush' ? 24 : 20;
+          // Elastic zip camera: let 3rd-person camera visibly streak past the 5-ghost afterimage chain!
+          this.currentCamPos.lerp(dest, 0.34);
         },
       }
     );
@@ -651,6 +651,8 @@ export class GameEngine {
       salvoCooldownRatio: this.player.getSalvoCooldownRatio(),
       salvoActive: this.player.isSalvoActive(),
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),
+      blinkCharges: this.player.getBlinkCharges(),
+      blinkMaxCharges: this.player.getBlinkMaxCharges(),
       beamChargeRatio: this.player.getHeavyChargeRatio(),
       playerLaunched: this.player.isLaunched(),
       nearWallForKick: this.player.nearWallForKick,
