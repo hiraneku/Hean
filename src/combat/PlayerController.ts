@@ -576,6 +576,11 @@ export class PlayerController {
     return this.salvoShotsLeft > 0 || this.isDrawingFuga;
   }
 
+  public getFugaDrawProgress(): number {
+    if (!this.isDrawingFuga) return 0;
+    return THREE.MathUtils.clamp(this.fugaDrawTimer / this.fugaDrawDuration, 0, 1);
+  }
+
   /**
    * Computes the smart Spatial Folding Blink destination:
    * - AMBUSH: if crosshair points toward Boss within 155m -> warps directly behind Boss's blind spot!
@@ -1449,13 +1454,13 @@ export class PlayerController {
         const bowAnchor = this.fpVisualActive
           ? eyePos
               .clone()
-              .addScaledVector(forward, 2.35)
-              .addScaledVector(right, 0.16)
-              .addScaledVector(upDir, -0.22)
+              .addScaledVector(forward, 2.65)
+              .addScaledVector(right, 0.22)
+              .addScaledVector(upDir, -0.24)
           : this.pos
               .clone()
-              .addScaledVector(forward, 2.8)
-              .add(new THREE.Vector3(0, 0.55, 0));
+              .addScaledVector(forward, 3.1)
+              .add(new THREE.Vector3(0, 0.65, 0));
 
         this.hooks.onFugaBowDraw(true, bowAnchor, forward, drawProg, this.fpVisualActive, dt);
 

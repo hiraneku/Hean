@@ -9,6 +9,7 @@ interface FugaArrow {
   dustStacks: number;
   sheathMat: THREE.ShaderMaterial;
   cones: THREE.Mesh[];
+  fletchMats: THREE.Material[];
   emberTimer: number;
   homingTarget?: () => THREE.Vector3 | null;
   onTickFlight: (pos: THREE.Vector3, prevPos: THREE.Vector3, dustStacks: number) => boolean;
@@ -17,16 +18,25 @@ interface FugaArrow {
 interface FugaPillar {
   group: THREE.Group;
   origin: THREE.Vector3;
+  smokeMat: THREE.ShaderMaterial;
   coreMat: THREE.ShaderMaterial;
   outerMat: THREE.ShaderMaterial;
   domeMat: THREE.ShaderMaterial;
+  crownSmokeMat: THREE.ShaderMaterial;
   scorchMat: THREE.ShaderMaterial;
+  fissureMat: THREE.ShaderMaterial;
   rings: Array<{
     mesh: THREE.Mesh;
     mat: THREE.MeshBasicMaterial;
     delay: number;
     maxScale: number;
     duration: number;
+  }>;
+  wilsonRings: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    baseY: number;
+    maxScale: number;
   }>;
   helixGroup: THREE.Group;
   pointLight: THREE.PointLight;
@@ -64,12 +74,110 @@ void main() {
 }
 `;
 
-// High-Craft Shibuya Thermobaric Flame Pillar Procedural GLSL Shader
-// ALL smoothstep(edge0, edge1, x) strictly satisfy edge0 < edge1!
+// Animated Bow Plasma Flame Shader (for the living Recurve Divine Flame Bow!)
+// ALL smoothstep(edge0, edge1, x) strictly satisfy edge0 < edge1.
+const BOW_FLAME_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uDraw;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vViewDir;
+
+void main() {
+  float wave = 0.5 + 0.5 * sin(vUv.x * 28.0 - uTime * 22.0 + sin(vUv.y * 12.0) * 1.4);
+  float wave2 = 0.5 + 0.5 * cos(vUv.x * 42.0 + uTime * 31.0);
+  float centerHot = 1.0 - smoothstep(0.0, 0.5, abs(vUv.x - 0.5));
+  float ndotv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+
+  float heat = clamp(ndotv * 0.65 + wave * 0.35 + centerHot * 0.35 + uDraw * 0.25, 0.0, 1.0);
+  vec3 crimson = vec3(0.95, 0.14, 0.04);
+  vec3 orange = vec3(1.0, 0.48, 0.08);
+  vec3 gold = vec3(1.0, 0.88, 0.42);
+  vec3 whiteHot = vec3(1.0, 0.99, 0.95);
+
+  vec3 col = mix(crimson, orange, smoothstep(0.1, 0.42, heat));
+  col = mix(col, gold, smoothstep(0.38, 0.72, heat));
+  col = mix(col, whiteHot, smoothstep(0.68, 0.94, heat));
+
+  float alpha = clamp(0.65 + wave2 * 0.35, 0.0, 1.0);
+  gl_FragColor = vec4(col * (1.45 + uDraw * 0.65), alpha);
+}
+`;
+
+// MAPPA-style Dark Volcanic Smoke & Crimson Underlit Mantle (NormalBlending -> POPS in Daylight!)
+const SMOKE_MANTLE_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uProgress;
+varying vec2 vUv;
+varying vec3 vNormal;
+varying vec3 vViewDir;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.5);
+  return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise(p);
+    p = p * 2.06 + vec2(1.3, -2.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  float riseFront = clamp(uProgress / 0.14, 0.0, 1.0);
+  float topMask = 1.0 - smoothstep(riseFront - 0.14, riseFront + 0.03, vUv.y);
+  if (topMask <= 0.005) discard;
+
+  vec2 uvFlow = vec2(vUv.x * 6.0, vUv.y * 3.8 - uTime * 2.6);
+  float billow = fbm(uvFlow) * 0.65 + fbm(uvFlow * 2.1 + vec2(-uTime * 1.4, -uTime * 3.8)) * 0.35;
+
+  float ndotv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+  float edgeSoft = smoothstep(0.06, 0.38, ndotv);
+  float topSoft = 1.0 - smoothstep(0.78, 1.0, vUv.y);
+  float lifeFade = 1.0 - smoothstep(0.58, 1.0, uProgress);
+
+  float erode = smoothstep(0.42, 0.96, uProgress) * 0.68;
+  float smokeMask = smoothstep(erode, erode + 0.25, billow);
+
+  float alpha = smokeMask * edgeSoft * topMask * (0.4 + topSoft * 0.6) * lifeFade * 0.86;
+  if (alpha <= 0.01) discard;
+
+  // Deep obsidian ash billow lit from within by fierce furnace crimson-orange!
+  vec3 obsidianAsh = vec3(0.08, 0.025, 0.02);
+  vec3 emberRed = vec3(0.85, 0.14, 0.03);
+  vec3 furnaceGlow = vec3(1.0, 0.56, 0.12);
+
+  float innerLit = smoothstep(0.45, 0.88, billow) * (1.0 - smoothstep(0.2, 0.85, uProgress));
+  float rimLit = (1.0 - smoothstep(0.15, 0.7, ndotv)) * 0.7;
+  vec3 col = mix(obsidianAsh, emberRed, clamp(innerLit * 0.9 + rimLit * 0.65, 0.0, 1.0));
+  col = mix(col, furnaceGlow, smoothstep(0.68, 0.95, billow) * (1.0 - smoothstep(0.15, 0.68, uProgress)));
+
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
+// Blazing Shibuya Thermobaric Flame Column Shader (Core & Roaring Outer Inferno)
 const PILLAR_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uProgress;
-uniform float uLayer; // 0.0 = blinding white-gold core, 1.0 = roaring orange-crimson mantle
+uniform float uLayer; // 0.0 = blinding white-gold core, 1.0 = roaring orange-crimson tongues
 varying vec2 vUv;
 varying vec3 vNormal;
 varying vec3 vViewDir;
@@ -103,50 +211,47 @@ float fbm(vec2 p) {
 }
 
 void main() {
-  // Pillar rises rapidly upward during first 16% of lifetime
-  float riseFront = clamp(uProgress / 0.16, 0.0, 1.0);
+  float riseFront = clamp(uProgress / 0.13, 0.0, 1.0);
   float topMask = 1.0 - smoothstep(riseFront - 0.12, riseFront + 0.03, vUv.y);
   if (topMask <= 0.005) discard;
 
-  // Seamless-feeling vertical scrolling roaring furnace flames
-  vec2 flowUv = vec2(vUv.x * 7.0 + sin(vUv.y * 5.0 - uTime * 4.5) * 0.35, vUv.y * 4.2 - uTime * 3.8);
+  vec2 flowUv = vec2(vUv.x * 8.0 + sin(vUv.y * 6.5 - uTime * 5.2) * 0.42, vUv.y * 4.8 - uTime * 4.6);
   float n1 = fbm(flowUv);
-  float n2 = fbm(flowUv * 1.9 + vec2(uTime * 1.6, -uTime * 5.2));
-  float flames = n1 * 0.62 + n2 * 0.38;
+  float n2 = fbm(flowUv * 2.1 + vec2(uTime * 2.0, -uTime * 6.0));
+  float flames = n1 * 0.58 + n2 * 0.42;
 
-  // Fresnel rim brightening for rich anime silhouette
+  // Sharp cel-shaded fire streak contrast (gives iconic MAPPA anime look!)
+  float celFlames = mix(flames, smoothstep(0.32, 0.76, flames), 0.55);
+
   float ndotv = abs(dot(normalize(vNormal), normalize(vViewDir)));
-  float edgeFade = smoothstep(0.05, 0.42, ndotv);
+  float edgeFade = smoothstep(0.04, 0.36, ndotv);
 
-  // Taper intensity gracefully near extreme top & fade smoothly at end of lifetime
-  float topSoft = 1.0 - smoothstep(0.76, 1.0, vUv.y);
-  float baseHot = 1.0 - smoothstep(0.0, 0.28, vUv.y);
-  float lifeFade = 1.0 - smoothstep(0.56, 1.0, uProgress);
+  float topSoft = 1.0 - smoothstep(0.78, 1.0, vUv.y);
+  float baseHot = 1.0 - smoothstep(0.0, 0.32, vUv.y);
+  float lifeFade = 1.0 - smoothstep(0.55, 1.0, uProgress);
 
-  // Erode flames into licking tongues as pillar dissipates
-  float erodeThresh = smoothstep(0.45, 0.96, uProgress) * 0.72;
-  float fireMask = smoothstep(erodeThresh, erodeThresh + 0.28, flames + baseHot * 0.35);
+  float erodeThresh = smoothstep(0.42, 0.95, uProgress) * 0.74;
+  float fireMask = smoothstep(erodeThresh, erodeThresh + 0.24, celFlames + baseHot * 0.38);
 
-  float alpha = fireMask * edgeFade * topMask * (0.35 + topSoft * 0.65) * lifeFade;
+  float alpha = fireMask * edgeFade * topMask * (0.38 + topSoft * 0.62) * lifeFade;
   if (alpha <= 0.01) discard;
 
-  // JJK Shibuya Furnace Palette: Blinding White -> Golden Yellow -> Intense Solar Orange -> Deep Crimson!
-  vec3 deepRed = vec3(0.88, 0.08, 0.04);
-  vec3 furnaceOrange = vec3(1.0, 0.42, 0.06);
-  vec3 divineGold = vec3(1.0, 0.84, 0.34);
-  vec3 blindingWhite = vec3(1.0, 0.98, 0.92);
+  vec3 deepRed = vec3(0.95, 0.08, 0.03);
+  vec3 furnaceOrange = vec3(1.0, 0.42, 0.05);
+  vec3 divineGold = vec3(1.0, 0.86, 0.32);
+  vec3 blindingWhite = vec3(1.0, 0.99, 0.94);
 
-  float heat = clamp(flames * 0.85 + baseHot * 0.4 + (1.0 - uLayer) * 0.45, 0.0, 1.0);
-  vec3 col = mix(deepRed, furnaceOrange, smoothstep(0.12, 0.42, heat));
-  col = mix(col, divineGold, smoothstep(0.38, 0.72, heat));
-  col = mix(col, blindingWhite, smoothstep(0.68, 0.95, heat));
+  float heat = clamp(celFlames * 0.86 + baseHot * 0.42 + (1.0 - uLayer) * 0.48, 0.0, 1.0);
+  vec3 col = mix(deepRed, furnaceOrange, smoothstep(0.10, 0.38, heat));
+  col = mix(col, divineGold, smoothstep(0.35, 0.68, heat));
+  col = mix(col, blindingWhite, smoothstep(0.64, 0.92, heat));
 
-  float brightness = mix(1.9, 1.35, uLayer) * (1.0 + (1.0 - smoothstep(0.0, 0.25, uProgress)) * 0.65);
-  gl_FragColor = vec4(col * brightness, clamp(alpha * mix(0.98, 0.82, uLayer), 0.0, 1.0));
+  float burstBoost = 1.0 + (1.0 - smoothstep(0.0, 0.22, uProgress)) * 0.85;
+  gl_FragColor = vec4(col * mix(2.15, 1.5, uLayer) * burstBoost, clamp(alpha * mix(1.0, 0.88, uLayer), 0.0, 1.0));
 }
 `;
 
-// Blazing Thermal Dome & Scorch Ring Shader (ALL smoothstep edge0 < edge1!)
+// Blazing Thermal Dome & Mushroom Crown Fireball Shader
 const DOME_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uProgress;
@@ -156,15 +261,15 @@ varying vec3 vViewDir;
 
 void main() {
   float ndotv = abs(dot(normalize(vNormal), normalize(vViewDir)));
-  float rim = 1.0 - smoothstep(0.08, 0.72, ndotv);
-  float pulse = 0.75 + 0.25 * sin(vUv.y * 18.0 - uTime * 14.0);
-  float fade = 1.0 - smoothstep(0.18, 0.78, uProgress);
+  float rim = 1.0 - smoothstep(0.06, 0.76, ndotv);
+  float bands = 0.5 + 0.5 * sin(vUv.y * 22.0 - uTime * 16.0 + sin(vUv.x * 18.0) * 1.5);
+  float fade = 1.0 - smoothstep(0.24, 0.86, uProgress);
 
-  float a = (rim * 0.95 + 0.32) * pulse * fade;
+  float a = (rim * 0.95 + bands * 0.38) * fade;
   if (a <= 0.01) discard;
 
-  vec3 col = mix(vec3(1.0, 0.36, 0.06), vec3(1.0, 0.95, 0.75), smoothstep(0.25, 0.88, rim + (1.0 - uProgress) * 0.4));
-  gl_FragColor = vec4(col * 1.65, clamp(a, 0.0, 0.95));
+  vec3 col = mix(vec3(1.0, 0.32, 0.04), vec3(1.0, 0.95, 0.72), smoothstep(0.22, 0.86, rim + bands * 0.35 + (1.0 - uProgress) * 0.35));
+  gl_FragColor = vec4(col * 1.8, clamp(a, 0.0, 0.96));
 }
 `;
 
@@ -187,25 +292,56 @@ void main() {
   if (r > 1.0) discard;
 
   float ang = atan(p.y, p.x);
-  float jagged = 0.86 + 0.1 * sin(ang * 11.0 + uTime * 2.0) + 0.04 * cos(ang * 19.0);
+  float jagged = 0.86 + 0.1 * sin(ang * 11.0 + uTime * 1.5) + 0.04 * cos(ang * 19.0);
   float mask = 1.0 - smoothstep(jagged - 0.22, jagged, r);
-  float ring = 1.0 - smoothstep(0.04, 0.24, abs(r - 0.68));
-  float fade = 1.0 - smoothstep(0.62, 1.0, uProgress);
+  float ring = 1.0 - smoothstep(0.03, 0.22, abs(r - 0.66));
+  float fade = 1.0 - smoothstep(0.64, 1.0, uProgress);
 
-  float heat = (1.0 - smoothstep(0.0, 0.75, r)) * (1.0 - smoothstep(0.3, 0.95, uProgress));
-  vec3 charCol = vec3(0.09, 0.03, 0.02);
-  vec3 lavaCol = vec3(1.0, 0.48, 0.08);
-  vec3 goldCol = vec3(1.0, 0.9, 0.55);
+  float heat = (1.0 - smoothstep(0.0, 0.78, r)) * (1.0 - smoothstep(0.28, 0.96, uProgress));
+  vec3 charCol = vec3(0.06, 0.02, 0.015);
+  vec3 lavaCol = vec3(1.0, 0.42, 0.06);
+  vec3 goldCol = vec3(1.0, 0.92, 0.58);
 
-  vec3 col = mix(charCol, lavaCol, clamp(heat * 1.15 + ring * 0.65, 0.0, 1.0));
-  col = mix(col, goldCol, smoothstep(0.55, 0.95, heat));
+  vec3 col = mix(charCol, lavaCol, clamp(heat * 1.2 + ring * 0.75, 0.0, 1.0));
+  col = mix(col, goldCol, smoothstep(0.52, 0.92, heat));
 
-  float alpha = mask * fade * 0.9;
+  float alpha = mask * fade * 0.94;
   if (alpha <= 0.01) discard;
-  gl_FragColor = vec4(col * (1.0 + heat * 0.7), alpha);
+  gl_FragColor = vec4(col * (1.0 + heat * 0.85), alpha);
 }
 `;
 
+// Radial Ground Fire Fissures / Starburst Scorch Rays exploding out along the floor!
+const FISSURE_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uProgress;
+varying vec2 vUv;
+
+void main() {
+  vec2 p = (vUv - 0.5) * 2.0;
+  float r = length(p);
+  if (r > 1.0) discard;
+
+  float expand = clamp(uProgress / 0.22, 0.0, 1.0);
+  float reachMask = 1.0 - smoothstep(expand - 0.14, expand + 0.02, r);
+  if (reachMask <= 0.005) discard;
+
+  float ang = atan(p.y, p.x);
+  float rays = pow(abs(sin(ang * 6.0 + 0.35 * sin(r * 10.0))), 6.0);
+  float rays2 = pow(abs(cos(ang * 10.0 - 0.25 * r * 8.0)), 8.0) * 0.65;
+  float crack = clamp(rays + rays2, 0.0, 1.0);
+
+  float radialFade = (1.0 - smoothstep(0.4, 1.0, r)) * smoothstep(0.04, 0.16, r);
+  float lifeFade = 1.0 - smoothstep(0.45, 0.96, uProgress);
+  float a = crack * radialFade * reachMask * lifeFade;
+  if (a <= 0.01) discard;
+
+  vec3 col = mix(vec3(1.0, 0.34, 0.04), vec3(1.0, 0.96, 0.72), smoothstep(0.35, 0.9, crack));
+  gl_FragColor = vec4(col * 1.85, clamp(a, 0.0, 1.0));
+}
+`;
+
+// Blazing Spiral Flame Sheath wrapping the flying Divine Arrow (oriented along +Z, tip at vUv.y = 1!)
 const ARROW_SHEATH_FRAG = /* glsl */ `
 uniform float uTime;
 varying vec2 vUv;
@@ -213,34 +349,38 @@ varying vec3 vNormal;
 varying vec3 vViewDir;
 
 void main() {
-  float spiral = 0.5 + 0.5 * sin(vUv.x * 18.85 + vUv.y * 22.0 - uTime * 28.0);
-  float tipHot = smoothstep(0.3, 0.96, vUv.y);
+  float spiral = 0.5 + 0.5 * sin(vUv.x * 25.13 + vUv.y * 26.0 - uTime * 34.0);
+  float tipHot = smoothstep(0.35, 0.96, vUv.y);
   float tailFade = smoothstep(0.0, 0.22, vUv.y);
   float ndotv = abs(dot(normalize(vNormal), normalize(vViewDir)));
-  float core = smoothstep(0.15, 0.72, ndotv);
+  float core = smoothstep(0.12, 0.7, ndotv);
 
-  vec3 orange = vec3(1.0, 0.35, 0.05);
-  vec3 gold = vec3(1.0, 0.85, 0.35);
-  vec3 whiteHot = vec3(1.0, 0.98, 0.92);
-  vec3 col = mix(orange, gold, spiral * 0.65 + tipHot * 0.35);
-  col = mix(col, whiteHot, smoothstep(0.45, 0.92, core * 0.65 + tipHot * 0.5));
+  vec3 crimson = vec3(1.0, 0.18, 0.04);
+  vec3 orange = vec3(1.0, 0.52, 0.08);
+  vec3 gold = vec3(1.0, 0.88, 0.38);
+  vec3 whiteHot = vec3(1.0, 0.99, 0.94);
 
-  float alpha = tailFade * (0.48 + spiral * 0.52);
-  gl_FragColor = vec4(col * 1.75, clamp(alpha, 0.0, 1.0));
+  vec3 col = mix(crimson, orange, smoothstep(0.1, 0.5, spiral));
+  col = mix(col, gold, spiral * 0.55 + tipHot * 0.45);
+  col = mix(col, whiteHot, smoothstep(0.42, 0.92, core * 0.65 + tipHot * 0.55));
+
+  float alpha = tailFade * (0.52 + spiral * 0.48);
+  gl_FragColor = vec4(col * 1.9, clamp(alpha, 0.0, 1.0));
 }
 `;
 
 export class FugaVFX {
   private scene: THREE.Scene;
 
-  // Reusable 3D Divine Flame Bow & Arrow Rig (Visible in BOTH 1st-Person & 3rd-Person!)
+  // Bespoke 3D Recurve Divine Flame Bow & Spearhead Arrow Rig (100% Right-Handed -> ALWAYS points FORWARD!)
   private bowGroup: THREE.Group;
-  private bowArcMesh: THREE.Mesh;
-  private bowArcInnerMesh: THREE.Mesh;
+  private bowFlameMat: THREE.ShaderMaterial;
   private bowStringUpper: THREE.Mesh;
   private bowStringLower: THREE.Mesh;
   private bowArrowGroup: THREE.Group;
-  private bowHaloRing: THREE.Mesh;
+  private bowCoreOrb: THREE.Mesh;
+  private bowHaloOuter: THREE.Mesh;
+  private bowHaloInner: THREE.Mesh;
   private bowLight: THREE.PointLight;
   private bowVortexTimer = 0;
 
@@ -250,15 +390,22 @@ export class FugaVFX {
   private emberPoolIdx = 0;
 
   // Shared Geometries & Materials
-  private readonly pillarCoreGeo = new THREE.CylinderGeometry(0.42, 0.58, 1.0, 28, 12, true);
-  private readonly pillarOuterGeo = new THREE.CylinderGeometry(0.95, 1.12, 1.0, 32, 16, true);
-  private readonly domeGeo = new THREE.SphereGeometry(1, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  private readonly pillarSmokeGeo = new THREE.CylinderGeometry(1.18, 1.32, 1.0, 32, 16, true);
+  private readonly pillarCoreGeo = new THREE.CylinderGeometry(0.44, 0.62, 1.0, 28, 12, true);
+  private readonly pillarOuterGeo = new THREE.CylinderGeometry(0.96, 1.14, 1.0, 32, 16, true);
+  private readonly domeGeo = new THREE.SphereGeometry(1, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  private readonly crownGeo = new THREE.SphereGeometry(1, 28, 18);
   private readonly ringGeo = new THREE.RingGeometry(0.72, 1.0, 48);
+  private readonly wilsonGeo = new THREE.TorusGeometry(1.0, 0.14, 12, 48);
   private readonly scorchGeo = new THREE.PlaneGeometry(1, 1);
-  private readonly arrowSheathGeo = new THREE.ConeGeometry(1.55, 18.0, 16, 1, true);
-  private readonly arrowCoreGeo = new THREE.CylinderGeometry(0.18, 0.38, 15.5, 10);
-  private readonly arrowTipGeo = new THREE.ConeGeometry(0.85, 3.8, 8);
-  private readonly machConeGeo = new THREE.ConeGeometry(2.8, 3.6, 20, 1, true);
+
+  // Flying Arrow Geometries (ALL strictly oriented with spearhead pointing toward +Z!)
+  private readonly arrowSheathGeo = new THREE.ConeGeometry(1.85, 22.0, 18, 1, true);
+  private readonly arrowCoreGeo = new THREE.CylinderGeometry(0.18, 0.34, 18.5, 10);
+  private readonly arrowBladeGeo = new THREE.ConeGeometry(1.25, 5.8, 4);
+  private readonly arrowFletchGeo = new THREE.PlaneGeometry(2.6, 5.2);
+  private readonly machConeGeo = new THREE.ConeGeometry(3.4, 4.6, 22, 1, true);
+
   private readonly emberGeo = new THREE.BoxGeometry(1, 1, 1);
   private readonly emberGoldMat: THREE.MeshBasicMaterial;
   private readonly emberCrimsonMat: THREE.MeshBasicMaterial;
@@ -271,39 +418,42 @@ export class FugaVFX {
   constructor(scene: THREE.Scene, isMobile = false) {
     this.scene = scene;
 
-    // Shift pillar cylinders so y = 0 sits right at the ground/impact base!
+    // Shift pillar cylinders so y = 0 sits right at ground impact base
+    this.pillarSmokeGeo.translate(0, 0.5, 0);
     this.pillarCoreGeo.translate(0, 0.5, 0);
     this.pillarOuterGeo.translate(0, 0.5, 0);
+    this.wilsonGeo.rotateX(Math.PI * 0.5);
 
-    // Orient arrow geometries along +Z for effortless lookAt/quaternion alignment
+    // CRITICAL ORIENTATION FIX:
+    // Three.js ConeGeometry apex starts at +Y. rotateX(+PI/2) moves +Y -> +Z (FORWARD toward target!).
+    // Mach cones ALSO use rotateX(+PI/2) so their pointed nose cuts forward (+Z) and their flared skirt trails backward (-Z)!
     this.arrowSheathGeo.rotateX(Math.PI * 0.5);
     this.arrowCoreGeo.rotateX(Math.PI * 0.5);
-    this.arrowTipGeo.rotateX(Math.PI * 0.5);
-    this.machConeGeo.rotateX(-Math.PI * 0.5);
+    this.arrowBladeGeo.rotateX(Math.PI * 0.5);
+    this.machConeGeo.rotateX(Math.PI * 0.5);
 
     this.emberGoldMat = new THREE.MeshBasicMaterial({
-      color: 0xffd268,
+      color: 0xffe07a,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.emberCrimsonMat = new THREE.MeshBasicMaterial({
-      color: 0xff4514,
+      color: 0xff3b0e,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.emberCharMat = new THREE.MeshStandardMaterial({
-      color: 0x261410,
-      emissive: new THREE.Color(0xff4e12),
-      emissiveIntensity: 1.8,
-      roughness: 0.6,
+      color: 0x20100d,
+      emissive: new THREE.Color(0xff4a10),
+      emissiveIntensity: 2.1,
+      roughness: 0.55,
     });
 
-    // Zero-GC pool of blazing embers & molten shards
-    const poolSize = isMobile ? 72 : 128;
+    const poolSize = isMobile ? 96 : 168;
     for (let i = 0; i < poolSize; i++) {
       const mat = i % 3 === 0 ? this.emberGoldMat : i % 3 === 1 ? this.emberCrimsonMat : this.emberCharMat;
       const mesh = new THREE.Mesh(this.emberGeo, mat);
@@ -322,43 +472,56 @@ export class FugaVFX {
       });
     }
 
-    // Build 3D Divine Flame Bow Rig (Shibuya "Open / Fuga" Bow & Arrow!)
+    // =========================================================================
+    // BESPOKE 3D RECURVE DIVINE FLAME BOW & BROADHEAD ARROW RIG (Sukuna Anime!)
+    // Local space: +Z = FORWARD toward crosshair/Boss, -Z = BACKWARD toward archer
+    // =========================================================================
     this.bowGroup = new THREE.Group();
     this.bowGroup.visible = false;
 
+    // Dramatic Recurve Bow silhouette: graceful swept limbs with flared fiery horns at both tips!
     const bowCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 2.35, -0.55),
-      new THREE.Vector3(0, 1.45, 0.65),
-      new THREE.Vector3(0, 0, 1.12),
-      new THREE.Vector3(0, -1.45, 0.65),
-      new THREE.Vector3(0, -2.35, -0.55),
+      new THREE.Vector3(0, 2.75, -0.32), // Flared upper horn tip
+      new THREE.Vector3(0, 2.2, -0.78),  // Upper recurve nock
+      new THREE.Vector3(0, 1.32, 0.58),  // Upper belly curving forward
+      new THREE.Vector3(0, 0, 1.18),     // Grip / riser pointing forward (+Z)
+      new THREE.Vector3(0, -1.32, 0.58), // Lower belly
+      new THREE.Vector3(0, -2.2, -0.78), // Lower recurve nock
+      new THREE.Vector3(0, -2.75, -0.32),// Flared lower horn tip
     ]);
-    const bowOuterMat = new THREE.MeshBasicMaterial({
-      color: 0xff5a12,
+    this.bowFlameMat = new THREE.ShaderMaterial({
+      vertexShader: FIRE_VERT,
+      fragmentShader: BOW_FLAME_FRAG,
       transparent: true,
-      opacity: 0.88,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
-    });
-    const bowInnerMat = new THREE.MeshBasicMaterial({
-      color: 0xfff4c2,
-      transparent: true,
-      opacity: 0.96,
       blending: THREE.AdditiveBlending,
-      depthWrite: false,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uDraw: { value: 0 },
+      },
     });
-    this.bowArcMesh = new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 28, 0.19, 8, false), bowOuterMat);
-    this.bowArcInnerMesh = new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 28, 0.085, 8, false), bowInnerMat);
-    this.bowArcMesh.renderOrder = 15;
-    this.bowArcInnerMesh.renderOrder = 16;
-    this.bowGroup.add(this.bowArcMesh, this.bowArcInnerMesh);
+    const bowOuter = new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 40, 0.24, 10, false), this.bowFlameMat);
+    const bowCore = new THREE.Mesh(
+      new THREE.TubeGeometry(bowCurve, 40, 0.085, 8, false),
+      new THREE.MeshBasicMaterial({
+        color: 0xfff8dc,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    bowOuter.renderOrder = 15;
+    bowCore.renderOrder = 16;
+    this.bowGroup.add(bowOuter, bowCore);
 
-    // Dynamic Flame Bowstring (Upper & Lower halves bending back to the pulled arrow nock!)
-    const stringGeo = new THREE.CylinderGeometry(0.045, 0.045, 1, 6);
+    // Dynamic Flame Bowstring connecting recurve nocks (y = ±2.2, z = -0.78) to pulled arrow nock!
+    const stringGeo = new THREE.CylinderGeometry(0.042, 0.042, 1, 6);
     const stringMat = new THREE.MeshBasicMaterial({
-      color: 0xffe484,
+      color: 0xffe88c,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.95,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -368,68 +531,135 @@ export class FugaVFX {
     this.bowStringLower.renderOrder = 15;
     this.bowGroup.add(this.bowStringUpper, this.bowStringLower);
 
-    // Drawn Blazing Arrow inside the bow!
+    // Drawn Bespoke Broadhead Flame Arrow (strictly points along +Z toward target!)
     this.bowArrowGroup = new THREE.Group();
+    const shaftMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: 0xff5a12,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const bladeMat = new THREE.MeshBasicMaterial({
+      color: 0xfff3ba,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const fletchMat = new THREE.MeshBasicMaterial({
+      color: 0xff7018,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
     const drawShaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.09, 0.14, 3.8, 8).rotateX(Math.PI * 0.5),
-      new THREE.MeshBasicMaterial({
-        color: 0xfff6d2,
-        transparent: true,
-        opacity: 0.98,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
+      new THREE.CylinderGeometry(0.065, 0.095, 4.1, 8).rotateX(Math.PI * 0.5),
+      shaftMat
     );
     const drawGlow = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.24, 0.34, 4.1, 10).rotateX(Math.PI * 0.5),
+      new THREE.CylinderGeometry(0.18, 0.28, 4.3, 10).rotateX(Math.PI * 0.5),
+      auraMat
+    );
+
+    // 4-winged Diamond Broadhead Spearhead at +Z tip!
+    const headCore = new THREE.Mesh(
+      new THREE.ConeGeometry(0.28, 1.35, 4).rotateX(Math.PI * 0.5),
+      bladeMat
+    );
+    headCore.position.z = 2.38;
+    const headWingH = new THREE.Mesh(
+      new THREE.ConeGeometry(0.46, 1.5, 4).rotateX(Math.PI * 0.5),
+      auraMat
+    );
+    headWingH.scale.set(1.25, 0.25, 1.0);
+    headWingH.position.z = 2.25;
+    const headWingV = new THREE.Mesh(
+      new THREE.ConeGeometry(0.46, 1.5, 4).rotateX(Math.PI * 0.5),
+      auraMat
+    );
+    headWingV.scale.set(0.25, 1.25, 1.0);
+    headWingV.position.z = 2.25;
+
+    // 3 Swept Flame Fletching Fins at -Z tail!
+    for (let f = 0; f < 3; f++) {
+      const fin = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 1.15), fletchMat);
+      const ang = (f * Math.PI * 2) / 3;
+      fin.position.set(Math.cos(ang) * 0.28, Math.sin(ang) * 0.28, -1.55);
+      fin.rotation.set(Math.PI * 0.5, 0, ang + Math.PI * 0.5);
+      fin.renderOrder = 15;
+      this.bowArrowGroup.add(fin);
+    }
+
+    // Incandescent "Open" Furnace Orb blazing around the broadhead tip!
+    this.bowCoreOrb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.36, 12, 10),
       new THREE.MeshBasicMaterial({
-        color: 0xff6214,
+        color: 0xffe488,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.9,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
-    const drawTip = new THREE.Mesh(
-      new THREE.ConeGeometry(0.32, 1.15, 8).rotateX(Math.PI * 0.5),
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.98,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    drawTip.position.z = 2.1;
+    this.bowCoreOrb.position.z = 2.15;
+
     drawShaft.renderOrder = 16;
     drawGlow.renderOrder = 15;
-    drawTip.renderOrder = 16;
-    this.bowArrowGroup.add(drawShaft, drawGlow, drawTip);
+    headCore.renderOrder = 17;
+    headWingH.renderOrder = 16;
+    headWingV.renderOrder = 16;
+    this.bowCoreOrb.renderOrder = 17;
+    this.bowArrowGroup.add(drawShaft, drawGlow, headCore, headWingH, headWingV, this.bowCoreOrb);
     this.bowGroup.add(this.bowArrowGroup);
 
-    // Furnace Seal Ring behind bow
-    this.bowHaloRing = new THREE.Mesh(
-      new THREE.RingGeometry(1.55, 1.82, 36),
+    // Double Counter-Rotating Furnace Seal Rings around the bow riser
+    this.bowHaloOuter = new THREE.Mesh(
+      new THREE.RingGeometry(1.68, 1.92, 40),
       new THREE.MeshBasicMaterial({
-        color: 0xff8a24,
+        color: 0xff6e18,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.78,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
       })
     );
-    this.bowHaloRing.position.z = -0.3;
-    this.bowHaloRing.renderOrder = 14;
-    this.bowGroup.add(this.bowHaloRing);
+    this.bowHaloOuter.position.z = 0.2;
+    this.bowHaloOuter.renderOrder = 14;
 
-    this.bowLight = new THREE.PointLight(0xff8424, 0, 26);
+    this.bowHaloInner = new THREE.Mesh(
+      new THREE.RingGeometry(1.02, 1.18, 6), // Hexagonal furnace seal!
+      new THREE.MeshBasicMaterial({
+        color: 0xffe68a,
+        transparent: true,
+        opacity: 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.bowHaloInner.position.z = 0.25;
+    this.bowHaloInner.renderOrder = 14;
+    this.bowGroup.add(this.bowHaloOuter, this.bowHaloInner);
+
+    this.bowLight = new THREE.PointLight(0xff7e20, 0, 32);
     this.bowGroup.add(this.bowLight);
     scene.add(this.bowGroup);
   }
 
   /**
-   * Positions and animates the 3D Divine Flame Bow while drawing "Open / Fuga"!
+   * Positions & animates the 3D Recurve Divine Flame Bow strictly FORWARD along `forwardDir`!
    */
   public setBowDraw(
     visible: boolean,
@@ -446,24 +676,30 @@ export class FugaVFX {
     }
 
     const fwd = forwardDir.clone().normalize();
-    const right = new THREE.Vector3().crossVectors(fwd, this.tmpUp);
-    if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
-    right.normalize();
-    const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+    // STRICT RIGHT-HANDED BASIS (det = +1): X = up × fwd, Y = fwd × X, Z = fwd!
+    // Guarantees +Z ALWAYS faces forward toward the crosshair/Boss — NEVER flipped backward!
+    const xAxis = new THREE.Vector3().crossVectors(this.tmpUp, fwd);
+    if (xAxis.lengthSq() < 1e-4) xAxis.set(1, 0, 0);
+    xAxis.normalize();
+    const yAxis = new THREE.Vector3().crossVectors(fwd, xAxis).normalize();
 
     this.bowGroup.position.copy(anchorPos);
-    const basis = new THREE.Matrix4().makeBasis(right, up, fwd);
+    const basis = new THREE.Matrix4().makeBasis(xAxis, yAxis, fwd);
     this.bowGroup.quaternion.setFromRotationMatrix(basis);
 
-    const baseScale = isFirstPerson ? 0.54 : 1.32;
-    const grow = 0.75 + 0.32 * Math.sin(drawProgress * Math.PI * 0.5);
+    const baseScale = isFirstPerson ? 0.5 : 1.38;
+    const grow = 0.72 + 0.34 * Math.sin(drawProgress * Math.PI * 0.5);
     this.bowGroup.scale.setScalar(baseScale * grow);
 
-    // Pull arrow nock & bowstring smoothly backward as drawProgress goes 0 -> 1!
-    const pullZ = THREE.MathUtils.lerp(-0.45, -1.75, drawProgress);
+    // Update animated flame shader on the bow limbs
+    this.bowFlameMat.uniforms.uTime.value += dt;
+    this.bowFlameMat.uniforms.uDraw.value = drawProgress;
+
+    // Pull arrow nock & bowstring smoothly backward (-Z) as drawProgress goes 0 -> 1!
+    const pullZ = THREE.MathUtils.lerp(-0.78, -2.05, drawProgress);
     const nockPt = new THREE.Vector3(0, 0, pullZ);
-    const topTip = new THREE.Vector3(0, 2.35, -0.55);
-    const botTip = new THREE.Vector3(0, -2.35, -0.55);
+    const topTip = new THREE.Vector3(0, 2.2, -0.78);
+    const botTip = new THREE.Vector3(0, -2.2, -0.78);
 
     const alignString = (mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) => {
       const mid = a.clone().add(b).multiplyScalar(0.5);
@@ -476,41 +712,43 @@ export class FugaVFX {
     alignString(this.bowStringUpper, topTip, nockPt);
     alignString(this.bowStringLower, botTip, nockPt);
 
-    // Arrow vibrates subtly at peak thermal tension!
-    const vib = drawProgress > 0.72 ? (Math.random() - 0.5) * 0.05 : 0;
-    this.bowArrowGroup.position.set(vib, vib, pullZ + 1.65);
-    const arrowHeatScale = 0.85 + drawProgress * 0.42;
-    this.bowArrowGroup.scale.set(arrowHeatScale, arrowHeatScale, 1 + drawProgress * 0.18);
+    // Arrow draws back cleanly with its broadhead tip resting blazing ahead of the riser (+Z)!
+    const vib = drawProgress > 0.68 ? (Math.random() - 0.5) * 0.045 : 0;
+    this.bowArrowGroup.position.set(vib, vib, pullZ + 1.95);
+    const arrowHeat = 0.88 + drawProgress * 0.42;
+    this.bowArrowGroup.scale.set(arrowHeat, arrowHeat, 1 + drawProgress * 0.16);
+    this.bowCoreOrb.scale.setScalar(0.65 + drawProgress * 1.15 + Math.sin(performance.now() * 0.04) * 0.12);
 
-    this.bowHaloRing.rotation.z += dt * 4.8;
-    this.bowHaloRing.scale.setScalar(0.6 + drawProgress * 0.75);
-    this.bowLight.intensity = 2.5 + drawProgress * 5.5;
+    this.bowHaloOuter.rotation.z += dt * 4.5;
+    this.bowHaloInner.rotation.z -= dt * 6.2;
+    this.bowHaloOuter.scale.setScalar(0.58 + drawProgress * 0.72);
+    this.bowHaloInner.scale.setScalar(0.55 + drawProgress * 0.65);
+    this.bowLight.intensity = 3.2 + drawProgress * 6.5;
 
-    // Suction Thermal Vortex Embers spiraling inward into the arrow tip!
+    // Thermal Vortex Embers spiraling inward into the broadhead tip!
     this.bowVortexTimer -= dt;
     if (this.bowVortexTimer <= 0) {
-      this.bowVortexTimer = 0.022;
-      const tipWorld = anchorPos.clone().addScaledVector(fwd, isFirstPerson ? 0.9 : 2.2);
-      for (let k = 0; k < 2; k++) {
+      this.bowVortexTimer = 0.018;
+      const tipWorld = anchorPos.clone().addScaledVector(fwd, isFirstPerson ? 1.15 : 2.8);
+      for (let k = 0; k < 3; k++) {
         const e = this.embers[this.emberPoolIdx];
         this.emberPoolIdx = (this.emberPoolIdx + 1) % this.embers.length;
-        const rad = (isFirstPerson ? 2.6 : 5.8) + Math.random() * 3.5;
+        const rad = (isFirstPerson ? 2.4 : 6.2) + Math.random() * 3.8;
         const theta = Math.random() * Math.PI * 2;
-        const phi = (Math.random() - 0.5) * 2.0;
         e.mesh.position
           .copy(tipWorld)
-          .addScaledVector(right, Math.cos(theta) * rad)
-          .addScaledVector(up, Math.sin(theta) * rad * 0.85)
-          .addScaledVector(fwd, phi * 2.2);
+          .addScaledVector(xAxis, Math.cos(theta) * rad)
+          .addScaledVector(yAxis, Math.sin(theta) * rad * 0.85)
+          .addScaledVector(fwd, (Math.random() - 0.5) * 2.5);
         const inward = tipWorld.clone().sub(e.mesh.position).normalize();
-        e.vel.copy(inward).multiplyScalar(14 + drawProgress * 16);
-        e.angVel.set(8, 10, 6);
-        const s = isFirstPerson ? 0.11 + Math.random() * 0.12 : 0.24 + Math.random() * 0.28;
-        e.baseScale.set(s, s, s * 2.2);
+        e.vel.copy(inward).multiplyScalar(15 + drawProgress * 18);
+        e.angVel.set(9, 11, 7);
+        const s = isFirstPerson ? 0.1 + Math.random() * 0.12 : 0.24 + Math.random() * 0.28;
+        e.baseScale.set(s, s, s * 2.6);
         e.mesh.scale.copy(e.baseScale);
         e.mesh.visible = true;
         e.age = 0;
-        e.life = 0.26 + Math.random() * 0.14;
+        e.life = 0.24 + Math.random() * 0.14;
         e.swirlCenter.copy(tipWorld);
         e.swirlStrength = 0;
         e.active = true;
@@ -519,7 +757,7 @@ export class FugaVFX {
   }
 
   /**
-   * Launches the Supersonic Divine Flame Arrow across the arena!
+   * Launches the Bespoke Supersonic Broadhead Divine Flame Arrow (+Z nose strictly pointing forward!)
    */
   public launchArrow(opts: {
     origin: THREE.Vector3;
@@ -531,28 +769,59 @@ export class FugaVFX {
     const group = new THREE.Group();
     group.position.copy(opts.origin);
 
-    const core = new THREE.Mesh(
-      this.arrowCoreGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.98,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    const tip = new THREE.Mesh(
-      this.arrowTipGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0xfff5c0,
-        transparent: true,
-        opacity: 0.98,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    tip.position.z = 8.4;
+    const whiteMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const goldMat = new THREE.MeshBasicMaterial({
+      color: 0xffe47a,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const fletchMat = new THREE.MeshBasicMaterial({
+      color: 0xff5a12,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
 
+    // 1. Blinding White Plasma Shaft
+    const core = new THREE.Mesh(this.arrowCoreGeo, whiteMat);
+    core.renderOrder = 16;
+    group.add(core);
+
+    // 2. Sculpted 4-Winged Broadhead Flame Spearhead at +Z NOSE!
+    const spearMain = new THREE.Mesh(this.arrowBladeGeo, whiteMat);
+    spearMain.position.z = 10.6;
+    spearMain.renderOrder = 17;
+    const spearFinH = new THREE.Mesh(this.arrowBladeGeo, goldMat);
+    spearFinH.position.z = 9.8;
+    spearFinH.scale.set(1.85, 0.28, 1.25);
+    spearFinH.renderOrder = 16;
+    const spearFinV = new THREE.Mesh(this.arrowBladeGeo, goldMat);
+    spearFinV.position.z = 9.8;
+    spearFinV.scale.set(0.28, 1.85, 1.25);
+    spearFinV.renderOrder = 16;
+    group.add(spearMain, spearFinH, spearFinV);
+
+    // 3. Three Swept Blazing Fletching Wings at -Z TAIL!
+    for (let f = 0; f < 3; f++) {
+      const fin = new THREE.Mesh(this.arrowFletchGeo, fletchMat);
+      const ang = (f * Math.PI * 2) / 3;
+      fin.position.set(Math.cos(ang) * 1.15, Math.sin(ang) * 1.15, -7.8);
+      fin.rotation.set(Math.PI * 0.5, 0, ang + Math.PI * 0.5);
+      fin.renderOrder = 15;
+      group.add(fin);
+    }
+
+    // 4. Spiral Plasma Fire Sheath wrapping the arrow nose-to-tail!
     const sheathMat = new THREE.ShaderMaterial({
       vertexShader: FIRE_VERT,
       fragmentShader: ARROW_SHEATH_FRAG,
@@ -565,27 +834,25 @@ export class FugaVFX {
       },
     });
     const sheath = new THREE.Mesh(this.arrowSheathGeo, sheathMat);
-    sheath.position.z = 0.8;
-    core.renderOrder = 16;
-    tip.renderOrder = 16;
+    sheath.position.z = 1.4;
     sheath.renderOrder = 15;
-    group.add(core, tip, sheath);
+    group.add(sheath);
 
-    // Triple Sonic-Flame Mach Cones streaming behind the arrow!
+    // 5. Triple Forward-Pointed Sonic-Flame Mach Cones (nose cutting forward +Z, flared skirt trailing -Z!)
     const cones: THREE.Mesh[] = [];
     for (let i = 0; i < 3; i++) {
       const cMat = new THREE.MeshBasicMaterial({
-        color: i === 0 ? 0xffe07a : 0xff5a14,
+        color: i === 0 ? 0xfff0a0 : i === 1 ? 0xff7b1c : 0xff2e0e,
         transparent: true,
-        opacity: 0.68 - i * 0.16,
+        opacity: 0.72 - i * 0.16,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
       });
       const cone = new THREE.Mesh(this.machConeGeo, cMat);
-      cone.position.z = 4.2 - i * 4.5;
-      const sc = 0.72 + i * 0.42;
-      cone.scale.set(sc, sc, 1.15);
+      cone.position.z = 5.2 - i * 5.2;
+      const sc = 0.75 + i * 0.45;
+      cone.scale.set(sc, sc, 1.25);
       cone.renderOrder = 15;
       group.add(cone);
       cones.push(cone);
@@ -593,19 +860,20 @@ export class FugaVFX {
 
     const dir = opts.direction.clone().normalize();
     group.quaternion.setFromUnitVectors(this.tmpZ, dir);
-    const stackScale = 1 + opts.dustStacks * 0.08;
+    const stackScale = 1.08 + opts.dustStacks * 0.09;
     group.scale.setScalar(stackScale);
     this.scene.add(group);
 
     this.arrows.push({
       group,
       pos: opts.origin.clone(),
-      vel: dir.multiplyScalar(255),
+      vel: dir.multiplyScalar(245),
       age: 0,
-      maxAge: 2.2,
+      maxAge: 2.3,
       dustStacks: opts.dustStacks,
       sheathMat,
       cones,
+      fletchMats: [whiteMat, goldMat, fletchMat],
       emberTimer: 0,
       homingTarget: opts.homingTarget,
       onTickFlight: opts.onTickFlight,
@@ -613,22 +881,41 @@ export class FugaVFX {
   }
 
   /**
-   * Detonates the COLOSSAL SHIBUYA THERMOBARIC FLAME PILLAR (240m+ towering furnace column!)
+   * Detonates the COLOSSAL MAPPA-STYLE SHIBUYA THERMOBARIC FLAME PILLAR (280m+ towering furnace!)
+   * Features: Dark Obsidian Ash Contrast Mantle + Blinding White-Gold Core + Mushroom Fireball Crown +
+   * Double Wilson Cloud Rings + 4 Scorching Shockwaves + Radial Ground Fire Fissures + 75 Lava Shards!
    */
   public spawnThermobaricPillar(opts: {
     point: THREE.Vector3;
     dustStacks: number;
     onBurnTick?: (center: THREE.Vector3, radius: number, height: number) => void;
   }): void {
-    const scaleBoost = 1 + opts.dustStacks * 0.075;
-    const radius = 24 * scaleBoost;
-    const height = 245 * scaleBoost;
+    const scaleBoost = 1 + opts.dustStacks * 0.08;
+    const radius = 28 * scaleBoost;
+    const height = 285 * scaleBoost;
 
     const group = new THREE.Group();
     const basePos = opts.point.clone();
-    // Plant base cleanly onto the floor if detonated near the ground
-    if (basePos.y < 14) basePos.y = 0.2;
+    if (basePos.y < 16) basePos.y = 0.25;
     group.position.copy(basePos);
+
+    // 0. DARK VOLCANIC SMOKE & CRIMSON MANTLE (NormalBlending -> gives massive anime contrast in Daylight!)
+    const smokeMat = new THREE.ShaderMaterial({
+      vertexShader: FIRE_VERT,
+      fragmentShader: SMOKE_MANTLE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uProgress: { value: 0 },
+      },
+    });
+    const smokeMesh = new THREE.Mesh(this.pillarSmokeGeo, smokeMat);
+    smokeMesh.scale.set(radius * 1.05, height * 0.96, radius * 1.05);
+    smokeMesh.renderOrder = 14;
+    group.add(smokeMesh);
 
     // 1. Inner Blinding White-Gold Plasma Core Column
     const coreMat = new THREE.ShaderMaterial({
@@ -649,7 +936,7 @@ export class FugaVFX {
     coreMesh.renderOrder = 16;
     group.add(coreMesh);
 
-    // 2. Outer Roaring Orange-Crimson Furnace Mantle
+    // 2. Outer Roaring Orange-Crimson Cel-Fire Column
     const outerMat = new THREE.ShaderMaterial({
       vertexShader: FIRE_VERT,
       fragmentShader: PILLAR_FRAG,
@@ -664,11 +951,11 @@ export class FugaVFX {
       },
     });
     const outerMesh = new THREE.Mesh(this.pillarOuterGeo, outerMat);
-    outerMesh.scale.set(radius, height * 0.94, radius);
+    outerMesh.scale.set(radius * 1.02, height * 0.95, radius * 1.02);
     outerMesh.renderOrder = 15;
     group.add(outerMesh);
 
-    // 3. Base Thermobaric Fireball Dome + High Mushroom Crown!
+    // 3. Base Thermobaric Fireball Dome + Huge Shibuya Mushroom Crown (Dark Ash + Blazing Core!)
     const domeMat = new THREE.ShaderMaterial({
       vertexShader: FIRE_VERT,
       fragmentShader: DOME_FRAG,
@@ -681,18 +968,37 @@ export class FugaVFX {
         uProgress: { value: 0 },
       },
     });
+    const crownSmokeMat = new THREE.ShaderMaterial({
+      vertexShader: FIRE_VERT,
+      fragmentShader: SMOKE_MANTLE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uProgress: { value: 0 },
+      },
+    });
+
     const baseDome = new THREE.Mesh(this.domeGeo, domeMat);
-    baseDome.scale.set(radius * 1.85, radius * 1.45, radius * 1.85);
+    baseDome.scale.set(radius * 2.15, radius * 1.65, radius * 2.15);
     baseDome.renderOrder = 16;
     group.add(baseDome);
 
-    const crownDome = new THREE.Mesh(this.domeGeo, domeMat);
-    crownDome.position.y = height * 0.72;
-    crownDome.scale.set(radius * 2.2, radius * 1.1, radius * 2.2);
-    crownDome.renderOrder = 15;
-    group.add(crownDome);
+    const crownDark = new THREE.Mesh(this.crownGeo, crownSmokeMat);
+    crownDark.position.y = height * 0.74;
+    crownDark.scale.set(radius * 2.75, radius * 1.25, radius * 2.75);
+    crownDark.renderOrder = 14;
+    group.add(crownDark);
 
-    // 4. Molten Ground Scorch Crater Ring
+    const crownGlow = new THREE.Mesh(this.crownGeo, domeMat);
+    crownGlow.position.y = height * 0.72;
+    crownGlow.scale.set(radius * 2.45, radius * 1.08, radius * 2.45);
+    crownGlow.renderOrder = 15;
+    group.add(crownGlow);
+
+    // 4. Molten Ground Scorch Crater + Radial Starburst Fire Fissures!
     const scorchMat = new THREE.ShaderMaterial({
       vertexShader: SCORCH_VERT,
       fragmentShader: SCORCH_FRAG,
@@ -707,29 +1013,48 @@ export class FugaVFX {
     });
     const scorchMesh = new THREE.Mesh(this.scorchGeo, scorchMat);
     scorchMesh.rotation.x = -Math.PI * 0.5;
-    scorchMesh.position.y = 0.25;
-    scorchMesh.scale.setScalar(radius * 3.9);
+    scorchMesh.position.y = 0.28;
+    scorchMesh.scale.setScalar(radius * 4.5);
     scorchMesh.renderOrder = 12;
     group.add(scorchMesh);
 
-    // 5. Three Helical Tornado Fire Ribbons spiraling up the column!
+    const fissureMat = new THREE.ShaderMaterial({
+      vertexShader: SCORCH_VERT,
+      fragmentShader: FISSURE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uProgress: { value: 0 },
+      },
+    });
+    const fissureMesh = new THREE.Mesh(this.scorchGeo, fissureMat);
+    fissureMesh.rotation.x = -Math.PI * 0.5;
+    fissureMesh.position.y = 0.45;
+    fissureMesh.scale.setScalar(radius * 5.8);
+    fissureMesh.renderOrder = 15;
+    group.add(fissureMesh);
+
+    // 5. Four Helical Fire-Tornado Ribbons spiraling violently up the column!
     const helixGroup = new THREE.Group();
-    for (let h = 0; h < 3; h++) {
+    for (let h = 0; h < 4; h++) {
       const pts: THREE.Vector3[] = [];
-      const phase = (h * Math.PI * 2) / 3;
-      for (let s = 0; s <= 18; s++) {
-        const t = s / 18;
-        const a = phase + t * Math.PI * 4.5;
-        const rad = radius * (1.12 + 0.35 * Math.sin(t * Math.PI));
+      const phase = (h * Math.PI * 2) / 4;
+      for (let s = 0; s <= 20; s++) {
+        const t = s / 20;
+        const a = phase + t * Math.PI * 5.0;
+        const rad = radius * (1.15 + 0.42 * Math.sin(t * Math.PI));
         pts.push(new THREE.Vector3(Math.cos(a) * rad, t * height * 0.88, Math.sin(a) * rad));
       }
       const curve = new THREE.CatmullRomCurve3(pts);
       const ribbonMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 36, 1.35 * scaleBoost, 6, false),
+        new THREE.TubeGeometry(curve, 38, 1.65 * scaleBoost, 6, false),
         new THREE.MeshBasicMaterial({
-          color: h === 0 ? 0xffe478 : 0xff4c12,
+          color: h % 2 === 0 ? 0xffea85 : 0xff420e,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.78,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         })
@@ -739,12 +1064,40 @@ export class FugaVFX {
     }
     group.add(helixGroup);
 
-    // 6. Three Concentric Scorching Shockwave Rings sweeping out across the arena!
+    // 6. Double Wilson Condensation Cloud Rings (iconic Shibuya thermobaric air-compression rings!)
+    const wilsonRings: FugaPillar['wilsonRings'] = [];
+    const wilsonSpecs = [
+      { y: height * 0.24, maxScale: radius * 3.1, col: 0xffe8cc },
+      { y: height * 0.52, maxScale: radius * 3.6, col: 0xffc694 },
+    ];
+    for (const ws of wilsonSpecs) {
+      const wMat = new THREE.MeshBasicMaterial({
+        color: ws.col,
+        transparent: true,
+        opacity: 0.52,
+        blending: THREE.NormalBlending,
+        depthWrite: false,
+      });
+      const wMesh = new THREE.Mesh(this.wilsonGeo, wMat);
+      wMesh.position.y = ws.y;
+      wMesh.scale.setScalar(radius * 0.6);
+      wMesh.renderOrder = 15;
+      group.add(wMesh);
+      wilsonRings.push({
+        mesh: wMesh,
+        mat: wMat,
+        baseY: ws.y,
+        maxScale: ws.maxScale,
+      });
+    }
+
+    // 7. Four Concentric Ground-Scorching Shockwave Rings sweeping 140m+!
     const rings: FugaPillar['rings'] = [];
     const ringSpecs = [
-      { col: 0xfff5c0, delay: 0.0, maxScale: radius * 4.6, dur: 0.85, y: 1.5 },
-      { col: 0xff7b1a, delay: 0.09, maxScale: radius * 5.4, dur: 1.15, y: 5.0 },
-      { col: 0xff2814, delay: 0.18, maxScale: radius * 4.2, dur: 1.35, y: height * 0.36 },
+      { col: 0xffffff, delay: 0.0, maxScale: radius * 4.8, dur: 0.8, y: 1.6 },
+      { col: 0xffd268, delay: 0.07, maxScale: radius * 5.8, dur: 1.1, y: 4.5 },
+      { col: 0xff6214, delay: 0.14, maxScale: radius * 6.4, dur: 1.35, y: 8.5 },
+      { col: 0xff220c, delay: 0.22, maxScale: radius * 4.6, dur: 1.45, y: height * 0.4 },
     ];
     for (const spec of ringSpecs) {
       const rMat = new THREE.MeshBasicMaterial({
@@ -758,7 +1111,7 @@ export class FugaVFX {
       const rMesh = new THREE.Mesh(this.ringGeo, rMat);
       rMesh.rotation.x = -Math.PI * 0.5;
       rMesh.position.y = spec.y;
-      rMesh.scale.setScalar(2);
+      rMesh.scale.setScalar(3);
       rMesh.renderOrder = 16;
       group.add(rMesh);
       rings.push({
@@ -770,55 +1123,53 @@ export class FugaVFX {
       });
     }
 
-    // 7. Blazing Orange PointLight illuminating surrounding Titanic monoliths!
-    const pointLight = new THREE.PointLight(0xff7418, 12 * scaleBoost, radius * 8.5, 1.4);
-    pointLight.position.y = 26;
+    const pointLight = new THREE.PointLight(0xff7418, 16 * scaleBoost, radius * 10, 1.3);
+    pointLight.position.y = 32;
     group.add(pointLight);
-
     this.scene.add(group);
 
-    // 8. Spawn 48 swirling molten embers & flaming stone chunks surging upward!
-    const emberCount = 48;
+    // 8. Spawn 72 swirling molten stone shards & blazing firestorm embers surging upward!
+    const emberCount = 72;
     for (let i = 0; i < emberCount; i++) {
       const e = this.embers[this.emberPoolIdx];
       this.emberPoolIdx = (this.emberPoolIdx + 1) % this.embers.length;
       const ang = Math.random() * Math.PI * 2;
-      const rDist = Math.random() * radius * 1.45;
+      const rDist = Math.random() * radius * 1.65;
       e.mesh.position.set(
         basePos.x + Math.cos(ang) * rDist,
-        basePos.y + 1.5 + Math.random() * 14,
+        basePos.y + 1.5 + Math.random() * 18,
         basePos.z + Math.sin(ang) * rDist
       );
-      const outSpd = 12 + Math.random() * 34;
-      e.vel.set(
-        Math.cos(ang) * outSpd,
-        36 + Math.random() * 78,
-        Math.sin(ang) * outSpd
-      );
-      e.angVel.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
-      const s = 0.75 + Math.random() * 2.1;
-      e.baseScale.set(s, s * (0.8 + Math.random() * 0.8), s);
+      const outSpd = 14 + Math.random() * 44;
+      e.vel.set(Math.cos(ang) * outSpd, 42 + Math.random() * 92, Math.sin(ang) * outSpd);
+      e.angVel.set((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12);
+      const s = 0.85 + Math.random() * 2.4;
+      e.baseScale.set(s, s * (0.8 + Math.random() * 0.9), s);
       e.mesh.scale.copy(e.baseScale);
       e.mesh.visible = true;
       e.age = 0;
-      e.life = 1.6 + Math.random() * 1.4;
+      e.life = 1.8 + Math.random() * 1.5;
       e.swirlCenter.copy(basePos);
-      e.swirlStrength = 24 + Math.random() * 18;
+      e.swirlStrength = 28 + Math.random() * 22;
       e.active = true;
     }
 
     this.pillars.push({
       group,
       origin: basePos,
+      smokeMat,
       coreMat,
       outerMat,
       domeMat,
+      crownSmokeMat,
       scorchMat,
+      fissureMat,
       rings,
+      wilsonRings,
       helixGroup,
       pointLight,
       age: 0,
-      duration: 2.95,
+      duration: 3.35,
       radius,
       height,
       dustStacks: opts.dustStacks,
@@ -834,7 +1185,6 @@ export class FugaVFX {
       a.age += dt;
       a.sheathMat.uniforms.uTime.value += dt;
 
-      // Gentle lock-on homing curve toward Boss so aerial shots feel crisp & heroic!
       if (a.homingTarget) {
         const tgt = a.homingTarget();
         if (tgt) {
@@ -844,7 +1194,7 @@ export class FugaVFX {
             const curDir = a.vel.clone().divideScalar(spd);
             const desiredDir = toTgt.normalize();
             if (curDir.dot(desiredDir) > 0.35) {
-              curDir.lerp(desiredDir, 1 - Math.exp(-3.4 * dt)).normalize();
+              curDir.lerp(desiredDir, 1 - Math.exp(-3.6 * dt)).normalize();
               a.vel.copy(curDir).multiplyScalar(spd);
             }
           }
@@ -856,27 +1206,33 @@ export class FugaVFX {
       a.group.position.copy(a.pos);
       const dir = a.vel.clone().normalize();
       a.group.quaternion.setFromUnitVectors(this.tmpZ, dir);
-      a.group.rotateZ(a.age * 16);
+      a.group.rotateZ(a.age * 14);
 
-      // Trail fiery embers behind the supersonic arrow!
+      // Fiery blazing comet wake behind the broadhead arrow!
       a.emberTimer -= dt;
       if (a.emberTimer <= 0) {
-        a.emberTimer = 0.015;
-        const e = this.embers[this.emberPoolIdx];
-        this.emberPoolIdx = (this.emberPoolIdx + 1) % this.embers.length;
-        e.mesh.position
-          .copy(a.pos)
-          .add(new THREE.Vector3((Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 2.5));
-        e.vel.copy(dir).multiplyScalar(-18).add(new THREE.Vector3((Math.random() - 0.5) * 14, Math.random() * 8, (Math.random() - 0.5) * 14));
-        e.angVel.set(8, 8, 8);
-        const s = 0.45 + Math.random() * 0.65;
-        e.baseScale.set(s, s, s);
-        e.mesh.scale.copy(e.baseScale);
-        e.mesh.visible = true;
-        e.age = 0;
-        e.life = 0.4 + Math.random() * 0.25;
-        e.swirlStrength = 0;
-        e.active = true;
+        a.emberTimer = 0.012;
+        for (let k = 0; k < 2; k++) {
+          const e = this.embers[this.emberPoolIdx];
+          this.emberPoolIdx = (this.emberPoolIdx + 1) % this.embers.length;
+          e.mesh.position
+            .copy(a.pos)
+            .addScaledVector(dir, -4.0)
+            .add(new THREE.Vector3((Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 3.2));
+          e.vel
+            .copy(dir)
+            .multiplyScalar(-22)
+            .add(new THREE.Vector3((Math.random() - 0.5) * 16, Math.random() * 9, (Math.random() - 0.5) * 16));
+          e.angVel.set(9, 9, 9);
+          const s = 0.5 + Math.random() * 0.8;
+          e.baseScale.set(s, s, s);
+          e.mesh.scale.copy(e.baseScale);
+          e.mesh.visible = true;
+          e.age = 0;
+          e.life = 0.42 + Math.random() * 0.28;
+          e.swirlStrength = 0;
+          e.active = true;
+        }
       }
 
       const hit = a.onTickFlight(a.pos, prevPos, a.dustStacks);
@@ -884,6 +1240,7 @@ export class FugaVFX {
         this.scene.remove(a.group);
         a.sheathMat.dispose();
         for (const c of a.cones) (c.material as THREE.Material).dispose();
+        for (const m of a.fletchMats) m.dispose();
         this.arrows.splice(i, 1);
       }
     }
@@ -894,25 +1251,40 @@ export class FugaVFX {
       p.age += dt;
       const prog = THREE.MathUtils.clamp(p.age / p.duration, 0, 1);
 
+      p.smokeMat.uniforms.uTime.value += dt;
+      p.smokeMat.uniforms.uProgress.value = prog;
       p.coreMat.uniforms.uTime.value += dt;
       p.coreMat.uniforms.uProgress.value = prog;
       p.outerMat.uniforms.uTime.value += dt;
       p.outerMat.uniforms.uProgress.value = prog;
       p.domeMat.uniforms.uTime.value += dt;
       p.domeMat.uniforms.uProgress.value = prog;
+      p.crownSmokeMat.uniforms.uTime.value += dt;
+      p.crownSmokeMat.uniforms.uProgress.value = prog;
       p.scorchMat.uniforms.uTime.value += dt;
       p.scorchMat.uniforms.uProgress.value = prog;
+      p.fissureMat.uniforms.uTime.value += dt;
+      p.fissureMat.uniforms.uProgress.value = prog;
 
-      // Spin helical fire tornado ribbons rapidly upward!
-      p.helixGroup.rotation.y += dt * 4.2;
+      // Spin 4 helical tornado fire ribbons!
+      p.helixGroup.rotation.y += dt * 4.8;
       const helixFade = 1 - THREE.MathUtils.smoothstep(prog, 0.45, 0.95);
-      p.helixGroup.scale.set(1 + prog * 0.28, Math.min(1, prog / 0.16), 1 + prog * 0.28);
+      p.helixGroup.scale.set(1 + prog * 0.34, Math.min(1, prog / 0.14), 1 + prog * 0.34);
       for (const child of p.helixGroup.children) {
         const m = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
-        m.opacity = 0.72 * helixFade;
+        m.opacity = 0.78 * helixFade;
       }
 
-      // Animate 3 scorching shockwave rings
+      // Expand & drift Wilson condensation cloud rings gently upward!
+      for (const wr of p.wilsonRings) {
+        const wt = THREE.MathUtils.clamp((p.age - 0.06) / 1.85, 0, 1);
+        const ease = 1 - Math.pow(1 - wt, 3);
+        wr.mesh.scale.setScalar(THREE.MathUtils.lerp(p.radius * 0.8, wr.maxScale, ease));
+        wr.mesh.position.y = wr.baseY + wt * 22;
+        wr.mat.opacity = (1 - wt) * 0.58;
+      }
+
+      // Animate 4 concentric shockwave rings
       for (const r of p.rings) {
         const localAge = p.age - r.delay;
         if (localAge <= 0) {
@@ -921,28 +1293,31 @@ export class FugaVFX {
         }
         const rt = THREE.MathUtils.clamp(localAge / r.duration, 0, 1);
         const ease = 1 - Math.pow(1 - rt, 3);
-        r.mesh.scale.setScalar(THREE.MathUtils.lerp(4, r.maxScale, ease));
-        r.mat.opacity = (1 - rt) * 0.92;
+        r.mesh.scale.setScalar(THREE.MathUtils.lerp(5, r.maxScale, ease));
+        r.mat.opacity = (1 - rt) * 0.94;
       }
 
-      p.pointLight.intensity = 12 * (1 + p.dustStacks * 0.12) * Math.max(0, 1 - prog * 1.15);
+      p.pointLight.intensity = 16 * (1 + p.dustStacks * 0.12) * Math.max(0, 1 - prog * 1.1);
 
-      // Periodic thermobaric burn ticks while the column rages!
-      if (p.onBurnTick && prog < 0.72) {
+      if (p.onBurnTick && prog < 0.74) {
         p.burnTimer -= dt;
         if (p.burnTimer <= 0) {
           p.burnTimer = 0.36;
-          p.onBurnTick(p.origin, p.radius * 1.55, p.height);
+          p.onBurnTick(p.origin, p.radius * 1.6, p.height);
         }
       }
 
       if (p.age >= p.duration) {
         this.scene.remove(p.group);
+        p.smokeMat.dispose();
         p.coreMat.dispose();
         p.outerMat.dispose();
         p.domeMat.dispose();
+        p.crownSmokeMat.dispose();
         p.scorchMat.dispose();
+        p.fissureMat.dispose();
         for (const r of p.rings) r.mat.dispose();
+        for (const wr of p.wilsonRings) wr.mat.dispose();
         for (const child of p.helixGroup.children) {
           const m = child as THREE.Mesh;
           m.geometry.dispose();
@@ -964,7 +1339,6 @@ export class FugaVFX {
       }
 
       if (e.swirlStrength > 0) {
-        // Thermal updraft spiral around pillar core!
         const dx = e.mesh.position.x - e.swirlCenter.x;
         const dz = e.mesh.position.z - e.swirlCenter.z;
         const dist = Math.max(2, Math.hypot(dx, dz));
@@ -972,7 +1346,7 @@ export class FugaVFX {
         const tz = dx / dist;
         e.vel.x += tx * e.swirlStrength * dt;
         e.vel.z += tz * e.swirlStrength * dt;
-        e.vel.y -= 18 * dt;
+        e.vel.y -= 16 * dt;
       }
 
       e.mesh.position.addScaledVector(e.vel, dt);
@@ -995,16 +1369,21 @@ export class FugaVFX {
       this.scene.remove(a.group);
       a.sheathMat.dispose();
       for (const c of a.cones) (c.material as THREE.Material).dispose();
+      for (const m of a.fletchMats) m.dispose();
     }
     this.arrows = [];
 
     for (const p of this.pillars) {
       this.scene.remove(p.group);
+      p.smokeMat.dispose();
       p.coreMat.dispose();
       p.outerMat.dispose();
       p.domeMat.dispose();
+      p.crownSmokeMat.dispose();
       p.scorchMat.dispose();
+      p.fissureMat.dispose();
       for (const r of p.rings) r.mat.dispose();
+      for (const wr of p.wilsonRings) wr.mat.dispose();
       for (const child of p.helixGroup.children) {
         const m = child as THREE.Mesh;
         m.geometry.dispose();

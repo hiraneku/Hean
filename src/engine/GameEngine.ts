@@ -670,8 +670,9 @@ export class GameEngine {
     this.shrineDustStacks = 0;
 
     this.audio.playFugaRelease();
-    this.addCameraShake(0.55);
-    this.post.addChromaPunch(0.65);
+    this.addCameraShake(0.68);
+    this.post.addChromaPunch(0.75);
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, 14);
 
     this.fugaVfx.launchArrow({
       origin: payload.origin,
@@ -1042,7 +1043,8 @@ export class GameEngine {
     const speedFovGain = isFirstPerson
       ? THREE.MathUtils.clamp((speed - 22) * 0.26, 0, 22)
       : THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18);
-    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick + this.blinkFovPunch;
+    const fugaZoomPull = -this.player.getFugaDrawProgress() * 8.5;
+    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick + this.blinkFovPunch + fugaZoomPull;
     const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-9.0 * dt));
     if (Math.abs(nextFov - this.currentFov) > 0.01) {
       this.currentFov = nextFov;
