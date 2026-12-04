@@ -37,6 +37,7 @@ export interface SandboxConfig {
   slowMo: boolean;
   targetLock: boolean;
   firstPerson: boolean;
+  ragdollCamera: boolean;
   showTouchControls: boolean;
 }
 
@@ -71,6 +72,7 @@ export interface HudState {
   locked: boolean;
   targetLock: boolean;
   firstPerson: boolean;
+  ragdollCamera: boolean;
   slowMo: boolean;
   autoDefense: boolean;
 }

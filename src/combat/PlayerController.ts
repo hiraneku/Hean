@@ -113,6 +113,13 @@ export class PlayerController {
   private fpSwayY = 0;
   private fpPitchKick = 0;
 
+  // Realistic 3D Quaternion Ragdoll Camera Physics (gimbal-lock-free tumbling on knockback & wall/ground slams!)
+  public readonly ragdollQuat = new THREE.Quaternion();
+  private ragdollAngVel = new THREE.Vector3();
+  public ragdollBlend = 0;
+  private readonly ragdollDeltaQuat = new THREE.Quaternion();
+  private readonly ragdollAxisTmp = new THREE.Vector3();
+
   private world: ArenaWorld;
   private destruction: DestructionSystem;
   private audio: AudioSystem;
@@ -263,6 +270,9 @@ export class PlayerController {
     this.fpSwayX = 0;
     this.fpSwayY = 0;
     this.fpPitchKick = 0;
+    this.ragdollQuat.identity();
+    this.ragdollAngVel.set(0, 0, 0);
+    this.ragdollBlend = 0;
     this.fpRightFocusSigil.setOpacity(0);
     this.fpRightFocusSigil.mesh.visible = false;
     this.fpLeftFocusSigil.setOpacity(0);
@@ -624,6 +634,13 @@ export class PlayerController {
             Math.min(tangentVel.y * 0.3, -22),
             hitNormal.z * peelOut + tangentVel.z * 0.32
           );
+          // Realistic wall-impact ragdoll rebound torque (whips camera tumble abruptly on concrete slam!)
+          const wallKick = THREE.MathUtils.clamp(impactIntoSurface * 0.14, 3.4, 9.0);
+          this.ragdollAngVel.set(
+            -Math.sign(this.ragdollAngVel.x || 1) * wallKick * 0.78 + (Math.random() - 0.5) * 2.2,
+            (Math.random() - 0.5) * wallKick * 0.6,
+            -Math.sign(this.ragdollAngVel.z || 1) * wallKick * 0.94
+          );
         } else if (speedBeforeHit > 16 && this.wallScrapeTimer <= 0) {
           this.destruction.spawnWallScrape(this.pos, hitNormal, velBeforeHit, 1.0);
           this.wallScrapeTimer = 0.065;
@@ -648,9 +665,16 @@ export class PlayerController {
           this.vel.copy(tangentVel.multiplyScalar(0.42));
           this.vel.y = 0;
           this.wasWallSlammed = false;
+          this.ragdollAngVel.multiplyScalar(0.32);
         } else {
           // Keep strong tangential skid velocity along ground OR monolith rooftop to carve a massive rock trench!
           this.vel.copy(tangentVel.multiplyScalar(0.88)).addScaledVector(hitNormal, Math.min(18, impactIntoSurface * 0.18));
+          // Ground bounce / skid rolling torque
+          const skidImpact = THREE.MathUtils.clamp(impactIntoSurface * 0.11, 1.4, 5.2);
+          if (impactIntoSurface > 12) {
+            this.ragdollAngVel.x = -Math.sign(this.ragdollAngVel.x || 1) * skidImpact * 0.85;
+            this.ragdollAngVel.z *= 0.72;
+          }
         }
       } else if (speedBeforeHit > 18 && hitNormal.y > 0.7) {
         this.vel.y = Math.max(0, this.vel.y);
@@ -897,12 +921,24 @@ export class PlayerController {
       this.beamCharge = 0;
     }
 
-    // 6. Update Visuals (Tumble while launched vs crisp flight banking)
+    // 6. Update Visuals (Tumble while launched vs crisp flight banking + Realistic 3D Quaternion Ragdoll!)
     this.group.position.copy(this.pos);
     if (this.launchTimer > 0) {
       this.group.rotation.x += this.tumbleSpin.x * dt;
       this.group.rotation.y += this.tumbleSpin.y * dt;
       this.group.rotation.z += this.tumbleSpin.z * dt;
+
+      // Integrate gimbal-lock-free 3D ragdoll orientation for realistic First-Person Ragdoll Camera mode!
+      const onSurfaceNow = postSurf !== null && this.pos.y - postSurf.y <= this.radius + 1.1;
+      const angDamp = Math.exp(-(onSurfaceNow ? 2.6 : 0.52) * dt);
+      this.ragdollAngVel.multiplyScalar(angDamp);
+      const angSpeed = this.ragdollAngVel.length();
+      if (angSpeed > 0.01) {
+        this.ragdollAxisTmp.copy(this.ragdollAngVel).divideScalar(angSpeed);
+        this.ragdollDeltaQuat.setFromAxisAngle(this.ragdollAxisTmp, angSpeed * dt);
+        this.ragdollQuat.multiply(this.ragdollDeltaQuat).normalize();
+      }
+      this.ragdollBlend = Math.min(1, this.ragdollBlend + dt * 12.0);
     } else {
       const localVelRight = this.vel.dot(right);
       const localVelFwd = this.vel.dot(forward);
@@ -914,6 +950,12 @@ export class PlayerController {
       const bankSmooth = 1 - Math.exp(-11.5 * dt);
       this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, targetRoll, bankSmooth);
       this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, bankSmooth);
+
+      // Smoothly self-right camera back to horizon after recovery / Ukemi / Wall-Kick!
+      if (this.ragdollBlend > 0.001) {
+        this.ragdollBlend *= Math.exp(-10.5 * dt);
+        if (this.ragdollBlend < 0.005) this.ragdollBlend = 0;
+      }
     }
 
     this.bodyMat.emissive.setHex(this.hurtInvuln > 0 ? 0xffffff : 0x3b0800);
@@ -983,32 +1025,30 @@ export class PlayerController {
       );
       this.fpRightFocusSigil.update(dt * (1.2 + chargeT * 2.2 + this.fpRightRecoil * 1.8));
 
-      // Left Arcane Defense/Resonance Sigil: pulses brightly on Auto-Hex Deflects & converges during Giant Beam!
+      // Left Arcane Casting Sigil: strictly for ACTIVE magic (beam convergence & overdrive),
+      // NEVER twitches or reacts to passive Auto-Defense Hex Shield!
       const lRight = THREE.MathUtils.lerp(-1.04, -0.04, chargeT) + this.fpSwayX * 0.85 - idleBobX;
       const lUp = THREE.MathUtils.lerp(-0.66, -0.24, chargeT) + this.fpSwayY * 0.85 - idleBobY * 0.8;
-      const lFwd = THREE.MathUtils.lerp(2.18, 2.88, chargeT) + this.energyStripFlash * 0.18 - speedNorm * 0.12;
+      const lFwd = THREE.MathUtils.lerp(2.18, 2.88, chargeT) - speedNorm * 0.12;
       const lPos = eyePos
         .clone()
         .addScaledVector(forward, lFwd)
         .addScaledVector(right, lRight)
         .addScaledVector(upDir, lUp);
 
-      this.fpLeftFocusSigil.mesh.visible = this.launchTimer <= 0.1;
-      this.fpLeftFocusSigil.mesh.position.copy(lPos);
-      this.fpLeftFocusSigil.mesh.lookAt(aimPoint);
-      this.fpLeftFocusSigil.setPalette(this.perfectDodgeTimer > 0 ? 'gold' : 'cyan');
-      this.fpLeftFocusSigil.setOpacity(
-        this.isChargingBeam
-          ? 0.82
-          : 0.26 + this.energyStripFlash * 0.68 + (this.perfectDodgeTimer > 0 ? 0.25 : 0)
-      );
-      this.fpLeftFocusSigil.setCharge(
-        this.isChargingBeam ? chargeT * 0.9 : 0.18 + this.energyStripFlash * 0.75
-      );
-      this.fpLeftFocusSigil.mesh.scale.setScalar(
-        this.isChargingBeam ? 0.72 + chargeT * 0.88 : 0.68 + this.energyStripFlash * 0.34
-      );
-      this.fpLeftFocusSigil.update(-dt * (1.1 + chargeT * 2.0 + this.energyStripFlash * 2.4));
+      const leftActiveVisible = this.launchTimer <= 0.1 && (this.isChargingBeam || this.perfectDodgeTimer > 0 || this.salvoShotsLeft > 0);
+      this.fpLeftFocusSigil.mesh.visible = leftActiveVisible;
+      if (leftActiveVisible) {
+        this.fpLeftFocusSigil.mesh.position.copy(lPos);
+        this.fpLeftFocusSigil.mesh.lookAt(aimPoint);
+        this.fpLeftFocusSigil.setPalette(this.perfectDodgeTimer > 0 ? 'gold' : 'cyan');
+        this.fpLeftFocusSigil.setOpacity(this.isChargingBeam ? 0.84 : 0.48);
+        this.fpLeftFocusSigil.setCharge(this.isChargingBeam ? chargeT * 0.9 : 0.35);
+        this.fpLeftFocusSigil.mesh.scale.setScalar(
+          this.isChargingBeam ? 0.72 + chargeT * 0.88 : 0.68
+        );
+        this.fpLeftFocusSigil.update(-dt * (1.1 + chargeT * 2.0));
+      }
     } else {
       this.castSigil.mesh.visible = true;
       const sigilPos = this.pos
@@ -1262,6 +1302,23 @@ export class PlayerController {
       (Math.random() - 0.5) * 14,
       (Math.random() - 0.5) * 16 + 7
     );
+
+    // Initialize realistic First-Person Ragdoll Camera quaternion seamlessly from live eye orientation
+    // and impart directional impact torque (head whips backward on frontal hit, rolls sideways on flank hit!)
+    if (this.ragdollBlend < 0.25) {
+      this.ragdollQuat.setFromEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+    }
+    const launchDir = launchVelocity.clone().normalize();
+    const fwd = this.getCameraForward();
+    const rgt = this.getCameraRight();
+    const frontFactor = -launchDir.dot(fwd); // > 0 when blasted backwards
+    const sideFactor = launchDir.dot(rgt); // > 0 when blasted rightwards
+    const torqueMag = heavy ? 6.8 : 4.6;
+    const pitchImpulse = (Math.abs(frontFactor) > 0.25 ? Math.sign(frontFactor) : 1) * torqueMag * (0.72 + Math.random() * 0.38);
+    const rollImpulse = (Math.abs(sideFactor) > 0.2 ? -Math.sign(sideFactor) : Math.random() < 0.5 ? 1 : -1) * torqueMag * (0.62 + Math.random() * 0.42);
+    const yawImpulse = (Math.random() - 0.5) * torqueMag * 0.55;
+    this.ragdollAngVel.set(pitchImpulse, yawImpulse, rollImpulse);
+    this.ragdollBlend = 1.0;
 
     this.hooks.onCameraShake(heavy ? 1.75 : 0.85);
     this.hooks.onChroma(heavy ? 1.65 : 0.85);

@@ -82,6 +82,7 @@ const tbtnDown = document.getElementById('tbtn-down') as HTMLButtonElement;
 // Sandbox toggles
 const optTouch = document.getElementById('opt-touch') as HTMLInputElement;
 const optFpv = document.getElementById('opt-fpv') as HTMLInputElement;
+const optRagdoll = document.getElementById('opt-ragdoll') as HTMLInputElement;
 const optLock = document.getElementById('opt-lock') as HTMLInputElement;
 const optAutoDef = document.getElementById('opt-autodef') as HTMLInputElement;
 const optInfMana = document.getElementById('opt-infmana') as HTMLInputElement;
@@ -157,6 +158,7 @@ function updateHud(state: HudState): void {
   btnHudPov.classList.toggle('active', state.firstPerson);
   btnHudPov.textContent = state.firstPerson ? 'POV: 1ST' : 'POV: 3RD';
   optFpv.checked = state.firstPerson;
+  optRagdoll.checked = state.ragdollCamera;
   povThirdBtn.classList.toggle('active', !state.firstPerson);
   povFirstBtn.classList.toggle('active', state.firstPerson);
   btnHudLock.classList.toggle('active', state.targetLock);
@@ -251,6 +253,7 @@ const engine = new GameEngine(root, updateHud, (active) => {
 // Sync initial toggle states with engine auto-detection
 optTouch.checked = engine.sandbox.showTouchControls;
 optFpv.checked = engine.sandbox.firstPerson;
+optRagdoll.checked = engine.sandbox.ragdollCamera;
 optLock.checked = engine.sandbox.targetLock;
 
 // ==================== MENU & TOP-CHIP ACTIONS ====================
@@ -313,6 +316,9 @@ optTouch.addEventListener('change', () => {
 });
 optFpv.addEventListener('change', () => {
   engine.setFirstPerson(optFpv.checked);
+});
+optRagdoll.addEventListener('change', () => {
+  engine.sandbox.ragdollCamera = optRagdoll.checked;
 });
 optLock.addEventListener('change', () => {
   engine.sandbox.targetLock = optLock.checked;

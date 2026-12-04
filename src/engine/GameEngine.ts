@@ -44,6 +44,10 @@ export class GameEngine {
   private currentCamDist = 22;
   private fpCurrentRoll = 0;
   private fpBobTime = 0;
+  private readonly fpBaseQuat = new THREE.Quaternion();
+  private readonly fpShakeQuat = new THREE.Quaternion();
+  private readonly fpRagdollQuat = new THREE.Quaternion();
+  private readonly fpEulerTmp = new THREE.Euler(0, 0, 0, 'YXZ');
   private matchStatus: 'playing' | 'victory' | 'defeat' = 'playing';
   private duelTime = 0;
   private beamClashWins = 0;
@@ -77,6 +81,7 @@ export class GameEngine {
       slowMo: false,
       targetLock: this.isMobile, // Auto-enabled on HP for effortless 3D aerial dogfights!
       firstPerson: false,
+      ragdollCamera: true,
       showTouchControls: this.isMobile,
     };
 
@@ -438,6 +443,7 @@ export class GameEngine {
       locked: this.input.isPlayActive,
       targetLock: this.sandbox.targetLock,
       firstPerson: this.sandbox.firstPerson,
+      ragdollCamera: this.sandbox.ragdollCamera,
       slowMo: this.sandbox.slowMo,
       autoDefense: this.sandbox.autoDefense,
     });
@@ -477,20 +483,23 @@ export class GameEngine {
     // ==================== DEDICATED FIRST-PERSON CAMERA PIPELINE ====================
     if (isFirstPerson) {
       this.fpBobTime += dt;
-      const hoverWeight = THREE.MathUtils.clamp(1 - speed / 42, 0, 1);
+      const useRagdoll = this.sandbox.ragdollCamera && this.player.ragdollBlend > 0.005;
+      const ragBlend = useRagdoll ? this.player.ragdollBlend : 0;
+      const hoverWeight = THREE.MathUtils.clamp(1 - speed / 42, 0, 1) * (1 - ragBlend);
       const bobY = Math.sin(this.fpBobTime * 2.6) * 0.055 * hoverWeight;
       const bobX = Math.cos(this.fpBobTime * 1.3) * 0.03 * hoverWeight;
 
-      // Exact eye position inside player's head with subtle hover float (ZERO latency, ZERO clipping!)
+      // Drop eye slightly toward body center during full ragdoll tumble so ground/wall slams never clip floor!
+      const eyeHeight = THREE.MathUtils.lerp(0.85, 0.28, ragBlend);
       const eyePos = this.player.pos
         .clone()
-        .add(new THREE.Vector3(0, 0.85 + bobY, 0))
+        .add(new THREE.Vector3(0, eyeHeight + bobY, 0))
         .addScaledVector(right, bobX);
 
-      // Anti-nausea aerodynamic banking roll while strafing + dramatic impact dutch-tilt when launched!
+      // Aerodynamic banking roll while strafing (+ gentle dutch-tilt ONLY when Ragdoll Camera is OFF)
       const localRightVel = this.player.vel.dot(right);
       let targetRoll = THREE.MathUtils.clamp(-localRightVel * 0.0021, -0.105, 0.105);
-      if (launched) {
+      if (launched && !this.sandbox.ragdollCamera) {
         const launchFade = Math.max(0, 1 - this.player.launchElapsed * 0.65);
         const dirSign = localRightVel >= 0 ? 1 : -1;
         targetRoll = dirSign * (this.player.launchHeavy ? 0.28 : 0.18) * launchFade;
@@ -519,12 +528,24 @@ export class GameEngine {
 
       const pitchKick = this.player.getFirstPersonPitchKick();
       this.camera.position.copy(finalPos);
-      this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.set(
+      this.fpEulerTmp.set(
         THREE.MathUtils.clamp(this.player.pitch + pitchKick + shakePitch, -1.42, 1.42),
         this.player.yaw + shakeYaw,
-        this.fpCurrentRoll + shakeRoll
+        this.fpCurrentRoll + shakeRoll,
+        'YXZ'
       );
+      this.fpBaseQuat.setFromEuler(this.fpEulerTmp);
+
+      if (useRagdoll) {
+        // Realistic full-3D quaternion tumbling camera when launched & slamming walls/ground,
+        // slerping seamlessly back upright on Dash Ukemi / Wall-Kick recovery!
+        this.fpEulerTmp.set(shakePitch * 1.4, shakeYaw * 1.4, shakeRoll * 1.6, 'YXZ');
+        this.fpShakeQuat.setFromEuler(this.fpEulerTmp);
+        this.fpRagdollQuat.copy(this.player.ragdollQuat).multiply(this.fpShakeQuat);
+        this.camera.quaternion.copy(this.fpBaseQuat).slerp(this.fpRagdollQuat, ragBlend);
+      } else {
+        this.camera.quaternion.copy(this.fpBaseQuat);
+      }
       return;
     }
 
