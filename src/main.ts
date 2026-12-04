@@ -787,14 +787,16 @@ function setupMobileTouchControls(): void {
     window.setTimeout(() => tbtnSalvo.classList.remove('pressed'), 140);
   });
 
-  tbtnBlink.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    engine.audio.unlock();
-    tbtnBlink.classList.add('pressed');
-    engine.input.triggerVirtualBlink();
-    window.setTimeout(() => tbtnBlink.classList.remove('pressed'), 140);
-  });
+  bindHoldButton(
+    tbtnBlink,
+    () => {
+      engine.input.virtualBlinkHeld = true;
+      engine.input.triggerVirtualBlink();
+    },
+    () => {
+      engine.input.virtualBlinkHeld = false;
+    }
+  );
 
   tbtnDeck.addEventListener('pointerdown', (e) => {
     e.preventDefault();

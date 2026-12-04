@@ -18,6 +18,7 @@ import { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { ExplosionSystem } from '../vfx/ExplosionSystem';
 import { SonicBoomSystem } from '../vfx/SonicBoom';
 import { DismantleSlashVFX } from '../vfx/DismantleSlashVFX';
+import { ArcaneBlinkVFX } from '../vfx/ArcaneBlinkVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import { PlayerController, type DismantleCastPayload } from '../combat/PlayerController';
 import { BossAI } from '../combat/BossAI';
@@ -40,6 +41,7 @@ export class GameEngine {
   private explosions: ExplosionSystem;
   private sonicBooms: SonicBoomSystem;
   private dismantleVfx: DismantleSlashVFX;
+  private blinkVfx: ArcaneBlinkVFX;
   private projectiles: ProjectileSystem;
   private player: PlayerController;
   private boss: BossAI;
@@ -52,6 +54,7 @@ export class GameEngine {
   private lastTime = 0;
   private hitstopTimer = 0;
   private perfectDodgeSlowTimer = 0;
+  private blinkFovPunch = 0;
   private cameraShake = 0;
   private currentFov = 72;
   private currentCamPos = new THREE.Vector3(0, 12, 70);
@@ -148,6 +151,7 @@ export class GameEngine {
     this.explosions = new ExplosionSystem(this.scene);
     this.sonicBooms = new SonicBoomSystem(this.scene);
     this.dismantleVfx = new DismantleSlashVFX(this.scene);
+    this.blinkVfx = new ArcaneBlinkVFX(this.scene);
 
     this.projectiles = new ProjectileSystem(
       this.scene,
@@ -191,6 +195,16 @@ export class GameEngine {
           this.dismantleVfx.setChargePreview(vis, pos, fwd, normal, charge, over);
         },
         onExecuteDismantle: (payload) => this.executeDismantle(payload),
+        onBlinkPreview: (vis, origin, target, mode) => {
+          this.blinkVfx.setBeaconPreview(vis, origin, target, mode, this.camera.position);
+        },
+        onExecuteBlinkWarp: (origin, dest, yaw, mode) => {
+          this.blinkVfx.spawnWarp(origin, dest, yaw, mode);
+          this.post.triggerBlinkWarp();
+          this.blinkFovPunch = mode === 'ambush' ? 20 : 15;
+          // Snap 3rd-person camera smoothly closer to destination so long 105m warps feel instant!
+          this.currentCamPos.lerp(dest, 0.72);
+        },
       }
     );
 
@@ -239,6 +253,9 @@ export class GameEngine {
     this.epicNoticeTimer = 0;
     this.monolithSlicer.reset(this.world.obstacles);
     this.dismantleVfx.reset();
+    this.blinkVfx.reset();
+    this.blinkFovPunch = 0;
+    this.post.setBlinkAimTint(0);
     this.world.resetBreakables();
     this.destruction.reset();
     this.hexShields.reset();
@@ -496,9 +513,13 @@ export class GameEngine {
     } else if (this.perfectDodgeSlowTimer > 0) {
       this.perfectDodgeSlowTimer = Math.max(0, this.perfectDodgeSlowTimer - rawDt);
       simDt = rawDt * 0.28;
+    } else if (this.player.isBlinkAiming()) {
+      simDt = rawDt * 0.22;
     } else if (this.sandbox.slowMo) {
       simDt = rawDt * 0.34;
     }
+    this.post.setBlinkAimTint(this.player.isBlinkAiming() ? 1.0 : 0.0);
+    this.blinkFovPunch = Math.max(0, this.blinkFovPunch - rawDt * 72);
 
     if (simDt > 0) {
       this.world.update(simDt);
@@ -510,7 +531,7 @@ export class GameEngine {
       if (this.matchStatus === 'playing') {
         this.duelTime += rawDt;
         if (simDt > 0) {
-          this.player.update(simDt, this.input, this.camera, this.boss.pos, this.sandbox);
+          this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
 
           // Section 2.2: Mid-Air Beam Clash takes priority over auto-shield truncation when both beams collide!
@@ -552,7 +573,18 @@ export class GameEngine {
           }
 
           this.player.interceptIncomingBeamsImmediate(this.sandbox);
-          this.projectiles.update(simDt, this.camera.position, this.player.pos, this.boss.pos);
+          this.projectiles.update(
+            simDt,
+            this.camera.position,
+            this.player.pos,
+            this.boss.pos,
+            this.blinkVfx.getActiveDecoyPosition(),
+            () => {
+              this.blinkVfx.shatterDecoy();
+              this.audio.playDecoyShatter();
+              this.pushEpicNotice('DECOY BAITED!', 'violet', 1.25);
+            }
+          );
         }
 
         if (this.boss.isDefeated()) {
@@ -576,6 +608,7 @@ export class GameEngine {
         this.explosions.update(simDt, this.camera.position);
         this.sonicBooms.update(simDt);
         this.dismantleVfx.update(simDt);
+        this.blinkVfx.update(rawDt, this.camera.position);
       }
 
       this.updateCamera(rawDt, true);
@@ -590,6 +623,7 @@ export class GameEngine {
       this.explosions.update(rawDt, this.camera.position);
       this.sonicBooms.update(rawDt);
       this.dismantleVfx.update(rawDt);
+      this.blinkVfx.update(rawDt, this.camera.position);
       this.audio.updateWind(0);
 
       // Gentle wide camera framing matching reference videos (player lower-third, Boss sigil high in sky)
@@ -669,7 +703,7 @@ export class GameEngine {
     const speedFovGain = isFirstPerson
       ? THREE.MathUtils.clamp((speed - 22) * 0.26, 0, 22)
       : THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18);
-    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick;
+    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick + this.blinkFovPunch;
     const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-9.0 * dt));
     if (Math.abs(nextFov - this.currentFov) > 0.01) {
       this.currentFov = nextFov;

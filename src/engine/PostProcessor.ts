@@ -33,6 +33,10 @@ export class PostProcessor {
   private spaceWarpTimer = 0;
   private readonly spaceWarpDur = 0.36;
   private slashAngle = 0;
+  // Arcane Blink Spatial Folding Lens Pull & Slow-Mo Violet Vignette!
+  private blinkWarpTimer = 0;
+  private readonly blinkWarpDur = 0.26;
+  private blinkAimActive = 0;
   private elapsedTime = 0;
   private bloomScale: number;
 
@@ -141,6 +145,8 @@ export class PostProcessor {
         uImpactDust: { value: 0 },
         uSpaceWarp: { value: 0 },
         uSlashAngle: { value: 0 },
+        uBlinkWarp: { value: 0 },
+        uBlinkAim: { value: 0 },
         uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle 4-Stage (BlueLightning -> WhiteSlash -> BlackStarburst -> Dissolve)
         uImpactFade: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
@@ -159,6 +165,8 @@ export class PostProcessor {
         uniform float uImpactDust;
         uniform float uSpaceWarp;
         uniform float uSlashAngle;
+        uniform float uBlinkWarp;
+        uniform float uBlinkAim;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform vec2 uImpactCenter;
@@ -233,8 +241,15 @@ export class PostProcessor {
             warpRingVis = (crispRing * 0.55 + innerRing * 0.35) * uSpaceWarp;
           }
 
+          // Arcane Blink Spatial Folding Lens Pull (distinct violet-cyan radial warp!)
+          if (uBlinkWarp > 0.001 && uImpactMode == 0) {
+            float pull = sin(uBlinkWarp * 3.14159) * 0.055;
+            vec2 warpDir = fromCenter / max(0.001, distCenter);
+            uv -= warpDir * pull * smoothstep(0.08, 0.85, distCenter);
+          }
+
           vec2 dir = normalize(uv - 0.5 + 1e-5);
-          float ca = (uChroma + uSpaceWarp * 0.95) * distCenter * 0.018;
+          float ca = (uChroma + uSpaceWarp * 0.95 + uBlinkWarp * 1.45) * distCenter * 0.018;
           vec3 col;
           col.r = texture2D(tScene, uv + dir * ca).r;
           col.g = texture2D(tScene, uv).g;
@@ -244,6 +259,15 @@ export class PostProcessor {
           col += bloom * uBloomStrength;
           if (warpRingVis > 0.005) {
             col = mix(col, vec3(0.88, 0.96, 1.0), clamp(warpRingVis * 0.42, 0.0, 0.42));
+          }
+          // Subtle violet-indigo spatial focus vignette while holding Slow-Mo Blink Beacon!
+          if (uBlinkAim > 0.01 && uImpactMode == 0) {
+            float vig = smoothstep(0.32, 0.96, distCenter) * uBlinkAim;
+            col = mix(col, col * vec3(0.76, 0.72, 1.12) + vec3(0.12, 0.04, 0.24), vig * 0.55);
+          }
+          if (uBlinkWarp > 0.01 && uImpactMode == 0) {
+            float edgeFlash = smoothstep(0.28, 0.95, distCenter) * uBlinkWarp;
+            col += vec3(0.45, 0.22, 0.88) * edgeFlash * 0.42;
           }
 
           // Subtle anime radial speed lines during supersonic dashes & knockback flights
@@ -540,6 +564,16 @@ export class PostProcessor {
     this.chromaStrength = Math.max(this.chromaStrength, 1.85);
   }
 
+  public triggerBlinkWarp(): void {
+    this.blinkWarpTimer = this.blinkWarpDur;
+    this.chromaStrength = Math.max(this.chromaStrength, 1.35);
+    this.flashStrength = Math.max(this.flashStrength, 0.14);
+  }
+
+  public setBlinkAimTint(amount: number): void {
+    this.blinkAimActive = THREE.MathUtils.clamp(amount, 0, 1);
+  }
+
   public addChromaPunch(amount: number): void {
     this.chromaStrength = Math.min(2.0, Math.max(this.chromaStrength, amount));
   }
@@ -563,6 +597,9 @@ export class PostProcessor {
     this.impactDustStrength = Math.max(0, this.impactDustStrength - dt * 1.75);
     if (this.spaceWarpTimer > 0) {
       this.spaceWarpTimer = Math.max(0, this.spaceWarpTimer - dt);
+    }
+    if (this.blinkWarpTimer > 0) {
+      this.blinkWarpTimer = Math.max(0, this.blinkWarpTimer - dt);
     }
     if (this.impactTimer > 0) {
       this.impactTimer = Math.max(0, this.impactTimer - dt);
@@ -634,6 +671,8 @@ export class PostProcessor {
       : 0;
     u.uSpaceWarp.value = warpActive;
     u.uSlashAngle.value = this.slashAngle;
+    u.uBlinkWarp.value = this.blinkWarpTimer > 0 ? THREE.MathUtils.clamp(this.blinkWarpTimer / this.blinkWarpDur, 0, 1) : 0;
+    u.uBlinkAim.value = this.blinkAimActive;
     u.uImpactCenter.value.copy(this.impactCenter);
 
     // Exact 4-stage hard-cut anime sakuga Impact Frame choreography!

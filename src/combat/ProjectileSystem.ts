@@ -1225,7 +1225,9 @@ export class ProjectileSystem {
     dt: number,
     cameraPos: THREE.Vector3,
     playerPos: THREE.Vector3,
-    bossPos: THREE.Vector3
+    bossPos: THREE.Vector3,
+    decoyPos?: THREE.Vector3 | null,
+    onDecoyHit?: () => void
   ): void {
     this.globalTime += dt;
     for (const sm of this.sharedShaderMats) {
@@ -1278,7 +1280,12 @@ export class ProjectileSystem {
           curDir.applyAxisAngle(b.curveAxis, b.curveStrength * dt).normalize();
         }
         if (b.homingStrength > 0) {
-          const target = b.team === 'boss' ? playerPos : bossPos;
+          // Astral Afterimage Decoy baits Boss homing bolts within 125m!
+          const baitDecoy =
+            b.team === 'boss' &&
+            decoyPos != null &&
+            b.pos.distanceToSquared(decoyPos) < 125 * 125;
+          const target = b.team === 'boss' ? (baitDecoy ? decoyPos! : playerPos) : bossPos;
           const desired = target.clone().sub(b.pos).normalize();
           // Player Homing Zoltraak Barrage ramps up lock-on sharply right after initial outward fan!
           const effHoming =
@@ -1287,6 +1294,14 @@ export class ProjectileSystem {
           curDir.lerp(desired, blend).normalize();
         }
         b.vel.copy(curDir).multiplyScalar(b.speed);
+      }
+
+      // Check if Boss projectile slams into our Astral Afterimage Decoy -> shatters decoy & destroys bolt!
+      if (b.team === 'boss' && decoyPos && b.pos.distanceTo(decoyPos) <= 3.8 + b.radius) {
+        this.explosions.spawn(decoyPos, Math.min(5.2, b.explosiveScale + 1.8), 0.55);
+        this.removeBoltAt(i);
+        onDecoyHit?.();
+        continue;
       }
 
       const stepDist = b.vel.length() * dt;

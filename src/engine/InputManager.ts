@@ -26,6 +26,7 @@ export class InputManager {
   public virtualAltY = 0; // -1 down .. +1 up
   public virtualFire = false;
   public virtualBeam = false;
+  public virtualBlinkHeld = false;
   private virtualDashQueued = false;
   private virtualSalvoQueued = false;
   private virtualBlinkQueued = false;
@@ -130,6 +131,7 @@ export class InputManager {
     this.virtualAltY = 0;
     this.virtualFire = false;
     this.virtualBeam = false;
+    this.virtualBlinkHeld = false;
     this.virtualDashQueued = false;
     this.virtualSalvoQueued = false;
     this.virtualBlinkQueued = false;
@@ -218,6 +220,15 @@ export class InputManager {
       this.justPressedKeys.has('Digit2') ||
       this.justPressedKeys.has('KeyB') ||
       this.virtualBlinkQueued
+    );
+  }
+
+  public isBlinkHeld(): boolean {
+    return (
+      this.keys.has('KeyX') ||
+      this.keys.has('Digit2') ||
+      this.keys.has('KeyB') ||
+      this.virtualBlinkHeld
     );
   }
 

@@ -10,6 +10,7 @@ import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { ProjectileSystem } from './ProjectileSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
+import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
@@ -39,6 +40,18 @@ export interface PlayerCombatHooks {
     isOvercharge: boolean
   ) => void;
   onExecuteDismantle: (payload: DismantleCastPayload) => void;
+  onBlinkPreview: (
+    visible: boolean,
+    originPos: THREE.Vector3,
+    targetPos: THREE.Vector3,
+    mode: BlinkWarpMode
+  ) => void;
+  onExecuteBlinkWarp: (
+    originPos: THREE.Vector3,
+    destPos: THREE.Vector3,
+    playerYaw: number,
+    mode: BlinkWarpMode
+  ) => void;
 }
 
 export class PlayerController {
@@ -64,9 +77,14 @@ export class PlayerController {
   private dashBurstTimer = 0;
   private boltFireTimer = 0;
 
-  // Stage 10 (C3): Arcane Blink (~35m instant spatial teleport, PC: X/2/B, Mobile: BLINK)
+  // Arcane Blink: Spatial Folding (Tap = Instant/Ambush Warp, Hold = Slow-Mo 3D Portal Beacon, 2.2s CD!)
   private blinkCooldown = 0;
-  private readonly blinkMaxCooldown = 3.6;
+  private readonly blinkMaxCooldown = 2.2;
+  private isHoldingBlink = false;
+  private blinkHoldTime = 0;
+  private blinkAimSoundPlayed = false;
+  private readonly blinkHoldThreshold = 0.14;
+  private readonly blinkMaxHoldTime = 1.35;
 
   // Section 2A: Homing Zoltraak Barrage (8 Floating Halo Circles firing 12 curved homing lances!)
   private salvoCooldown = 0;
@@ -320,6 +338,9 @@ export class PlayerController {
     this.ragdollAngVel.set(0, 0, 0);
     this.ragdollBlend = 0;
     this.blinkCooldown = 0;
+    this.isHoldingBlink = false;
+    this.blinkHoldTime = 0;
+    this.blinkAimSoundPlayed = false;
     this.grimoireSwapTimer = 0;
     this.grimoireSwapSigil.setOpacity(0);
     this.grimoireSwapSigil.mesh.visible = false;
@@ -449,15 +470,112 @@ export class PlayerController {
     return Math.max(0, Math.min(1, this.blinkCooldown / this.blinkMaxCooldown));
   }
 
+  public isBlinkAiming(): boolean {
+    return this.isHoldingBlink && this.blinkHoldTime >= this.blinkHoldThreshold;
+  }
+
   public isSalvoActive(): boolean {
     return this.salvoShotsLeft > 0;
   }
 
+  /**
+   * Computes the smart Spatial Folding Blink destination:
+   * - AMBUSH: if crosshair points toward Boss within 155m -> warps directly behind Boss's blind spot!
+   * - PHASE-THROUGH: if aiming at a Titanic monolith -> phases right through to the far side!
+   * - ROOFTOP / WARP: lands cleanly on rock ledge or folds 105m through open sky!
+   */
+  private computeBlinkDestination(
+    originPos: THREE.Vector3,
+    aimDir: THREE.Vector3,
+    bossPos: THREE.Vector3,
+    bossAlive: boolean
+  ): { dest: THREE.Vector3; mode: BlinkWarpMode } {
+    const dir = aimDir.clone().normalize();
+    const maxBound = this.world.arenaHalfSize - 22;
+    const clampArena = (p: THREE.Vector3): THREE.Vector3 => {
+      p.y = THREE.MathUtils.clamp(p.y, 2.6, this.world.maxAltitude - 12);
+      p.x = THREE.MathUtils.clamp(p.x, -maxBound, maxBound);
+      p.z = THREE.MathUtils.clamp(p.z, -maxBound, maxBound);
+      return p;
+    };
+
+    // 1. BOSS AMBUSH BLINK (crosshair aimed near Boss within 155m!)
+    if (bossAlive) {
+      const toBoss = bossPos.clone().sub(originPos);
+      const bossDist = toBoss.length();
+      if (bossDist > 12 && bossDist <= 155) {
+        const toBossDir = toBoss.divideScalar(bossDist);
+        if (toBossDir.dot(dir) >= 0.962) {
+          const behindDir = new THREE.Vector3(toBossDir.x, 0, toBossDir.z);
+          if (behindDir.lengthSq() < 0.01) behindDir.set(0, 0, -1);
+          behindDir.normalize();
+          const ambushPos = clampArena(
+            bossPos.clone().addScaledVector(behindDir, 15.5).add(new THREE.Vector3(0, 3.2, 0))
+          );
+          if (!this.world.checkSphereHit(ambushPos, 2.2)) {
+            return { dest: ambushPos, mode: 'ambush' };
+          }
+          const elevatedAmbush = clampArena(bossPos.clone().add(new THREE.Vector3(0, 14.5, 0)));
+          if (!this.world.checkSphereHit(elevatedAmbush, 2.2)) {
+            return { dest: elevatedAmbush, mode: 'ambush' };
+          }
+        }
+      }
+    }
+
+    // 2. PHASE-THROUGH MONOLITHS OR OPEN SPATIAL FOLD (~105m)
+    const maxBlinkDist = 105.0;
+    const wallHit = this.world.raycast(originPos, dir, maxBlinkDist);
+    if (wallHit && !wallHit.isGround) {
+      const probe = new THREE.Vector3();
+      const maxPhaseDist = 122.0;
+      for (let d = wallHit.distance + 4.5; d <= maxPhaseDist; d += 3.5) {
+        probe.copy(originPos).addScaledVector(dir, d);
+        if (probe.y < 2.6 || Math.abs(probe.x) > maxBound || Math.abs(probe.z) > maxBound) break;
+        if (!this.world.checkSphereHit(probe, 2.2)) {
+          return { dest: clampArena(probe.clone()), mode: 'phase' };
+        }
+      }
+
+      // If Titanic mountain is thicker than 120m, try perching neatly on its rooftop if reachable!
+      const surf = this.world.sampleGroundSurfaceHeight(
+        wallHit.point.clone().addScaledVector(dir, 4.0).add(new THREE.Vector3(0, 38, 0)),
+        44
+      );
+      if (surf && surf.onObstacleRoof) {
+        const roofDest = clampArena(
+          new THREE.Vector3(
+            wallHit.point.x + dir.x * 4.0,
+            surf.y + 3.2,
+            wallHit.point.z + dir.z * 4.0
+          )
+        );
+        if (!this.world.checkSphereHit(roofDest, 2.0)) {
+          return { dest: roofDest, mode: 'rooftop' };
+        }
+      }
+
+      const safeDist = Math.max(3.0, wallHit.distance - 3.2);
+      return {
+        dest: clampArena(originPos.clone().addScaledVector(dir, safeDist)),
+        mode: 'warp',
+      };
+    }
+
+    const travel = wallHit ? Math.max(3.5, wallHit.distance - 3.0) : maxBlinkDist;
+    return {
+      dest: clampArena(originPos.clone().addScaledVector(dir, travel)),
+      mode: 'warp',
+    };
+  }
+
   public update(
     dt: number,
+    rawDt: number,
     input: InputManager,
     camera: THREE.PerspectiveCamera,
     bossPos: THREE.Vector3,
+    bossAlive: boolean,
     sandbox: SandboxConfig
   ): void {
     // 1. Mouse / Touch Look + Smart Soft Target Lock-On
@@ -523,52 +641,62 @@ export class PlayerController {
 
     const inBeamClash = this.projectiles.isBeamClashActive();
 
-    // Stage 10 (C3): ARCANE BLINK (~35m Instant Spatial Teleport — data-driven via Grimoire Utility slot!)
+    // =========================================================================
+    // ARCANE BLINK · SPATIAL FOLDING (Tap = Instant/Ambush Warp | Hold = Slow-Mo 3D Beacon)
+    // - 105m Phase-Through Solid Monoliths + Boss Blind-Spot Ambush + Astral Decoy + Charge-Preserving!
+    // =========================================================================
     const utilitySpell = this.grimoire.getActiveSlotSpellId('utility');
-    const blinkCost = 14;
-    if (
+    const blinkCost = 12;
+    const canStartBlink =
       utilitySpell === 'arcane_blink' &&
       !inBeamClash &&
-      input.wasBlinkPressed() &&
       this.blinkCooldown <= 0 &&
-      (this.mana >= blinkCost || sandbox.infiniteMana)
-    ) {
+      (this.mana >= blinkCost || sandbox.infiniteMana);
+
+    const blinkHeld = input.isBlinkHeld();
+    const blinkPressed = input.wasBlinkPressed();
+
+    const executeSpatialBlink = (dest: THREE.Vector3, mode: BlinkWarpMode) => {
       const wasEscaping = this.launchTimer > 0;
       const threatBefore = this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat();
-      const blinkDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
-      const maxBlinkDist = 35.0;
       const originPos = this.pos.clone();
+      const travelVec = dest.clone().sub(originPos);
+      const travelDir = travelVec.lengthSq() > 0.01 ? travelVec.normalize() : forward.clone();
 
-      // Safe raycast so Arcane Blink NEVER clips inside monolith walls or below floor!
-      const wallHit = this.world.raycast(originPos, blinkDir, maxBlinkDist);
-      const travelDist = wallHit ? Math.max(3.5, wallHit.distance - 2.4) : maxBlinkDist;
-      const destPos = originPos.clone().addScaledVector(blinkDir, travelDist);
-      destPos.y = THREE.MathUtils.clamp(destPos.y, 2.2, 285);
-      destPos.x = THREE.MathUtils.clamp(destPos.x, -this.world.arenaHalfSize + 12, this.world.arenaHalfSize - 12);
-      destPos.z = THREE.MathUtils.clamp(destPos.z, -this.world.arenaHalfSize + 12, this.world.arenaHalfSize - 12);
-
-      // Departure & Arrival spatial warp bursts!
-      this.sonicBooms.spawn(originPos, blinkDir, 11.5);
-      this.pos.copy(destPos);
+      // Teleport instantly! (Notice: preserves active Dismantle / Beam charge for lethal combos!)
+      this.pos.copy(dest);
       this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
-      this.sonicBooms.spawn(this.pos.clone(), blinkDir.clone().negate(), 12.8);
 
-      // Snap out of knockback / ragdoll cleanly and emerge with crisp forward momentum
+      // Snap cleanly out of knockback / ragdoll with crisp spatial emergence momentum
       this.launchTimer = 0;
       this.wasWallSlammed = false;
       this.ragdollBlend = 0;
       this.ragdollAngVel.set(0, 0, 0);
-      this.vel.copy(blinkDir).multiplyScalar(78);
-      this.hurtInvuln = Math.max(this.hurtInvuln, 0.34);
+
+      if (mode === 'ambush' && bossAlive) {
+        // Auto-turn camera cleanly back onto the Boss's blind spot!
+        const toBoss = bossPos.clone().sub(this.pos);
+        const horiz = Math.hypot(toBoss.x, toBoss.z);
+        if (horiz > 0.5) {
+          this.yaw = Math.atan2(-toBoss.x, -toBoss.z);
+          this.pitch = THREE.MathUtils.clamp(Math.atan2(toBoss.y - 0.6, horiz), -1.1, 1.1);
+        }
+        this.vel.copy(toBoss.normalize()).multiplyScalar(28);
+      } else {
+        this.vel.copy(travelDir).multiplyScalar(mode === 'rooftop' ? 22 : 52);
+      }
+
+      this.hurtInvuln = Math.max(this.hurtInvuln, 0.36);
       this.blinkCooldown = this.blinkMaxCooldown;
       if (!sandbox.infiniteMana) {
         this.mana = Math.max(0, this.mana - blinkCost);
       }
 
-      this.audio.playArcaneBlink();
-      this.hooks.onCameraShake(0.45);
-      this.hooks.onChroma(1.05);
-      this.hooks.onFlash(0.18);
+      // Dimensional Rift VFX + Astral Afterimage Decoy + Spatial Audio + FOV Warp!
+      this.hooks.onBlinkPreview(false, originPos, this.pos, mode);
+      this.hooks.onExecuteBlinkWarp(originPos, this.pos.clone(), this.yaw, mode);
+      this.audio.playArcaneBlink(mode);
+      this.hooks.onCameraShake(mode === 'ambush' ? 0.68 : 0.42);
 
       if (threatBefore) {
         this.perfectDodgeTimer = 3.4;
@@ -579,10 +707,53 @@ export class PlayerController {
         this.hooks.onPerfectDodge(this.pos.clone());
         this.hooks.onEpicNotice('BLINK PERFECT DODGE!', 'cyan');
       } else if (wasEscaping) {
-        this.hooks.onEpicNotice('ARCANE BLINK ESCAPE!', 'violet');
-      } else {
-        this.hooks.onEpicNotice('ARCANE BLINK', 'violet');
+        this.hooks.onEpicNotice('SPATIAL ESCAPE!', 'violet');
+      } else if (mode === 'ambush') {
+        this.hooks.onEpicNotice('AMBUSH BLINK!', 'crimson');
+      } else if (mode === 'phase') {
+        this.hooks.onEpicNotice('PHASE BLINK!', 'cyan');
+      } else if (mode === 'rooftop') {
+        this.hooks.onEpicNotice('PERCH BLINK', 'violet');
       }
+    };
+
+    if (canStartBlink && !this.isHoldingBlink && (blinkPressed || blinkHeld)) {
+      this.isHoldingBlink = true;
+      this.blinkHoldTime = 0;
+      this.blinkAimSoundPlayed = false;
+    }
+
+    if (this.isHoldingBlink) {
+      if (utilitySpell !== 'arcane_blink' || inBeamClash) {
+        this.isHoldingBlink = false;
+        this.blinkHoldTime = 0;
+        this.hooks.onBlinkPreview(false, this.pos, this.pos, 'warp');
+      } else {
+        this.blinkHoldTime += rawDt;
+        const aimDir = this.getCameraForward();
+        const originPreview = this.fpVisualActive
+          ? this.pos.clone().add(new THREE.Vector3(0, 0.85, 0))
+          : this.pos.clone();
+        const solution = this.computeBlinkDestination(originPreview, aimDir, bossPos, bossAlive);
+
+        if (this.blinkHoldTime >= this.blinkHoldThreshold && blinkHeld) {
+          if (!this.blinkAimSoundPlayed) {
+            this.audio.playBlinkAimStart();
+            this.blinkAimSoundPlayed = true;
+          }
+          this.hooks.onBlinkPreview(true, this.pos, solution.dest, solution.mode);
+        }
+
+        // Release (either Quick Tap < 0.14s OR Slow-Mo Beacon Release) OR max slow-mo timer -> SNAP WARP!
+        if (!blinkHeld || this.blinkHoldTime >= this.blinkMaxHoldTime) {
+          this.isHoldingBlink = false;
+          this.blinkHoldTime = 0;
+          this.blinkAimSoundPlayed = false;
+          executeSpatialBlink(solution.dest, solution.mode);
+        }
+      }
+    } else {
+      this.hooks.onBlinkPreview(false, this.pos, this.pos, 'warp');
     }
 
     // 2. Movement Physics: BEAM CLASH STABILIZE / KNOCKBACK LAUNCH / SILKY ARCING ANIME FLIGHT

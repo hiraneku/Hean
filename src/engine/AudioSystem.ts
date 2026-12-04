@@ -587,36 +587,97 @@ export class AudioSystem {
   /**
    * Stage 10 (C3): Crisp spatial warp snap + ethereal crystalline shimmer for Arcane Blink teleport!
    */
-  public playArcaneBlink(): void {
+  public playBlinkAimStart(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, t);
+    osc.frequency.exponentialRampToValueAtTime(340, t + 0.16);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.2);
+  }
+
+  public playArcaneBlink(mode: 'warp' | 'phase' | 'rooftop' | 'ambush' = 'warp'): void {
     if (!this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
 
-    // Spatial sub-snap
+    // 1. Vacuum glass-tear spatial fold sub-implosion
     const sub = this.ctx.createOscillator();
     const subG = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(240, t);
-    sub.frequency.exponentialRampToValueAtTime(58, t + 0.14);
-    subG.gain.setValueAtTime(0.42, t);
-    subG.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    sub.frequency.setValueAtTime(mode === 'ambush' ? 280 : 230, t);
+    sub.frequency.exponentialRampToValueAtTime(42, t + 0.17);
+    subG.gain.setValueAtTime(0.46, t);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
     sub.connect(subG);
     subG.connect(this.masterGain);
     sub.start(t);
-    sub.stop(t + 0.18);
+    sub.stop(t + 0.21);
 
-    // High crystalline warp shimmer sweep
-    const shimmer = this.ctx.createOscillator();
-    const shimG = this.ctx.createGain();
-    shimmer.type = 'triangle';
-    shimmer.frequency.setValueAtTime(620, t);
-    shimmer.frequency.exponentialRampToValueAtTime(2150, t + 0.085);
-    shimmer.frequency.exponentialRampToValueAtTime(980, t + 0.22);
-    shimG.gain.setValueAtTime(0.22, t);
-    shimG.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
-    shimmer.connect(shimG);
-    shimG.connect(this.masterGain);
-    shimmer.start(t);
-    shimmer.stop(t + 0.26);
+    // 2. Crisp dimensional tear noise burst
+    if (this.noiseBuffer) {
+      const tear = this.ctx.createBufferSource();
+      tear.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(mode === 'phase' ? 4200 : 3200, t);
+      bp.frequency.exponentialRampToValueAtTime(880, t + 0.16);
+      bp.Q.value = 3.2;
+      const tG = this.ctx.createGain();
+      tG.gain.setValueAtTime(0.28, t);
+      tG.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      tear.connect(bp);
+      bp.connect(tG);
+      tG.connect(this.masterGain);
+      tear.start(t);
+      tear.stop(t + 0.19);
+    }
+
+    // 3. Crystalline spatial chime arrival chord (distinct from Dash whoosh!)
+    const freqs = mode === 'ambush' ? [880, 1320, 1760] : mode === 'phase' ? [740, 1180, 1660] : [660, 1046, 1568];
+    freqs.forEach((f, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      const st = t + 0.025 + idx * 0.018;
+      osc.frequency.setValueAtTime(f, st);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.18, st + 0.16);
+      g.gain.setValueAtTime(0.14 - idx * 0.025, st);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.22);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(st);
+      osc.stop(st + 0.24);
+    });
+  }
+
+  public playDecoyShatter(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const tones = [1480, 1980, 2640, 3120];
+    tones.forEach((f, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      const st = t + idx * 0.02;
+      osc.frequency.setValueAtTime(f, st);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.78, st + 0.2);
+      g.gain.setValueAtTime(0.12, st);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.22);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(st);
+      osc.stop(st + 0.24);
+    });
   }
 
   /**
