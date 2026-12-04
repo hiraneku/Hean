@@ -267,6 +267,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
 
 export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.zoltraak_rapid,
+  SPELL_CATALOG.cleave,
   SPELL_CATALOG.giant_zoltraak_beam,
   SPELL_CATALOG.dismantle,
   SPELL_CATALOG.homing_zoltraak_barrage,
