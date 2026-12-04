@@ -43,6 +43,7 @@ export interface MagicBeam {
   dir: THREE.Vector3;
   length: number;
   fullLength: number;
+  maxLength: number;
   radius: number;
   damagePerSecond: number;
   knockbackForce: number;
@@ -913,6 +914,7 @@ export class ProjectileSystem {
       dir,
       length,
       fullLength,
+      maxLength: maxLen,
       radius,
       damagePerSecond: opts.damagePerSecond ?? (opts.massive ? 56 : 34),
       knockbackForce: opts.knockbackForce ?? (opts.massive ? 195 : 145),
@@ -1262,7 +1264,7 @@ export class ProjectileSystem {
       }
 
       b.age += dt;
-      if (b.age >= b.maxAge || b.pos.lengthSq() > 750 * 750) {
+      if (b.age >= b.maxAge || b.pos.lengthSq() > 1400 * 1400) {
         this.removeBoltAt(i);
         continue;
       }
@@ -1290,7 +1292,12 @@ export class ProjectileSystem {
       const stepDist = b.vel.length() * dt;
       const moveDir = b.vel.clone().normalize();
 
-      const envHit = this.world.raycast(b.pos, moveDir, stepDist + b.radius * 0.6);
+      // 1. Exact swept raycast + 2. Solid sphere overlap fallback (blocks ALL bolts/orbs/meteors on sliced & moving rocks!)
+      let envHit = this.world.raycast(b.pos, moveDir, stepDist + b.radius * 0.9);
+      if (!envHit) {
+        const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
+        envHit = this.world.checkSphereHit(nextPos, Math.max(0.35, b.radius * 0.85));
+      }
       if (envHit) {
         this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : 0.4);
         const broken = this.world.damageBreakableNear(
@@ -1365,6 +1372,10 @@ export class ProjectileSystem {
           continue;
         }
 
+        // Dynamically re-raycast active beam against ALL solid & falling sliced rocks every frame!
+        const liveEnvHit = this.world.raycast(bm.origin, bm.dir, bm.maxLength);
+        bm.fullLength = liveEnvHit ? liveEnvHit.distance : bm.maxLength;
+
         // Live Hex Shield Beam Interception — beams STOP DEAD at the shield surface and NEVER pierce through!
         if (this.hexShields) {
           const oppositeTeam: Team = bm.team === 'boss' ? 'player' : 'boss';
@@ -1384,6 +1395,9 @@ export class ProjectileSystem {
             bm.endPoint.copy(bm.origin).addScaledVector(bm.dir, bm.fullLength);
             bm.blockedByShield = false;
           }
+        } else {
+          bm.length = bm.fullLength;
+          bm.endPoint.copy(bm.origin).addScaledVector(bm.dir, bm.fullLength);
         }
       }
 

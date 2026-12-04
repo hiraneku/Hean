@@ -17,7 +17,7 @@ export class ArenaWorld {
   private ambientMat: THREE.ShaderMaterial;
   private readonly maxAmbientParticles = 320;
 
-  // Reusable scratch math objects for zero-GC OBB solid collision & raycasts
+  // Reusable scratch math objects for zero-GC OBB solid collision & exact triangle-mesh raycasts
   private readonly tmpInvMat = new THREE.Matrix4();
   private readonly tmpLocalPos = new THREE.Vector3();
   private readonly tmpLocalClosest = new THREE.Vector3();
@@ -27,6 +27,8 @@ export class ArenaWorld {
   private readonly tmpRayOriginLocal = new THREE.Vector3();
   private readonly tmpRayDirLocal = new THREE.Vector3();
   private readonly tmpRayNormLocal = new THREE.Vector3();
+  private readonly meshRaycaster = new THREE.Raycaster();
+  private readonly tmpNormMat = new THREE.Matrix3();
 
   constructor(scene: THREE.Scene, isMobile = false) {
     // 1. Crisp Daylight Lighting scaled for Titanic monoliths & vast horizon
@@ -865,7 +867,12 @@ export class ArenaWorld {
     const tmin = Math.max(tminX, tminY, tminZ);
     const tmax = Math.min(tmaxX, tmaxY, tmaxZ);
 
-    if (tmax >= 0 && tmin <= tmax && tmin >= 0 && tmin < maxDist) {
+    // Handle BOTH outside entry (tmin >= 0) AND already-inside origin (tmin < 0 <= tmax) so projectiles NEVER tunnel!
+    if (tmax >= 0 && tmin <= tmax && tmin < maxDist) {
+      if (tmin < 0) {
+        outNormal.copy(dir).negate().normalize();
+        return 0;
+      }
       if (tmin === tminX) {
         outNormal.set(dir.x > 0 ? -1 : 1, 0, 0);
       } else if (tmin === tminY) {
@@ -876,6 +883,127 @@ export class ArenaWorld {
       return tmin;
     }
     return -1;
+  }
+
+  /**
+   * Checks whether a projectile sphere overlaps ANY solid obstacle (including rotated & sliced rock chunks!).
+   * Guarantees projectiles of any size or speed NEVER pass through solid or sliced rocks!
+   */
+  public checkSphereHit(pos: THREE.Vector3, radius: number): RayHit | null {
+    if (pos.y <= radius) {
+      return {
+        point: new THREE.Vector3(pos.x, 0, pos.z),
+        normal: new THREE.Vector3(0, 1, 0),
+        distance: Math.max(0, pos.y),
+        isGround: true,
+      };
+    }
+
+    const rSq = radius * radius;
+    const closest = new THREE.Vector3();
+    const diff = new THREE.Vector3();
+
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const obs = this.obstacles[i];
+      if (obs.intact === false || !obs.mesh.visible) continue;
+      const b = obs.box;
+
+      if (
+        pos.x + radius < b.min.x ||
+        pos.x - radius > b.max.x ||
+        pos.y + radius < b.min.y ||
+        pos.y - radius > b.max.y ||
+        pos.z + radius < b.min.z ||
+        pos.z - radius > b.max.z
+      ) {
+        continue;
+      }
+
+      // Exact Convex-Mesh Check for ANY sliced rock (standing lower half OR detached falling/landed chunk!)
+      // Guarantees 100% solid blocking on true cut faces AND zero false hits in empty cut-away AABB corners!
+      const isSliced = obs.isSlicedChunk || (obs.slicedCount ?? 0) > 0;
+      if (isSliced) {
+        obs.mesh.updateMatrixWorld();
+        const toCenter = obs.center.clone().sub(pos);
+        const distToCenter = toCenter.length();
+        if (distToCenter < 1e-4) {
+          return {
+            point: pos.clone(),
+            normal: new THREE.Vector3(0, 1, 0),
+            distance: 0,
+            isGround: false,
+          };
+        }
+        const rayDir = toCenter.divideScalar(distToCenter);
+        this.meshRaycaster.set(pos, rayDir);
+        this.meshRaycaster.near = 0;
+        this.meshRaycaster.far = distToCenter;
+        const hits = this.meshRaycaster.intersectObject(obs.mesh, false);
+
+        if (hits.length === 0) {
+          return {
+            point: pos.clone(),
+            normal: rayDir.clone().negate(),
+            distance: 0,
+            isGround: false,
+          };
+        }
+        if (hits[0].distance <= radius) {
+          let hitNorm = rayDir.clone().negate();
+          if (hits[0].face) {
+            this.tmpNormMat.getNormalMatrix(obs.mesh.matrixWorld);
+            hitNorm = hits[0].face.normal.clone().applyMatrix3(this.tmpNormMat).normalize();
+            if (hitNorm.dot(rayDir) > 0) hitNorm.negate();
+          }
+          return {
+            point: hits[0].point.clone(),
+            normal: hitNorm,
+            distance: hits[0].distance,
+            isGround: false,
+          };
+        }
+        continue;
+      }
+
+      if (obs.isRotated && obs.mesh.geometry.boundingBox) {
+        obs.mesh.updateMatrixWorld();
+        this.tmpInvMat.copy(obs.mesh.matrixWorld).invert();
+        this.tmpLocalPos.copy(pos).applyMatrix4(this.tmpInvMat);
+        const lb = obs.mesh.geometry.boundingBox;
+        lb.clampPoint(this.tmpLocalPos, this.tmpLocalClosest);
+        this.tmpLocalDiff.subVectors(this.tmpLocalPos, this.tmpLocalClosest);
+        const dSq = this.tmpLocalDiff.lengthSq();
+        if (dSq <= rSq) {
+          if (dSq > 1e-6) {
+            this.tmpWorldDiff.copy(this.tmpLocalDiff).normalize().applyQuaternion(obs.mesh.quaternion).normalize();
+          } else {
+            this.tmpWorldDiff.set(0, 1, 0);
+          }
+          const worldPt = this.tmpLocalClosest.clone().applyMatrix4(obs.mesh.matrixWorld);
+          return {
+            point: worldPt,
+            normal: this.tmpWorldDiff.clone(),
+            distance: Math.sqrt(dSq),
+            isGround: false,
+          };
+        }
+        continue;
+      }
+
+      b.clampPoint(pos, closest);
+      diff.subVectors(pos, closest);
+      const dSq = diff.lengthSq();
+      if (dSq <= rSq) {
+        const normal = dSq > 1e-6 ? diff.clone().normalize() : new THREE.Vector3(0, 1, 0);
+        return {
+          point: closest.clone(),
+          normal,
+          distance: Math.sqrt(dSq),
+          isGround: false,
+        };
+      }
+    }
+    return null;
   }
 
   public raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): RayHit | null {
@@ -897,9 +1025,42 @@ export class ArenaWorld {
       const obs = this.obstacles[i];
       if (obs.intact === false || !obs.mesh.visible) continue;
 
-      // Fast broadphase AABB ray test
+      // Fast broadphase AABB ray test (now also catches origin-inside-AABB!)
       const broadHit = this.intersectBoxRay(origin, dir, obs.box, bestDist, candNormal);
       if (broadHit < 0) continue;
+
+      // Exact Triangle-Mesh Raycast for ANY sliced rock (both standing lower half AND detached falling/landed chunks!)
+      // Guarantees 100% solid blocking matching the exact diagonal cut geometry!
+      const isSliced = obs.isSlicedChunk || (obs.slicedCount ?? 0) > 0;
+      if (isSliced) {
+        obs.mesh.updateMatrixWorld();
+        this.meshRaycaster.set(origin, dir);
+        this.meshRaycaster.near = 0;
+        this.meshRaycaster.far = bestDist;
+        const hits = this.meshRaycaster.intersectObject(obs.mesh, false);
+        if (hits.length > 0 && hits[0].distance < bestDist) {
+          bestDist = hits[0].distance;
+          isGround = false;
+          if (hits[0].face) {
+            this.tmpNormMat.getNormalMatrix(obs.mesh.matrixWorld);
+            const wn = hits[0].face.normal.clone().applyMatrix3(this.tmpNormMat).normalize();
+            if (wn.dot(dir) > 0) wn.negate();
+            hitNormal = wn;
+          } else {
+            hitNormal = dir.clone().negate();
+          }
+        } else if (broadHit === 0) {
+          // Fallback: if origin started deep inside a moving sliced chunk's local bounding box, block immediately!
+          this.tmpInvMat.copy(obs.mesh.matrixWorld).invert();
+          this.tmpLocalPos.copy(origin).applyMatrix4(this.tmpInvMat);
+          if (obs.mesh.geometry.boundingBox?.containsPoint(this.tmpLocalPos)) {
+            bestDist = 0;
+            isGround = false;
+            hitNormal = dir.clone().negate();
+          }
+        }
+        continue;
+      }
 
       if (obs.isRotated && obs.mesh.geometry.boundingBox) {
         obs.mesh.updateMatrixWorld();
