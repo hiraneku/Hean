@@ -543,7 +543,7 @@ export class PlayerController {
       const wallHit = this.world.raycast(originPos, blinkDir, maxBlinkDist);
       const travelDist = wallHit ? Math.max(3.5, wallHit.distance - 2.4) : maxBlinkDist;
       const destPos = originPos.clone().addScaledVector(blinkDir, travelDist);
-      destPos.y = THREE.MathUtils.clamp(destPos.y, 2.2, 138);
+      destPos.y = THREE.MathUtils.clamp(destPos.y, 2.2, 285);
       destPos.x = THREE.MathUtils.clamp(destPos.x, -this.world.arenaHalfSize + 12, this.world.arenaHalfSize - 12);
       destPos.z = THREE.MathUtils.clamp(destPos.z, -this.world.arenaHalfSize + 12, this.world.arenaHalfSize - 12);
 
@@ -1060,7 +1060,7 @@ export class PlayerController {
           team: 'player',
           origin: beamOrigin,
           direction: beamDir,
-          maxLength: 360,
+          maxLength: 520,
           radius: isInstantOvercharge ? 2.85 : 2.3,
           duration: isInstantOvercharge ? 0.82 : 0.65,
           damagePerSecond: isInstantOvercharge ? 195 : 155,

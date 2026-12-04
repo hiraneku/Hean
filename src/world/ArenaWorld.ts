@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import type { ArenaTheme, BoxObstacle, RayHit } from '../types/game';
 
 export class ArenaWorld {
-  public readonly arenaHalfSize = 260;
+  // Vast 1,120m x 1,120m Titanic Monolith Arena (over 4.6x larger area!)
+  public readonly arenaHalfSize = 560;
+  public readonly maxAltitude = 320;
   public readonly obstacles: BoxObstacle[] = [];
   private skyMesh: THREE.Mesh;
   private skyMat: THREE.ShaderMaterial;
@@ -13,21 +15,32 @@ export class ArenaWorld {
   // Stage 9 (B3): GPU-animated Theme Ambient Particles (Daylight Motes / Sunset Embers / Eclipse Mana Shards)
   private ambientGeo: THREE.BufferGeometry;
   private ambientMat: THREE.ShaderMaterial;
-  private readonly maxAmbientParticles = 240;
+  private readonly maxAmbientParticles = 320;
+
+  // Reusable scratch math objects for zero-GC OBB solid collision & raycasts
+  private readonly tmpInvMat = new THREE.Matrix4();
+  private readonly tmpLocalPos = new THREE.Vector3();
+  private readonly tmpLocalClosest = new THREE.Vector3();
+  private readonly tmpLocalDiff = new THREE.Vector3();
+  private readonly tmpWorldDiff = new THREE.Vector3();
+  private readonly tmpInvQuat = new THREE.Quaternion();
+  private readonly tmpRayOriginLocal = new THREE.Vector3();
+  private readonly tmpRayDirLocal = new THREE.Vector3();
+  private readonly tmpRayNormLocal = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, isMobile = false) {
-    // 1. Crisp Daylight Lighting matching reference.mp4 & reference2.mp4 (switchable via 4A ArenaTheme!)
-    this.hemiLight = new THREE.HemisphereLight(0xcfe4ff, 0x676f7d, 0.94);
+    // 1. Crisp Daylight Lighting scaled for Titanic monoliths & vast horizon
+    this.hemiLight = new THREE.HemisphereLight(0xcfe4ff, 0x676f7d, 0.96);
     scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff7ec, 1.6);
-    this.sunLight.position.set(110, 185, 85);
+    this.sunLight = new THREE.DirectionalLight(0xfff7ec, 1.65);
+    this.sunLight.position.set(240, 410, 185);
     this.sunLight.castShadow = true;
     const shadowSize = isMobile ? 1024 : 2048;
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
-    this.sunLight.shadow.camera.near = 15;
-    this.sunLight.shadow.camera.far = 560;
-    const d = 220;
+    this.sunLight.shadow.camera.near = 25;
+    this.sunLight.shadow.camera.far = 1280;
+    const d = 440;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -35,10 +48,11 @@ export class ArenaWorld {
     this.sunLight.shadow.bias = -0.0005;
     scene.add(this.sunLight);
 
-    this.fog = new THREE.FogExp2(0x9ab5d4, 0.00125);
+    // Lighter atmospheric haze so distant Titanic spires remain crisp and imposing!
+    this.fog = new THREE.FogExp2(0x9ab5d4, 0.00052);
     scene.fog = this.fog;
 
-    // 2. Large Procedural Anime Cumulus Skybox Dome (supports Daylight / Sunset / Eclipse Night!)
+    // 2. Massive Procedural Anime Cumulus Skybox Dome (2200m radius)
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -111,14 +125,12 @@ export class ArenaWorld {
 
           vec3 sky;
           if (y < 0.032) {
-            // Crisp ocean horizon strip
             sky = mix(uSeaCol * 0.84, uSeaCol, smoothstep(-0.22, 0.032, y));
           } else {
             float skyY = (y - 0.032) / 0.968;
             sky = mix(uHorizonCol, uMidSky, smoothstep(0.0, 0.24, skyY));
             sky = mix(sky, uZenithCol, smoothstep(0.24, 0.85, skyY));
 
-            // Subtle crisp stars during Eclipse Night theme
             if (uEclipse > 0.5) {
               vec2 starCell = floor(dir.xz / (skyY + 0.22) * 42.0);
               float st = hash(starCell);
@@ -139,7 +151,6 @@ export class ArenaWorld {
 
           float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
           if (uEclipse > 0.5) {
-            // Iconic anime Solar Eclipse dark disc + radiant violet-gold corona ring!
             float angDist = acos(clamp(sunDot, -1.0, 1.0));
             float corona = exp(-abs(angDist - 0.068) * 52.0) * 1.45 + pow(sunDot, 16.0) * 0.35;
             float darkCore = 1.0 - smoothstep(0.048, 0.064, angDist);
@@ -154,10 +165,10 @@ export class ArenaWorld {
       `,
     });
 
-    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(950, 32, 20), this.skyMat);
+    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(2250, 32, 20), this.skyMat);
     scene.add(this.skyMesh);
 
-    // 3. Expansive 520m x 520m Clean Gridded Arena Floor
+    // 3. Expansive 1,120m x 1,120m Clean Gridded Arena Floor
     const floorTex = this.createGridTexture();
     const floorGeo = new THREE.PlaneGeometry(this.arenaHalfSize * 2, this.arenaHalfSize * 2);
     this.floorMat = new THREE.MeshStandardMaterial({
@@ -171,20 +182,20 @@ export class ArenaWorld {
     floor.receiveShadow = true;
     scene.add(floor);
 
-    // 4. Grand-Scale Brutalist Monolith Arena Layout
+    // 4. Titanic Brutalist Monolith Arena — 100% SOLID ROCKS, ZERO GHOST BLOCKS!
     this.buildMonoliths(scene);
 
-    // 5. Stage 9 (B3): Theme-Driven GPU Ambient Particles (Daylight Motes / Sunset Embers / Eclipse Mana Shards)
+    // 5. Theme-Driven GPU Ambient Particles spanning the expanded Titanic canyon
     const count = this.maxAmbientParticles;
     const positions = new Float32Array(count * 3);
     const seeds = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      positions[i * 3 + 0] = (Math.random() - 0.5) * 340;
-      positions[i * 3 + 1] = Math.random() * 96;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 340;
-      seeds[i * 3 + 0] = Math.random(); // color mix + twinkle phase
-      seeds[i * 3 + 1] = 0.55 + Math.random() * 1.15; // individual size & speed scale
-      seeds[i * 3 + 2] = Math.random() * Math.PI * 2; // drift phase
+      positions[i * 3 + 0] = (Math.random() - 0.5) * 760;
+      positions[i * 3 + 1] = Math.random() * 210;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 760;
+      seeds[i * 3 + 0] = Math.random();
+      seeds[i * 3 + 1] = 0.6 + Math.random() * 1.25;
+      seeds[i * 3 + 2] = Math.random() * Math.PI * 2;
     }
     this.ambientGeo = new THREE.BufferGeometry();
     this.ambientGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -198,8 +209,8 @@ export class ArenaWorld {
         uTime: { value: 0 },
         uColorA: { value: new THREE.Color(0xffffff) },
         uColorB: { value: new THREE.Color(0xfff1c8) },
-        uRiseSpeed: { value: 1.1 },
-        uDriftAmp: { value: 2.6 },
+        uRiseSpeed: { value: 1.4 },
+        uDriftAmp: { value: 3.4 },
         uShape: { value: 0.0 },
         uAlpha: { value: 0.48 },
       },
@@ -213,12 +224,12 @@ export class ArenaWorld {
         void main() {
           vec3 p = position;
           float t = uTime * aSeed.y;
-          p.y = mod(p.y + t * uRiseSpeed, 96.0) + 1.5;
+          p.y = mod(p.y + t * uRiseSpeed, 210.0) + 1.5;
           p.x += sin(t * 0.65 + aSeed.z) * uDriftAmp;
           p.z += cos(t * 0.55 + aSeed.z * 1.3) * uDriftAmp;
           vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
-          float dist = max(10.0, -mvPos.z);
-          gl_PointSize = clamp((130.0 * aSeed.y) / dist, 2.0, 14.0);
+          float dist = max(12.0, -mvPos.z);
+          gl_PointSize = clamp((155.0 * aSeed.y) / dist, 2.0, 15.0);
           vMix = aSeed.x;
           vTwinkle = 0.58 + 0.42 * sin(uTime * (2.2 + aSeed.x * 3.4) + aSeed.z);
           gl_Position = projectionMatrix * mvPos;
@@ -248,13 +259,10 @@ export class ArenaWorld {
   }
 
   public setQualityScale(scale: number): void {
-    const drawCount = Math.max(60, Math.round(this.maxAmbientParticles * THREE.MathUtils.clamp(scale, 0.35, 1.0)));
+    const drawCount = Math.max(80, Math.round(this.maxAmbientParticles * THREE.MathUtils.clamp(scale, 0.35, 1.0)));
     this.ambientGeo.setDrawRange(0, drawCount);
   }
 
-  /**
-   * Section 4A: Switch arena atmosphere & lighting live between Daylight (reference), Sunset Golden, and Eclipse Night!
-   */
   public setTheme(theme: ArenaTheme): void {
     const u = this.skyMat.uniforms;
     if (theme === 'sunset') {
@@ -271,19 +279,19 @@ export class ArenaWorld {
 
       this.hemiLight.color.setHex(0xffb882);
       this.hemiLight.groundColor.setHex(0x4a3846);
-      this.hemiLight.intensity = 0.92;
+      this.hemiLight.intensity = 0.94;
       this.sunLight.color.setHex(0xffa056);
-      this.sunLight.intensity = 1.85;
-      this.sunLight.position.set(165, 68, -145);
+      this.sunLight.intensity = 1.9;
+      this.sunLight.position.set(340, 155, -310);
       this.fog.color.setHex(0xb8685c);
-      this.fog.density = 0.00145;
+      this.fog.density = 0.00062;
       this.floorMat.color.setHex(0xc9aba0);
       if (this.ambientMat) {
         this.ambientMat.uniforms.uColorA.value.setHex(0xff8c2b);
         this.ambientMat.uniforms.uColorB.value.setHex(0xffe074);
-        this.ambientMat.uniforms.uRiseSpeed.value = 5.4;
-        this.ambientMat.uniforms.uDriftAmp.value = 3.2;
-        this.ambientMat.uniforms.uShape.value = 0.0; // Glowing embers
+        this.ambientMat.uniforms.uRiseSpeed.value = 6.2;
+        this.ambientMat.uniforms.uDriftAmp.value = 4.0;
+        this.ambientMat.uniforms.uShape.value = 0.0;
         this.ambientMat.uniforms.uAlpha.value = 0.82;
       }
     } else if (theme === 'eclipse') {
@@ -300,23 +308,22 @@ export class ArenaWorld {
 
       this.hemiLight.color.setHex(0x6e78b8);
       this.hemiLight.groundColor.setHex(0x1b1e2c);
-      this.hemiLight.intensity = 0.72;
+      this.hemiLight.intensity = 0.76;
       this.sunLight.color.setHex(0xbfc8ff);
-      this.sunLight.intensity = 1.05;
-      this.sunLight.position.set(45, 130, -170);
+      this.sunLight.intensity = 1.15;
+      this.sunLight.position.set(110, 290, -340);
       this.fog.color.setHex(0x1b1834);
-      this.fog.density = 0.00165;
+      this.fog.density = 0.00072;
       this.floorMat.color.setHex(0x6f7488);
       if (this.ambientMat) {
         this.ambientMat.uniforms.uColorA.value.setHex(0x9d5eff);
         this.ambientMat.uniforms.uColorB.value.setHex(0x66f0ff);
-        this.ambientMat.uniforms.uRiseSpeed.value = 2.4;
-        this.ambientMat.uniforms.uDriftAmp.value = 4.0;
-        this.ambientMat.uniforms.uShape.value = 1.0; // Diamond arcane mana shards
+        this.ambientMat.uniforms.uRiseSpeed.value = 2.8;
+        this.ambientMat.uniforms.uDriftAmp.value = 4.6;
+        this.ambientMat.uniforms.uShape.value = 1.0;
         this.ambientMat.uniforms.uAlpha.value = 0.88;
       }
     } else {
-      // Default DAYLIGHT MONOLITH (exact reference.mp4 & reference2.mp4 match!)
       u.uSeaCol.value.setRGB(0.22, 0.36, 0.54);
       u.uHorizonCol.value.setRGB(0.72, 0.83, 0.95);
       u.uMidSky.value.setRGB(0.29, 0.49, 0.77);
@@ -330,19 +337,19 @@ export class ArenaWorld {
 
       this.hemiLight.color.setHex(0xcfe4ff);
       this.hemiLight.groundColor.setHex(0x676f7d);
-      this.hemiLight.intensity = 0.94;
+      this.hemiLight.intensity = 0.96;
       this.sunLight.color.setHex(0xfff7ec);
-      this.sunLight.intensity = 1.6;
-      this.sunLight.position.set(110, 185, 85);
+      this.sunLight.intensity = 1.65;
+      this.sunLight.position.set(240, 410, 185);
       this.fog.color.setHex(0x9ab5d4);
-      this.fog.density = 0.00125;
+      this.fog.density = 0.00052;
       this.floorMat.color.setHex(0xded9d2);
       if (this.ambientMat) {
         this.ambientMat.uniforms.uColorA.value.setHex(0xffffff);
         this.ambientMat.uniforms.uColorB.value.setHex(0xfff1c8);
-        this.ambientMat.uniforms.uRiseSpeed.value = 1.1;
-        this.ambientMat.uniforms.uDriftAmp.value = 2.6;
-        this.ambientMat.uniforms.uShape.value = 0.0; // Soft sunlit motes
+        this.ambientMat.uniforms.uRiseSpeed.value = 1.4;
+        this.ambientMat.uniforms.uDriftAmp.value = 3.4;
+        this.ambientMat.uniforms.uShape.value = 0.0;
         this.ambientMat.uniforms.uAlpha.value = 0.48;
       }
     }
@@ -386,120 +393,130 @@ export class ArenaWorld {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(64, 64);
+    tex.repeat.set(136, 136);
     tex.anisotropy = 8;
     return tex;
   }
 
+  /**
+   * Builds a colossal, Titanic brutalist rock & monolith landscape across the 1,120m x 1,120m arena.
+   * ZERO GHOST BLOCKS: Every single monolith, slab, overhang, spire, and tilted megalith is
+   * registered as a 100% solid, sliceable obstacle in `this.obstacles`!
+   */
   private buildMonoliths(scene: THREE.Scene): void {
     const baseMat = new THREE.MeshStandardMaterial({
       color: 0x454c59,
       roughness: 0.78,
       metalness: 0.08,
+      side: THREE.DoubleSide,
     });
     const darkMat = new THREE.MeshStandardMaterial({
-      color: 0x343b46,
-      roughness: 0.82,
+      color: 0x333a46,
+      roughness: 0.84,
       metalness: 0.06,
+      side: THREE.DoubleSide,
+    });
+    const paleMat = new THREE.MeshStandardMaterial({
+      color: 0x565f6e,
+      roughness: 0.74,
+      metalness: 0.09,
+      side: THREE.DoubleSide,
     });
 
-    const addBox = (
+    const addSolidRock = (
       x: number,
       y: number,
       z: number,
       w: number,
       h: number,
       d: number,
-      mat: THREE.Material = baseMat
+      mat: THREE.Material = baseMat,
+      rotZ = 0,
+      rotY = 0
     ): THREE.Mesh => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      const geo = new THREE.BoxGeometry(w, h, d);
+      geo.computeBoundingBox();
+      const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(x, y + h * 0.5, z);
+      if (rotZ !== 0) mesh.rotation.z = rotZ;
+      if (rotY !== 0) mesh.rotation.y = rotY;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.updateMatrixWorld(true);
       scene.add(mesh);
 
       const box = new THREE.Box3().setFromObject(mesh);
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      box.getCenter(center);
+      box.getSize(size);
+      const isRotated = Math.abs(rotZ) > 0.001 || Math.abs(rotY) > 0.001;
+
       this.obstacles.push({
         box,
-        center: new THREE.Vector3(x, y + h * 0.5, z),
-        size: new THREE.Vector3(w, h, d),
+        center,
+        size,
         mesh,
+        isRotated,
       });
       return mesh;
     };
 
-    // Monumental signature towers & cantilevered overhang (matching reference2.mp4 scale!)
-    addBox(0, 0, -112, 26, 48, 22, baseMat);
-    addBox(-19, 36, -112, 22, 20, 22, darkMat); // Giant cantilevered cube overhang
-    addBox(64, 0, -96, 22, 76, 22, baseMat);
-    addBox(-68, 0, -84, 24, 62, 24, darkMat);
+    // =========================================================================
+    // 1. SIGNATURE TITANIC LANDMARKS (North Backdrop & Cantilevered Citadel)
+    // =========================================================================
+    addSolidRock(0, 0, -172, 56, 118, 44, baseMat); // Grand Central Monolith Wall
+    addSolidRock(-42, 74, -172, 46, 44, 44, darkMat); // Massive Cantilevered Overhang Block (100% solid!)
+    addSolidRock(118, 0, -152, 48, 162, 44, baseMat); // East Titanic Spire
+    addSolidRock(-124, 0, -138, 52, 138, 48, darkMat); // West Titanic Fortress
 
-    // Wide open central combat floor (so player & boss can rocket 80-120m across ground!)
-    // Mid-perimeter & outer monumental towers + low stepped platforms
-    const specs: [number, number, number, number, number, number, boolean][] = [
-      // Mid-flank towers & cover blocks
-      [-52, 0, -28, 24, 34, 20, darkMat === darkMat],
-      [-52, 0, -10, 24, 9, 16, true], // Low ledge in front of left monolith
-      [54, 0, -34, 18, 32, 18, false],
-      [34, 0, -64, 15, 14, 15, true],
-      [-34, 0, -68, 16, 18, 16, false],
-      [36, 0, 12, 16, 12, 16, true],
-      [-42, 0, 28, 18, 15, 18, false],
-      // Low stepped blocks for dramatic aerial skimming
-      [22, 0, -18, 11, 7.5, 11, false],
-      [-26, 0, 8, 12, 8, 12, true],
-      [18, 0, 44, 14, 10, 14, false],
-      // Grand outer skyline monoliths
-      [-115, 0, -72, 28, 68, 26, false],
-      [-122, 0, 16, 26, 52, 26, true],
-      [-98, 0, 92, 30, 64, 28, false],
-      [112, 0, -54, 28, 66, 28, true],
-      [120, 0, 32, 24, 48, 24, false],
-      [94, 0, 104, 28, 72, 26, true],
-      [0, 0, 122, 34, 38, 24, false],
-      [-48, 0, 108, 22, 28, 22, true],
-      [48, 0, 96, 20, 24, 20, false],
-      [-86, 0, -135, 32, 54, 26, true],
-      [88, 0, -140, 30, 58, 28, false],
+    // =========================================================================
+    // 2. INNER COMBAT RING (Wide open central duel floor radius ~75m, flanked by massive rocks)
+    // =========================================================================
+    const innerRocks: [number, number, number, number, number, number, number][] = [
+      // [x, y, z, w, h, d, matIdx (0=base,1=dark,2=pale)]
+      [-92, 0, -48, 42, 74, 36, 1],
+      [-92, 0, -12, 42, 22, 30, 2], // Wide stepped rock ledge
+      [96, 0, -56, 38, 68, 36, 0],
+      [68, 0, -106, 32, 36, 32, 1],
+      [-68, 0, -110, 34, 44, 34, 0],
+      [74, 0, 34, 34, 34, 34, 1],
+      [-82, 0, 56, 38, 42, 36, 0],
+      [48, 0, -34, 22, 18, 22, 2], // Mid-ground aerial skim rocks
+      [-52, 0, 24, 24, 20, 24, 1],
+      [42, 0, 92, 30, 28, 30, 0],
+      [-46, 0, 108, 32, 36, 30, 1],
     ];
-
-    for (const [x, y, z, w, h, d, isDark] of specs) {
-      addBox(x, y, z, w, h, d, isDark ? darkMat : baseMat);
+    const mats = [baseMat, darkMat, paleMat];
+    for (const [x, y, z, w, h, d, mIdx] of innerRocks) {
+      addSolidRock(x, y, z, w, h, d, mats[mIdx]);
     }
 
-    // Section 4B: 6 Tall Breakable Cover Pillars flanking the central combat corridor!
-    // Shatter completely into tumbling concrete blocks when hit by Giant Beams, Cataclysm Orbs, or slammed combatants!
+    // =========================================================================
+    // 3. 6 TALL BREAKABLE SOLID COVER PILLARS (Scaled up for the wider arena!)
+    // =========================================================================
     const breakMat = new THREE.MeshStandardMaterial({
-      color: 0x575f6e,
-      roughness: 0.76,
+      color: 0x5d6676,
+      roughness: 0.74,
       metalness: 0.09,
-    });
-    const bandMat = new THREE.MeshStandardMaterial({
-      color: 0x262b34,
-      roughness: 0.85,
-      metalness: 0.1,
+      side: THREE.DoubleSide,
     });
     const breakableSpecs: [number, number, number, number][] = [
-      [-18, -2, 5.6, 30],
-      [18, -2, 5.6, 32],
-      [-26, -34, 6.0, 36],
-      [26, -34, 6.0, 34],
-      [-21, 28, 5.4, 26],
-      [21, 28, 5.4, 28],
+      [-34, -4, 9.2, 46],
+      [34, -4, 9.2, 50],
+      [-48, -62, 10.0, 56],
+      [48, -62, 10.0, 52],
+      [-38, 52, 9.0, 42],
+      [38, 52, 9.0, 44],
     ];
     for (const [x, z, w, h] of breakableSpecs) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), breakMat);
+      const geo = new THREE.BoxGeometry(w, h, w);
+      geo.computeBoundingBox();
+      const pillar = new THREE.Mesh(geo, breakMat);
       pillar.position.set(x, h * 0.5, z);
       pillar.castShadow = true;
       pillar.receiveShadow = true;
-
-      // Subtle dark architectural fracture bands so players visually spot breakable pillars!
-      const bandGeo = new THREE.BoxGeometry(w + 0.18, 0.55, w + 0.18);
-      const b1 = new THREE.Mesh(bandGeo, bandMat);
-      b1.position.y = -h * 0.18;
-      const b2 = new THREE.Mesh(bandGeo, bandMat);
-      b2.position.y = h * 0.18;
-      pillar.add(b1, b2);
+      pillar.updateMatrixWorld(true);
       scene.add(pillar);
 
       const box = new THREE.Box3().setFromObject(pillar);
@@ -510,44 +527,57 @@ export class ArenaWorld {
         mesh: pillar,
         breakable: true,
         intact: true,
-        hp: 90,
-        maxHp: 90,
+        hp: 110,
+        maxHp: 110,
       });
     }
 
-    // Iconic angled/pitched-roof concrete prism monoliths (reference.mp4 f76-f190 silhouette!)
-    const gableGeo = new THREE.CylinderGeometry(0, 1, 1, 4);
-    const gableSpecs: [number, number, number, number, number][] = [
-      [34, 14, -64, 15, 10],
-      [-42, 15, 28, 18, 12],
-      [48, 24, 96, 20, 14],
-      [-74, 0, -48, 20, 16],
-      [78, 0, -12, 22, 18],
+    // =========================================================================
+    // 4. MID-RING MEGA-CLIFFS & BROAD TITANIC WALLS (r ~ 190-310m) — ALL SOLID!
+    // =========================================================================
+    const midTitanic: [number, number, number, number, number, number, number, number, number][] = [
+      // [x, y, z, w, h, d, matIdx, rotZ, rotY]
+      [-210, 0, -128, 62, 152, 52, 0, 0, 0],
+      [-228, 0, 28, 58, 126, 54, 1, 0, 0],
+      [-186, 0, 178, 66, 144, 56, 0, 0, 0],
+      [208, 0, -104, 60, 158, 54, 1, 0, 0],
+      [226, 0, 62, 56, 118, 52, 2, 0, 0],
+      [182, 0, 194, 64, 164, 54, 1, 0, 0],
+      [0, 0, 224, 82, 98, 48, 0, 0, 0], // Broad Southern Titanic Dam Wall
+      [-104, 0, 206, 52, 82, 46, 1, 0, 0],
+      [106, 0, 198, 50, 76, 44, 2, 0, 0],
+      [-168, 0, -242, 72, 134, 56, 1, 0, 0],
+      [172, 0, -248, 68, 142, 58, 0, 0, 0],
+      // Leaning Titanic Megaliths — 100% SOLID WITH OBB COLLISION & SLICEABLE!
+      [-262, -14, -52, 48, 146, 48, 1, 0.19, 0.12],
+      [268, -14, -152, 52, 168, 48, 0, -0.17, -0.08],
+      [-118, -12, -286, 58, 124, 52, 1, 0.22, 0.15],
+      [126, -12, 284, 56, 132, 50, 1, -0.20, -0.1],
     ];
-    for (const [x, y, z, w, h] of gableSpecs) {
-      const roof = new THREE.Mesh(gableGeo, darkMat);
-      roof.position.set(x, y + h * 0.5, z);
-      roof.rotation.y = Math.PI * 0.25;
-      roof.scale.set(w * 0.72, h, w * 0.72);
-      roof.castShadow = true;
-      roof.receiveShadow = true;
-      scene.add(roof);
+    for (const [x, y, z, w, h, d, mIdx, rz, ry] of midTitanic) {
+      addSolidRock(x, y, z, w, h, d, mats[mIdx], rz, ry);
     }
 
-    // Visual-only giant tilted monoliths on distant horizon (reference.mp4 silhouette)
-    const tiltedSpecs: [number, number, number, number, number, number, number][] = [
-      [-155, 22, -32, 24, 58, 24, 0.24],
-      [158, 26, -86, 24, 68, 24, -0.2],
-      [-58, 18, -162, 28, 42, 28, 0.34],
-      [62, 20, 152, 26, 48, 26, -0.26],
+    // =========================================================================
+    // 5. OUTER TITANIC CITADEL PEAKS (r ~ 340-490m) — COLOSSAL SKYSCRAPER-SCALE SOLID ROCKS!
+    // =========================================================================
+    const outerTitanic: [number, number, number, number, number, number, number, number][] = [
+      // [x, z, w, h, d, matIdx, rotZ, rotY]
+      [0, -415, 114, 245, 76, 1, 0, 0],
+      [-215, -375, 92, 215, 72, 0, 0.08, 0.18],
+      [225, -380, 96, 232, 74, 1, -0.07, -0.16],
+      [-385, -245, 86, 198, 70, 2, 0, 0.25],
+      [392, -230, 88, 218, 72, 0, 0, -0.22],
+      [-430, 15, 98, 256, 78, 1, 0.06, 0],
+      [435, 25, 94, 242, 76, 1, -0.06, 0],
+      [-375, 270, 90, 204, 72, 0, 0, -0.24],
+      [380, 280, 92, 224, 74, 2, 0, 0.22],
+      [-195, 405, 88, 188, 68, 1, -0.09, 0.12],
+      [205, 412, 94, 208, 70, 0, 0.08, -0.14],
+      [0, 445, 118, 196, 74, 1, 0, 0],
     ];
-    for (const [x, y, z, w, h, d, rz] of tiltedSpecs) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), darkMat);
-      m.position.set(x, y, z);
-      m.rotation.z = rz;
-      m.castShadow = true;
-      m.receiveShadow = true;
-      scene.add(m);
+    for (const [x, z, w, h, d, mIdx, rz, ry] of outerTitanic) {
+      addSolidRock(x, -8, z, w, h, d, mats[mIdx], rz, ry);
     }
   }
 
@@ -557,8 +587,7 @@ export class ArenaWorld {
   }
 
   /**
-   * Finds the highest walkable/skiddable horizontal surface (arena floor OR monolith rooftop!)
-   * within `maxDrop` meters below `pos`. Enables rooftop skidding & edge rubble cascades (reference2.mp4 f28-f68!).
+   * Finds the highest walkable/skiddable horizontal surface (arena floor OR monolith/sliced chunk rooftop!)
    */
   public sampleGroundSurfaceHeight(
     pos: THREE.Vector3,
@@ -574,7 +603,7 @@ export class ArenaWorld {
     const margin = 1.35;
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
-      if (obs.intact === false) continue;
+      if (obs.intact === false || !obs.mesh.visible) continue;
       const b = obs.box;
       if (
         pos.x >= b.min.x - margin &&
@@ -596,12 +625,11 @@ export class ArenaWorld {
   }
 
   /**
-   * Section 2.3A: Finds the nearest vertical monolith wall face within `maxDist` meters of `pos`.
-   * Powers responsive Wall-Kick Recovery Dashes off monolith walls!
+   * Finds the nearest vertical monolith wall face within `maxDist` meters of `pos`.
    */
   public findNearestWall(
     pos: THREE.Vector3,
-    maxDist = 4.0
+    maxDist = 4.4
   ): { point: THREE.Vector3; normal: THREE.Vector3; distance: number } | null {
     let bestDist = maxDist;
     let bestPoint: THREE.Vector3 | null = null;
@@ -610,20 +638,17 @@ export class ArenaWorld {
     const closest = new THREE.Vector3();
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
-      if (obs.intact === false) continue;
+      if (obs.intact === false || !obs.mesh.visible) continue;
       const b = obs.box;
-      // Only consider vertical walls alongside the player's altitude
       if (pos.y < b.min.y - 0.5 || pos.y > b.max.y + 0.8) continue;
 
       b.clampPoint(pos, closest);
       const dx = pos.x - closest.x;
       const dz = pos.z - closest.z;
       const horizDist = Math.hypot(dx, dz);
-      // Skip if directly above roof or too far
       if (horizDist < 0.001 || horizDist >= bestDist) continue;
-      if (Math.abs(pos.y - closest.y) > 1.6) continue;
+      if (Math.abs(pos.y - closest.y) > 1.8) continue;
 
-      // Determine crisp cardinal face normal
       const n = new THREE.Vector3();
       if (Math.abs(dx) >= Math.abs(dz)) {
         n.set(dx > 0 ? 1 : -1, 0, 0);
@@ -639,6 +664,10 @@ export class ArenaWorld {
     return { point: bestPoint, normal: bestNormal, distance: bestDist };
   }
 
+  /**
+   * Solid Sphere-vs-World collision with exact OBB local-space resolution for rotated megaliths
+   * and tumbled Dismantle chunks — ZERO ghost blocks, ZERO pass-through!
+   */
   public resolveSphereCollision(
     pos: THREE.Vector3,
     vel: THREE.Vector3,
@@ -655,9 +684,9 @@ export class ArenaWorld {
       collided = true;
     }
 
-    const maxBound = this.arenaHalfSize - 14;
-    if (pos.y > 165) {
-      pos.y = 165;
+    const maxBound = this.arenaHalfSize - 18;
+    if (pos.y > this.maxAltitude) {
+      pos.y = this.maxAltitude;
       if (vel.y > 0) vel.y = 0;
     }
     if (pos.x < -maxBound) {
@@ -685,14 +714,84 @@ export class ArenaWorld {
 
     const closest = new THREE.Vector3();
     const diff = new THREE.Vector3();
+    const rSq = radius * radius;
+
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
-      if (obs.intact === false) continue;
+      if (obs.intact === false || !obs.mesh.visible) continue;
       const b = obs.box;
+
+      // Fast broadphase AABB reject
+      if (
+        pos.x + radius < b.min.x ||
+        pos.x - radius > b.max.x ||
+        pos.y + radius < b.min.y ||
+        pos.y - radius > b.max.y ||
+        pos.z + radius < b.min.z ||
+        pos.z - radius > b.max.z
+      ) {
+        continue;
+      }
+
+      // Exact OBB collision in local mesh space for rotated monoliths & tumbled sliced chunks!
+      if (obs.isRotated && obs.mesh.geometry.boundingBox) {
+        obs.mesh.updateMatrixWorld();
+        this.tmpInvMat.copy(obs.mesh.matrixWorld).invert();
+        this.tmpLocalPos.copy(pos).applyMatrix4(this.tmpInvMat);
+        const lb = obs.mesh.geometry.boundingBox;
+        lb.clampPoint(this.tmpLocalPos, this.tmpLocalClosest);
+        this.tmpLocalDiff.subVectors(this.tmpLocalPos, this.tmpLocalClosest);
+        const dSq = this.tmpLocalDiff.lengthSq();
+        if (dSq < rSq) {
+          if (dSq > 1e-6) {
+            const dist = Math.sqrt(dSq);
+            this.tmpLocalDiff.divideScalar(dist);
+            this.tmpLocalPos.addScaledVector(this.tmpLocalDiff, radius - dist);
+            pos.copy(this.tmpLocalPos).applyMatrix4(obs.mesh.matrixWorld);
+            this.tmpWorldDiff.copy(this.tmpLocalDiff).applyQuaternion(obs.mesh.quaternion).normalize();
+          } else {
+            const dxMin = Math.abs(this.tmpLocalPos.x - lb.min.x);
+            const dxMax = Math.abs(lb.max.x - this.tmpLocalPos.x);
+            const dyMin = Math.abs(this.tmpLocalPos.y - lb.min.y);
+            const dyMax = Math.abs(lb.max.y - this.tmpLocalPos.y);
+            const dzMin = Math.abs(this.tmpLocalPos.z - lb.min.z);
+            const dzMax = Math.abs(lb.max.z - this.tmpLocalPos.z);
+            const minPen = Math.min(dxMin, dxMax, dyMin, dyMax, dzMin, dzMax);
+            if (minPen === dyMax) {
+              this.tmpLocalPos.y = lb.max.y + radius;
+              this.tmpLocalDiff.set(0, 1, 0);
+            } else if (minPen === dyMin) {
+              this.tmpLocalPos.y = lb.min.y - radius;
+              this.tmpLocalDiff.set(0, -1, 0);
+            } else if (minPen === dxMin) {
+              this.tmpLocalPos.x = lb.min.x - radius;
+              this.tmpLocalDiff.set(-1, 0, 0);
+            } else if (minPen === dxMax) {
+              this.tmpLocalPos.x = lb.max.x + radius;
+              this.tmpLocalDiff.set(1, 0, 0);
+            } else if (minPen === dzMin) {
+              this.tmpLocalPos.z = lb.min.z - radius;
+              this.tmpLocalDiff.set(0, 0, -1);
+            } else {
+              this.tmpLocalPos.z = lb.max.z + radius;
+              this.tmpLocalDiff.set(0, 0, 1);
+            }
+            pos.copy(this.tmpLocalPos).applyMatrix4(obs.mesh.matrixWorld);
+            this.tmpWorldDiff.copy(this.tmpLocalDiff).applyQuaternion(obs.mesh.quaternion).normalize();
+          }
+          const vn = vel.dot(this.tmpWorldDiff);
+          if (vn < 0) vel.addScaledVector(this.tmpWorldDiff, -vn);
+          hitNormal.copy(this.tmpWorldDiff);
+          collided = true;
+        }
+        continue;
+      }
+
+      // Axis-aligned solid box resolution
       b.clampPoint(pos, closest);
       diff.subVectors(pos, closest);
       const distSq = diff.lengthSq();
-      if (distSq < radius * radius) {
+      if (distSq < rSq) {
         if (distSq > 1e-6) {
           const dist = Math.sqrt(distSq);
           diff.divideScalar(dist);
@@ -725,6 +824,8 @@ export class ArenaWorld {
             pos.z = b.max.z + radius;
             hitNormal.set(0, 0, 1);
           }
+          const vn = vel.dot(hitNormal);
+          if (vn < 0) vel.addScaledVector(hitNormal, -vn);
         }
         collided = true;
       }
@@ -734,6 +835,47 @@ export class ArenaWorld {
       outNormal.copy(hitNormal);
     }
     return collided;
+  }
+
+  private intersectBoxRay(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    b: THREE.Box3,
+    maxDist: number,
+    outNormal: THREE.Vector3
+  ): number {
+    const invX = Math.abs(dir.x) > 1e-6 ? 1 / dir.x : 1e9;
+    const invY = Math.abs(dir.y) > 1e-6 ? 1 / dir.y : 1e9;
+    const invZ = Math.abs(dir.z) > 1e-6 ? 1 / dir.z : 1e9;
+
+    const t1 = (b.min.x - origin.x) * invX;
+    const t2 = (b.max.x - origin.x) * invX;
+    const t3 = (b.min.y - origin.y) * invY;
+    const t4 = (b.max.y - origin.y) * invY;
+    const t5 = (b.min.z - origin.z) * invZ;
+    const t6 = (b.max.z - origin.z) * invZ;
+
+    const tminX = Math.min(t1, t2);
+    const tmaxX = Math.max(t1, t2);
+    const tminY = Math.min(t3, t4);
+    const tmaxY = Math.max(t3, t4);
+    const tminZ = Math.min(t5, t6);
+    const tmaxZ = Math.max(t5, t6);
+
+    const tmin = Math.max(tminX, tminY, tminZ);
+    const tmax = Math.min(tmaxX, tmaxY, tmaxZ);
+
+    if (tmax >= 0 && tmin <= tmax && tmin >= 0 && tmin < maxDist) {
+      if (tmin === tminX) {
+        outNormal.set(dir.x > 0 ? -1 : 1, 0, 0);
+      } else if (tmin === tminY) {
+        outNormal.set(0, dir.y > 0 ? -1 : 1, 0);
+      } else {
+        outNormal.set(0, 0, dir.z > 0 ? -1 : 1);
+      }
+      return tmin;
+    }
+    return -1;
   }
 
   public raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): RayHit | null {
@@ -750,41 +892,37 @@ export class ArenaWorld {
       }
     }
 
-    const invX = Math.abs(dir.x) > 1e-6 ? 1 / dir.x : 1e9;
-    const invY = Math.abs(dir.y) > 1e-6 ? 1 / dir.y : 1e9;
-    const invZ = Math.abs(dir.z) > 1e-6 ? 1 / dir.z : 1e9;
-
+    const candNormal = new THREE.Vector3();
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
-      if (obs.intact === false) continue;
-      const b = obs.box;
-      const t1 = (b.min.x - origin.x) * invX;
-      const t2 = (b.max.x - origin.x) * invX;
-      const t3 = (b.min.y - origin.y) * invY;
-      const t4 = (b.max.y - origin.y) * invY;
-      const t5 = (b.min.z - origin.z) * invZ;
-      const t6 = (b.max.z - origin.z) * invZ;
+      if (obs.intact === false || !obs.mesh.visible) continue;
 
-      const tminX = Math.min(t1, t2);
-      const tmaxX = Math.max(t1, t2);
-      const tminY = Math.min(t3, t4);
-      const tmaxY = Math.max(t3, t4);
-      const tminZ = Math.min(t5, t6);
-      const tmaxZ = Math.max(t5, t6);
+      // Fast broadphase AABB ray test
+      const broadHit = this.intersectBoxRay(origin, dir, obs.box, bestDist, candNormal);
+      if (broadHit < 0) continue;
 
-      const tmin = Math.max(tminX, tminY, tminZ);
-      const tmax = Math.min(tmaxX, tmaxY, tmaxZ);
-
-      if (tmax >= 0 && tmin <= tmax && tmin >= 0 && tmin < bestDist) {
-        bestDist = tmin;
-        isGround = false;
-        if (tmin === tminX) {
-          hitNormal = new THREE.Vector3(dir.x > 0 ? -1 : 1, 0, 0);
-        } else if (tmin === tminY) {
-          hitNormal = new THREE.Vector3(0, dir.y > 0 ? -1 : 1, 0);
-        } else {
-          hitNormal = new THREE.Vector3(0, 0, dir.z > 0 ? -1 : 1);
+      if (obs.isRotated && obs.mesh.geometry.boundingBox) {
+        obs.mesh.updateMatrixWorld();
+        this.tmpInvMat.copy(obs.mesh.matrixWorld).invert();
+        this.tmpRayOriginLocal.copy(origin).applyMatrix4(this.tmpInvMat);
+        this.tmpInvQuat.copy(obs.mesh.quaternion).invert();
+        this.tmpRayDirLocal.copy(dir).applyQuaternion(this.tmpInvQuat).normalize();
+        const tLocal = this.intersectBoxRay(
+          this.tmpRayOriginLocal,
+          this.tmpRayDirLocal,
+          obs.mesh.geometry.boundingBox,
+          bestDist,
+          this.tmpRayNormLocal
+        );
+        if (tLocal >= 0 && tLocal < bestDist) {
+          bestDist = tLocal;
+          isGround = false;
+          hitNormal = this.tmpRayNormLocal.clone().applyQuaternion(obs.mesh.quaternion).normalize();
         }
+      } else if (broadHit < bestDist) {
+        bestDist = broadHit;
+        isGround = false;
+        hitNormal = candNormal.clone();
       }
     }
 
@@ -797,10 +935,6 @@ export class ArenaWorld {
     };
   }
 
-  /**
-   * Section 4B: Applies impact damage to any intact breakable pillar near `point`,
-   * returning every pillar that just shattered completely!
-   */
   public damageBreakableNear(
     point: THREE.Vector3,
     radius: number,
@@ -815,7 +949,7 @@ export class ArenaWorld {
       if (!obs.breakable || obs.intact === false) continue;
       obs.box.clampPoint(point, closest);
       if (closest.distanceToSquared(point) <= rSq) {
-        obs.hp = (obs.hp ?? 90) - damage;
+        obs.hp = (obs.hp ?? 110) - damage;
         if (obs.hp <= 0) {
           obs.intact = false;
           obs.mesh.visible = false;
@@ -826,15 +960,12 @@ export class ArenaWorld {
     return shattered;
   }
 
-  /**
-   * Section 4B: Restores all breakable cover pillars intact on Reset Arena / Rematch.
-   */
   public resetBreakables(): void {
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
       if (!obs.breakable) continue;
       obs.intact = true;
-      obs.hp = obs.maxHp ?? 90;
+      obs.hp = obs.maxHp ?? 110;
       obs.mesh.visible = true;
     }
   }

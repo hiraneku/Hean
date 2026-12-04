@@ -20,7 +20,7 @@ export interface BoxObstacle {
   intact?: boolean;
   hp?: number;
   maxHp?: number;
-  // Dismantle real-mesh slicing restoration metadata
+  // Dismantle real-mesh slicing restoration & solid OBB metadata
   originalGeo?: THREE.BufferGeometry;
   originalMat?: THREE.Material | THREE.Material[];
   originalBox?: THREE.Box3;
@@ -29,6 +29,8 @@ export interface BoxObstacle {
   slicedCount?: number;
   cutGlowMat?: THREE.MeshStandardMaterial;
   cutGlowAge?: number;
+  isSlicedChunk?: boolean;
+  isRotated?: boolean;
 }
 
 export interface RayHit {

@@ -167,10 +167,10 @@ export class DismantleSlashVFX {
 
     scene.add(this.chargeGroup);
 
-    // 2. Shared geometries for release effects
-    this.slashWaveGeo = new THREE.PlaneGeometry(86, 42);
+    // 2. Shared geometries scaled for Titanic canyon slicing
+    this.slashWaveGeo = new THREE.PlaneGeometry(126, 58);
     this.shockRingGeo = new THREE.PlaneGeometry(2.0, 2.0);
-    this.cutMarkGeo = new THREE.PlaneGeometry(18, 0.9);
+    this.cutMarkGeo = new THREE.PlaneGeometry(26, 1.15);
   }
 
   /**
@@ -327,8 +327,8 @@ export class DismantleSlashVFX {
         age: 0,
         delay: i * 0.045,
         maxAge: 0.46 + i * 0.06,
-        startScale: 4.5 + i * 2.0,
-        endScale: 92 + i * 24,
+        startScale: 5.5 + i * 2.5,
+        endScale: 128 + i * 32,
       });
     }
 
@@ -378,8 +378,8 @@ export class DismantleSlashVFX {
       const w = this.waves[i];
       w.age += dt;
       const t = THREE.MathUtils.clamp(w.age / w.maxAge, 0, 1);
-      // Blistering forward travel across 240m skyline!
-      const travel = 14 + t * 235;
+      // Blistering forward travel across the 400m Titanic canyon!
+      const travel = 16 + t * 380;
       w.mesh.position.copy(w.origin).addScaledVector(w.dir, travel);
       w.mesh.scale.set(1.0 + t * 1.15, 1.0 + t * 0.55, 1.0);
       w.mat.uniforms.uProgress.value = t;

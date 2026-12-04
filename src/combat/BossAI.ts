@@ -957,8 +957,8 @@ export class BossAI {
 
       // CRITICAL FIX: ALWAYS position the 3-layer colossal sky sigil HIGH ABOVE player's live altitude
       // (even when the player flies up to y=120..165, the circle NEVER spawns below them!)
-      const desiredSkyX = THREE.MathUtils.clamp(playerPos.x, -110, 110);
-      const desiredSkyZ = THREE.MathUtils.clamp(playerPos.z, -110, 110);
+      const desiredSkyX = THREE.MathUtils.clamp(playerPos.x, -380, 380);
+      const desiredSkyZ = THREE.MathUtils.clamp(playerPos.z, -380, 380);
       const desiredSkyY = Math.max(76, playerPos.y + 46);
       const followXZ = 1 - Math.exp(-(this.skyPhase === 'ascend' ? 5.2 : 3.6) * dt);
       const followY = 1 - Math.exp(-7.5 * dt);
@@ -969,11 +969,11 @@ export class BossAI {
         THREE.MathUtils.lerp(this.skySigilCenter.y, desiredSkyY, followY)
       );
 
-      // Keep Boss dramatically elevated right alongside the sky sigil
+      // Keep Boss dramatically elevated right alongside the sky sigil across the expanded Titanic arena
       this.targetPos.set(
-        THREE.MathUtils.clamp(this.skySigilCenter.x - this.skySlantDir.x * 26, -110, 110),
-        Math.min(156, Math.max(66, playerPos.y + 28)),
-        THREE.MathUtils.clamp(this.skySigilCenter.z - this.skySlantDir.y * 26, -110, 110)
+        THREE.MathUtils.clamp(this.skySigilCenter.x - this.skySlantDir.x * 26, -380, 380),
+        Math.min(265, Math.max(66, playerPos.y + 28)),
+        THREE.MathUtils.clamp(this.skySigilCenter.z - this.skySlantDir.y * 26, -380, 380)
       );
 
       if (this.skyPhase === 'ascend') {
@@ -1223,7 +1223,7 @@ export class BossAI {
             team: 'boss',
             origin: sigilCenter,
             direction: dir,
-            maxLength: 360,
+            maxLength: 520,
             radius: massive ? 3.5 : 2.35,
             duration: massive ? 0.95 : 0.68,
             damagePerSecond: massive ? 58 : 38,
@@ -1305,17 +1305,17 @@ export class BossAI {
     const slantAng = Math.random() * Math.PI * 2;
     this.skySlantDir.set(Math.cos(slantAng), Math.sin(slantAng));
 
-    // Spawn the colossal sky sigil IMMEDIATELY directly ABOVE player's current altitude (never below!)
+    // Spawn the colossal sky sigil IMMEDIATELY directly ABOVE player's current altitude across the expanded map!
     this.skySigilCenter.set(
-      THREE.MathUtils.clamp(playerPos.x, -110, 110),
+      THREE.MathUtils.clamp(playerPos.x, -380, 380),
       Math.max(76, playerPos.y + 46),
-      THREE.MathUtils.clamp(playerPos.z, -110, 110)
+      THREE.MathUtils.clamp(playerPos.z, -380, 380)
     );
     // Boss ascends dramatically alongside the overhead sky sigil!
     this.targetPos.set(
-      THREE.MathUtils.clamp(this.skySigilCenter.x - this.skySlantDir.x * 26, -110, 110),
-      Math.min(156, Math.max(66, playerPos.y + 28)),
-      THREE.MathUtils.clamp(this.skySigilCenter.z - this.skySlantDir.y * 26, -110, 110)
+      THREE.MathUtils.clamp(this.skySigilCenter.x - this.skySlantDir.x * 26, -380, 380),
+      Math.min(265, Math.max(66, playerPos.y + 28)),
+      THREE.MathUtils.clamp(this.skySigilCenter.z - this.skySlantDir.y * 26, -380, 380)
     );
     this.audio.playSkyfallSummon();
     this.hooks.onCameraShake(0.65);

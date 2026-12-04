@@ -125,7 +125,7 @@ export class GameEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(72, width / height, 0.3, 1500);
+    this.camera = new THREE.PerspectiveCamera(72, width / height, 0.3, 3200);
 
     this.post = new PostProcessor(
       this.renderer,
@@ -350,14 +350,14 @@ export class GameEngine {
   private executeDismantle(payload: DismantleCastPayload): void {
     const { origin, direction, planeNormal, tiltRad, isOvercharge } = payload;
 
-    // 1. REAL 3D MONOLITH PLANE SLICING across the arena skyline!
+    // 1. REAL 3D MONOLITH PLANE SLICING across the expanded Titanic arena skyline!
     const sliceRes = this.monolithSlicer.sliceObstaclesAlongBlade(
       this.world.obstacles,
       origin,
       direction,
       planeNormal,
-      280,
-      isOvercharge ? 54 : 44
+      440,
+      isOvercharge ? 74 : 60
     );
 
     // 2. Sever enemy projectiles crossing the cut plane!
@@ -365,8 +365,8 @@ export class GameEngine {
       origin,
       direction,
       planeNormal,
-      260,
-      isOvercharge ? 50 : 42
+      420,
+      isOvercharge ? 68 : 54
     );
 
     // 3. Check if Archmage Boss is intersected by the spatial cut plane!
@@ -377,7 +377,7 @@ export class GameEngine {
       const rightAxis = new THREE.Vector3().crossVectors(direction, planeNormal).normalize();
       const lat = Math.abs(toBoss.dot(rightAxis));
       const distToPlane = Math.abs(toBoss.dot(planeNormal));
-      if (fwd > 0 && fwd < 280 && lat <= (isOvercharge ? 48 : 40) && distToPlane <= this.boss.radius + 7.5) {
+      if (fwd > 0 && fwd < 440 && lat <= (isOvercharge ? 64 : 52) && distToPlane <= this.boss.radius + 8.5) {
         hitBoss = this.boss.takeDismantleHit(isOvercharge ? 215 : 180, direction);
         if (hitBoss) {
           this.dismantleVfx.spawnSeveranceFlash(this.boss.pos, rightAxis, planeNormal, 1.85);

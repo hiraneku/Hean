@@ -5,15 +5,15 @@ import type { AudioSystem } from '../engine/AudioSystem';
 
 interface SlicedBuildingChunk {
   mesh: THREE.Mesh;
+  obs: BoxObstacle;
   cutMat: THREE.MeshStandardMaterial;
   vel: THREE.Vector3;
   slideVel: THREE.Vector3;
   angVel: THREE.Vector3;
-  minLocalY: number;
   pauseTimer: number;
   age: number;
-  maxAge: number;
   hasLanded: boolean;
+  settled: boolean;
   active: boolean;
 }
 
@@ -27,10 +27,10 @@ const EPS = 1e-4;
 
 /**
  * True 3D Convex Mesh Plane Slicer (watertight with triangulated glowing cross-section caps!).
- * Works on any BoxGeometry AND recursively on already-sliced geometries so buildings can be
- * sliced multiple times at any horizontal or diagonal angle (exact reference4_Dismantle.mp4!).
+ * Works on any BoxGeometry AND recursively on already-sliced geometries AND dynamic falling chunks,
+ * so EVERY piece of rock remains 100% SOLID and can be sliced over and over again!
  */
-function sliceGeometryByLocalPlane(
+export function sliceGeometryByLocalPlane(
   sourceGeo: THREE.BufferGeometry,
   planePointLocal: THREE.Vector3,
   planeNormalLocal: THREE.Vector3
@@ -97,7 +97,6 @@ function sliceGeometryByLocalPlane(
       continue;
     }
 
-    // Triangle crosses the slice plane: rotate indices so v0 is the lone vertex on its side
     const verts = [va.clone(), vb.clone(), vc.clone()];
     const dists = [da, db, dc];
     const aboveFlags = [da > EPS, db > EPS, dc > EPS];
@@ -125,12 +124,10 @@ function sliceGeometryByLocalPlane(
     capPoints.push(i01, i02);
 
     if (loneIsAbove) {
-      // Single triangle goes to upper; quad (v1, v2, i02, i01) goes to lower
       pushTri(upperOuter, v0, i01, i02);
       pushTri(lowerOuter, v1, v2, i02);
       pushTri(lowerOuter, v1, i02, i01);
     } else {
-      // Single triangle goes to lower; quad (v1, v2, i02, i01) goes to upper
       pushTri(lowerOuter, v0, i01, i02);
       pushTri(upperOuter, v1, v2, i02);
       pushTri(upperOuter, v1, i02, i01);
@@ -141,7 +138,6 @@ function sliceGeometryByLocalPlane(
     return null;
   }
 
-  // Deduplicate cross-section intersection vertices
   const uniqueCap: THREE.Vector3[] = [];
   for (let i = 0; i < capPoints.length; i++) {
     const p = capPoints[i];
@@ -157,7 +153,6 @@ function sliceGeometryByLocalPlane(
 
   if (uniqueCap.length < 3) return null;
 
-  // Compute centroid & local orthonormal basis (u, v) on the cut plane
   const center = new THREE.Vector3();
   for (const p of uniqueCap) center.add(p);
   center.divideScalar(uniqueCap.length);
@@ -166,22 +161,18 @@ function sliceGeometryByLocalPlane(
   const uAxis = new THREE.Vector3().crossVectors(refAxis, n).normalize();
   const vAxis = new THREE.Vector3().crossVectors(n, uAxis).normalize();
 
-  // Sort convex polygon boundary CCW around +n
   uniqueCap.sort((p1, p2) => {
     const a1 = Math.atan2(p1.clone().sub(center).dot(vAxis), p1.clone().sub(center).dot(uAxis));
     const a2 = Math.atan2(p2.clone().sub(center).dot(vAxis), p2.clone().sub(center).dot(uAxis));
     return a1 - a2;
   });
 
-  // Build triangulated cross-section caps (Material Group 1 = Glowing Molten Cut Face!)
   const lowerCap: number[] = [];
   const upperCap: number[] = [];
   for (let i = 0; i < uniqueCap.length; i++) {
     const pA = uniqueCap[i];
     const pB = uniqueCap[(i + 1) % uniqueCap.length];
-    // Lower cap normal faces +n
     pushTri(lowerCap, center, pA, pB);
-    // Upper cap normal faces -n (reversed winding)
     pushTri(upperCap, center, pB, pA);
   }
 
@@ -195,8 +186,8 @@ function sliceGeometryByLocalPlane(
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(merged, 3));
     geo.computeVertexNormals();
-    geo.addGroup(0, outerVertCount, 0); // Group 0: Monolith concrete material
-    geo.addGroup(outerVertCount, capVertCount, 1); // Group 1: Molten golden-orange cut cross-section!
+    geo.addGroup(0, outerVertCount, 0); // Group 0: Solid rock material
+    geo.addGroup(outerVertCount, capVertCount, 1); // Group 1: Molten golden-amber cut face!
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
     return geo;
@@ -220,7 +211,7 @@ export class MonolithSlicer {
   private audio: AudioSystem;
   private chunks: SlicedBuildingChunk[] = [];
   private activeGlowObstacles: BoxObstacle[] = [];
-  private readonly maxDynamicChunks = 24;
+  private readonly maxDynamicChunks = 44;
 
   constructor(scene: THREE.Scene, destruction: DestructionSystem, audio: AudioSystem) {
     this.scene = scene;
@@ -229,39 +220,39 @@ export class MonolithSlicer {
   }
 
   private createMoltenCutMaterial(): THREE.MeshStandardMaterial {
-    // Blazing golden-amber molten cut face matching reference4_Dismantle.mp4 f163-f175 & f345-f359!
+    // DoubleSide guarantees zero backface transparency from any camera or slice angle!
     return new THREE.MeshStandardMaterial({
       color: 0xffd24a,
       emissive: 0xff9e1c,
       emissiveIntensity: 2.45,
       roughness: 0.35,
       metalness: 0.08,
+      side: THREE.DoubleSide,
     });
   }
 
   /**
-   * Slices every monolith/tower/pillar intersected by a Dismantle spatial blade plane!
-   * - Lower half remains standing with glowing molten cut top & updated collider Box3!
-   * - Upper half detaches as a dynamic rigid body: micro-pause -> clean slide-off -> tumble & crash!
+   * Slices EVERY solid monolith, Titanic rock, AND previously-sliced chunk crossed by the Dismantle blade!
+   * - Lower half remains 100% SOLID (updated Box3 + OBB) and can be sliced again!
+   * - Detached Upper half is REGISTERED AS A SOLID OBSTACLE in `obstacles` so it NEVER turns into a ghost,
+   *   blocks players/boss/projectiles cleanly, stays permanently on the arena floor, and CAN BE SLICED AGAIN!
    */
   public sliceObstaclesAlongBlade(
     obstacles: BoxObstacle[],
     rayOrigin: THREE.Vector3,
     rayDir: THREE.Vector3,
     planeNormalWorld: THREE.Vector3,
-    maxDistance = 280,
-    halfWidth = 42
+    maxDistance = 440,
+    halfWidth = 60
   ): DismantleSliceSummary {
     const dir = rayDir.clone().normalize();
     const nWorld = planeNormalWorld.clone().normalize();
-    // Ensure plane normal consistently points upward so "upper" is always the falling top half!
     if (nWorld.y < 0) nWorld.negate();
 
     const rightAxis = new THREE.Vector3().crossVectors(dir, nWorld).normalize();
     const slicePoints: THREE.Vector3[] = [];
     let slicedCount = 0;
 
-    // Sort candidates nearest-first so close dramatic towers always get priority
     const candidates: Array<{ obs: BoxObstacle; forwardDist: number }> = [];
     const corners = [
       new THREE.Vector3(),
@@ -274,10 +265,15 @@ export class MonolithSlicer {
       new THREE.Vector3(),
     ];
 
-    for (let i = 0; i < obstacles.length; i++) {
+    // Snapshot count so newly-spawned upper chunks from THIS same cast aren't double-sliced in the same frame
+    const initialObsCount = obstacles.length;
+    for (let i = 0; i < initialObsCount; i++) {
       const obs = obstacles[i];
       if (obs.intact === false || !obs.mesh.visible) continue;
-      if ((obs.slicedCount ?? 0) >= 4) continue; // Cap recursive slices per building for clean FPS
+      if ((obs.slicedCount ?? 0) >= 6) continue;
+
+      // Require minimum size so tiny rubble shards don't endlessly divide
+      if (Math.max(obs.size.x, obs.size.y, obs.size.z) < 4.2) continue;
 
       const toCenter = obs.center.clone().sub(rayOrigin);
       const fwd = toCenter.dot(dir);
@@ -287,7 +283,6 @@ export class MonolithSlicer {
       const lateral = Math.abs(toCenter.dot(rightAxis));
       if (lateral - boundingRad > halfWidth) continue;
 
-      // Check if the infinite cut plane actually splits this obstacle's AABB (corners on both sides!)
       const b = obs.box;
       corners[0].set(b.min.x, b.min.y, b.min.z);
       corners[1].set(b.min.x, b.min.y, b.max.z);
@@ -306,22 +301,19 @@ export class MonolithSlicer {
         if (d > maxD) maxD = d;
       }
 
-      // Require a meaningful cut thickness on both top and bottom (> 1.4m each)
-      if (minD < -1.4 && maxD > 1.4) {
+      if (minD < -1.35 && maxD > 1.35) {
         candidates.push({ obs, forwardDist: fwd });
       }
     }
 
     candidates.sort((a, b) => a.forwardDist - b.forwardDist);
-    // Allow slicing up to 10 buildings per single Dismantle swing (looks EPIC across skyline!)
-    const maxSlicesPerCast = Math.min(candidates.length, 10);
+    const maxSlicesPerCast = Math.min(candidates.length, 12);
 
     for (let i = 0; i < maxSlicesPerCast; i++) {
       const { obs } = candidates[i];
       const mesh = obs.mesh;
       mesh.updateMatrixWorld(true);
 
-      // Transform world cut plane into the monolith mesh's local space
       const invMat = new THREE.Matrix4().copy(mesh.matrixWorld).invert();
       const planePtLocal = rayOrigin.clone().applyMatrix4(invMat);
       const normalMat = new THREE.Matrix3().getNormalMatrix(invMat);
@@ -331,22 +323,26 @@ export class MonolithSlicer {
       if (!result) continue;
 
       // Preserve original intact geometry & box on first slice for clean Reset Arena
-      if (!obs.originalGeo) {
-        obs.originalGeo = mesh.geometry;
-        obs.originalMat = mesh.material;
-        obs.originalBox = obs.box.clone();
-        obs.originalCenter = obs.center.clone();
-        obs.originalSize = obs.size.clone();
+      if (!obs.isSlicedChunk) {
+        if (!obs.originalGeo) {
+          obs.originalGeo = mesh.geometry;
+          obs.originalMat = mesh.material;
+          obs.originalBox = obs.box.clone();
+          obs.originalCenter = obs.center.clone();
+          obs.originalSize = obs.size.clone();
+        } else {
+          mesh.geometry.dispose();
+        }
       } else {
-        // Dispose intermediate sliced geometry cleanly
+        // Re-slicing a dynamic chunk! Dispose its previous sliced mesh geometry cleanly
         mesh.geometry.dispose();
       }
 
-      const baseMat = Array.isArray(obs.originalMat) ? obs.originalMat[0] : obs.originalMat!;
+      const rawBase = obs.originalMat ?? mesh.material;
+      const baseMat = Array.isArray(rawBase) ? rawBase[0] : rawBase;
       const lowerCutMat = this.createMoltenCutMaterial();
       const upperCutMat = this.createMoltenCutMaterial();
 
-      // Dispose old glow mat if re-sliced
       if (obs.cutGlowMat) {
         obs.cutGlowMat.dispose();
       }
@@ -357,7 +353,16 @@ export class MonolithSlicer {
         this.activeGlowObstacles.push(obs);
       }
 
-      // 1. Update Standing LOWER Half (real solid obstacle with updated Box3!)
+      // If we re-sliced a dynamic chunk, also update its chunk glow material reference & wake it slightly!
+      if (obs.isSlicedChunk) {
+        const parentChunk = this.chunks.find((ch) => ch.obs === obs);
+        if (parentChunk) {
+          parentChunk.cutMat = lowerCutMat;
+          parentChunk.age = 0;
+        }
+      }
+
+      // 1. Update Standing/Lower Solid Half (exact updated Box3 & geometry!)
       mesh.geometry = result.lowerGeo;
       mesh.material = [baseMat, lowerCutMat];
       mesh.updateMatrixWorld(true);
@@ -365,17 +370,17 @@ export class MonolithSlicer {
       obs.box.getCenter(obs.center);
       obs.box.getSize(obs.size);
 
-      // 2. Spawn Detached UPPER Half as Dynamic Sliding/Falling Building Rigid Body!
+      // 2. Spawn Detached Upper Half as a 100% SOLID, SLICEABLE Dynamic Obstacle!
       const upperGeo = result.upperGeo;
       upperGeo.computeBoundingBox();
       const uBox = upperGeo.boundingBox!;
       const uLocalCenter = new THREE.Vector3();
       uBox.getCenter(uLocalCenter);
 
-      // Recenter upperGeo vertices around its own mass centroid so physics tumbling pivots naturally!
+      // Recenter upperGeo vertices around its mass centroid so tumbling pivots naturally
       upperGeo.translate(-uLocalCenter.x, -uLocalCenter.y, -uLocalCenter.z);
       upperGeo.computeBoundingBox();
-      const minLocalY = upperGeo.boundingBox!.min.y;
+      upperGeo.computeBoundingSphere();
 
       const worldCentroid = uLocalCenter.clone().applyMatrix4(mesh.matrixWorld);
       const cutWorldPoint = result.capCenterLocal.clone().applyMatrix4(mesh.matrixWorld);
@@ -387,9 +392,32 @@ export class MonolithSlicer {
       upperMesh.scale.copy(mesh.scale);
       upperMesh.castShadow = true;
       upperMesh.receiveShadow = true;
+      upperMesh.updateMatrixWorld(true);
       this.scene.add(upperMesh);
 
-      // Clean dramatic slide-off vector along cut plane (exact reference4_Dismantle.mp4 f163-f175 & f343-f359!)
+      const upperWorldBox = new THREE.Box3().setFromObject(upperMesh);
+      const upperWorldCenter = new THREE.Vector3();
+      const upperWorldSize = new THREE.Vector3();
+      upperWorldBox.getCenter(upperWorldCenter);
+      upperWorldBox.getSize(upperWorldSize);
+
+      // Register upper chunk into `world.obstacles` so it is ALWAYS SOLID & RE-SLICEABLE!
+      const upperObs: BoxObstacle = {
+        box: upperWorldBox,
+        center: upperWorldCenter,
+        size: upperWorldSize,
+        mesh: upperMesh,
+        intact: true,
+        isSlicedChunk: true,
+        isRotated: true,
+        slicedCount: obs.slicedCount,
+        originalMat: baseMat,
+        cutGlowMat: upperCutMat,
+        cutGlowAge: 0,
+      };
+      obstacles.push(upperObs);
+
+      // Clean dramatic slide-off vector along cut plane (reference4_Dismantle.mp4!)
       const slideSign = i % 2 === 0 ? 1 : -1;
       const slideDir = dir
         .clone()
@@ -398,39 +426,37 @@ export class MonolithSlicer {
         .projectOnPlane(nWorld)
         .normalize();
 
-      const slideSpeed = 10.5 + Math.random() * 6.5;
+      const slideSpeed = 12.0 + Math.random() * 7.5;
       const slideVel = slideDir.multiplyScalar(slideSpeed);
-      const initialVel = slideVel.clone().add(new THREE.Vector3(0, 2.2 + Math.random() * 2.2, 0));
+      const initialVel = slideVel.clone().add(new THREE.Vector3(0, 2.5 + Math.random() * 2.5, 0));
 
-      // Gentle realistic topple angular velocity perpendicular to slide direction
       const tiltAxis = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), slideDir);
       if (tiltAxis.lengthSq() < 0.01) tiltAxis.set(1, 0, 0);
       tiltAxis.normalize();
-      const angVel = tiltAxis.multiplyScalar(0.42 + Math.random() * 0.42);
-      angVel.y += (Math.random() - 0.5) * 0.25;
+      const angVel = tiltAxis.multiplyScalar(0.36 + Math.random() * 0.36);
+      angVel.y += (Math.random() - 0.5) * 0.22;
 
-      // Enforce pool cap so repeated arena-wide slicing stays silky 60 FPS on mobile
+      // Enforce high pool cap gracefully if the player dices half the mountain range!
       if (this.chunks.length >= this.maxDynamicChunks) {
         const oldest = this.chunks.shift();
-        if (oldest) this.disposeChunk(oldest);
+        if (oldest) this.disposeChunk(oldest, obstacles);
       }
 
       this.chunks.push({
         mesh: upperMesh,
+        obs: upperObs,
         cutMat: upperCutMat,
         vel: initialVel,
         slideVel,
         angVel,
-        minLocalY,
-        pauseTimer: 0.14 + Math.min(0.08, i * 0.015), // Iconic anime micro-pause before sliding off!
+        pauseTimer: 0.14 + Math.min(0.08, i * 0.015),
         age: 0,
-        maxAge: 16.0,
         hasLanded: false,
+        settled: false,
         active: true,
       });
 
-      // Spawn concrete dust burst right along the severed seam!
-      this.destruction.spawnSkimDebris(cutWorldPoint, slideVel.clone().multiplyScalar(2.4), 1.35, cutWorldPoint.y);
+      this.destruction.spawnSkimDebris(cutWorldPoint, slideVel.clone().multiplyScalar(2.4), 1.45, cutWorldPoint.y);
       slicedCount++;
     }
 
@@ -438,8 +464,8 @@ export class MonolithSlicer {
   }
 
   private updateMoltenMaterial(mat: THREE.MeshStandardMaterial, age: number): void {
-    // Glowing golden-yellow -> molten orange -> cooled charred concrete over ~6.5s!
-    const t = THREE.MathUtils.clamp(age / 6.5, 0, 1);
+    // Glowing golden-yellow -> molten orange -> cooled solid dark concrete over ~7s!
+    const t = THREE.MathUtils.clamp(age / 7.0, 0, 1);
     const cool = Math.pow(t, 0.72);
     if (cool < 0.45) {
       const k = cool / 0.45;
@@ -454,11 +480,11 @@ export class MonolithSlicer {
       const k = (cool - 0.45) / 0.55;
       mat.color.setRGB(
         THREE.MathUtils.lerp(0.96, 0.28, k),
-        THREE.MathUtils.lerp(0.48, 0.3, k),
-        THREE.MathUtils.lerp(0.12, 0.34, k)
+        THREE.MathUtils.lerp(0.48, 0.31, k),
+        THREE.MathUtils.lerp(0.12, 0.35, k)
       );
       mat.emissive.setRGB(
-        THREE.MathUtils.lerp(1.0, 0.04, k),
+        THREE.MathUtils.lerp(1.0, 0.03, k),
         THREE.MathUtils.lerp(0.34, 0.02, k),
         0.02
       );
@@ -467,7 +493,7 @@ export class MonolithSlicer {
   }
 
   public update(dt: number): void {
-    // 1. Cool molten cut glow on standing lower monolith halves
+    // 1. Cool molten cut glow on standing lower halves
     for (let i = this.activeGlowObstacles.length - 1; i >= 0; i--) {
       const obs = this.activeGlowObstacles[i];
       if (!obs.cutGlowMat) {
@@ -476,12 +502,12 @@ export class MonolithSlicer {
       }
       obs.cutGlowAge = (obs.cutGlowAge ?? 0) + dt;
       this.updateMoltenMaterial(obs.cutGlowMat, obs.cutGlowAge);
-      if (obs.cutGlowAge >= 6.8) {
+      if (obs.cutGlowAge >= 7.2) {
         this.activeGlowObstacles.splice(i, 1);
       }
     }
 
-    // 2. Simulate detached falling upper monolith halves
+    // 2. Simulate solid dynamic sliced chunks — NEVER fade out or turn into ghosts!
     for (let i = this.chunks.length - 1; i >= 0; i--) {
       const c = this.chunks[i];
       if (!c.active) {
@@ -490,73 +516,96 @@ export class MonolithSlicer {
       }
 
       c.age += dt;
-      this.updateMoltenMaterial(c.cutMat, c.age);
+      if (c.age <= 7.4) {
+        this.updateMoltenMaterial(c.cutMat, c.age);
+      }
+
+      if (c.settled) {
+        continue;
+      }
 
       if (c.pauseTimer > 0) {
-        // Dramatic micro-pause right after cut: tiny horizontal slip (1.5 m/s) so the seam opens visibly!
         c.pauseTimer -= dt;
         c.mesh.position.addScaledVector(c.slideVel, dt * 0.16);
       } else {
-        c.vel.y -= 28 * dt;
+        c.vel.y -= 30 * dt;
         c.mesh.position.addScaledVector(c.vel, dt);
         c.mesh.rotation.x += c.angVel.x * dt;
         c.mesh.rotation.y += c.angVel.y * dt;
         c.mesh.rotation.z += c.angVel.z * dt;
+      }
 
-        const floorStopY = Math.max(2.0, -c.minLocalY * 0.72);
-        if (c.mesh.position.y <= floorStopY) {
-          c.mesh.position.y = floorStopY;
-          if (!c.hasLanded && Math.abs(c.vel.y) > 8) {
-            c.hasLanded = true;
-            const crashPt = new THREE.Vector3(c.mesh.position.x, 0.2, c.mesh.position.z);
-            this.destruction.spawnCrater(crashPt, new THREE.Vector3(0, 1, 0), 5.6);
-            this.audio.playBuildingCollapse(0.72);
-          }
-          c.vel.y = Math.abs(c.vel.y) * 0.16;
-          if (c.vel.y < 1.5) c.vel.y = 0;
-          c.vel.x *= Math.exp(-5.2 * dt);
-          c.vel.z *= Math.exp(-5.2 * dt);
-          c.angVel.multiplyScalar(Math.exp(-5.8 * dt));
+      // Sync exact world bounding box & lift cleanly so the bottom vertex rests ON y=0 (never sinks!)
+      c.mesh.updateMatrixWorld(true);
+      c.obs.box.setFromObject(c.mesh);
+
+      if (c.obs.box.min.y < 0) {
+        const lift = -c.obs.box.min.y;
+        c.mesh.position.y += lift;
+        c.mesh.updateMatrixWorld(true);
+        c.obs.box.setFromObject(c.mesh);
+
+        if (!c.hasLanded && Math.abs(c.vel.y) > 7.5) {
+          c.hasLanded = true;
+          const crashPt = new THREE.Vector3(c.mesh.position.x, 0.25, c.mesh.position.z);
+          const craterRad = THREE.MathUtils.clamp(c.obs.size.length() * 0.16, 4.5, 11.5);
+          this.destruction.spawnCrater(crashPt, new THREE.Vector3(0, 1, 0), craterRad);
+          this.audio.playBuildingCollapse(0.78);
+        }
+
+        c.vel.y = Math.abs(c.vel.y) * 0.14;
+        if (c.vel.y < 1.8) c.vel.y = 0;
+        c.vel.x *= Math.exp(-5.4 * dt);
+        c.vel.z *= Math.exp(-5.4 * dt);
+        c.angVel.multiplyScalar(Math.exp(-6.2 * dt));
+
+        // Once nearly still on the arena floor, freeze physics while staying 100% SOLID & RE-SLICEABLE!
+        if (c.vel.lengthSq() < 0.08 && c.angVel.lengthSq() < 0.008 && c.pauseTimer <= 0) {
+          c.vel.set(0, 0, 0);
+          c.angVel.set(0, 0, 0);
+          c.settled = true;
         }
       }
 
-      if (c.age >= c.maxAge - 1.5) {
-        const fade = Math.max(0.01, (c.maxAge - c.age) / 1.5);
-        c.mesh.scale.setScalar(fade);
-      }
-      if (c.age >= c.maxAge) {
-        this.disposeChunk(c);
-        this.chunks.splice(i, 1);
-      }
+      c.obs.box.getCenter(c.obs.center);
+      c.obs.box.getSize(c.obs.size);
     }
   }
 
-  private disposeChunk(c: SlicedBuildingChunk): void {
-    c.active = false;
-    this.scene.remove(c.mesh);
-    c.mesh.geometry.dispose();
-    c.cutMat.dispose();
+  private disposeChunk(chunk: SlicedBuildingChunk, obstacles?: BoxObstacle[]): void {
+    chunk.active = false;
+    this.scene.remove(chunk.mesh);
+    chunk.mesh.geometry.dispose();
+    chunk.cutMat.dispose();
+    if (obstacles) {
+      const idx = obstacles.indexOf(chunk.obs);
+      if (idx !== -1) obstacles.splice(idx, 1);
+    }
   }
 
   /**
-   * Restores every sliced monolith back to its original intact geometry & clears all fallen upper chunks!
+   * Restores every monolith back to its original pristine un-sliced geometry and removes all dynamic chunks!
    */
   public reset(obstacles: BoxObstacle[]): void {
-    for (const c of this.chunks) {
-      this.disposeChunk(c);
+    for (let i = 0; i < this.chunks.length; i++) {
+      this.disposeChunk(this.chunks[i], obstacles);
     }
     this.chunks = [];
     this.activeGlowObstacles = [];
 
-    for (const obs of obstacles) {
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const obs = obstacles[i];
+      if (obs.isSlicedChunk) {
+        this.scene.remove(obs.mesh);
+        obs.mesh.geometry.dispose();
+        if (obs.cutGlowMat) obs.cutGlowMat.dispose();
+        obstacles.splice(i, 1);
+        continue;
+      }
       if (obs.originalGeo) {
-        if (obs.mesh.geometry !== obs.originalGeo) {
-          obs.mesh.geometry.dispose();
-          obs.mesh.geometry = obs.originalGeo;
-        }
-        if (obs.originalMat) {
-          obs.mesh.material = obs.originalMat;
-        }
+        obs.mesh.geometry.dispose();
+        obs.mesh.geometry = obs.originalGeo;
+        if (obs.originalMat) obs.mesh.material = obs.originalMat;
         if (obs.cutGlowMat) {
           obs.cutGlowMat.dispose();
           obs.cutGlowMat = undefined;
@@ -564,6 +613,11 @@ export class MonolithSlicer {
         if (obs.originalBox) obs.box.copy(obs.originalBox);
         if (obs.originalCenter) obs.center.copy(obs.originalCenter);
         if (obs.originalSize) obs.size.copy(obs.originalSize);
+        obs.originalGeo = undefined;
+        obs.originalMat = undefined;
+        obs.originalBox = undefined;
+        obs.originalCenter = undefined;
+        obs.originalSize = undefined;
         obs.slicedCount = 0;
         obs.cutGlowAge = 0;
       }
