@@ -17,7 +17,7 @@ export class ArenaWorld {
   private ambientMat: THREE.ShaderMaterial;
   private readonly maxAmbientParticles = 320;
 
-  // Reusable scratch math objects for zero-GC OBB solid collision & exact triangle-mesh raycasts
+  // Reusable scratch math objects for zero-GC OBB & exact convex triangle-mesh collision
   private readonly tmpInvMat = new THREE.Matrix4();
   private readonly tmpLocalPos = new THREE.Vector3();
   private readonly tmpLocalClosest = new THREE.Vector3();
@@ -29,6 +29,20 @@ export class ArenaWorld {
   private readonly tmpRayNormLocal = new THREE.Vector3();
   private readonly meshRaycaster = new THREE.Raycaster();
   private readonly tmpNormMat = new THREE.Matrix3();
+  private readonly tmpTriA = new THREE.Vector3();
+  private readonly tmpTriB = new THREE.Vector3();
+  private readonly tmpTriC = new THREE.Vector3();
+  private readonly tmpTriEdge1 = new THREE.Vector3();
+  private readonly tmpTriEdge2 = new THREE.Vector3();
+  private readonly tmpTriNormal = new THREE.Vector3();
+  private readonly tmpTriClosest = new THREE.Vector3();
+  private readonly tmpBestClosest = new THREE.Vector3();
+  private readonly tmpBestFaceNormal = new THREE.Vector3();
+  private readonly tmpBestInsideNormal = new THREE.Vector3();
+  private readonly tmpGeomCenter = new THREE.Vector3();
+  private readonly tmpTriObj = new THREE.Triangle();
+  private readonly tmpDownOrigin = new THREE.Vector3();
+  private readonly tmpDownDir = new THREE.Vector3(0, -1, 0);
 
   constructor(scene: THREE.Scene, isMobile = false) {
     // 1. Crisp Daylight Lighting scaled for Titanic monoliths & vast horizon
@@ -590,17 +604,20 @@ export class ArenaWorld {
   }
 
   /**
-   * Finds the highest walkable/skiddable horizontal surface (arena floor OR monolith/sliced chunk rooftop!)
+   * Finds the highest walkable/skiddable surface beneath `pos` — including EXACT sloped faces
+   * of diagonally sliced Dismantle chunks and tilted megaliths (ZERO invisible AABB ghost floors!).
    */
   public sampleGroundSurfaceHeight(
     pos: THREE.Vector3,
     maxDrop = 5.2
-  ): { y: number; onObstacleRoof: boolean } | null {
+  ): { y: number; onObstacleRoof: boolean; normal?: THREE.Vector3 } | null {
     let bestY = -1;
     let onRoof = false;
+    let bestNormal: THREE.Vector3 | undefined;
 
     if (pos.y <= maxDrop) {
       bestY = 0;
+      bestNormal = new THREE.Vector3(0, 1, 0);
     }
 
     const margin = 1.35;
@@ -609,26 +626,66 @@ export class ArenaWorld {
       if (obs.intact === false || !obs.mesh.visible) continue;
       const b = obs.box;
       if (
-        pos.x >= b.min.x - margin &&
-        pos.x <= b.max.x + margin &&
-        pos.z >= b.min.z - margin &&
-        pos.z <= b.max.z + margin
+        pos.x < b.min.x - margin ||
+        pos.x > b.max.x + margin ||
+        pos.z < b.min.z - margin ||
+        pos.z > b.max.z + margin
       ) {
-        const roofY = b.max.y;
-        const gap = pos.y - roofY;
-        if (gap >= -0.75 && gap <= maxDrop && roofY > bestY) {
-          bestY = roofY;
-          onRoof = true;
+        continue;
+      }
+
+      const isSliced = obs.isSlicedChunk || (obs.slicedCount ?? 0) > 0;
+      if (isSliced || obs.isRotated) {
+        // Exact vertical raycast onto true 3D triangles so sloped/sliced slabs match their visual surface 1:1!
+        obs.mesh.updateMatrixWorld();
+        const castTopOffset = 1.05;
+        this.tmpDownOrigin.set(pos.x, pos.y + castTopOffset, pos.z);
+        this.meshRaycaster.set(this.tmpDownOrigin, this.tmpDownDir);
+        this.meshRaycaster.near = 0;
+        this.meshRaycaster.far = castTopOffset + maxDrop + 0.5;
+        const hits = this.meshRaycaster.intersectObject(obs.mesh, false);
+        if (hits.length > 0) {
+          this.tmpNormMat.getNormalMatrix(obs.mesh.matrixWorld);
+          for (let h = 0; h < hits.length; h++) {
+            const hit = hits[h];
+            const surfY = hit.point.y;
+            const gap = pos.y - surfY;
+            if (gap < -0.95 || gap > maxDrop || surfY <= bestY) continue;
+            let nY = 1;
+            let worldN: THREE.Vector3 | undefined;
+            if (hit.face) {
+              worldN = hit.face.normal.clone().applyMatrix3(this.tmpNormMat).normalize();
+              if (worldN.y < 0) worldN.negate();
+              nY = worldN.y;
+            }
+            // Only treat upward-facing slopes (up to ~68°) as walkable footing
+            if (nY >= 0.36) {
+              bestY = surfY;
+              onRoof = true;
+              bestNormal = worldN ?? new THREE.Vector3(0, 1, 0);
+              break;
+            }
+          }
         }
+        continue;
+      }
+
+      const roofY = b.max.y;
+      const gap = pos.y - roofY;
+      if (gap >= -0.75 && gap <= maxDrop && roofY > bestY) {
+        bestY = roofY;
+        onRoof = true;
+        bestNormal = new THREE.Vector3(0, 1, 0);
       }
     }
 
     if (bestY < 0) return null;
-    return { y: bestY, onObstacleRoof: onRoof };
+    return { y: bestY, onObstacleRoof: onRoof, normal: bestNormal };
   }
 
   /**
    * Finds the nearest vertical monolith wall face within `maxDist` meters of `pos`.
+   * Uses exact triangle faces for sliced/rotated rocks so empty AABB corners never trigger false walls.
    */
   public findNearestWall(
     pos: THREE.Vector3,
@@ -644,6 +701,58 @@ export class ArenaWorld {
       if (obs.intact === false || !obs.mesh.visible) continue;
       const b = obs.box;
       if (pos.y < b.min.y - 0.5 || pos.y > b.max.y + 0.8) continue;
+      if (
+        pos.x + bestDist < b.min.x ||
+        pos.x - bestDist > b.max.x ||
+        pos.z + bestDist < b.min.z ||
+        pos.z - bestDist > b.max.z
+      ) {
+        continue;
+      }
+
+      const isSliced = obs.isSlicedChunk || (obs.slicedCount ?? 0) > 0;
+      if (isSliced || obs.isRotated) {
+        obs.mesh.updateMatrixWorld();
+        const geo = obs.mesh.geometry;
+        const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
+        if (!posAttr) continue;
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        geo.boundingBox!.getCenter(this.tmpGeomCenter);
+        this.tmpInvMat.copy(obs.mesh.matrixWorld).invert();
+        this.tmpLocalPos.copy(pos).applyMatrix4(this.tmpInvMat);
+
+        const idx = geo.index;
+        const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(posAttr.count / 3);
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idx ? idx.getX(t * 3) : t * 3;
+          const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+          this.tmpTriA.fromBufferAttribute(posAttr, i0);
+          this.tmpTriB.fromBufferAttribute(posAttr, i1);
+          this.tmpTriC.fromBufferAttribute(posAttr, i2);
+          this.tmpTriEdge1.subVectors(this.tmpTriB, this.tmpTriA);
+          this.tmpTriEdge2.subVectors(this.tmpTriC, this.tmpTriA);
+          this.tmpTriNormal.crossVectors(this.tmpTriEdge1, this.tmpTriEdge2);
+          if (this.tmpTriNormal.lengthSq() < 1e-10) continue;
+          this.tmpTriNormal.normalize();
+          if (this.tmpTriNormal.dot(this.tmpLocalDiff.subVectors(this.tmpTriA, this.tmpGeomCenter)) < 0) {
+            this.tmpTriNormal.negate();
+          }
+          this.tmpWorldDiff.copy(this.tmpTriNormal).applyQuaternion(obs.mesh.quaternion).normalize();
+          // Only vertical/steep wall faces
+          if (Math.abs(this.tmpWorldDiff.y) > 0.52) continue;
+
+          this.tmpTriObj.set(this.tmpTriA, this.tmpTriB, this.tmpTriC);
+          this.tmpTriObj.closestPointToPoint(this.tmpLocalPos, this.tmpTriClosest);
+          const d = this.tmpLocalPos.distanceTo(this.tmpTriClosest);
+          if (d > 0.001 && d < bestDist) {
+            bestDist = d;
+            bestPoint = this.tmpTriClosest.clone().applyMatrix4(obs.mesh.matrixWorld);
+            bestNormal = this.tmpWorldDiff.clone();
+          }
+        }
+        continue;
+      }
 
       b.clampPoint(pos, closest);
       const dx = pos.x - closest.x;
@@ -668,8 +777,119 @@ export class ArenaWorld {
   }
 
   /**
-   * Solid Sphere-vs-World collision with exact OBB local-space resolution for rotated megaliths
-   * and tumbled Dismantle chunks — ZERO ghost blocks, ZERO pass-through!
+   * Exact Sphere-vs-Convex-Mesh local-space collision for ANY diagonally sliced Dismantle chunk!
+   * Follows the true 3D cut planes & sloped faces 1:1 — ZERO invisible ghost-box ledges!
+   */
+  private resolveSphereVsConvexMesh(
+    pos: THREE.Vector3,
+    vel: THREE.Vector3,
+    radius: number,
+    obs: BoxObstacle,
+    outNormal: THREE.Vector3
+  ): boolean {
+    const geo = obs.mesh.geometry;
+    const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
+    if (!posAttr || posAttr.count < 3) return false;
+
+    obs.mesh.updateMatrixWorld();
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    geo.boundingBox!.getCenter(this.tmpGeomCenter);
+
+    this.tmpInvMat.copy(obs.mesh.matrixWorld).invert();
+    this.tmpLocalPos.copy(pos).applyMatrix4(this.tmpInvMat);
+
+    const idx = geo.index;
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(posAttr.count / 3);
+    if (triCount <= 0) return false;
+
+    let insideAll = true;
+    let maxInsideSd = -Infinity;
+    let minDistSq = Infinity;
+    let hasValidTri = false;
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3;
+      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+
+      this.tmpTriA.fromBufferAttribute(posAttr, i0);
+      this.tmpTriB.fromBufferAttribute(posAttr, i1);
+      this.tmpTriC.fromBufferAttribute(posAttr, i2);
+
+      this.tmpTriEdge1.subVectors(this.tmpTriB, this.tmpTriA);
+      this.tmpTriEdge2.subVectors(this.tmpTriC, this.tmpTriA);
+      this.tmpTriNormal.crossVectors(this.tmpTriEdge1, this.tmpTriEdge2);
+      if (this.tmpTriNormal.lengthSq() < 1e-10) continue;
+      this.tmpTriNormal.normalize();
+
+      // Orient outward from convex polyhedron center
+      if (this.tmpTriNormal.dot(this.tmpLocalDiff.subVectors(this.tmpTriA, this.tmpGeomCenter)) < 0) {
+        this.tmpTriNormal.negate();
+      }
+      hasValidTri = true;
+
+      // Signed distance from sphere center to this face plane
+      const sd = this.tmpLocalDiff.subVectors(this.tmpLocalPos, this.tmpTriA).dot(this.tmpTriNormal);
+      if (sd > 0.0005) {
+        insideAll = false;
+      } else if (sd > maxInsideSd) {
+        maxInsideSd = sd;
+        this.tmpBestInsideNormal.copy(this.tmpTriNormal);
+      }
+
+      // Exact closest point on triangle
+      this.tmpTriObj.set(this.tmpTriA, this.tmpTriB, this.tmpTriC);
+      this.tmpTriObj.closestPointToPoint(this.tmpLocalPos, this.tmpTriClosest);
+      const dSq = this.tmpLocalPos.distanceToSquared(this.tmpTriClosest);
+      if (dSq < minDistSq) {
+        minDistSq = dSq;
+        this.tmpBestClosest.copy(this.tmpTriClosest);
+        this.tmpBestFaceNormal.copy(this.tmpTriNormal);
+      }
+    }
+
+    if (!hasValidTri) return false;
+
+    const rSq = radius * radius;
+    if (insideAll && maxInsideSd > -Infinity) {
+      // Sphere center penetrated inside solid chunk — push straight out along nearest face plane!
+      const pushDist = radius - maxInsideSd;
+      this.tmpLocalPos.addScaledVector(this.tmpBestInsideNormal, pushDist);
+      pos.copy(this.tmpLocalPos).applyMatrix4(obs.mesh.matrixWorld);
+      this.tmpWorldDiff.copy(this.tmpBestInsideNormal).applyQuaternion(obs.mesh.quaternion).normalize();
+      const vn = vel.dot(this.tmpWorldDiff);
+      if (vn < 0) vel.addScaledVector(this.tmpWorldDiff, -vn);
+      outNormal.copy(this.tmpWorldDiff);
+      return true;
+    }
+
+    if (minDistSq < rSq) {
+      if (minDistSq > 1e-7) {
+        const dist = Math.sqrt(minDistSq);
+        this.tmpLocalDiff.subVectors(this.tmpLocalPos, this.tmpBestClosest).divideScalar(dist);
+        // Ensure push direction points outward along face normal if nearly tangent
+        if (this.tmpLocalDiff.dot(this.tmpBestFaceNormal) < -0.15) {
+          this.tmpLocalDiff.copy(this.tmpBestFaceNormal);
+        }
+        this.tmpLocalPos.addScaledVector(this.tmpLocalDiff, radius - dist);
+        this.tmpWorldDiff.copy(this.tmpLocalDiff).applyQuaternion(obs.mesh.quaternion).normalize();
+      } else {
+        this.tmpLocalPos.addScaledVector(this.tmpBestFaceNormal, radius);
+        this.tmpWorldDiff.copy(this.tmpBestFaceNormal).applyQuaternion(obs.mesh.quaternion).normalize();
+      }
+      pos.copy(this.tmpLocalPos).applyMatrix4(obs.mesh.matrixWorld);
+      const vn = vel.dot(this.tmpWorldDiff);
+      if (vn < 0) vel.addScaledVector(this.tmpWorldDiff, -vn);
+      outNormal.copy(this.tmpWorldDiff);
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * Solid Sphere-vs-World collision with exact Convex-Triangle resolution for sliced Dismantle chunks
+   * and exact OBB local-space resolution for rotated megaliths — ZERO ghost blocks, ZERO pass-through!
    */
   public resolveSphereCollision(
     pos: THREE.Vector3,
@@ -718,6 +938,7 @@ export class ArenaWorld {
     const closest = new THREE.Vector3();
     const diff = new THREE.Vector3();
     const rSq = radius * radius;
+    const meshHitNorm = new THREE.Vector3();
 
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
@@ -736,7 +957,20 @@ export class ArenaWorld {
         continue;
       }
 
-      // Exact OBB collision in local mesh space for rotated monoliths & tumbled sliced chunks!
+      // EXACT 3D Triangle-Mesh Collision for ANY sliced Dismantle rock (lower half OR detached upper slab!)
+      // Eliminates invisible AABB ghost-box footing on sloped/diagonal cut slabs!
+      const isSliced = obs.isSlicedChunk || (obs.slicedCount ?? 0) > 0;
+      if (isSliced) {
+        if (this.resolveSphereVsConvexMesh(pos, vel, radius, obs, meshHitNorm)) {
+          if (!collided || meshHitNorm.y > hitNormal.y) {
+            hitNormal.copy(meshHitNorm);
+          }
+          collided = true;
+        }
+        continue;
+      }
+
+      // Exact OBB collision in local mesh space for intact rotated monoliths!
       if (obs.isRotated && obs.mesh.geometry.boundingBox) {
         obs.mesh.updateMatrixWorld();
         this.tmpInvMat.copy(obs.mesh.matrixWorld).invert();

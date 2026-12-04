@@ -96,10 +96,15 @@ export class PlayerController {
   private slideCooldown = 0;
   private readonly slideDir = new THREE.Vector3(0, 0, -1);
   private coyoteTimer = 0;
+  private jumpBufferTimer = 0;
   private doubleTapSpaceTimer = 0;
   private airUpHoldTime = 0;
   private walkCycle = 0;
-  private stepDustTimer = 0;
+  private smoothBobY = 0;
+  private smoothSlideDropY = 0;
+  private readonly visualScale = new THREE.Vector3(1, 1, 1);
+  private readonly targetScale = new THREE.Vector3(1, 1, 1);
+  private jumpStretchTimer = 0;
   private landingDip = 0;
   private squashTimer = 0;
   private fpCameraOffsetY = 0;
@@ -319,10 +324,14 @@ export class PlayerController {
     this.slideTimer = 0;
     this.slideCooldown = 0;
     this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
     this.doubleTapSpaceTimer = 0;
     this.airUpHoldTime = 0;
     this.walkCycle = 0;
-    this.stepDustTimer = 0;
+    this.smoothBobY = 0;
+    this.smoothSlideDropY = 0;
+    this.visualScale.set(1, 1, 1);
+    this.jumpStretchTimer = 0;
     this.landingDip = 0;
     this.squashTimer = 0;
     this.fpCameraOffsetY = 0;
@@ -677,9 +686,11 @@ export class PlayerController {
     this.perfectDodgeTimer = Math.max(0, this.perfectDodgeTimer - dt);
     this.perfectDodgeCooldown = Math.max(0, this.perfectDodgeCooldown - dt);
     this.slideCooldown = Math.max(0, this.slideCooldown - dt);
+    this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - rawDt);
     this.doubleTapSpaceTimer = Math.max(0, this.doubleTapSpaceTimer - rawDt);
     this.landingDip = Math.max(0, this.landingDip - dt * 3.8);
     this.squashTimer = Math.max(0, this.squashTimer - dt * 4.5);
+    this.jumpStretchTimer = Math.max(0, this.jumpStretchTimer - dt * 5.0);
     if (this.blinkCharges < this.blinkMaxCharges) {
       this.blinkRechargeTimer -= dt;
       if (this.blinkRechargeTimer <= 0) {
@@ -1010,57 +1021,61 @@ export class PlayerController {
       }
 
       if (this.movementMode === 'ground') {
-        const surfNow = this.world.sampleGroundSurfaceHeight(this.pos, 2.8);
-        const onFloorNow = surfNow !== null && this.pos.y - surfNow.y <= this.radius + 0.55 && this.vel.y <= 3.0;
+        const surfNow = this.world.sampleGroundSurfaceHeight(this.pos, 3.0);
+        const onFloorNow = surfNow !== null && this.pos.y - surfNow.y <= this.radius + 0.65 && this.vel.y <= 3.5;
         if (onFloorNow) {
           this.isGrounded = true;
-          this.coyoteTimer = 0.15;
+          this.coyoteTimer = 0.16;
           this.airUpHoldTime = 0;
         } else {
           this.isGrounded = false;
           this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
         }
 
+        const executeGroundJump = () => {
+          this.vel.y = 26.8;
+          this.isGrounded = false;
+          this.coyoteTimer = 0;
+          this.jumpBufferTimer = 0;
+          this.slideTimer = 0;
+          this.jumpStretchTimer = 0.24;
+          this.squashTimer = 0;
+        };
+
         // 1. Double-Tap Space -> Instant Take-Off into Flight Mode!
-        //    Single-Tap Space -> Arcane Leap (or Wall-Jump off Titanic walls!)
+        //    Single-Tap Space -> Smooth Arcane Leap (with Jump Buffering + Coyote Time + Wall-Jump!)
         if (jumpPressed) {
-          if (this.doubleTapSpaceTimer > 0) {
+          if (this.doubleTapSpaceTimer > 0 && !this.isGrounded) {
+            this.jumpBufferTimer = 0;
             engageFlightMode(18);
           } else {
             this.doubleTapSpaceTimer = 0.34;
             if (this.isGrounded || this.coyoteTimer > 0) {
-              this.vel.y = 29.0;
-              this.isGrounded = false;
-              this.coyoteTimer = 0;
-              this.slideTimer = 0;
-              this.squashTimer = 0.25;
-              if (surfNow) {
-                this.destruction.spawnDust(
-                  new THREE.Vector3(this.pos.x, surfNow.y + 0.15, this.pos.z),
-                  new THREE.Vector3(0, 2.2, 0),
-                  1.5,
-                  3.8,
-                  0.45
-                );
-              }
+              executeGroundJump();
             } else if (nearWall && nearWall.distance < 4.2) {
-              // Crisp Anime Wall-Jump off monolith face!
-              this.vel.x = nearWall.normal.x * 36 + groundInput.x * 16;
-              this.vel.z = nearWall.normal.z * 36 + groundInput.z * 16;
-              this.vel.y = 27.5;
-              this.squashTimer = 0.28;
-              this.destruction.spawnDust(nearWall.point, nearWall.normal.clone().multiplyScalar(5), 1.4, 3.6, 0.45);
+              // Smooth Anime Wall-Jump off monolith face!
+              this.vel.x = nearWall.normal.x * 34 + groundInput.x * 16;
+              this.vel.z = nearWall.normal.z * 34 + groundInput.z * 16;
+              this.vel.y = 26.2;
+              this.jumpBufferTimer = 0;
+              this.jumpStretchTimer = 0.26;
+            } else if (this.vel.y < -8 && surfNow !== null && this.pos.y - surfNow.y < this.radius + 3.2) {
+              // Pressed jump just before landing -> buffer it for an effortless bunny-hop!
+              this.jumpBufferTimer = 0.15;
             } else {
-              // Mid-air second jump automatically lifts into Flight Mode smoothly!
+              // Mid-air second jump lifts smoothly into Flight Mode!
               engageFlightMode(16);
             }
           }
+        } else if (this.jumpBufferTimer > 0 && this.isGrounded) {
+          // Consume buffered jump the exact frame feet touch down!
+          executeGroundJump();
         }
 
-        // Also allow holding Space / Mobile UP continuously in mid-air (> 0.25s) to smoothly lift into Flight!
-        if (this.movementMode === 'ground' && !this.isGrounded && ascendHeld && this.vel.y < 14) {
+        // Also allow holding Space / Mobile UP continuously in mid-air (> 0.28s) to smoothly lift into Flight!
+        if (this.movementMode === 'ground' && !this.isGrounded && ascendHeld && this.vel.y < 10) {
           this.airUpHoldTime += rawDt;
-          if (this.airUpHoldTime >= 0.25) {
+          if (this.airUpHoldTime >= 0.28) {
             engageFlightMode(14);
           }
         } else {
@@ -1069,7 +1084,7 @@ export class PlayerController {
       }
 
       if (this.movementMode === 'ground') {
-        // 2. Super-Sprint & Power Slide (C / Ctrl / DOWN while sprinting!)
+        // 2. Smooth Walk / Super-Sprint & Power Slide (C / Ctrl / DOWN while sprinting!)
         const horizVel = new THREE.Vector3(this.vel.x, 0, this.vel.z);
         const horizSpd = horizVel.length();
         const wantsSprint =
@@ -1084,72 +1099,65 @@ export class PlayerController {
           this.slideCooldown <= 0 &&
           horizSpd > 20
         ) {
-          this.slideTimer = 0.66;
+          this.slideTimer = 0.64;
           this.slideCooldown = 0.42;
           this.slideDir.copy(horizVel).normalize();
-          this.vel.x = this.slideDir.x * Math.min(62, horizSpd + 16);
-          this.vel.z = this.slideDir.z * Math.min(62, horizSpd + 16);
+          this.vel.x = this.slideDir.x * Math.min(58, horizSpd + 14);
+          this.vel.z = this.slideDir.z * Math.min(58, horizSpd + 14);
         }
 
         if (this.slideTimer > 0) {
           this.slideTimer = Math.max(0, this.slideTimer - dt);
-          if (!this.isGrounded || !descendHeld && this.slideTimer < 0.32) {
+          if (!this.isGrounded || (!descendHeld && this.slideTimer < 0.3)) {
             this.slideTimer = 0;
           } else {
             // Smooth controlled low-friction Power Slide drift
-            const slideDrag = Math.exp(-1.55 * dt);
+            const slideDrag = Math.exp(-1.75 * dt);
             this.vel.x *= slideDrag;
             this.vel.z *= slideDrag;
             if (groundInputMag > 0.1) {
               this.vel.x += groundInput.x * 22 * dt;
               this.vel.z += groundInput.z * 22 * dt;
             }
-            this.stepDustTimer -= dt;
-            if (this.stepDustTimer <= 0) {
-              this.stepDustTimer = 0.065;
-              this.destruction.spawnDust(
-                new THREE.Vector3(this.pos.x, this.pos.y - this.radius + 0.15, this.pos.z),
-                new THREE.Vector3(-this.vel.x * 0.12, 2.4, -this.vel.z * 0.12),
-                1.2,
-                3.0,
-                0.42
-              );
-            }
           }
         } else if (this.dashBurstTimer > 0.05) {
           this.vel.x *= Math.exp(-2.2 * dt);
           this.vel.z *= Math.exp(-2.2 * dt);
         } else {
-          // Crisp Ground Walk (24 m/s) & Anime Super-Sprint (46 m/s) with responsive air control
-          const targetRunSpd = this.isSprinting ? 46 : 24;
-          const accel = this.isGrounded ? 13.5 : 5.2;
+          // Ultra-Smooth Ground Walk (23 m/s) & Super-Sprint (44 m/s) with fluid accel/decel & air steering!
+          const targetRunSpd = this.isSprinting ? 44 : 23;
+          const isAccelerating = groundInputMag > 0.05;
+          const rate = this.isGrounded ? (isAccelerating ? 9.8 : 8.6) : isAccelerating ? 5.6 : 1.8;
           const desiredX = groundInput.x * targetRunSpd * groundInputMag;
           const desiredZ = groundInput.z * targetRunSpd * groundInputMag;
-          const blend = 1 - Math.exp(-accel * dt);
+          const blend = 1 - Math.exp(-rate * dt);
           this.vel.x = THREE.MathUtils.lerp(this.vel.x, desiredX, blend);
           this.vel.z = THREE.MathUtils.lerp(this.vel.z, desiredZ, blend);
 
-          // Step rhythm + subtle concrete footstep dust while running/sprinting (NO new audio!)
-          if (this.isGrounded && horizSpd > 6) {
-            const strideFreq = this.isSprinting ? 14.5 : 9.6;
-            this.walkCycle += dt * strideFreq * THREE.MathUtils.clamp(horizSpd / 22, 0.5, 1.35);
-            this.stepDustTimer -= dt;
-            if (this.isSprinting && this.stepDustTimer <= 0) {
-              this.stepDustTimer = 0.14;
-              this.destruction.spawnDust(
-                new THREE.Vector3(this.pos.x, this.pos.y - this.radius + 0.12, this.pos.z),
-                new THREE.Vector3(-this.vel.x * 0.08, 1.8, -this.vel.z * 0.08),
-                0.9,
-                2.2,
-                0.34
-              );
-            }
+          // Fluid stride phase progression (NO dragging rock debris particles on normal walk/run!)
+          if (this.isGrounded && horizSpd > 1.5) {
+            const strideFreq = this.isSprinting ? 12.2 : 8.6;
+            const spdFactor = THREE.MathUtils.clamp(horizSpd / 22, 0.25, 1.35);
+            this.walkCycle += dt * strideFreq * spdFactor;
           }
         }
 
-        // Ground Gravity (-56 m/s² for weighty anime leaps & superhero landings!)
-        this.vel.y -= 56 * dt;
-        if (this.vel.y < -125) this.vel.y = -125;
+        // Fluid Anime Jump Arc Gravity:
+        // - Soft hang-time near jump apex (|vel.y| < 7.5 -> -30 m/s²) for silky graceful jumps!
+        // - Variable jump height (slightly snappier pull if jump button released while still rising)
+        // - Crisp descent (-54 m/s²)
+        let gravity = 48;
+        if (!this.isGrounded) {
+          if (Math.abs(this.vel.y) < 7.5) {
+            gravity = 30;
+          } else if (this.vel.y > 0 && !ascendHeld) {
+            gravity = 64;
+          } else if (this.vel.y < 0) {
+            gravity = 54;
+          }
+        }
+        this.vel.y -= gravity * dt;
+        if (this.vel.y < -120) this.vel.y = -120;
       } else {
         // =========================================================================
         // FLIGHT MODE: Blistering 360° Aerial Magic Flight!
@@ -1205,34 +1213,37 @@ export class PlayerController {
     const hitNormal = new THREE.Vector3();
     const hitSurface = this.world.resolveSphereCollision(this.pos, this.vel, this.radius, hitNormal);
 
-    // Smooth Automatic Landing Detection (Flight -> Ground when touching floor/rooftop while descending!)
-    if (hitSurface && hitNormal.y > 0.65 && this.launchTimer <= 0) {
+    // Smooth Automatic Landing & Slope-Stick Detection (Flight -> Ground, plus silky walking down sliced slopes!)
+    if (hitSurface && hitNormal.y > 0.42 && this.launchTimer <= 0) {
       const impactDrop = -velBeforeHit.y;
       if (this.movementMode === 'flight' && (input.isDescendHeld() || impactDrop > 6.5) && !input.isAscendHeld()) {
         this.movementMode = 'ground';
         this.isGrounded = true;
-        this.landingDip = THREE.MathUtils.clamp(impactDrop / 36, 0.25, 0.95);
-        this.squashTimer = 0.34;
-        this.destruction.spawnDust(
-          new THREE.Vector3(this.pos.x, this.pos.y - this.radius + 0.15, this.pos.z),
-          new THREE.Vector3(0, 2.5, 0),
-          2.2,
-          5.2,
-          0.55
-        );
+        this.landingDip = THREE.MathUtils.clamp(impactDrop / 38, 0.18, 0.85);
+        this.squashTimer = 0.28;
       } else if (this.movementMode === 'ground' && !wasGroundedBefore && impactDrop > 10) {
         this.isGrounded = true;
-        this.landingDip = THREE.MathUtils.clamp(impactDrop / 44, 0.22, 0.92);
-        this.squashTimer = 0.32;
-        if (impactDrop > 26) {
-          this.destruction.spawnDust(
-            new THREE.Vector3(this.pos.x, this.pos.y - this.radius + 0.15, this.pos.z),
-            new THREE.Vector3(0, 2.8, 0),
-            2.4,
-            5.8,
-            0.55
-          );
-          this.hooks.onCameraShake(THREE.MathUtils.clamp(impactDrop / 95, 0.16, 0.45));
+        this.landingDip = THREE.MathUtils.clamp(impactDrop / 46, 0.16, 0.82);
+        this.squashTimer = 0.26;
+        if (impactDrop > 34) {
+          this.hooks.onCameraShake(THREE.MathUtils.clamp(impactDrop / 105, 0.14, 0.38));
+        }
+      }
+    } else if (
+      this.movementMode === 'ground' &&
+      wasGroundedBefore &&
+      this.launchTimer <= 0 &&
+      this.vel.y <= 0.5
+    ) {
+      // Slope-stick: smoothly hug downward sloped sliced slabs so walking down diagonal rocks feels buttery!
+      const slopeSurf = this.world.sampleGroundSurfaceHeight(this.pos, this.radius + 1.35);
+      if (slopeSurf !== null) {
+        const targetY = slopeSurf.y + this.radius;
+        const deltaY = this.pos.y - targetY;
+        if (deltaY > 0.01 && deltaY <= 1.15) {
+          this.pos.y = THREE.MathUtils.lerp(this.pos.y, targetY, 1 - Math.exp(-26 * dt));
+          this.vel.y = Math.min(this.vel.y, 0);
+          this.isGrounded = true;
         }
       }
     }
@@ -1324,10 +1335,15 @@ export class PlayerController {
       }
     }
 
-    // Continuous Ground OR Monolith-Rooftop Skid Rock Trench + Sweeping Dust Plume (v1 f28-f42 & v2 f28-f68!)
+    // Continuous Skid Rock Trench ONLY when knocked back/skidding, supersonic low-altitude FLIGHT, or Dash Burst!
+    // Normal Ground Walking / Running stays 100% clean with ZERO dragged rock chunks behind the player!
     const postSurf = this.world.sampleGroundSurfaceHeight(this.pos, 5.2);
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
-    if (postSurf !== null && ((this.launchTimer > 0 && horizSpeed > 15) || horizSpeed > 40)) {
+    const shouldSkimDebris =
+      (this.launchTimer > 0 && horizSpeed > 15) ||
+      (this.movementMode === 'flight' && horizSpeed > 44) ||
+      (this.dashBurstTimer > 0.06 && horizSpeed > 52);
+    if (postSurf !== null && shouldSkimDebris) {
       this.skimTimer -= dt;
       if (this.skimTimer <= 0) {
         const isKnockSkid = this.launchTimer > 0;
@@ -1675,35 +1691,45 @@ export class PlayerController {
       this.hooks.onDismantlePreview(false, this.pos, forward, slicePlaneNormal, 0, false);
     }
 
-    // 6. Update Visuals (Ground Run Bounce / Power Slide Pose / Squash-Stretch / Flight Banking / Ragdoll!)
+    // 6. Update Visuals (Silky Continuous Sine Run-Bob / Elastic Jump Stretch & Land Squash / Flight Banking!)
     const horizSpdNow = Math.hypot(this.vel.x, this.vel.z);
-    const runBobY =
-      this.movementMode === 'ground' && this.isGrounded && this.slideTimer <= 0 && horizSpdNow > 5
-        ? Math.abs(Math.sin(this.walkCycle)) * (this.isSprinting ? 0.24 : 0.13)
+    const runRatio = THREE.MathUtils.clamp((horizSpdNow - 2) / 24, 0, 1);
+    const targetBobY =
+      this.movementMode === 'ground' && this.isGrounded && this.slideTimer <= 0
+        ? (0.5 - 0.5 * Math.cos(this.walkCycle * 2)) * (this.isSprinting ? 0.22 : 0.13) * runRatio
         : 0;
-    const slideDropY = this.slideTimer > 0 ? -0.58 : 0;
+    const targetSlideDropY = this.slideTimer > 0 ? -0.56 : 0;
 
-    // Smooth First-Person Camera Vertical Offset (Head-Bob + Slide Dip + Landing Thud!)
+    const animSmooth = 1 - Math.exp(-15 * dt);
+    this.smoothBobY = THREE.MathUtils.lerp(this.smoothBobY, targetBobY, animSmooth);
+    this.smoothSlideDropY = THREE.MathUtils.lerp(this.smoothSlideDropY, targetSlideDropY, animSmooth);
+
+    // Smooth First-Person Camera Vertical Offset (Silky Head-Bob + Slide Dip + Landing Thud!)
     const targetFpOffY =
-      (this.slideTimer > 0 ? -0.72 : 0) - this.landingDip * 0.42 + runBobY * 0.52;
+      (this.slideTimer > 0 ? -0.7 : 0) - this.landingDip * 0.36 + this.smoothBobY * 0.55;
     this.fpCameraOffsetY = THREE.MathUtils.lerp(
       this.fpCameraOffsetY,
       targetFpOffY,
-      1 - Math.exp(-16 * dt)
+      1 - Math.exp(-14 * dt)
     );
 
     this.group.position.copy(this.pos);
-    this.group.position.y += runBobY + slideDropY;
+    this.group.position.y += this.smoothBobY + this.smoothSlideDropY;
 
-    // Subtle elastic squash-and-stretch on Jump / Landing / Power Slide!
-    const squashAmt = this.squashTimer * 0.45;
+    // Silky lerped squash-and-stretch (never snaps harshly!)
+    const squashAmt = this.squashTimer * 0.42;
+    const stretchAmt = this.jumpStretchTimer * 0.45;
     if (this.slideTimer > 0) {
-      this.group.scale.set(1.08, 0.72, 1.15);
+      this.targetScale.set(1.08, 0.72, 1.14);
+    } else if (stretchAmt > 0.01) {
+      this.targetScale.set(1 - stretchAmt * 0.18, 1 + stretchAmt * 0.28, 1 - stretchAmt * 0.18);
     } else if (squashAmt > 0.01) {
-      this.group.scale.set(1 + squashAmt * 0.35, 1 - squashAmt * 0.3, 1 + squashAmt * 0.35);
+      this.targetScale.set(1 + squashAmt * 0.32, 1 - squashAmt * 0.26, 1 + squashAmt * 0.32);
     } else {
-      this.group.scale.set(1, 1, 1);
+      this.targetScale.set(1, 1, 1);
     }
+    this.visualScale.lerp(this.targetScale, 1 - Math.exp(-18 * dt));
+    this.group.scale.copy(this.visualScale);
 
     if (this.launchTimer > 0) {
       this.group.rotation.x += this.tumbleSpin.x * dt;
@@ -1723,24 +1749,25 @@ export class PlayerController {
     } else {
       const localVelRight = this.vel.dot(right);
       const localVelFwd = this.vel.dot(forward);
-      let targetRoll = THREE.MathUtils.clamp(-localVelRight * 0.013, -0.52, 0.52);
-      let targetPitch = THREE.MathUtils.clamp(-localVelFwd * 0.0085, -0.38, 0.38);
+      let targetRoll = THREE.MathUtils.clamp(-localVelRight * 0.012, -0.48, 0.48);
+      let targetPitch = THREE.MathUtils.clamp(-localVelFwd * 0.008, -0.34, 0.34);
 
       if (this.movementMode === 'ground') {
         if (this.slideTimer > 0) {
-          // Dramatic anime low Power Slide recline!
-          targetPitch = 0.68;
-          targetRoll = THREE.MathUtils.clamp(-localVelRight * 0.018, -0.35, 0.35);
+          targetPitch = 0.66;
+          targetRoll = THREE.MathUtils.clamp(-localVelRight * 0.016, -0.32, 0.32);
         } else if (this.isGrounded) {
-          // Forward sprint lean + rhythmic side-to-side stride sway!
-          targetPitch = THREE.MathUtils.clamp(-localVelFwd * (this.isSprinting ? 0.009 : 0.0055), -0.34, 0.16);
-          targetRoll += Math.sin(this.walkCycle) * (this.isSprinting ? 0.075 : 0.038);
+          targetPitch = THREE.MathUtils.clamp(-localVelFwd * (this.isSprinting ? 0.008 : 0.005), -0.3, 0.14);
+          targetRoll += Math.sin(this.walkCycle) * (this.isSprinting ? 0.06 : 0.032) * runRatio;
+        } else {
+          // Graceful mid-air jump pitch arc
+          targetPitch = THREE.MathUtils.clamp(-localVelFwd * 0.0055 + this.vel.y * 0.004, -0.26, 0.22);
         }
       }
 
       this.group.rotation.order = 'YXZ';
       this.group.rotation.y = this.yaw;
-      const bankSmooth = 1 - Math.exp(-12.5 * dt);
+      const bankSmooth = 1 - Math.exp(-11.5 * dt);
       this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, targetRoll, bankSmooth);
       this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, bankSmooth);
 
