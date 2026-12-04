@@ -440,16 +440,20 @@ export class GameEngine {
   }
 
   /**
-   * Executes Hybrid Adaptive JJK CLEAVE (Slot I · Primary):
-   * - Close Range (<=28m, or <=34m after Arcane Blink Ambush): TRUE CLEAVE 3D Spiderweb Cross-Grid!
-   *   * On Boss: Wraps Boss in 3D Spiderweb lattice -> rapid multi-hit Adaptive Damage + Stagger!
-   *   * On Rock/Slab/Floor: Rapid Spiderweb etching -> SNAP explosion shattering 16-24 diced 3D rock cubes!
-   * - Long Range (>28m): Rapid alternating Razor Crescents that sever enemy projectiles & slash Boss!
+   * Executes Hybrid Adaptive JJK CLEAVE v2 (High-Visibility Edition · Slot I Primary):
+   * - Close-Mid Range (<=58m, or <=74m after Arcane Blink Ambush): TRUE CLEAVE Giant 3D Spiderweb Grid!
+   *   * On Boss: 3D Dual-Layer Spiderweb Cage (20-26m) -> SNAP Malevolent 6-8 Slash Burst + Adaptive Damage!
+   *   * On Rock/Slab/Floor: 24-32m High-Contrast Spiderweb Etching -> SNAP explosion shattering 26-38 big molten 3D cubes!
+   * - Long Range (>58m): Giant Twin Cross-Slash X-Wave that severs enemy projectiles & spawns Mini-Spiderweb impact!
    */
   private executeCleave(payload: CleaveCastPayload): boolean {
     const { origin, direction, slashIndex, isOvercharge } = payload;
-    const trueRange = isOvercharge ? 34 : 28;
-    const maxRange = 230;
+    const trueRange = isOvercharge ? 74 : 58;
+    const maxRange = 280;
+
+    // Immediate visceral Cast Slash Ring right in front of player (clear feedback in both 1st & 3rd Person!)
+    const castAnchor = origin.clone().addScaledVector(direction, 2.4);
+    this.cleaveVfx.spawnShockRing(castAnchor, direction, 0.8, isOvercharge ? 4.8 : 3.4, isOvercharge);
 
     // 1. Ray-sphere check against Archmage Boss (generous anime hit envelope)
     let bossDist = Infinity;
@@ -457,7 +461,7 @@ export class GameEngine {
     if (!this.boss.isDefeated()) {
       const toBoss = this.boss.pos.clone().sub(origin);
       const proj = toBoss.dot(direction);
-      const bossEnvelope = this.boss.radius + 3.4;
+      const bossEnvelope = this.boss.radius + 4.2;
       if (proj > 0 && proj < maxRange) {
         const perpSq = toBoss.lengthSq() - proj * proj;
         if (perpSq <= bossEnvelope * bossEnvelope) {
@@ -465,9 +469,8 @@ export class GameEngine {
           bossHitPt = origin.clone().addScaledVector(direction, bossDist);
         }
       }
-      // Also allow immediate proximity True Cleave when right beside Boss even at steep angle!
       const directDist = this.player.pos.distanceTo(this.boss.pos);
-      if (directDist <= trueRange * 0.72 && toBoss.normalize().dot(direction) > 0.55) {
+      if (directDist <= trueRange * 0.65 && toBoss.normalize().dot(direction) > 0.5) {
         bossDist = Math.min(bossDist, directDist);
         bossHitPt = this.boss.pos.clone();
       }
@@ -481,10 +484,15 @@ export class GameEngine {
     const nearestDist = hitBossFirst ? bossDist : worldDist;
 
     // =========================================================================
-    // MODE A: TRUE CLEAVE — ADAPTIVE SPIDERWEB CROSS-GRID (<= 28m / 34m Overcharge)
+    // MODE A: TRUE CLEAVE — MASSIVE 3D SPIDERWEB GRID (<= 58m / 74m Overcharge)
     // =========================================================================
     if (nearestDist <= trueRange) {
       this.audio.playCleaveWebEtch(isOvercharge);
+
+      // Visual slash arc darting from player into the spiderweb anchor so the strike feels connected!
+      const targetPt = hitBossFirst && bossHitPt ? bossHitPt : worldHit!.point;
+      const tiltAngles = [0.62, -0.62, 0.16, -0.88];
+      this.cleaveVfx.spawnRangedSlash(origin, targetPt, tiltAngles[slashIndex % tiltAngles.length], isOvercharge);
 
       if (hitBossFirst && bossHitPt) {
         const hitNormal = origin.clone().sub(this.boss.pos).normalize();
@@ -492,36 +500,43 @@ export class GameEngine {
         this.cleaveVfx.spawnSpiderwebGrid({
           point: this.boss.pos.clone(),
           normal: hitNormal,
-          size: isOvercharge ? 16.5 : 13.5,
+          size: isOvercharge ? 26.0 : 21.0,
           isBossWeb: true,
           overcharge: isOvercharge,
+          detonateDelay: 0.22,
+          duration: isOvercharge ? 0.92 : 0.8,
           trackTarget: () => (this.boss.isDefeated() ? null : this.boss.pos),
           onDetonate: () => {
             if (this.boss.isDefeated()) return;
-            const res = this.boss.takeCleaveHit(28, slashDir, true, isOvercharge);
+            const res = this.boss.takeCleaveHit(30, slashDir, true, isOvercharge);
             if (res.hit) {
-              // Rapid 3-flash spatial cross-slashes bursting around Boss!
-              for (let k = 0; k < 3; k++) {
-                const jitter = new THREE.Vector3(
-                  (Math.random() - 0.5) * 5.2,
-                  (Math.random() - 0.5) * 5.8,
-                  (Math.random() - 0.5) * 5.2
-                );
-                this.cleaveVfx.spawnCrossSlashFlash(
-                  this.boss.pos.clone().add(jitter),
-                  isOvercharge ? 11.5 : 8.8,
-                  isOvercharge
-                );
-              }
-              this.projectiles.deflectEnemyProjectilesInSphere(this.boss.pos, 10.5);
+              // Full 3D Malevolent Slash Cage bursting straight through the Boss!
+              this.cleaveVfx.spawnMalevolentSlashBurst(
+                this.boss.pos.clone(),
+                isOvercharge ? 24.0 : 19.0,
+                isOvercharge,
+                isOvercharge ? 8 : 6
+              );
+              this.cleaveVfx.spawnShockRing(
+                this.boss.pos.clone(),
+                hitNormal,
+                3.5,
+                isOvercharge ? 24.0 : 18.0,
+                isOvercharge
+              );
+              this.projectiles.deflectEnemyProjectilesInSphere(this.boss.pos, 13.5);
               this.audio.playCleaveShatter(true, isOvercharge);
-              this.addCameraShake(res.staggered ? 0.95 : isOvercharge ? 0.52 : 0.38);
-              this.post.addChromaPunch(res.staggered ? 1.0 : 0.48);
+              this.addCameraShake(res.staggered ? 1.05 : isOvercharge ? 0.62 : 0.44);
+              this.post.addChromaPunch(res.staggered ? 1.15 : isOvercharge ? 0.72 : 0.48);
+              this.post.addFlash(isOvercharge ? 0.14 : 0.08);
               if (res.staggered) {
-                this.triggerHitstop(0.055);
+                this.triggerHitstop(0.06);
                 this.pushEpicNotice('TRUE CLEAVE · STAGGER BREAK!', 'crimson', 1.45);
               } else if (isOvercharge) {
-                this.triggerHitstop(0.022);
+                this.triggerHitstop(0.028);
+                if (slashIndex % 2 === 0) {
+                  this.pushEpicNotice('OVERCHARGED CLEAVE · SPIDERWEB!', 'crimson', 1.15);
+                }
               }
             }
           },
@@ -535,18 +550,22 @@ export class GameEngine {
         this.cleaveVfx.spawnSpiderwebGrid({
           point: surfPt,
           normal: surfNorm,
-          size: isOvercharge ? 17.5 : 13.5,
+          size: isOvercharge ? 32.0 : 24.0,
           isBossWeb: false,
           overcharge: isOvercharge,
+          detonateDelay: 0.23,
+          duration: isOvercharge ? 0.96 : 0.84,
           onDetonate: () => {
-            // SPIDERWEB SHATTER: explodes the diced lattice into 16-24 tumbling 3D rock cubes!
+            // SPIDERWEB SHATTER: explodes the diced lattice into 26-38 BIG molten-edged 3D rock cubes!
             this.cleaveVfx.spawnCubeShatter(surfPt, surfNorm, isOvercharge);
-            this.cleaveVfx.spawnCrossSlashFlash(surfPt, isOvercharge ? 11.0 : 8.5, isOvercharge);
-            this.destruction.spawnCrater(surfPt, surfNorm, isOvercharge ? 5.2 : 3.8);
-            this.projectiles.deflectEnemyProjectilesInSphere(surfPt, 9.0);
+            this.cleaveVfx.spawnMalevolentSlashBurst(surfPt, isOvercharge ? 22.0 : 17.0, isOvercharge, 5);
+            this.cleaveVfx.spawnShockRing(surfPt, surfNorm, 3.0, isOvercharge ? 25.0 : 19.0, isOvercharge);
+            this.destruction.spawnCrater(surfPt, surfNorm, isOvercharge ? 6.5 : 4.8);
+            this.explosions.spawn(surfPt, isOvercharge ? 7.5 : 5.4, 0.38, 'energy_clash');
+            this.projectiles.deflectEnemyProjectilesInSphere(surfPt, 12.0);
             this.audio.playCleaveShatter(false, isOvercharge);
-            this.addCameraShake(isOvercharge ? 0.36 : 0.24);
-            this.post.addChromaPunch(0.28);
+            this.addCameraShake(isOvercharge ? 0.48 : 0.34);
+            this.post.addChromaPunch(isOvercharge ? 0.5 : 0.32);
           },
         });
         return true;
@@ -554,21 +573,20 @@ export class GameEngine {
     }
 
     // =========================================================================
-    // MODE B: RANGED RAZOR FLURRY (> 28m) — Fast alternating spatial crescents!
+    // MODE B: RANGED TWIN CROSS-SLASH WAVE (> 58m) — Giant X-Blade + Mini-Web Impact!
     // =========================================================================
     const endPt = hitBossFirst && bossHitPt
       ? bossHitPt
       : worldHit
         ? worldHit.point.clone()
-        : origin.clone().addScaledVector(direction, 135);
+        : origin.clone().addScaledVector(direction, 185);
 
-    // Alternating dynamic diagonal slash tilts (X-pattern flurry!)
-    const tiltAngles = [0.58, -0.58, 0.14, -0.92, 0.92, -0.18];
+    const tiltAngles = [0.6, -0.6, 0.14, -0.92, 0.92, -0.18];
     const tiltRad = tiltAngles[slashIndex % tiltAngles.length];
     this.cleaveVfx.spawnRangedSlash(origin, endPt, tiltRad, isOvercharge);
     this.audio.playCleaveRazor(isOvercharge);
 
-    // Sever enemy projectiles along the razor's path!
+    // Sever enemy projectiles along the giant X-wave's path!
     const upTmp = Math.abs(direction.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
     const rightTmp = new THREE.Vector3().crossVectors(direction, upTmp).normalize();
     const planeNorm = new THREE.Vector3()
@@ -579,22 +597,48 @@ export class GameEngine {
       origin,
       direction,
       planeNorm,
-      Math.min(maxRange, origin.distanceTo(endPt) + 6),
-      isOvercharge ? 6.5 : 4.6
+      Math.min(maxRange, origin.distanceTo(endPt) + 8),
+      isOvercharge ? 9.5 : 7.0
     );
 
     if (hitBossFirst && bossHitPt) {
-      const res = this.boss.takeCleaveHit(13, direction, false, isOvercharge);
+      const hitNorm = origin.clone().sub(this.boss.pos).normalize();
+      const res = this.boss.takeCleaveHit(15, direction, false, isOvercharge);
       if (res.hit) {
-        this.cleaveVfx.spawnCrossSlashFlash(bossHitPt, isOvercharge ? 8.2 : 6.4, isOvercharge);
-        this.addCameraShake(res.staggered ? 0.65 : 0.12);
+        this.cleaveVfx.spawnMalevolentSlashBurst(bossHitPt, isOvercharge ? 16.0 : 12.5, isOvercharge, 4);
+        this.cleaveVfx.spawnSpiderwebGrid({
+          point: this.boss.pos.clone(),
+          normal: hitNorm,
+          size: 13.0,
+          isBossWeb: false,
+          overcharge: isOvercharge,
+          detonateDelay: 0.12,
+          duration: 0.48,
+          trackTarget: () => (this.boss.isDefeated() ? null : this.boss.pos),
+        });
+        this.addCameraShake(res.staggered ? 0.72 : 0.18);
         if (res.staggered) {
           this.pushEpicNotice('CLEAVE · BOSS STAGGERED!', 'crimson', 1.35);
         }
       }
     } else if (worldHit) {
-      this.cleaveVfx.spawnCrossSlashFlash(worldHit.point, 5.4, isOvercharge);
-      this.destruction.spawnCrater(worldHit.point, worldHit.normal, 1.55);
+      const surfPt = worldHit.point.clone();
+      const surfNorm = worldHit.normal.clone().normalize();
+      // Even at long range, hitting stone etches a mini Spiderweb & bursts 10 diced cubes!
+      this.cleaveVfx.spawnSpiderwebGrid({
+        point: surfPt,
+        normal: surfNorm,
+        size: 14.5,
+        isBossWeb: false,
+        overcharge: isOvercharge,
+        detonateDelay: 0.14,
+        duration: 0.56,
+        onDetonate: () => {
+          this.cleaveVfx.spawnCubeShatter(surfPt, surfNorm, isOvercharge, 10);
+          this.cleaveVfx.spawnCrossSlashFlash(surfPt, 11.5, isOvercharge);
+          this.destruction.spawnCrater(surfPt, surfNorm, 2.8);
+        },
+      });
     }
 
     return false;

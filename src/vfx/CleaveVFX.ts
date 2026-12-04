@@ -14,21 +14,33 @@ interface ActiveWeb {
 }
 
 interface ActiveRazor {
-  mesh: THREE.Mesh;
-  mat: THREE.ShaderMaterial;
+  group: THREE.Group;
+  mats: THREE.ShaderMaterial[];
   start: THREE.Vector3;
   end: THREE.Vector3;
   age: number;
   duration: number;
   spinRate: number;
+  startScale: number;
+  endScale: number;
 }
 
-interface ActiveImpactX {
+interface ActiveSlashFlash {
   group: THREE.Group;
-  mat: THREE.MeshBasicMaterial;
+  mats: THREE.MeshBasicMaterial[];
   age: number;
   duration: number;
   baseScale: number;
+  lookAtCam: boolean;
+}
+
+interface ActiveShockRing {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  age: number;
+  duration: number;
+  startScale: number;
+  endScale: number;
 }
 
 interface ShatterCube {
@@ -49,8 +61,63 @@ void main() {
 }
 `;
 
-// Bespoke JJK Cleave Spiderweb + Cross-Grid Procedural Shader (ALL smoothstep edge0 < edge1!)
-const SPIDERWEB_FRAG = /* glsl */ `
+// High-Contrast JJK Cleave Spiderweb Shader (NormalBlending dark-crimson outline + blinding white-ruby core!)
+// Guaranteed crystal-clear visibility even against bright Daylight sky & pale stone!
+// ALL smoothstep(edge0, edge1, x) strictly satisfy edge0 < edge1.
+const SPIDERWEB_DARK_FRAG = /* glsl */ `
+uniform float uProgress;
+uniform float uSeed;
+uniform float uOvercharge;
+varying vec2 vUv;
+
+void main() {
+  vec2 p = (vUv - 0.5) * 2.0;
+  float r = length(p);
+  if (r > 1.0) discard;
+
+  float angle = atan(p.y, p.x);
+  float jag = 0.86 + 0.12 * sin(angle * 7.0 + uSeed * 6.283) + 0.05 * cos(angle * 13.0 - uSeed * 9.0);
+  float outerMask = 1.0 - smoothstep(jag - 0.14, jag, r);
+  if (outerMask <= 0.001) discard;
+
+  // Swift etching expansion from impact center outward (0.0 -> 0.34 of lifetime)
+  float etchFront = clamp(uProgress / 0.30, 0.0, 1.0);
+  float revealRadius = etchFront * 1.15;
+  float revealMask = 1.0 - smoothstep(revealRadius - 0.14, revealRadius + 0.04, r);
+
+  // Organic Sukuna spiderweb warp
+  vec2 wp = p;
+  wp.x += 0.055 * sin(p.y * 4.8 + uSeed * 6.0);
+  wp.y += 0.055 * cos(p.x * 4.8 - uSeed * 4.7);
+
+  // Thick dark-crimson carved shadow backing behind every lattice cut so it POPS in broad daylight!
+  float rot = uSeed * 0.9 - 0.45;
+  float cr = cos(rot);
+  float sr = sin(rot);
+  vec2 gp = mat2(cr, -sr, sr, cr) * wp * 3.0;
+  vec2 gCell = abs(fract(gp - 0.5) - 0.5);
+  float dGrid = min(gCell.x, gCell.y);
+  float gridDark = 1.0 - smoothstep(0.03, mix(0.11, 0.14, uOvercharge), dGrid);
+
+  float spokeAngle = abs(fract((angle / 6.2831853) * 8.0 + uSeed) - 0.5) * 2.0;
+  float spokeDark = 1.0 - smoothstep(0.015, 0.072, spokeAngle * max(r, 0.08));
+
+  float ring1 = 1.0 - smoothstep(0.02, 0.078, abs(r - (0.34 + 0.04 * sin(angle * 5.0 + uSeed * 3.0))));
+  float ring2 = 1.0 - smoothstep(0.02, 0.082, abs(r - (0.68 + 0.05 * cos(angle * 6.0 - uSeed * 4.0))));
+
+  float web = max(max(gridDark, spokeDark), max(ring1, ring2));
+  float fadeOut = 1.0 - smoothstep(0.55, 1.0, uProgress);
+  float alpha = web * revealMask * outerMask * fadeOut * 0.88;
+  if (alpha <= 0.01) discard;
+
+  // Deep crimson-obsidian fracture backing
+  vec3 scorchCol = mix(vec3(0.12, 0.01, 0.04), vec3(0.55, 0.02, 0.14), web);
+  gl_FragColor = vec4(scorchCol, alpha);
+}
+`;
+
+// Blinding Additive White-Crimson-Cyan Razor Core layered right over the dark fracture!
+const SPIDERWEB_GLOW_FRAG = /* glsl */ `
 uniform float uProgress;
 uniform float uSeed;
 uniform float uOvercharge;
@@ -67,74 +134,57 @@ void main() {
   float r = length(p);
   if (r > 1.0) discard;
 
-  // Radial mask so the Cleave web has an organic jagged outer silhouette (never a boxy square!)
   float angle = atan(p.y, p.x);
-  float jag = 0.84 + 0.14 * sin(angle * 7.0 + uSeed * 6.283) + 0.06 * cos(angle * 13.0 - uSeed * 9.0);
-  float outerMask = 1.0 - smoothstep(jag - 0.16, jag, r);
+  float jag = 0.86 + 0.12 * sin(angle * 7.0 + uSeed * 6.283) + 0.05 * cos(angle * 13.0 - uSeed * 9.0);
+  float outerMask = 1.0 - smoothstep(jag - 0.14, jag, r);
   if (outerMask <= 0.001) discard;
 
-  // Etching expansion wave (0.0 -> 0.56 expands swiftly from contact point outward!)
-  float etchFront = clamp(uProgress / 0.54, 0.0, 1.0);
-  float revealRadius = etchFront * 1.12;
-  float revealMask = 1.0 - smoothstep(revealRadius - 0.12, revealRadius + 0.04, r);
+  float etchFront = clamp(uProgress / 0.30, 0.0, 1.0);
+  float revealRadius = etchFront * 1.15;
+  float revealMask = 1.0 - smoothstep(revealRadius - 0.14, revealRadius + 0.04, r);
 
-  // Subtle organic warp so grid lines feel like Sukuna's jagged Cleave spiderweb
   vec2 wp = p;
-  wp.x += 0.045 * sin(p.y * 5.2 + uSeed * 6.0);
-  wp.y += 0.045 * cos(p.x * 5.2 - uSeed * 4.7);
+  wp.x += 0.055 * sin(p.y * 4.8 + uSeed * 6.0);
+  wp.y += 0.055 * cos(p.x * 4.8 - uSeed * 4.7);
 
-  // 1. Primary 4x4 Cross-Grid Lattice (tilted slightly per cast for dynamic variety)
   float rot = uSeed * 0.9 - 0.45;
   float cr = cos(rot);
   float sr = sin(rot);
-  vec2 gp = mat2(cr, -sr, sr, cr) * wp * 3.1;
+  vec2 gp = mat2(cr, -sr, sr, cr) * wp * 3.0;
   vec2 gCell = abs(fract(gp - 0.5) - 0.5);
   float dGrid = min(gCell.x, gCell.y);
-  float lineWidth = mix(0.055, 0.082, uOvercharge);
-  float gridLine = 1.0 - smoothstep(0.008, lineWidth, dGrid);
+  float gridLine = 1.0 - smoothstep(0.012, mix(0.075, 0.105, uOvercharge), dGrid);
 
-  // 2. Diagonal Spiderweb Spokes (8 razor-thin radial sever lines from center)
-  float spokeCount = 8.0;
-  float spokeAngle = abs(fract((angle / 6.2831853) * spokeCount + uSeed) - 0.5) * 2.0;
-  float spokeDist = spokeAngle * max(r, 0.08);
-  float spokeLine = 1.0 - smoothstep(0.006, 0.036, spokeDist);
+  float spokeAngle = abs(fract((angle / 6.2831853) * 8.0 + uSeed) - 0.5) * 2.0;
+  float spokeLine = 1.0 - smoothstep(0.008, 0.048, spokeAngle * max(r, 0.08));
 
-  // 3. Concentric Web Rings (2 jagged rings locking the spiderweb together)
-  float ring1 = 1.0 - smoothstep(0.008, 0.042, abs(r - (0.34 + 0.04 * sin(angle * 5.0 + uSeed * 3.0))));
-  float ring2 = 1.0 - smoothstep(0.008, 0.045, abs(r - (0.68 + 0.05 * cos(angle * 6.0 - uSeed * 4.0))));
+  float ring1 = 1.0 - smoothstep(0.012, 0.052, abs(r - (0.34 + 0.04 * sin(angle * 5.0 + uSeed * 3.0))));
+  float ring2 = 1.0 - smoothstep(0.012, 0.056, abs(r - (0.68 + 0.05 * cos(angle * 6.0 - uSeed * 4.0))));
 
-  // Combine razor lines
-  float webCore = max(max(gridLine, spokeLine * 0.92), max(ring1, ring2) * 0.85);
+  float webCore = max(max(gridLine, spokeLine * 0.95), max(ring1, ring2) * 0.92);
 
-  // Leading-edge white-hot etching spark at the active cut front
-  float frontBand = (1.0 - smoothstep(0.0, 0.13, abs(r - revealRadius))) * (1.0 - smoothstep(0.52, 0.64, uProgress));
+  // Leading-edge white-hot etching spark
+  float frontBand = (1.0 - smoothstep(0.0, 0.16, abs(r - revealRadius))) * (1.0 - smoothstep(0.28, 0.42, uProgress));
 
-  // SNAP Detonation Flash around uProgress = 0.56..0.72!
-  float snapIn = smoothstep(0.48, 0.58, uProgress);
-  float snapOut = 1.0 - smoothstep(0.64, 0.86, uProgress);
+  // Violent SNAP Detonation flash around uProgress = 0.28..0.46!
+  float snapIn = smoothstep(0.24, 0.32, uProgress);
+  float snapOut = 1.0 - smoothstep(0.38, 0.62, uProgress);
   float snapPulse = snapIn * snapOut;
 
-  // Overall lifecycle fade out
-  float fadeOut = 1.0 - smoothstep(0.68, 1.0, uProgress);
+  float fadeOut = 1.0 - smoothstep(0.58, 1.0, uProgress);
+  float cellFlash = hash21(floor(gp)) * snapPulse * outerMask * 0.55;
 
-  float intensity = (webCore * (0.95 + snapPulse * 1.4) + frontBand * webCore * 1.6) * revealMask * outerMask * fadeOut;
-
-  // Inner fractured shard glow flash right at SNAP detonation
-  float cellFlash = hash21(floor(gp)) * snapPulse * outerMask * 0.35;
-  intensity += cellFlash;
-
+  float intensity = (webCore * (1.2 + snapPulse * 1.65) + frontBand * 1.4) * revealMask * outerMask * fadeOut + cellFlash;
   if (intensity <= 0.01) discard;
 
-  // Arcane Spatial-Severance Palette (White-Hot Core -> Crimson-Ruby Edge -> Subtle Cyan Overcharge Rim)
-  vec3 crimson = vec3(1.0, 0.14, 0.32);
-  vec3 cyanEdge = vec3(0.42, 0.95, 1.0);
-  vec3 whiteHot = vec3(1.0, 0.96, 0.98);
+  vec3 crimson = vec3(1.0, 0.12, 0.32);
+  vec3 cyanEdge = vec3(0.45, 0.96, 1.0);
+  vec3 whiteHot = vec3(1.0, 0.97, 0.99);
 
-  float hotCore = clamp(webCore * 0.72 + snapPulse * 0.7 + frontBand * 0.85, 0.0, 1.0);
-  vec3 edgeCol = mix(crimson, cyanEdge, uOvercharge * 0.32 + frontBand * 0.25);
-  vec3 col = mix(edgeCol, whiteHot, smoothstep(0.38, 0.92, hotCore));
+  vec3 rimCol = mix(crimson, cyanEdge, uOvercharge * 0.38 + frontBand * 0.28);
+  vec3 col = mix(rimCol, whiteHot, smoothstep(0.28, 0.82, webCore * 0.78 + snapPulse * 0.65 + frontBand * 0.8));
 
-  gl_FragColor = vec4(col * (1.25 + snapPulse * 0.9), clamp(intensity, 0.0, 1.0));
+  gl_FragColor = vec4(col * (1.55 + snapPulse * 1.0), clamp(intensity, 0.0, 1.0));
 }
 `;
 
@@ -146,7 +196,7 @@ void main() {
 }
 `;
 
-// Ranged Cleave Razor Crescent Shader (curved white-crimson spatial blade!)
+// Giant High-Visibility Twin Crescent Slash Shader (Dark crimson rim + blinding white-ruby arc!)
 const RAZOR_FRAG = /* glsl */ `
 uniform float uAlpha;
 uniform float uOvercharge;
@@ -154,25 +204,25 @@ varying vec2 vUv;
 
 void main() {
   vec2 p = (vUv - 0.5) * 2.0;
-  // Curved crescent profile along X, sweeping arc along Y
-  float curve = p.x - (0.48 - p.y * p.y * 0.65);
+  float curve = p.x - (0.54 - p.y * p.y * 0.72);
   float dist = abs(curve);
-  float taper = 1.0 - smoothstep(0.45, 0.98, abs(p.y));
+  float taper = 1.0 - smoothstep(0.55, 0.99, abs(p.y));
 
-  float core = (1.0 - smoothstep(0.01, 0.11, dist)) * taper;
-  float glow = (1.0 - smoothstep(0.04, 0.38, dist)) * taper;
-  float trail = (1.0 - smoothstep(0.0, 0.65, max(0.0, -curve))) * (1.0 - smoothstep(0.0, 0.08, max(0.0, curve))) * taper * 0.42;
+  float core = (1.0 - smoothstep(0.015, 0.15, dist)) * taper;
+  float glow = (1.0 - smoothstep(0.05, 0.44, dist)) * taper;
+  float wake = (1.0 - smoothstep(0.0, 0.85, max(0.0, -curve))) * (1.0 - smoothstep(0.0, 0.1, max(0.0, curve))) * taper * 0.58;
 
-  float a = (core * 1.15 + glow * 0.65 + trail) * uAlpha;
+  float a = (core * 1.35 + glow * 0.78 + wake) * uAlpha;
   if (a <= 0.01) discard;
 
+  vec3 darkRim = vec3(0.75, 0.04, 0.2);
   vec3 crimson = vec3(1.0, 0.16, 0.36);
-  vec3 cyanTip = vec3(0.45, 0.95, 1.0);
-  vec3 whiteHot = vec3(1.0, 0.97, 0.99);
+  vec3 cyanTip = vec3(0.42, 0.96, 1.0);
+  vec3 whiteHot = vec3(1.0, 0.98, 1.0);
 
-  vec3 outerCol = mix(crimson, cyanTip, uOvercharge * 0.35 + (1.0 - taper) * 0.25);
-  vec3 col = mix(outerCol, whiteHot, smoothstep(0.2, 0.85, core));
-  gl_FragColor = vec4(col * 1.4, clamp(a, 0.0, 1.0));
+  vec3 outer = mix(darkRim, mix(crimson, cyanTip, uOvercharge * 0.42), smoothstep(0.1, 0.7, glow));
+  vec3 col = mix(outer, whiteHot, smoothstep(0.18, 0.82, core));
+  gl_FragColor = vec4(col * 1.45, clamp(a, 0.0, 1.0));
 }
 `;
 
@@ -180,16 +230,19 @@ export class CleaveVFX {
   private scene: THREE.Scene;
   private webs: ActiveWeb[] = [];
   private razors: ActiveRazor[] = [];
-  private impactXs: ActiveImpactX[] = [];
+  private flashes: ActiveSlashFlash[] = [];
+  private shockRings: ActiveShockRing[] = [];
   private cubes: ShatterCube[] = [];
   private cubePoolIndex = 0;
 
   private readonly webGeo = new THREE.PlaneGeometry(1, 1);
-  private readonly razorGeo = new THREE.PlaneGeometry(5.4, 8.8);
-  private readonly xSlashGeo = new THREE.PlaneGeometry(1, 0.14);
+  private readonly razorGeo = new THREE.PlaneGeometry(12.5, 19.5);
+  private readonly slashBarGeo = new THREE.PlaneGeometry(1, 0.095);
+  private readonly ringGeo = new THREE.RingGeometry(0.78, 1.0, 36);
   private readonly cubeGeo = new THREE.BoxGeometry(1, 1, 1);
   private readonly cubeMat: THREE.MeshStandardMaterial;
   private readonly cubeHotMat: THREE.MeshStandardMaterial;
+  private readonly cubeGlowEdgeMat: THREE.MeshStandardMaterial;
 
   private readonly tmpUp = new THREE.Vector3(0, 1, 0);
   private readonly tmpZ = new THREE.Vector3(0, 0, 1);
@@ -199,22 +252,30 @@ export class CleaveVFX {
     this.scene = scene;
 
     this.cubeMat = new THREE.MeshStandardMaterial({
-      color: 0x3b4250,
+      color: 0x2c323e,
       roughness: 0.78,
-      metalness: 0.1,
+      metalness: 0.12,
     });
     this.cubeHotMat = new THREE.MeshStandardMaterial({
-      color: 0x2c303a,
-      emissive: new THREE.Color(0xff2a52),
-      emissiveIntensity: 0.85,
+      color: 0x24161c,
+      emissive: new THREE.Color(0xff2048),
+      emissiveIntensity: 1.65,
+      roughness: 0.48,
+      metalness: 0.2,
+    });
+    this.cubeGlowEdgeMat = new THREE.MeshStandardMaterial({
+      color: 0x3b251c,
+      emissive: new THREE.Color(0xff6b24),
+      emissiveIntensity: 1.35,
       roughness: 0.55,
-      metalness: 0.18,
+      metalness: 0.15,
     });
 
-    // Pre-allocate rigid-body 3D shattered rock cubes for zero-stutter Spiderweb Shatter!
-    const poolSize = isMobile ? 56 : 96;
+    // Large zero-GC pool of dramatic diced 3D rock cubes for explosive Spiderweb Shatter!
+    const poolSize = isMobile ? 84 : 144;
     for (let i = 0; i < poolSize; i++) {
-      const mesh = new THREE.Mesh(this.cubeGeo, i % 3 === 0 ? this.cubeHotMat : this.cubeMat);
+      const mat = i % 3 === 0 ? this.cubeHotMat : i % 3 === 1 ? this.cubeGlowEdgeMat : this.cubeMat;
+      const mesh = new THREE.Mesh(this.cubeGeo, mat);
       mesh.visible = false;
       mesh.castShadow = false;
       mesh.receiveShadow = true;
@@ -232,8 +293,9 @@ export class CleaveVFX {
   }
 
   /**
-   * Spawns a JJK TRUE CLEAVE 3D Spiderweb Cross-Grid etched onto a rock surface or wrapping the Boss!
-   * Runs a 2-phase animation: (1) 0.16s rapid web etching -> (2) SNAP detonation callback!
+   * Spawns a MASSIVE, high-contrast JJK TRUE CLEAVE 3D Spiderweb Cross-Grid!
+   * Uses dual-layer rendering (dark crimson carved backing + blinding additive core) so it is
+   * unmistakably crisp and dramatic even in bright Daylight!
    */
   public spawnSpiderwebGrid(opts: {
     point: THREE.Vector3;
@@ -241,57 +303,81 @@ export class CleaveVFX {
     size: number;
     isBossWeb: boolean;
     overcharge: boolean;
+    detonateDelay?: number;
+    duration?: number;
     onDetonate?: () => void;
     trackTarget?: () => THREE.Vector3 | null;
   }): void {
     const group = new THREE.Group();
     const n = opts.normal.clone().normalize();
-    group.position.copy(opts.point).addScaledVector(n, opts.isBossWeb ? 0.15 : 0.18);
+    group.position.copy(opts.point).addScaledVector(n, opts.isBossWeb ? 0.2 : 0.35);
 
     const mats: THREE.ShaderMaterial[] = [];
-    const makePlane = (scale: number, rotQuat: THREE.Quaternion, seedOffset: number) => {
-      const mat = new THREE.ShaderMaterial({
+    const makeDualLayerPlane = (scale: number, rotQuat: THREE.Quaternion, seedVal: number) => {
+      // Layer 1: Dark crimson carved fracture backing (NormalBlending — pops against bright sky/rock!)
+      const darkMat = new THREE.ShaderMaterial({
         vertexShader: SPIDERWEB_VERT,
-        fragmentShader: SPIDERWEB_FRAG,
+        fragmentShader: SPIDERWEB_DARK_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uProgress: { value: 0 },
+          uSeed: { value: seedVal },
+          uOvercharge: { value: opts.overcharge ? 1.0 : 0.0 },
+        },
+      });
+      const darkMesh = new THREE.Mesh(this.webGeo, darkMat);
+      darkMesh.scale.setScalar(scale * 1.02);
+      darkMesh.quaternion.copy(rotQuat);
+      darkMesh.renderOrder = 13;
+      group.add(darkMesh);
+      mats.push(darkMat);
+
+      // Layer 2: Blinding white-ruby-cyan razor glow core (AdditiveBlending)
+      const glowMat = new THREE.ShaderMaterial({
+        vertexShader: SPIDERWEB_VERT,
+        fragmentShader: SPIDERWEB_GLOW_FRAG,
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         uniforms: {
           uProgress: { value: 0 },
-          uSeed: { value: Math.random() + seedOffset },
+          uSeed: { value: seedVal },
           uOvercharge: { value: opts.overcharge ? 1.0 : 0.0 },
         },
       });
-      const m = new THREE.Mesh(this.webGeo, mat);
-      m.scale.setScalar(scale);
-      m.quaternion.copy(rotQuat);
-      m.renderOrder = 14;
-      group.add(m);
-      mats.push(mat);
+      const glowMesh = new THREE.Mesh(this.webGeo, glowMat);
+      glowMesh.scale.setScalar(scale);
+      glowMesh.quaternion.copy(rotQuat);
+      glowMesh.position.copy(new THREE.Vector3(0, 0, 0.06).applyQuaternion(rotQuat));
+      glowMesh.renderOrder = 14;
+      group.add(glowMesh);
+      mats.push(glowMat);
     };
 
-    // Primary surface-aligned Spiderweb Lattice
     const qSurface = new THREE.Quaternion().setFromUnitVectors(this.tmpZ, n);
     const spin = new THREE.Quaternion().setFromAxisAngle(n, Math.random() * Math.PI * 2);
     qSurface.premultiply(spin);
-    makePlane(opts.size, qSurface, 0.0);
+    makeDualLayerPlane(opts.size, qSurface, Math.random());
 
-    // If wrapping the Boss, add 2 intersecting angled lattices so the Cleave web encloses them in full 3D!
+    // Boss True Cleave Cage: 3 intersecting full-3D Spiderweb lattices wrapping the Boss from all angles!
     if (opts.isBossWeb) {
       const qCrossA = qSurface.clone().multiply(
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(0.75, 0.65, 0.35))
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(0.85, 0.65, 0.42))
       );
       const qCrossB = qSurface.clone().multiply(
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.72, -0.58, 1.15))
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.78, -0.62, 1.18))
       );
-      makePlane(opts.size * 0.92, qCrossA, 0.37);
-      makePlane(opts.size * 0.85, qCrossB, 0.71);
+      makeDualLayerPlane(opts.size * 0.94, qCrossA, Math.random() + 0.37);
+      makeDualLayerPlane(opts.size * 0.88, qCrossB, Math.random() + 0.71);
     }
 
     this.scene.add(group);
 
-    let offset = new THREE.Vector3();
+    const offset = new THREE.Vector3();
     if (opts.trackTarget) {
       const tgt = opts.trackTarget();
       if (tgt) offset.copy(group.position).sub(tgt);
@@ -301,8 +387,8 @@ export class CleaveVFX {
       group,
       mats,
       age: 0,
-      duration: opts.overcharge ? 0.38 : 0.34,
-      detonateAt: 0.16,
+      duration: opts.duration ?? (opts.overcharge ? 0.9 : 0.78),
+      detonateAt: opts.detonateDelay ?? 0.23,
       detonated: false,
       isBossWeb: opts.isBossWeb,
       onDetonate: opts.onDetonate,
@@ -312,65 +398,65 @@ export class CleaveVFX {
   }
 
   /**
-   * Bursts 16-24 diced 3D rock cubes explosively out of a Cleave Spiderweb impact site!
+   * Bursts 28-40 BIG molten-edged 3D diced stone cubes explosively out of a Cleave Spiderweb!
    */
   public spawnCubeShatter(
     point: THREE.Vector3,
     normal: THREE.Vector3,
-    overcharge = false
+    overcharge = false,
+    countOverride?: number
   ): void {
     const n = normal.clone().normalize();
-    const tangentA = new THREE.Vector3().crossVectors(
-      Math.abs(n.y) < 0.9 ? this.tmpUp : new THREE.Vector3(1, 0, 0),
-      n
-    ).normalize();
+    const tangentA = new THREE.Vector3()
+      .crossVectors(Math.abs(n.y) < 0.9 ? this.tmpUp : new THREE.Vector3(1, 0, 0), n)
+      .normalize();
     const tangentB = new THREE.Vector3().crossVectors(n, tangentA).normalize();
 
-    const count = overcharge ? 24 : 16;
+    const count = countOverride ?? (overcharge ? 38 : 26);
+    const spread = overcharge ? 18.0 : 13.5;
+
     for (let i = 0; i < count; i++) {
       const c = this.cubes[this.cubePoolIndex];
       this.cubePoolIndex = (this.cubePoolIndex + 1) % this.cubes.length;
 
-      // Distribute across the diced grid patch!
-      const u = (Math.random() - 0.5) * (overcharge ? 11.5 : 8.5);
-      const v = (Math.random() - 0.5) * (overcharge ? 11.5 : 8.5);
+      const u = (Math.random() - 0.5) * spread;
+      const v = (Math.random() - 0.5) * spread;
       c.mesh.position
         .copy(point)
         .addScaledVector(tangentA, u)
         .addScaledVector(tangentB, v)
-        .addScaledVector(n, 0.3 + Math.random() * 0.8);
+        .addScaledVector(n, 0.5 + Math.random() * 1.4);
 
-      // Sharp diced cube/slab proportions
-      const sx = 0.65 + Math.random() * 1.45;
-      const sy = 0.55 + Math.random() * 1.35;
-      const sz = 0.65 + Math.random() * 1.45;
+      // Chunky, unmistakably visible diced 3D rock blocks (1.2m - 3.3m!)
+      const sx = 1.15 + Math.random() * 2.1;
+      const sy = 1.05 + Math.random() * 1.95;
+      const sz = 1.15 + Math.random() * 2.1;
       c.baseScale.set(sx, sy, sz);
       c.mesh.scale.copy(c.baseScale);
       c.mesh.rotation.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
       c.mesh.visible = true;
 
-      // Explosive outward scatter along surface normal + grid radial spread
-      const outSpd = 12 + Math.random() * (overcharge ? 26 : 19);
+      const outSpd = 16 + Math.random() * (overcharge ? 34 : 26);
       c.vel
         .copy(n)
         .multiplyScalar(outSpd)
-        .addScaledVector(tangentA, u * 1.8 + (Math.random() - 0.5) * 10)
-        .addScaledVector(tangentB, v * 1.8 + (Math.random() - 0.5) * 10);
-      c.vel.y += 4 + Math.random() * 10;
+        .addScaledVector(tangentA, u * 1.7 + (Math.random() - 0.5) * 14)
+        .addScaledVector(tangentB, v * 1.7 + (Math.random() - 0.5) * 14);
+      c.vel.y += 7 + Math.random() * 14;
 
       c.angVel.set(
-        (Math.random() - 0.5) * 14,
-        (Math.random() - 0.5) * 14,
-        (Math.random() - 0.5) * 14
+        (Math.random() - 0.5) * 12,
+        (Math.random() - 0.5) * 12,
+        (Math.random() - 0.5) * 12
       );
       c.age = 0;
-      c.life = 1.45 + Math.random() * 0.95;
+      c.life = 1.9 + Math.random() * 1.1;
       c.active = true;
     }
   }
 
   /**
-   * Fires a blistering Ranged Cleave Razor Crescent streak from castOrigin to impactPoint!
+   * Fires a MASSIVE Twin Cross-Slash Wave (X-Blade Crescent) visible across the entire Titanic arena!
    */
   public spawnRangedSlash(
     start: THREE.Vector3,
@@ -379,100 +465,228 @@ export class CleaveVFX {
     overcharge = false
   ): void {
     const dir = end.clone().sub(start);
-    const dist = Math.max(2, dir.length());
+    const dist = Math.max(4, dir.length());
     dir.divideScalar(dist);
 
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: RAZOR_VERT,
-      fragmentShader: RAZOR_FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      uniforms: {
-        uAlpha: { value: 1.0 },
-        uOvercharge: { value: overcharge ? 1.0 : 0.0 },
-      },
-    });
+    const group = new THREE.Group();
+    group.position.copy(start);
 
-    const mesh = new THREE.Mesh(this.razorGeo, mat);
-    mesh.position.copy(start);
-    mesh.renderOrder = 13;
-
-    // Orient crescent leading edge (+X in local plane) along flight direction, tilted dynamically!
     const right = new THREE.Vector3().crossVectors(dir, this.tmpUp);
     if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
     right.normalize();
     const up = new THREE.Vector3().crossVectors(right, dir).normalize();
     const rotMat = new THREE.Matrix4().makeBasis(dir, up, right);
-    mesh.quaternion.setFromRotationMatrix(rotMat);
+    group.quaternion.setFromRotationMatrix(rotMat);
     this.tmpQuat.setFromAxisAngle(dir, tiltRad);
-    mesh.quaternion.premultiply(this.tmpQuat);
+    group.quaternion.premultiply(this.tmpQuat);
 
-    const scale = overcharge ? 1.25 : 0.92;
-    mesh.scale.set(scale, scale, scale);
-    this.scene.add(mesh);
+    const mats: THREE.ShaderMaterial[] = [];
+    const addBlade = (crossRoll: number, scaleMult: number) => {
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: RAZOR_VERT,
+        fragmentShader: RAZOR_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uAlpha: { value: 1.0 },
+          uOvercharge: { value: overcharge ? 1.0 : 0.0 },
+        },
+      });
+      const m = new THREE.Mesh(this.razorGeo, mat);
+      m.rotation.x = crossRoll;
+      m.scale.setScalar(scaleMult);
+      m.renderOrder = 14;
+      group.add(m);
+      mats.push(mat);
+    };
 
-    // Ultra-fast anime slash travel (~360 m/s, clamped for crisp readability)
-    const duration = THREE.MathUtils.clamp(dist / 360, 0.055, 0.24);
+    // Twin intersecting razor crescents (gives iconic JJK cross-cut wave silhouette!)
+    addBlade(0, 1.0);
+    addBlade(Math.PI * 0.42, 0.78);
+
+    const startScale = overcharge ? 0.95 : 0.72;
+    const endScale = overcharge ? 1.75 : 1.38;
+    group.scale.setScalar(startScale);
+    this.scene.add(group);
+
+    // Readable anime slash speed (~250 m/s) so the player vividly watches the red-white X-wave tear across the sky!
+    const duration = THREE.MathUtils.clamp(dist / 250, 0.14, 0.42);
     this.razors.push({
-      mesh,
-      mat,
+      group,
+      mats,
       start: start.clone(),
       end: end.clone(),
       age: 0,
       duration,
-      spinRate: (tiltRad >= 0 ? 1 : -1) * 1.4,
+      spinRate: (tiltRad >= 0 ? 1 : -1) * 1.6,
+      startScale,
+      endScale,
     });
   }
 
   /**
-   * Crisp glowing Cross X-Slash flash at impact point (both ranged slash hits & Boss True Cleave ticks!).
+   * Dramatic 3D Malevolent Slash Cage Burst (5-7 intersecting razor beams cutting through Boss or rock!)
+   */
+  public spawnMalevolentSlashBurst(
+    point: THREE.Vector3,
+    scale = 18.0,
+    overcharge = false,
+    slashCount = 6
+  ): void {
+    const group = new THREE.Group();
+    group.position.copy(point);
+    const mats: THREE.MeshBasicMaterial[] = [];
+
+    for (let i = 0; i < slashCount; i++) {
+      // Dark crimson backing streak + blinding white core streak per slash!
+      const darkMat = new THREE.MeshBasicMaterial({
+        color: 0x8a0826,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.NormalBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 && overcharge ? 0x9cf8ff : i % 2 === 0 ? 0xffffff : 0xff3b68,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+
+      const sub = new THREE.Group();
+      sub.position.set(
+        (Math.random() - 0.5) * scale * 0.32,
+        (Math.random() - 0.5) * scale * 0.32,
+        (Math.random() - 0.5) * scale * 0.32
+      );
+      sub.rotation.set(
+        (Math.random() - 0.5) * Math.PI,
+        Math.random() * Math.PI * 2,
+        (Math.random() - 0.5) * Math.PI
+      );
+
+      const mDark = new THREE.Mesh(this.slashBarGeo, darkMat);
+      mDark.scale.set(1.06, 2.2, 1);
+      mDark.renderOrder = 14;
+      const mCore = new THREE.Mesh(this.slashBarGeo, coreMat);
+      mCore.scale.set(1.0, 1.0, 1);
+      mCore.position.z = 0.04;
+      mCore.renderOrder = 15;
+      sub.add(mDark, mCore);
+      group.add(sub);
+      mats.push(darkMat, coreMat);
+    }
+
+    group.scale.setScalar(scale * 0.4);
+    this.scene.add(group);
+
+    this.flashes.push({
+      group,
+      mats,
+      age: 0,
+      duration: 0.28,
+      baseScale: scale,
+      lookAtCam: false,
+    });
+  }
+
+  /**
+   * Crisp Cross X-Slash flash at impact point or in front of the player on cast!
    */
   public spawnCrossSlashFlash(
     point: THREE.Vector3,
-    scale = 7.5,
+    scale = 12.5,
     overcharge = false
   ): void {
     const group = new THREE.Group();
     group.position.copy(point);
-    const mat = new THREE.MeshBasicMaterial({
-      color: overcharge ? 0xffe6f0 : 0xff4268,
+
+    const darkMat = new THREE.MeshBasicMaterial({
+      color: 0x6b041c,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.9,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: overcharge ? 0xffeef6 : 0xff3b68,
+      transparent: true,
+      opacity: 0.98,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
 
-    const a = new THREE.Mesh(this.xSlashGeo, mat);
-    const b = new THREE.Mesh(this.xSlashGeo, mat);
-    a.rotation.z = 0.62 + (Math.random() - 0.5) * 0.4;
-    b.rotation.z = -0.62 + (Math.random() - 0.5) * 0.4;
-    a.renderOrder = 15;
-    b.renderOrder = 15;
-    group.add(a, b);
+    const angleA = 0.65 + (Math.random() - 0.5) * 0.35;
+    const angleB = -0.65 + (Math.random() - 0.5) * 0.35;
+    for (const ang of [angleA, angleB]) {
+      const mD = new THREE.Mesh(this.slashBarGeo, darkMat);
+      mD.rotation.z = ang;
+      mD.scale.set(1.08, 2.1, 1);
+      mD.renderOrder = 14;
+      const mC = new THREE.Mesh(this.slashBarGeo, coreMat);
+      mC.rotation.z = ang;
+      mC.position.z = 0.05;
+      mC.renderOrder = 15;
+      group.add(mD, mC);
+    }
 
-    // Random 3D tilt so rapid multi-hit flashes look wild & anime from every angle!
-    group.rotation.set(
-      (Math.random() - 0.5) * 1.2,
-      Math.random() * Math.PI * 2,
-      (Math.random() - 0.5) * 1.2
-    );
-    group.scale.setScalar(scale * 0.45);
+    group.scale.setScalar(scale * 0.4);
     this.scene.add(group);
 
-    this.impactXs.push({
+    this.flashes.push({
       group,
+      mats: [darkMat, coreMat],
+      age: 0,
+      duration: 0.24,
+      baseScale: scale,
+      lookAtCam: true,
+    });
+  }
+
+  /**
+   * Expanding Crimson-White Spatial Shockwave Ring on Cleave Cast or SNAP Detonation!
+   */
+  public spawnShockRing(
+    point: THREE.Vector3,
+    normal: THREE.Vector3,
+    startScale: number,
+    endScale: number,
+    overcharge = false
+  ): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: overcharge ? 0x9cf6ff : 0xff305c,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.position.copy(point).addScaledVector(normal, 0.25);
+    mesh.quaternion.setFromUnitVectors(this.tmpZ, normal.clone().normalize());
+    mesh.scale.setScalar(startScale);
+    mesh.renderOrder = 14;
+    this.scene.add(mesh);
+
+    this.shockRings.push({
+      mesh,
       mat,
       age: 0,
-      duration: 0.16,
-      baseScale: scale,
+      duration: 0.3,
+      startScale,
+      endScale,
     });
   }
 
   public update(dt: number, cameraPos: THREE.Vector3): void {
-    // 1. Update Spiderweb Grids (Etch -> SNAP Detonation -> Afterburn)
+    // 1. Update Dual-Layer Spiderweb Grids (Etch -> SNAP Detonation -> Glowing Afterburn)
     for (let i = this.webs.length - 1; i >= 0; i--) {
       const w = this.webs[i];
       w.age += dt;
@@ -498,38 +712,63 @@ export class CleaveVFX {
       }
     }
 
-    // 2. Update Ranged Razor Crescents
+    // 2. Update Giant Twin Cross-Slash Waves
     for (let i = this.razors.length - 1; i >= 0; i--) {
       const r = this.razors[i];
       r.age += dt;
       const t = THREE.MathUtils.clamp(r.age / r.duration, 0, 1);
-      r.mesh.position.lerpVectors(r.start, r.end, t);
-      r.mat.uniforms.uAlpha.value = t < 0.75 ? 1.0 : 1.0 - (t - 0.75) / 0.25;
-      r.mesh.rotateX(r.spinRate * dt);
+      r.group.position.lerpVectors(r.start, r.end, t);
+      const s = THREE.MathUtils.lerp(r.startScale, r.endScale, Math.sqrt(t));
+      r.group.scale.setScalar(s);
+      const alpha = t < 0.72 ? 1.0 : 1.0 - (t - 0.72) / 0.28;
+      for (const m of r.mats) {
+        m.uniforms.uAlpha.value = alpha;
+      }
+      r.group.rotateX(r.spinRate * dt);
       if (r.age >= r.duration) {
-        this.scene.remove(r.mesh);
-        r.mat.dispose();
+        this.scene.remove(r.group);
+        for (const m of r.mats) m.dispose();
         this.razors.splice(i, 1);
       }
     }
 
-    // 3. Update Cross X-Slash Flashes (billboard-assisted pop & fade!)
-    for (let i = this.impactXs.length - 1; i >= 0; i--) {
-      const x = this.impactXs[i];
-      x.age += dt;
-      const t = THREE.MathUtils.clamp(x.age / x.duration, 0, 1);
-      x.group.lookAt(cameraPos);
-      const s = x.baseScale * (0.45 + 0.85 * Math.sqrt(t));
-      x.group.scale.set(s, s * (1.1 - t * 0.45), s);
-      x.mat.opacity = (1 - t) * 0.96;
-      if (x.age >= x.duration) {
-        this.scene.remove(x.group);
-        x.mat.dispose();
-        this.impactXs.splice(i, 1);
+    // 3. Update 3D Malevolent Slash Cages & Cross X-Slash Flashes
+    for (let i = this.flashes.length - 1; i >= 0; i--) {
+      const f = this.flashes[i];
+      f.age += dt;
+      const t = THREE.MathUtils.clamp(f.age / f.duration, 0, 1);
+      if (f.lookAtCam) {
+        f.group.lookAt(cameraPos);
+      }
+      const s = f.baseScale * (0.45 + 0.85 * Math.sqrt(t));
+      f.group.scale.set(s, s * (1.05 - t * 0.45), s);
+      const op = 1 - t;
+      for (const m of f.mats) {
+        m.opacity = op * 0.96;
+      }
+      if (f.age >= f.duration) {
+        this.scene.remove(f.group);
+        for (const m of f.mats) m.dispose();
+        this.flashes.splice(i, 1);
       }
     }
 
-    // 4. Update Shattered 3D Rock Cubes (gravity + floor bounce + clean shrink-out!)
+    // 4. Update Spatial Shockwave Rings
+    for (let i = this.shockRings.length - 1; i >= 0; i--) {
+      const sr = this.shockRings[i];
+      sr.age += dt;
+      const t = THREE.MathUtils.clamp(sr.age / sr.duration, 0, 1);
+      const ease = 1 - Math.pow(1 - t, 3);
+      sr.mesh.scale.setScalar(THREE.MathUtils.lerp(sr.startScale, sr.endScale, ease));
+      sr.mat.opacity = (1 - t) * 0.9;
+      if (sr.age >= sr.duration) {
+        this.scene.remove(sr.mesh);
+        sr.mat.dispose();
+        this.shockRings.splice(i, 1);
+      }
+    }
+
+    // 5. Update Big Molten-Edged Shattered 3D Rock Cubes
     for (let i = 0; i < this.cubes.length; i++) {
       const c = this.cubes[i];
       if (!c.active) continue;
@@ -540,7 +779,7 @@ export class CleaveVFX {
         continue;
       }
 
-      c.vel.y -= 44 * dt;
+      c.vel.y -= 42 * dt;
       c.mesh.position.addScaledVector(c.vel, dt);
       c.mesh.rotation.x += c.angVel.x * dt;
       c.mesh.rotation.y += c.angVel.y * dt;
@@ -549,10 +788,10 @@ export class CleaveVFX {
       const minY = c.baseScale.y * 0.5;
       if (c.mesh.position.y < minY) {
         c.mesh.position.y = minY;
-        c.vel.y = Math.abs(c.vel.y) * 0.34;
-        c.vel.x *= 0.72;
-        c.vel.z *= 0.72;
-        c.angVel.multiplyScalar(0.74);
+        c.vel.y = Math.abs(c.vel.y) * 0.36;
+        c.vel.x *= 0.74;
+        c.vel.z *= 0.74;
+        c.angVel.multiplyScalar(0.76);
       }
 
       const rem = 1 - c.age / c.life;
@@ -571,16 +810,22 @@ export class CleaveVFX {
     this.webs = [];
 
     for (const r of this.razors) {
-      this.scene.remove(r.mesh);
-      r.mat.dispose();
+      this.scene.remove(r.group);
+      for (const m of r.mats) m.dispose();
     }
     this.razors = [];
 
-    for (const x of this.impactXs) {
-      this.scene.remove(x.group);
-      x.mat.dispose();
+    for (const f of this.flashes) {
+      this.scene.remove(f.group);
+      for (const m of f.mats) m.dispose();
     }
-    this.impactXs = [];
+    this.flashes = [];
+
+    for (const sr of this.shockRings) {
+      this.scene.remove(sr.mesh);
+      sr.mat.dispose();
+    }
+    this.shockRings = [];
 
     for (const c of this.cubes) {
       c.active = false;

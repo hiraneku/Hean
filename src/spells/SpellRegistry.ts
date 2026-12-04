@@ -109,15 +109,15 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       impact: 90,
     },
     summary:
-      'Tebasan adaptif bergaya JJK: dari jarak jauh melontarkan rentetan sabit sayatan kilat yang memotong peluru musuh; di jarak dekat (≤28m) berubah menjadi TRUE CLEAVE berupa jaring kisi-kisi Spiderweb 3D yang mencacah batu menjadi pecahan kubus & menyesuaikan damage dengan ketahanan Boss!',
+      'Tebasan adaptif bergaya JJK bervisibilitas tinggi: di jarak dekat-menengah (≤58m) langsung mengukir Jaring Spiderweb 3D raksasa (24-32m) yang meledakkan 26-38 kubus batu membara & mencincang Boss dengan Malevolent Slash Cage; dari jauh meluncurkan Twin Cross-Slash X-Wave raksasa!',
     guide: {
-      pc: 'Tahan KLIK KIRI untuk menebas. Dari jauh = Rapid Razor Flurry; dekati Boss atau batu (≤28m, misal setelah Arcane Blink Ambush) = TRUE CLEAVE Spiderweb Grid!',
-      mobile: 'Tahan tombol CLEAVE lalu geser jempol untuk membidik. Dekati target atau tekan BLINK Ambush untuk langsung memasang Jaring Spiderweb 3D!',
+      pc: 'Tahan KLIK KIRI untuk menebas. ≤58m (atau ≤74m setelah Arcane Blink) memicu TRUE CLEAVE Spiderweb 3D raksasa; >58m meluncurkan Twin Cross-Slash X-Wave + Mini Spiderweb!',
+      mobile: 'Tahan tombol CLEAVE lalu geser jempol untuk membidik. Dekati target atau tekan BLINK Ambush untuk langsung memasang Jaring Spiderweb 3D raksasa!',
       mechanics: [
-        'HYBRID ADAPTIVE RANGE: >28m melepaskan sabit sayatan super cepat yang memotong proyektil Boss; ≤28m memicu TRUE CLEAVE (jaring kisi-kisi Spiderweb 3D menempel langsung di target)!',
-        'ADAPTIVE MULTI-HIT (BOSS): Semakin kuat fase Boss (Phase II/III) dan semakin tebal HP-nya, damage Cleave otomatis meningkat hingga +85% dengan 3-4 sayatan beruntun + Stagger tinggi!',
-        'SPIDERWEB SHATTER (BATU & LANTAI): Jaring yang mengenai dinding batu, lempengan Dismantle, atau lantai arena akan menggores cepat lalu MELEDAK mencacah permukaan menjadi pecahan kubus batu 3D!',
-        'SINERGI BLINK AMBUSH: Setelah Arcane Blink, jangkauan True Cleave melebar ke 34m dalam kondisi OVERCHARGED (+25% damage & pecahan kubus lebih masif)!',
+        'HYBRID ADAPTIVE RANGE: ≤58m memicu TRUE CLEAVE (jaring Spiderweb 3D kontras tinggi 24-32m); >58m melepaskan Twin Cross-Slash X-Wave raksasa yang memotong peluru Boss + Mini Spiderweb!',
+        'MALEVOLENT SLASH CAGE & ADAPTIVE DAMAGE (BOSS): Jaring 3D membungkus Boss lalu meledak jadi 6-8 sayatan silang 3D dengan Adaptive Damage hingga +85% mengikuti ketahanan Boss!',
+        'SPIDERWEB SHATTER (BATU & LANTAI): Garis kisi-kisi gelap-merah menyala menggores cepat lalu MELEDAK menjadi 26-38 bongkahan kubus batu 3D bertepi merah membara!',
+        'SINERGI BLINK AMBUSH: Setelah Arcane Blink, jangkauan True Cleave melebar ke 74m dalam kondisi OVERCHARGED (+25% damage, jaring 32m, & pecahan kubus lebih masif)!',
       ],
       proTip:
         'Kombo maut Deck B: tekan BLINK (X) ke punggung Boss → tahan CLEAVE (LMB) untuk mencacah Boss dengan Overcharged Spiderweb → akhiri dengan DISMANTLE (RMB)!',
