@@ -19,6 +19,7 @@ export interface PlayerCombatHooks {
   onFlash: (amount: number) => void;
   onImpactDust: (intensity: number) => void;
   onPerfectDodge: (worldPos: THREE.Vector3) => void;
+  onEpicNotice: (text: string, tone: 'cyan' | 'gold' | 'crimson' | 'violet') => void;
 }
 
 export class PlayerController {
@@ -43,6 +44,10 @@ export class PlayerController {
   private readonly dashMaxCooldown = 0.72;
   private dashBurstTimer = 0;
   private boltFireTimer = 0;
+
+  // Stage 10 (C3): Arcane Blink (~35m instant spatial teleport, PC: X/2/B, Mobile: BLINK)
+  private blinkCooldown = 0;
+  private readonly blinkMaxCooldown = 3.6;
 
   // Section 2A: Homing Zoltraak Barrage (8 Floating Halo Circles firing 12 curved homing lances!)
   private salvoCooldown = 0;
@@ -274,6 +279,7 @@ export class PlayerController {
     this.ragdollQuat.identity();
     this.ragdollAngVel.set(0, 0, 0);
     this.ragdollBlend = 0;
+    this.blinkCooldown = 0;
     this.fpRightFocusSigil.setOpacity(0);
     this.fpRightFocusSigil.mesh.visible = false;
     this.fpLeftFocusSigil.setOpacity(0);
@@ -365,6 +371,10 @@ export class PlayerController {
     return Math.max(0, Math.min(1, this.salvoCooldown / this.salvoMaxCooldown));
   }
 
+  public getBlinkCooldownRatio(): number {
+    return Math.max(0, Math.min(1, this.blinkCooldown / this.blinkMaxCooldown));
+  }
+
   public isSalvoActive(): boolean {
     return this.salvoShotsLeft > 0;
   }
@@ -420,6 +430,7 @@ export class PlayerController {
     this.wallScrapeTimer = Math.max(0, this.wallScrapeTimer - dt);
     this.perfectDodgeTimer = Math.max(0, this.perfectDodgeTimer - dt);
     this.perfectDodgeCooldown = Math.max(0, this.perfectDodgeCooldown - dt);
+    this.blinkCooldown = Math.max(0, this.blinkCooldown - dt);
 
     const forward = this.getCameraForward();
     const right = this.getCameraRight();
@@ -437,6 +448,66 @@ export class PlayerController {
     this.nearWallForKick = nearWall !== null;
 
     const inBeamClash = this.projectiles.isBeamClashActive();
+
+    // Stage 10 (C3): ARCANE BLINK (~35m Instant Spatial Teleport — works even to escape Knockback or Laser Cage!)
+    const blinkCost = 14;
+    if (
+      !inBeamClash &&
+      input.wasBlinkPressed() &&
+      this.blinkCooldown <= 0 &&
+      (this.mana >= blinkCost || sandbox.infiniteMana)
+    ) {
+      const wasEscaping = this.launchTimer > 0;
+      const threatBefore = this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat();
+      const blinkDir = inputMag > 0.08 ? moveInput.clone() : forward.clone();
+      const maxBlinkDist = 35.0;
+      const originPos = this.pos.clone();
+
+      // Safe raycast so Arcane Blink NEVER clips inside monolith walls or below floor!
+      const wallHit = this.world.raycast(originPos, blinkDir, maxBlinkDist);
+      const travelDist = wallHit ? Math.max(3.5, wallHit.distance - 2.4) : maxBlinkDist;
+      const destPos = originPos.clone().addScaledVector(blinkDir, travelDist);
+      destPos.y = THREE.MathUtils.clamp(destPos.y, 2.2, 138);
+      destPos.x = THREE.MathUtils.clamp(destPos.x, -this.world.arenaHalfSize + 12, this.world.arenaHalfSize - 12);
+      destPos.z = THREE.MathUtils.clamp(destPos.z, -this.world.arenaHalfSize + 12, this.world.arenaHalfSize - 12);
+
+      // Departure & Arrival spatial warp bursts!
+      this.sonicBooms.spawn(originPos, blinkDir, 11.5);
+      this.pos.copy(destPos);
+      this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
+      this.sonicBooms.spawn(this.pos.clone(), blinkDir.clone().negate(), 12.8);
+
+      // Snap out of knockback / ragdoll cleanly and emerge with crisp forward momentum
+      this.launchTimer = 0;
+      this.wasWallSlammed = false;
+      this.ragdollBlend = 0;
+      this.ragdollAngVel.set(0, 0, 0);
+      this.vel.copy(blinkDir).multiplyScalar(78);
+      this.hurtInvuln = Math.max(this.hurtInvuln, 0.34);
+      this.blinkCooldown = this.blinkMaxCooldown;
+      if (!sandbox.infiniteMana) {
+        this.mana = Math.max(0, this.mana - blinkCost);
+      }
+
+      this.audio.playArcaneBlink();
+      this.hooks.onCameraShake(0.45);
+      this.hooks.onChroma(1.05);
+      this.hooks.onFlash(0.18);
+
+      if (threatBefore) {
+        this.perfectDodgeTimer = 3.4;
+        this.perfectDodgeCooldown = 1.25;
+        this.mana = Math.min(this.maxMana, this.mana + 30);
+        this.perfectDodgeCount++;
+        this.audio.playPerfectDodge();
+        this.hooks.onPerfectDodge(this.pos.clone());
+        this.hooks.onEpicNotice('BLINK PERFECT DODGE!', 'cyan');
+      } else if (wasEscaping) {
+        this.hooks.onEpicNotice('ARCANE BLINK ESCAPE!', 'violet');
+      } else {
+        this.hooks.onEpicNotice('ARCANE BLINK', 'violet');
+      }
+    }
 
     // 2. Movement Physics: BEAM CLASH STABILIZE / KNOCKBACK LAUNCH / SILKY ARCING ANIME FLIGHT
     if (inBeamClash) {
@@ -483,6 +554,7 @@ export class PlayerController {
         this.audio.playWallKick();
         this.hooks.onCameraShake(0.62);
         this.hooks.onChroma(0.9);
+        this.hooks.onEpicNotice('WALL-KICK RECOVERY!', 'cyan');
       } else if (this.launchElapsed > 0.42 && dashPressed && this.dashCooldown <= 0) {
         // Air-Dash Ukemi Recovery (after 0.42s stun, tap DASH to snap upright with huge Sonic Boom!)
         this.launchTimer = 0;
@@ -616,6 +688,9 @@ export class PlayerController {
           for (const p of brokenPillars) {
             this.destruction.shatterPillar(p.center, p.size);
             this.explosions.spawn(p.center, 8.5, 0.75);
+          }
+          if (brokenPillars.length > 0) {
+            this.hooks.onEpicNotice('MONOLITH SHATTERED!', 'gold');
           }
           this.destruction.spawnCrater(craterPos, hitNormal, craterRadius);
           this.destruction.spawnWallScrape(craterPos, hitNormal, velBeforeHit, 1.65);

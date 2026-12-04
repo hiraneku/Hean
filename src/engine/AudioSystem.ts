@@ -583,4 +583,39 @@ export class AudioSystem {
     bell.start(t);
     bell.stop(t + 0.84);
   }
+
+  /**
+   * Stage 10 (C3): Crisp spatial warp snap + ethereal crystalline shimmer for Arcane Blink teleport!
+   */
+  public playArcaneBlink(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // Spatial sub-snap
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(240, t);
+    sub.frequency.exponentialRampToValueAtTime(58, t + 0.14);
+    subG.gain.setValueAtTime(0.42, t);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    sub.connect(subG);
+    subG.connect(this.masterGain);
+    sub.start(t);
+    sub.stop(t + 0.18);
+
+    // High crystalline warp shimmer sweep
+    const shimmer = this.ctx.createOscillator();
+    const shimG = this.ctx.createGain();
+    shimmer.type = 'triangle';
+    shimmer.frequency.setValueAtTime(620, t);
+    shimmer.frequency.exponentialRampToValueAtTime(2150, t + 0.085);
+    shimmer.frequency.exponentialRampToValueAtTime(980, t + 0.22);
+    shimG.gain.setValueAtTime(0.22, t);
+    shimG.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+    shimmer.connect(shimG);
+    shimG.connect(this.masterGain);
+    shimmer.start(t);
+    shimmer.stop(t + 0.26);
+  }
 }

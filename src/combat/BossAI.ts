@@ -65,6 +65,7 @@ export interface BossCombatHooks {
   onImpactFrame: (style: 'halftone' | 'silhouette', duration: number, worldPos: THREE.Vector3) => void;
   onHitstop: (duration: number) => void;
   onFlash: (amount: number) => void;
+  onEpicNotice: (text: string, tone: 'cyan' | 'gold' | 'crimson' | 'violet') => void;
 }
 
 export class BossAI {
@@ -672,13 +673,20 @@ export class BossAI {
         this.targetPos.z
       );
 
-      this.smoothTarget.lerp(goal, 1 - Math.exp(-2.8 * dt));
+      // Stage 10 (C2): Distinct Phase I -> II -> III Escalation Tempo Curve!
+      // Phase I = readable opening duel (0.90x), Phase II = escalated storm (1.16x), Phase III = relentless finale (1.36x)
+      const phaseTempo = this.phase === 1 ? 0.9 : this.phase === 2 ? 1.16 : 1.36;
+      const phaseMove = this.phase === 1 ? 0.94 : this.phase === 2 ? 1.14 : 1.32;
+
+      this.smoothTarget.lerp(goal, 1 - Math.exp(-2.8 * phaseMove * dt));
       const diffTempo =
-        sandbox.bossDifficulty === 'hyper' ? 1.42 : sandbox.bossDifficulty === 'zen' ? 0.68 : 1.0;
+        (sandbox.bossDifficulty === 'hyper' ? 1.42 : sandbox.bossDifficulty === 'zen' ? 0.68 : 1.0) *
+        phaseTempo;
       const moveMult =
-        sandbox.bossDifficulty === 'hyper' ? 1.24 : sandbox.bossDifficulty === 'zen' ? 0.82 : 1.0;
+        (sandbox.bossDifficulty === 'hyper' ? 1.24 : sandbox.bossDifficulty === 'zen' ? 0.82 : 1.0) *
+        phaseMove;
       const desiredVel = this.smoothTarget.clone().sub(this.pos).multiplyScalar(2.35 * moveMult);
-      const maxSpeed = (this.phase === 3 ? 42 : 34) * moveMult;
+      const maxSpeed = (this.phase === 3 ? 44 : this.phase === 2 ? 38 : 32) * moveMult;
       if (desiredVel.length() > maxSpeed) desiredVel.setLength(maxSpeed);
 
       const velSmooth = 1 - Math.exp(-5.5 * dt);
@@ -758,6 +766,7 @@ export class BossAI {
 
     if (next === 2) {
       this.stateLabel = 'SIX-CIRCLE FUNNEL STORM';
+      this.hooks.onEpicNotice('PHASE II · FUNNEL STORM', 'gold');
       // Stage 9 (B1): Reveal Phase II Glowing Fracture Seams & Orbital Amber Halo!
       this.phase2CrackMesh.visible = true;
       this.phase2CrackMat.color.setHex(0xffa438);
@@ -777,6 +786,7 @@ export class BossAI {
       this.outerSigil.setOpacity(0.58);
     } else {
       this.stateLabel = 'CATACLYSM OVERDRIVE';
+      this.hooks.onEpicNotice('PHASE III · CATACLYSM OVERDRIVE', 'crimson');
       // Stage 9 (B1): Full Awakened Phase III Form — Crimson-Violet Fracture Core + Dual Halos + Energy Wings!
       this.phase2CrackMesh.visible = true;
       this.phase2CrackMat.color.setHex(0xff2c68);

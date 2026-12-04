@@ -46,6 +46,14 @@ export interface SandboxConfig {
   showTouchControls: boolean;
 }
 
+export type EpicNoticeTone = 'cyan' | 'gold' | 'crimson' | 'violet';
+
+export interface EpicNotice {
+  id: number;
+  text: string;
+  tone: EpicNoticeTone;
+}
+
 export interface HudState {
   playerHp: number;
   playerMaxHp: number;
@@ -54,6 +62,7 @@ export interface HudState {
   dashCooldownRatio: number; // 0 = ready, 1 = just used
   salvoCooldownRatio: number; // 0 = ready, 1 = just used (2A Homing Zoltraak Barrage)
   salvoActive: boolean;
+  blinkCooldownRatio: number; // 0 = ready, 1 = just used (Stage 10 C3 Arcane Blink)
   beamChargeRatio: number; // 0..1
   playerLaunched: boolean;
   nearWallForKick: boolean;
@@ -80,4 +89,5 @@ export interface HudState {
   ragdollCamera: boolean;
   slowMo: boolean;
   autoDefense: boolean;
+  epicNotice: EpicNotice | null;
 }

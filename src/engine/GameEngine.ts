@@ -1,5 +1,13 @@
 import * as THREE from 'three';
-import type { ArenaTheme, GraphicsQuality, HudState, ImpactFrameStyle, SandboxConfig } from '../types/game';
+import type {
+  ArenaTheme,
+  EpicNotice,
+  EpicNoticeTone,
+  GraphicsQuality,
+  HudState,
+  ImpactFrameStyle,
+  SandboxConfig,
+} from '../types/game';
 import { detectTouchDevice, InputManager } from './InputManager';
 import { AudioSystem } from './AudioSystem';
 import { PostProcessor } from './PostProcessor';
@@ -52,6 +60,11 @@ export class GameEngine {
   private duelTime = 0;
   private beamClashWins = 0;
   private demoOrbitTime = 0;
+
+  // Stage 10 (D3): Minimalist Anime Epic Moment Notification state
+  private epicNotice: EpicNotice | null = null;
+  private epicNoticeTimer = 0;
+  private epicNoticeSeq = 0;
 
   // FPS measurement
   private fpsFrames = 0;
@@ -162,6 +175,7 @@ export class GameEngine {
         onPerfectDodge: () => {
           this.perfectDodgeSlowTimer = 0.38;
         },
+        onEpicNotice: (text, tone) => this.pushEpicNotice(text, tone),
       }
     );
 
@@ -178,6 +192,7 @@ export class GameEngine {
         onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
         onHitstop: (dur) => this.triggerHitstop(dur),
         onFlash: (a) => this.post.addFlash(a),
+        onEpicNotice: (text, tone) => this.pushEpicNotice(text, tone),
       }
     );
 
@@ -205,6 +220,8 @@ export class GameEngine {
     this.hitstopTimer = 0;
     this.perfectDodgeSlowTimer = 0;
     this.cameraShake = 0;
+    this.epicNotice = null;
+    this.epicNoticeTimer = 0;
     this.world.resetBreakables();
     this.destruction.reset();
     this.hexShields.reset();
@@ -294,6 +311,12 @@ export class GameEngine {
     this.cameraShake = Math.min(2.6, this.cameraShake + amount);
   }
 
+  public pushEpicNotice(text: string, tone: EpicNoticeTone = 'cyan', duration = 1.65): void {
+    this.epicNoticeSeq++;
+    this.epicNotice = { id: this.epicNoticeSeq, text, tone };
+    this.epicNoticeTimer = duration;
+  }
+
   private handleResize = (): void => {
     const parent = this.renderer.domElement.parentElement;
     const width = parent?.clientWidth || window.innerWidth;
@@ -338,6 +361,12 @@ export class GameEngine {
     // Update post-processor timers in real time (impact frames stay snappy even during hitstop!)
     this.post.update(rawDt);
     this.cameraShake = Math.max(0, this.cameraShake - rawDt * 4.2);
+    if (this.epicNoticeTimer > 0) {
+      this.epicNoticeTimer = Math.max(0, this.epicNoticeTimer - rawDt);
+      if (this.epicNoticeTimer <= 0) {
+        this.epicNotice = null;
+      }
+    }
 
     // TRUE FREEZE-FRAME HIT-PAUSE ("jeda sementara di timing hit nya dan langsung melesat"!)
     // Locks simulation completely frozen (simDt = 0) while the 4-stage Impact Frame flashes,
@@ -400,6 +429,9 @@ export class GameEngine {
           if (clashStep.outcome !== 'none') {
             if (clashStep.outcome === 'player_win') {
               this.beamClashWins++;
+              this.pushEpicNotice('CLASH VICTORY!', 'gold', 1.85);
+            } else if (clashStep.outcome === 'draw') {
+              this.pushEpicNotice('BEAM CLASH DRAW!', 'cyan', 1.5);
             }
             this.audio.playBeamClashFinish(clashStep.outcome === 'player_win');
             this.player.onBeamClashOutcome(clashStep.outcome, clashStep.clashPoint, this.boss.pos, this.sandbox);
@@ -467,6 +499,7 @@ export class GameEngine {
       dashCooldownRatio: this.player.getDashCooldownRatio(),
       salvoCooldownRatio: this.player.getSalvoCooldownRatio(),
       salvoActive: this.player.isSalvoActive(),
+      blinkCooldownRatio: this.player.getBlinkCooldownRatio(),
       beamChargeRatio: this.player.beamCharge,
       playerLaunched: this.player.isLaunched(),
       nearWallForKick: this.player.nearWallForKick,
@@ -493,6 +526,7 @@ export class GameEngine {
       ragdollCamera: this.sandbox.ragdollCamera,
       slowMo: this.sandbox.slowMo,
       autoDefense: this.sandbox.autoDefense,
+      epicNotice: this.epicNotice,
     });
   };
 

@@ -16,6 +16,7 @@ const bossStateEl = document.getElementById('boss-state')!;
 const beamWarningEl = document.getElementById('beam-warning')!;
 const launchWarningEl = document.getElementById('launch-warning')!;
 const perfectDodgeBadgeEl = document.getElementById('perfect-dodge-badge')!;
+const epicNotifyEl = document.getElementById('epic-notify')!;
 const clashBarWrapEl = document.getElementById('clash-bar-wrap')!;
 const clashFillPlayerEl = document.getElementById('clash-fill-player')!;
 
@@ -33,6 +34,7 @@ const pillFps = document.getElementById('pill-fps')!;
 const statDeflects = document.getElementById('stat-deflects')!;
 const statSpeed = document.getElementById('stat-speed')!;
 const statSalvo = document.getElementById('stat-salvo')!;
+const statBlink = document.getElementById('stat-blink')!;
 const statDash = document.getElementById('stat-dash')!;
 
 const btnHudPov = document.getElementById('btn-hud-pov') as HTMLButtonElement;
@@ -89,6 +91,8 @@ const tbtnDash = document.getElementById('tbtn-dash') as HTMLButtonElement;
 const tbtnDashLabel = document.getElementById('tbtn-dash-label')!;
 const tbtnSalvo = document.getElementById('tbtn-salvo') as HTMLButtonElement;
 const tbtnSalvoLabel = document.getElementById('tbtn-salvo-label')!;
+const tbtnBlink = document.getElementById('tbtn-blink') as HTMLButtonElement;
+const tbtnBlinkLabel = document.getElementById('tbtn-blink-label')!;
 const tbtnBeam = document.getElementById('tbtn-beam') as HTMLButtonElement;
 const tbtnUp = document.getElementById('tbtn-up') as HTMLButtonElement;
 const tbtnDown = document.getElementById('tbtn-down') as HTMLButtonElement;
@@ -107,6 +111,7 @@ const optMute = document.getElementById('opt-mute') as HTMLInputElement;
 
 const PHASE_ROMAN = ['', 'PHASE I', 'PHASE II', 'PHASE III'];
 const RETICLE_CIRCUMFERENCE = 138.2;
+let lastEpicNoticeId = 0;
 
 function syncTouchUiVisibility(playing: boolean): void {
   const show = playing && engine.sandbox.showTouchControls;
@@ -140,6 +145,14 @@ function updateHud(state: HudState): void {
     'hidden',
     state.perfectDodgeTimer <= 0 || state.beamClashActive || state.matchStatus !== 'playing'
   );
+  // Stage 10 (D3): Minimalist Anime Epic Moment Notification Toast
+  const showEpic = state.epicNotice !== null && state.matchStatus === 'playing';
+  epicNotifyEl.classList.toggle('hidden', !showEpic);
+  if (state.epicNotice && state.epicNotice.id !== lastEpicNoticeId) {
+    lastEpicNoticeId = state.epicNotice.id;
+    epicNotifyEl.textContent = state.epicNotice.text;
+    epicNotifyEl.className = `epic-notify tone-${state.epicNotice.tone}`;
+  }
   tbtnBeam.classList.toggle('overcharged', state.perfectDodgeTimer > 0);
   clashBarWrapEl.classList.toggle(
     'hidden',
@@ -198,6 +211,17 @@ function updateHud(state: HudState): void {
     tbtnSalvo.classList.add('cooldown');
     tbtnSalvo.classList.remove('active-salvo');
     tbtnSalvoLabel.textContent = `${pct}%`;
+  }
+  // Stage 10 (C3): Arcane Blink Cooldown Display (PC HUD + Mobile Button)
+  if (state.blinkCooldownRatio <= 0.01) {
+    statBlink.textContent = 'RDY';
+    tbtnBlink.classList.remove('cooldown');
+    tbtnBlinkLabel.textContent = 'BLINK';
+  } else {
+    const pctBlink = Math.round((1 - state.blinkCooldownRatio) * 100);
+    statBlink.textContent = `${pctBlink}%`;
+    tbtnBlink.classList.add('cooldown');
+    tbtnBlinkLabel.textContent = `${pctBlink}%`;
   }
   if (state.dashCooldownRatio <= 0.01) {
     statDash.textContent = 'RDY';
@@ -653,6 +677,15 @@ function setupMobileTouchControls(): void {
     tbtnSalvo.classList.add('pressed');
     engine.input.triggerVirtualSalvo();
     window.setTimeout(() => tbtnSalvo.classList.remove('pressed'), 140);
+  });
+
+  tbtnBlink.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    engine.audio.unlock();
+    tbtnBlink.classList.add('pressed');
+    engine.input.triggerVirtualBlink();
+    window.setTimeout(() => tbtnBlink.classList.remove('pressed'), 140);
   });
 }
 
