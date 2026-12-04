@@ -229,6 +229,41 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     },
   },
 
+  fuga: {
+    id: 'fuga',
+    name: 'Fuga · Divine Flame',
+    arcaneTitle: 'FURNACE OPEN 「竈 開」 · THERMOBARIC ARROW',
+    shortLabel: 'FUGA',
+    slot: 'signature',
+    element: 'Divine Flame',
+    castType: 'TAP · BOW DRAW → INFERNO',
+    manaCostLabel: '34 MANA',
+    cooldownLabel: '7.5s CD',
+    colorHex: '#ff7b24',
+    accentHex: '#fff0a8',
+    sigilPalette: 'gold',
+    sigilVariant: 'fuga',
+    stats: {
+      power: 99,
+      speed: 86,
+      control: 82,
+      impact: 100,
+    },
+    summary:
+      '「開」 Open — Membentuk Busur & Anak Panah Api Ilahi 3D lalu melesatkannya untuk meledakkan Pilar Api Thermobaric menjulang 245m ke langit (persis Shibuya!). Makin dahsyat jika didahului tebasan Cleave / Dismantle (Shrine Dust Stack)!',
+    guide: {
+      pc: 'Tekan E (atau 3) untuk membuka Busur Api Fuga (0.6s draw) sambil terus membidik crosshair — anak panah api melesat otomatis dan meledakkan Pilar Api Raksasa!',
+      mobile: 'Tap tombol FUGA lalu arahkan bidikan selama menarik busur api — begitu terlepas, Pilar Api Thermobaric menjulang ke langit!',
+      mechanics: [
+        'OPEN & FLAME BOW DRAW: Menarik busur api 3D menyala sambil menyedot pusaran bara panas; tetap bisa terbang & membidik saat menarik busur!',
+        'SHRINE DUST SYNERGY (LORE JJK): Setiap hantaman Cleave atau Dismantle sebelumnya mengumpulkan hingga 5 Shrine Dust Stack — memperbesar pilar api +38% dan menambah damage hingga +45%!',
+        'THERMOBARIC FURNACE PILLAR: Meledak setinggi 245m dengan Thermal Impact Frame, 3 gelombang kejut api, pembakaran berkala (burn DoT), dan menguapkan seluruh peluru Boss!',
+      ],
+      proTip:
+        'Tebas Boss atau batu berkali-kali dengan Cleave & Dismantle terlebih dulu untuk mengisi Shrine Dust, lalu tekan E (FUGA) sebagai jurus pamungkas pembakar arena!',
+    },
+  },
+
   arcane_blink: {
     id: 'arcane_blink',
     name: 'Arcane Blink',
@@ -271,6 +306,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.giant_zoltraak_beam,
   SPELL_CATALOG.dismantle,
   SPELL_CATALOG.homing_zoltraak_barrage,
+  SPELL_CATALOG.fuga,
   SPELL_CATALOG.arcane_blink,
 ];
 
@@ -292,13 +328,13 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
     B: {
       id: 'B',
       name: 'DECK B · SHRINE',
-      subtitle: 'Cleave Spiderweb + Dismantle World-Slicing Loadout',
-      accentHex: '#ff4870',
+      subtitle: 'Cleave + Dismantle + Fuga Divine Flame Loadout',
+      accentHex: '#ff5248',
       sigilPalette: 'violet',
       slots: {
         primary: 'cleave',
         heavy: 'dismantle',
-        signature: 'homing_zoltraak_barrage',
+        signature: 'fuga',
         utility: 'arcane_blink',
       },
     },
@@ -391,6 +427,22 @@ export function renderSpellSigilSvg(
       <circle cx="23" cy="77" r="2.8" fill="${accentHex}"/>
       <circle cx="23" cy="23" r="2.8" fill="${accentHex}"/>
       <circle cx="50" cy="50" r="6" fill="#ffffff" opacity="0.9"/>
+    </svg>`;
+  }
+
+  if (variant === 'fuga') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="none" stroke="${colorHex}" stroke-width="1.8" stroke-dasharray="14 4"/>
+      <circle cx="50" cy="50" r="32" fill="none" stroke="${accentHex}" stroke-width="1.2" opacity="0.75"/>
+      <!-- Divine Flame Bow Arc -->
+      <path d="M 38 14 Q 72 50 38 86" fill="none" stroke="${colorHex}" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M 38 14 Q 72 50 38 86" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>
+      <!-- Pulled Flame Bowstring -->
+      <polyline points="38,14 20,50 38,86" fill="none" stroke="${accentHex}" stroke-width="1.6" opacity="0.92"/>
+      <!-- Blazing Arrow -->
+      <line x1="20" y1="50" x2="86" y2="50" stroke="#ffffff" stroke-width="2.6"/>
+      <polygon points="92,50 74,41 78,50 74,59" fill="${colorHex}"/>
+      <circle cx="55" cy="50" r="5" fill="${accentHex}" opacity="0.9"/>
     </svg>`;
   }
 

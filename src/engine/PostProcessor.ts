@@ -580,6 +580,13 @@ export class PostProcessor {
     this.chromaStrength = Math.max(this.chromaStrength, 1.85);
   }
 
+  public triggerFugaImpact(worldPos?: THREE.Vector3, camera?: THREE.Camera): void {
+    this.triggerImpactFrame('silhouette', 0.19, worldPos, camera);
+    this.spaceWarpTimer = this.spaceWarpDur + 0.18;
+    this.chromaStrength = Math.max(this.chromaStrength, 1.9);
+    this.flashStrength = Math.max(this.flashStrength, 0.34);
+  }
+
   public triggerBlinkWarp(): void {
     this.blinkWarpTimer = this.blinkWarpDur;
     this.chromaStrength = Math.max(this.chromaStrength, 1.35);

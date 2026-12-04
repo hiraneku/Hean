@@ -19,12 +19,14 @@ import { ExplosionSystem } from '../vfx/ExplosionSystem';
 import { SonicBoomSystem } from '../vfx/SonicBoom';
 import { DismantleSlashVFX } from '../vfx/DismantleSlashVFX';
 import { CleaveVFX } from '../vfx/CleaveVFX';
+import { FugaVFX } from '../vfx/FugaVFX';
 import { ArcaneBlinkVFX } from '../vfx/ArcaneBlinkVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import {
   PlayerController,
   type CleaveCastPayload,
   type DismantleCastPayload,
+  type FugaCastPayload,
 } from '../combat/PlayerController';
 import { BossAI } from '../combat/BossAI';
 import { GrimoireManager } from '../spells/GrimoireManager';
@@ -47,7 +49,9 @@ export class GameEngine {
   private sonicBooms: SonicBoomSystem;
   private dismantleVfx: DismantleSlashVFX;
   private cleaveVfx: CleaveVFX;
+  private fugaVfx: FugaVFX;
   private blinkVfx: ArcaneBlinkVFX;
+  private shrineDustStacks = 0;
   private projectiles: ProjectileSystem;
   private player: PlayerController;
   private boss: BossAI;
@@ -158,6 +162,7 @@ export class GameEngine {
     this.sonicBooms = new SonicBoomSystem(this.scene);
     this.dismantleVfx = new DismantleSlashVFX(this.scene);
     this.cleaveVfx = new CleaveVFX(this.scene, this.isMobile);
+    this.fugaVfx = new FugaVFX(this.scene, this.isMobile);
     this.blinkVfx = new ArcaneBlinkVFX(this.scene);
 
     this.projectiles = new ProjectileSystem(
@@ -203,6 +208,10 @@ export class GameEngine {
         },
         onExecuteDismantle: (payload) => this.executeDismantle(payload),
         onExecuteCleave: (payload) => this.executeCleave(payload),
+        onFugaBowDraw: (vis, pos, fwd, prog, fp, dt) => {
+          this.fugaVfx.setBowDraw(vis, pos, fwd, prog, fp, dt);
+        },
+        onExecuteFuga: (payload) => this.executeFuga(payload),
         onBlinkPreview: (vis, origin, target, mode) => {
           this.blinkVfx.setBeaconPreview(vis, origin, target, mode, this.camera.position);
         },
@@ -262,7 +271,9 @@ export class GameEngine {
     this.monolithSlicer.reset(this.world.obstacles);
     this.dismantleVfx.reset();
     this.cleaveVfx.reset();
+    this.fugaVfx.reset();
     this.blinkVfx.reset();
+    this.shrineDustStacks = 0;
     this.blinkFovPunch = 0;
     this.post.setBlinkAimTint(0);
     this.world.resetBreakables();
@@ -415,6 +426,9 @@ export class GameEngine {
     this.dismantleVfx.spawnReleaseSlash(origin, direction, planeNormal, sliceRes.slicePoints);
 
     // 5. 4-Stage Dismantle Sakuga Impact Frame + Space-Warp Lens Wave + Hitstop + Audio!
+    if (sliceRes.slicedCount > 0 || hitBoss) {
+      this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 2);
+    }
     if (this.sandbox.impactFrames) {
       this.post.triggerDismantleImpact(tiltRad, 0.24);
     } else {
@@ -510,6 +524,7 @@ export class GameEngine {
             if (this.boss.isDefeated()) return;
             const res = this.boss.takeCleaveHit(30, slashDir, true, isOvercharge);
             if (res.hit) {
+              this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 1);
               // Full 3D Malevolent Slash Cage bursting straight through the Boss!
               this.cleaveVfx.spawnMalevolentSlashBurst(
                 this.boss.pos.clone(),
@@ -556,6 +571,7 @@ export class GameEngine {
           detonateDelay: 0.23,
           duration: isOvercharge ? 0.96 : 0.84,
           onDetonate: () => {
+            this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 1);
             // SPIDERWEB SHATTER: explodes the diced lattice into 26-38 BIG molten-edged 3D rock cubes!
             this.cleaveVfx.spawnCubeShatter(surfPt, surfNorm, isOvercharge);
             this.cleaveVfx.spawnMalevolentSlashBurst(surfPt, isOvercharge ? 22.0 : 17.0, isOvercharge, 5);
@@ -642,6 +658,107 @@ export class GameEngine {
     }
 
     return false;
+  }
+
+  /**
+   * Executes Sukuna's 「開」 FUGA · DIVINE FLAME (Shibuya Thermobaric Arrow -> 245m Flame Pillar!):
+   * - Consumes accumulated Shrine Dust Stacks (0..5 from Cleave/Dismantle) for massive inferno scaling!
+   * - Arrow vaporizes all enemy projectiles along flight path & triggers Shibuya Impact Frame on impact!
+   */
+  private executeFuga(payload: FugaCastPayload): void {
+    const dustStacks = this.shrineDustStacks;
+    this.shrineDustStacks = 0;
+
+    this.audio.playFugaRelease();
+    this.addCameraShake(0.55);
+    this.post.addChromaPunch(0.65);
+
+    this.fugaVfx.launchArrow({
+      origin: payload.origin,
+      direction: payload.direction,
+      dustStacks,
+      homingTarget: () => (this.boss.isDefeated() ? null : this.boss.pos),
+      onTickFlight: (pos, prevPos, stacks) => {
+        // Vaporize any enemy projectiles near the blazing arrow!
+        this.projectiles.deflectEnemyProjectilesInSphere(pos, 13.5);
+
+        // 1. Direct Boss impact check (generous fiery blast envelope)
+        if (!this.boss.isDefeated() && pos.distanceTo(this.boss.pos) <= this.boss.radius + 7.5) {
+          this.detonateFuga(this.boss.pos.clone(), stacks);
+          return true;
+        }
+
+        // 2. Solid World / Monolith / Sliced Slab / Floor collision check
+        const seg = pos.clone().sub(prevPos);
+        const segLen = seg.length();
+        if (segLen > 0.01) {
+          const hit = this.world.raycast(prevPos, seg.divideScalar(segLen), segLen + 2.5);
+          if (hit) {
+            this.detonateFuga(hit.point.clone(), stacks);
+            return true;
+          }
+        }
+        return false;
+      },
+    });
+  }
+
+  private detonateFuga(point: THREE.Vector3, dustStacks: number): void {
+    const blastRadius = 46 + dustStacks * 6.5;
+
+    // 1. Colossal 245m Shibuya Thermobaric Flame Pillar + ongoing Burn DoT Zone!
+    this.fugaVfx.spawnThermobaricPillar({
+      point,
+      dustStacks,
+      onBurnTick: (center, rad, height) => {
+        if (this.boss.isDefeated()) return;
+        const horizDist = Math.hypot(this.boss.pos.x - center.x, this.boss.pos.z - center.z);
+        if (horizDist <= rad + this.boss.radius && this.boss.pos.y <= center.y + height) {
+          this.boss.takeFugaHit(24 + dustStacks * 4, new THREE.Vector3(0, 1, 0), true);
+        }
+      },
+    });
+
+    // 2. Vaporize all enemy projectiles inside the thermobaric shockwave!
+    this.projectiles.deflectEnemyProjectilesInSphere(point, 98);
+
+    // 3. Direct Boss Thermobaric Blast Damage & Launch!
+    let hitBoss = false;
+    if (!this.boss.isDefeated()) {
+      const distBoss = this.boss.pos.distanceTo(point);
+      if (distBoss <= blastRadius + this.boss.radius) {
+        const blastDir = this.boss.pos.clone().sub(point);
+        if (blastDir.lengthSq() < 0.01) blastDir.set(0, 1, 0);
+        const dmg = Math.round(198 * (1 + dustStacks * 0.09));
+        hitBoss = this.boss.takeFugaHit(dmg, blastDir, false);
+      }
+    }
+
+    // 4. Scorched Crater + Explosive Molten Stone Cubes + Fireball Burst!
+    this.destruction.spawnCrater(point, new THREE.Vector3(0, 1, 0), 11.5 + dustStacks * 1.4);
+    this.cleaveVfx.spawnCubeShatter(point, new THREE.Vector3(0, 1, 0), true, 32);
+    this.explosions.spawn(point, 26 + dustStacks * 3.5, 1.35, 'classic');
+
+    // 5. Shibuya Sakuga Thermal Impact Frame + Hitstop + Monster Sub-Bass Audio!
+    if (this.sandbox.impactFrames) {
+      this.post.triggerFugaImpact(point, this.camera);
+    } else {
+      this.post.addChromaPunch(1.85);
+      this.post.addFlash(0.36);
+    }
+    this.triggerHitstop(0.115);
+    this.addCameraShake(2.35);
+    this.audio.playFugaDetonate(dustStacks);
+
+    if (dustStacks >= 3) {
+      this.pushEpicNotice(
+        hitBoss ? '「開」 FUGA · THERMOBARIC INFERNO!' : '「開」 FUGA · FURNACE IGNITED!',
+        'gold',
+        2.1
+      );
+    } else {
+      this.pushEpicNotice(hitBoss ? '「開」 FUGA · DIRECT HIT!' : '「開」 FUGA · DIVINE FLAME!', 'gold', 1.85);
+    }
   }
 
   private triggerHitstop(duration: number): void {
@@ -823,6 +940,7 @@ export class GameEngine {
         this.sonicBooms.update(simDt);
         this.dismantleVfx.update(simDt);
         this.cleaveVfx.update(simDt, this.camera.position);
+        this.fugaVfx.update(simDt);
         this.blinkVfx.update(rawDt, this.camera.position);
       }
 
@@ -839,6 +957,7 @@ export class GameEngine {
       this.sonicBooms.update(rawDt);
       this.dismantleVfx.update(rawDt);
       this.cleaveVfx.update(rawDt, this.camera.position);
+      this.fugaVfx.update(rawDt);
       this.blinkVfx.update(rawDt, this.camera.position);
       this.audio.updateWind(0);
 

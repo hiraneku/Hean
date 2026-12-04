@@ -958,6 +958,160 @@ export class AudioSystem {
   }
 
   /**
+   * FUGA Stage 1 ("Open" / Flame Bow Draw): Deep resonant furnace ignition + rising fire-bow tension!
+   */
+  public playFugaOpen(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // 1. Resonant metallic "Open" bell-chime undertone (iconic quiet tension before inferno)
+    const chime = this.ctx.createOscillator();
+    const chG = this.ctx.createGain();
+    chime.type = 'sine';
+    chime.frequency.setValueAtTime(520, t);
+    chime.frequency.exponentialRampToValueAtTime(340, t + 0.52);
+    chG.gain.setValueAtTime(0.22, t);
+    chG.gain.exponentialRampToValueAtTime(0.001, t + 0.56);
+    chime.connect(chG);
+    chG.connect(this.masterGain);
+    chime.start(t);
+    chime.stop(t + 0.58);
+
+    // 2. Rising furnace plasma draw hum (0.0 -> 0.62s)
+    const hum = this.ctx.createOscillator();
+    const hG = this.ctx.createGain();
+    hum.type = 'sawtooth';
+    hum.frequency.setValueAtTime(95, t);
+    hum.frequency.exponentialRampToValueAtTime(310, t + 0.6);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(320, t);
+    lp.frequency.exponentialRampToValueAtTime(1650, t + 0.6);
+    hG.gain.setValueAtTime(0.02, t);
+    hG.gain.linearRampToValueAtTime(0.24, t + 0.54);
+    hG.gain.exponentialRampToValueAtTime(0.001, t + 0.64);
+    hum.connect(lp);
+    lp.connect(hG);
+    hG.connect(this.masterGain);
+    hum.start(t);
+    hum.stop(t + 0.66);
+
+    // 3. Swirling fire-bow crackle whoosh
+    if (this.noiseBuffer) {
+      const fire = this.ctx.createBufferSource();
+      fire.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520, t);
+      bp.frequency.exponentialRampToValueAtTime(2400, t + 0.6);
+      bp.Q.value = 1.4;
+      const fG = this.ctx.createGain();
+      fG.gain.setValueAtTime(0.04, t);
+      fG.gain.linearRampToValueAtTime(0.32, t + 0.52);
+      fG.gain.exponentialRampToValueAtTime(0.001, t + 0.64);
+      fire.connect(bp);
+      bp.connect(fG);
+      fG.connect(this.masterGain);
+      fire.start(t);
+      fire.stop(t + 0.66);
+    }
+  }
+
+  /**
+   * FUGA Stage 2 (Arrow Release): Blazing bowstring TWANG + supersonic jet-flame roar!
+   */
+  public playFugaRelease(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    const twang = this.ctx.createOscillator();
+    const twG = this.ctx.createGain();
+    twang.type = 'triangle';
+    twang.frequency.setValueAtTime(420, t);
+    twang.frequency.exponentialRampToValueAtTime(85, t + 0.24);
+    twG.gain.setValueAtTime(0.45, t);
+    twG.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    twang.connect(twG);
+    twG.connect(this.masterGain);
+    twang.start(t);
+    twang.stop(t + 0.28);
+
+    if (this.noiseBuffer) {
+      const jet = this.ctx.createBufferSource();
+      jet.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2800, t);
+      bp.frequency.exponentialRampToValueAtTime(620, t + 0.42);
+      bp.Q.value = 0.9;
+      const jG = this.ctx.createGain();
+      jG.gain.setValueAtTime(0.46, t);
+      jG.gain.exponentialRampToValueAtTime(0.001, t + 0.46);
+      jet.connect(bp);
+      bp.connect(jG);
+      jG.connect(this.masterGain);
+      jet.start(t);
+      jet.stop(t + 0.48);
+    }
+  }
+
+  /**
+   * FUGA Stage 3 (Shibuya Thermobaric Detonation):
+   * 0.055s vacuum suck-in -> MONSTER SUB-BASS DROP + 1.8s roaring furnace firestorm!
+   */
+  public playFugaDetonate(dustStacks: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const power = 1 + Math.min(5, dustStacks) * 0.06;
+
+    // 1. Brief vacuum implosion thump (0.0 -> 0.06s)
+    const vac = this.ctx.createOscillator();
+    const vG = this.ctx.createGain();
+    vac.type = 'sine';
+    vac.frequency.setValueAtTime(260, t);
+    vac.frequency.exponentialRampToValueAtTime(52, t + 0.06);
+    vG.gain.setValueAtTime(0.28, t);
+    vG.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+    vac.connect(vG);
+    vG.connect(this.masterGain);
+    vac.start(t);
+    vac.stop(t + 0.07);
+
+    // 2. Colossal Thermobaric Sub-Bass Shockwave Drop (t + 0.055s)
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(165, t + 0.055);
+    sub.frequency.exponentialRampToValueAtTime(24, t + 0.95);
+    subG.gain.setValueAtTime(0.001, t);
+    subG.gain.linearRampToValueAtTime(Math.min(0.88, 0.72 * power), t + 0.075);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
+    sub.connect(subG);
+    subG.connect(this.masterGain);
+    sub.start(t + 0.05);
+    sub.stop(t + 1.18);
+
+    // 3. Roaring Shibuya Furnace Firestorm Column (1.75s sustained blaze)
+    if (this.noiseBuffer) {
+      const roar = this.ctx.createBufferSource();
+      roar.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2200, t + 0.055);
+      lp.frequency.exponentialRampToValueAtTime(340, t + 1.65);
+      const rG = this.ctx.createGain();
+      rG.gain.setValueAtTime(0.001, t);
+      rG.gain.linearRampToValueAtTime(Math.min(0.68, 0.54 * power), t + 0.09);
+      rG.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
+      roar.connect(lp);
+      lp.connect(rG);
+      rG.connect(this.masterGain);
+      roar.start(t + 0.05);
+      roar.stop(t + 1.85);
+    }
+  }
+
+  /**
    * Heavy rumble when a sliced upper monolith half slams onto the arena floor!
    */
   public playBuildingCollapse(intensity = 0.75): void {

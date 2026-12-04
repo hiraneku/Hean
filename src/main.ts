@@ -257,18 +257,20 @@ function updateHud(state: HudState): void {
 
   // Integrated Cooldown Badges in Unified Grimoire Dock + Mobile Touch Buttons
   const sigEquipped = gHud.slots.signature.equipped;
+  const isFugaSig = gHud.slots.signature.spellId === 'fuga';
   tbtnSalvo.classList.toggle('sealed', !sigEquipped);
+  tbtnSalvo.classList.toggle('fuga-mode', isFugaSig);
   if (!sigEquipped) {
     gdockStatSalvo.textContent = '--';
     gdockStatSalvo.className = 'gdock-badge on-cd';
     tbtnSalvo.classList.remove('cooldown', 'active-salvo');
     tbtnSalvoLabel.textContent = 'SEALED';
   } else if (state.salvoActive) {
-    gdockStatSalvo.textContent = 'FIRE';
+    gdockStatSalvo.textContent = isFugaSig ? 'OPEN' : 'FIRE';
     gdockStatSalvo.className = 'gdock-badge active-hot';
     tbtnSalvo.classList.remove('cooldown');
     tbtnSalvo.classList.add('active-salvo');
-    tbtnSalvoLabel.textContent = 'FIRE!';
+    tbtnSalvoLabel.textContent = isFugaSig ? 'OPEN!' : 'FIRE!';
   } else if (state.salvoCooldownRatio <= 0.01) {
     gdockStatSalvo.textContent = 'RDY';
     gdockStatSalvo.className = 'gdock-badge';

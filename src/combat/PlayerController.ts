@@ -30,6 +30,12 @@ export interface CleaveCastPayload {
   isOvercharge: boolean;
 }
 
+export interface FugaCastPayload {
+  origin: THREE.Vector3;
+  direction: THREE.Vector3;
+  aimPoint: THREE.Vector3;
+}
+
 export interface PlayerCombatHooks {
   onCameraShake: (amount: number) => void;
   onImpactFrame: (style: 'halftone' | 'silhouette', duration: number, worldPos: THREE.Vector3) => void;
@@ -49,6 +55,15 @@ export interface PlayerCombatHooks {
   ) => void;
   onExecuteDismantle: (payload: DismantleCastPayload) => void;
   onExecuteCleave: (payload: CleaveCastPayload) => boolean;
+  onFugaBowDraw: (
+    visible: boolean,
+    anchorPos: THREE.Vector3,
+    forwardDir: THREE.Vector3,
+    drawProgress: number,
+    isFirstPerson: boolean,
+    dt: number
+  ) => void;
+  onExecuteFuga: (payload: FugaCastPayload) => void;
   onBlinkPreview: (
     visible: boolean,
     originPos: THREE.Vector3,
@@ -120,13 +135,17 @@ export class PlayerController {
   private squashTimer = 0;
   private fpCameraOffsetY = 0;
 
-  // Section 2A: Homing Zoltraak Barrage (8 Floating Halo Circles firing 12 curved homing lances!)
+  // Section 2A: Signature Slot (Homing Zoltraak Barrage OR Sukuna's Fuga · Divine Flame!)
   private salvoCooldown = 0;
   private readonly salvoMaxCooldown = 5.0;
+  private salvoCurrentMaxCd = 5.0;
   private salvoShotsLeft = 0;
   private salvoShotIndex = 0;
   private salvoFireTimer = 0;
   private salvoVisTimer = 0;
+  private isDrawingFuga = false;
+  private fugaDrawTimer = 0;
+  private readonly fugaDrawDuration = 0.62;
   private readonly salvoSigilOffsets: Array<{ x: number; y: number; z: number; fanX: number; fanY: number }> = [
     { x: -5.2, y: 2.6, z: -1.8, fanX: -0.95, fanY: 0.52 },
     { x: 5.2, y: 2.6, z: -1.8, fanX: 0.95, fanY: 0.52 },
@@ -350,10 +369,13 @@ export class PlayerController {
     this.dashBurstTimer = 0;
     this.boltFireTimer = 0;
     this.salvoCooldown = 0;
+    this.salvoCurrentMaxCd = this.salvoMaxCooldown;
     this.salvoShotsLeft = 0;
     this.salvoShotIndex = 0;
     this.salvoFireTimer = 0;
     this.salvoVisTimer = 0;
+    this.isDrawingFuga = false;
+    this.fugaDrawTimer = 0;
     for (let i = 0; i < this.salvoSigils.length; i++) {
       this.salvoSigils[i].setOpacity(0);
       this.salvoSigils[i].mesh.visible = false;
@@ -518,7 +540,7 @@ export class PlayerController {
   }
 
   public getSalvoCooldownRatio(): number {
-    return Math.max(0, Math.min(1, this.salvoCooldown / this.salvoMaxCooldown));
+    return Math.max(0, Math.min(1, this.salvoCooldown / Math.max(0.1, this.salvoCurrentMaxCd)));
   }
 
   public getBlinkCooldownRatio(): number {
@@ -551,7 +573,7 @@ export class PlayerController {
   }
 
   public isSalvoActive(): boolean {
-    return this.salvoShotsLeft > 0;
+    return this.salvoShotsLeft > 0 || this.isDrawingFuga;
   }
 
   /**
@@ -1403,7 +1425,71 @@ export class PlayerController {
     const heavySpell = this.grimoire.getActiveSlotSpellId('heavy');
     const signatureSpell = this.grimoire.getActiveSlotSpellId('signature');
 
-    // 2A: HOMING ZOLTRAAK BARRAGE (Key E / 3 / Mobile SALVO) — data-driven via Grimoire Signature slot!
+    // 2A: SIGNATURE SLOT (Key E / 3 / Mobile SALVO/FUGA) — Homing Barrage OR Sukuna's FUGA · DIVINE FLAME!
+    const fugaManaCost = this.perfectDodgeTimer > 0 ? 18 : 34;
+    if (signatureSpell === 'fuga') {
+      if (
+        canCast &&
+        input.wasSalvoPressed() &&
+        this.salvoCooldown <= 0 &&
+        !this.isDrawingFuga &&
+        (this.mana >= fugaManaCost || sandbox.infiniteMana)
+      ) {
+        this.isDrawingFuga = true;
+        this.fugaDrawTimer = 0;
+        if (!sandbox.infiniteMana) {
+          this.mana = Math.max(0, this.mana - fugaManaCost);
+        }
+        this.energyStripFlash = 1.0;
+        this.audio.playFugaOpen();
+        this.hooks.onEpicNotice('「開」 FUGA · OPEN!', 'gold');
+      } else if (this.isDrawingFuga) {
+        this.fugaDrawTimer += dt;
+        const drawProg = THREE.MathUtils.clamp(this.fugaDrawTimer / this.fugaDrawDuration, 0, 1);
+        const bowAnchor = this.fpVisualActive
+          ? eyePos
+              .clone()
+              .addScaledVector(forward, 2.35)
+              .addScaledVector(right, 0.16)
+              .addScaledVector(upDir, -0.22)
+          : this.pos
+              .clone()
+              .addScaledVector(forward, 2.8)
+              .add(new THREE.Vector3(0, 0.55, 0));
+
+        this.hooks.onFugaBowDraw(true, bowAnchor, forward, drawProg, this.fpVisualActive, dt);
+
+        // Release automatically at peak full draw (0.62s) — or quick-release if tapped again after 0.30s!
+        const quickRelease = input.wasSalvoPressed() && this.fugaDrawTimer >= 0.3;
+        if (this.fugaDrawTimer >= this.fugaDrawDuration || quickRelease) {
+          this.isDrawingFuga = false;
+          this.fugaDrawTimer = 0;
+          this.salvoCurrentMaxCd = 7.5;
+          this.salvoCooldown = 7.5;
+          this.hooks.onFugaBowDraw(false, bowAnchor, forward, 0, this.fpVisualActive, dt);
+
+          const arrowOrigin = this.fpVisualActive
+            ? eyePos.clone().addScaledVector(forward, 3.0)
+            : this.pos.clone().addScaledVector(forward, 3.8).add(new THREE.Vector3(0, 0.65, 0));
+          const arrowDir = aimPoint.clone().sub(arrowOrigin).normalize();
+          this.fpRightRecoil = 1.6;
+          this.fpPitchKick = Math.min(0.085, this.fpPitchKick + 0.05);
+          this.vel.addScaledVector(arrowDir, -18);
+          this.hooks.onExecuteFuga({
+            origin: arrowOrigin,
+            direction: arrowDir,
+            aimPoint: aimPoint.clone(),
+          });
+        }
+      } else {
+        this.hooks.onFugaBowDraw(false, this.pos, forward, 0, this.fpVisualActive, dt);
+      }
+    } else if (this.isDrawingFuga) {
+      this.isDrawingFuga = false;
+      this.fugaDrawTimer = 0;
+      this.hooks.onFugaBowDraw(false, this.pos, forward, 0, this.fpVisualActive, dt);
+    }
+
     const salvoManaCost = this.perfectDodgeTimer > 0 ? 12 : 24;
     if (
       signatureSpell === 'homing_zoltraak_barrage' &&
@@ -1413,6 +1499,7 @@ export class PlayerController {
       this.salvoShotsLeft <= 0 &&
       (this.mana >= salvoManaCost || sandbox.infiniteMana)
     ) {
+      this.salvoCurrentMaxCd = this.salvoMaxCooldown;
       this.salvoCooldown = this.salvoMaxCooldown;
       this.salvoShotsLeft = 12;
       this.salvoShotIndex = 0;

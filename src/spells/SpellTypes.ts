@@ -12,6 +12,7 @@ export type SpellId =
   | 'giant_zoltraak_beam'
   | 'dismantle'
   | 'homing_zoltraak_barrage'
+  | 'fuga'
   | 'arcane_blink';
 
 export interface SpellStats {
@@ -41,7 +42,7 @@ export interface SpellDefinition {
   colorHex: string;
   accentHex: string;
   sigilPalette: 'cyan' | 'gold' | 'crimson' | 'violet';
-  sigilVariant: 'lance' | 'cleave' | 'beam' | 'dismantle' | 'barrage' | 'blink';
+  sigilVariant: 'lance' | 'cleave' | 'beam' | 'dismantle' | 'barrage' | 'fuga' | 'blink';
   stats: SpellStats;
   summary: string;
   guide: SpellGuide;

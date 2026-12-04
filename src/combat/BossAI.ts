@@ -1890,4 +1890,32 @@ export class BossAI {
 
     return { hit: true, finalDamage, staggered };
   }
+
+  /**
+   * Handles Sukuna's FUGA · DIVINE FLAME direct thermobaric detonation & pillar burn ticks!
+   */
+  public takeFugaHit(
+    damage: number,
+    blastDir: THREE.Vector3,
+    isBurnTick = false
+  ): boolean {
+    if (this.hp <= 0) return false;
+    this.applyDamage(damage, !isBurnTick);
+    if (isBurnTick) {
+      this.explosions.spawn(this.pos, 7.2, 0.45, 'classic');
+      if (this.hp > 0) {
+        this.vel.y += 14;
+      }
+      return true;
+    }
+
+    this.explosions.spawn(this.pos, 15.5, 1.05, 'classic');
+    this.staggerMeter = 0;
+    if (this.hp > 0) {
+      const knock = blastDir.clone().normalize().multiplyScalar(155);
+      knock.y = Math.max(knock.y, 48);
+      this.launchBoss(knock, 1.6, true);
+    }
+    return true;
+  }
 }
