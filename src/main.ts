@@ -60,6 +60,9 @@ const themeDaylightBtn = document.getElementById('theme-daylight') as HTMLButton
 const themeSunsetBtn = document.getElementById('theme-sunset') as HTMLButtonElement;
 const themeEclipseBtn = document.getElementById('theme-eclipse') as HTMLButtonElement;
 
+const povThirdBtn = document.getElementById('pov-third') as HTMLButtonElement;
+const povFirstBtn = document.getElementById('pov-first') as HTMLButtonElement;
+
 // Mobile Touch UI DOM
 const touchUi = document.getElementById('touch-ui')!;
 const touchLeftZone = document.getElementById('touch-left-zone')!;
@@ -152,8 +155,10 @@ function updateHud(state: HudState): void {
 
   // Top-right quick chips
   btnHudPov.classList.toggle('active', state.firstPerson);
-  btnHudPov.textContent = state.firstPerson ? '1ST' : '3RD';
+  btnHudPov.textContent = state.firstPerson ? 'POV: 1ST' : 'POV: 3RD';
   optFpv.checked = state.firstPerson;
+  povThirdBtn.classList.toggle('active', !state.firstPerson);
+  povFirstBtn.classList.toggle('active', state.firstPerson);
   btnHudLock.classList.toggle('active', state.targetLock);
   btnHudLock.textContent = state.targetLock ? 'CAM: LOCK' : 'FREE FLY';
   btnHudSlow.classList.toggle('active', state.slowMo);
@@ -350,6 +355,15 @@ const setArenaTheme = (theme: ArenaTheme) => {
 themeDaylightBtn.addEventListener('click', () => setArenaTheme('daylight'));
 themeSunsetBtn.addEventListener('click', () => setArenaTheme('sunset'));
 themeEclipseBtn.addEventListener('click', () => setArenaTheme('eclipse'));
+
+const setCameraPov = (firstPerson: boolean) => {
+  engine.setFirstPerson(firstPerson);
+  optFpv.checked = firstPerson;
+  povThirdBtn.classList.toggle('active', !firstPerson);
+  povFirstBtn.classList.toggle('active', firstPerson);
+};
+povThirdBtn.addEventListener('click', () => setCameraPov(false));
+povFirstBtn.addEventListener('click', () => setCameraPov(true));
 
 // ==================== MOBILE MULTI-TOUCH CONTROLLER ====================
 function safeCapture(el: Element, pointerId: number): void {
