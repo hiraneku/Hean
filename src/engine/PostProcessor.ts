@@ -29,6 +29,10 @@ export class PostProcessor {
   private flashStrength = 0;
   private speedLinesStrength = 0;
   private impactDustStrength = 0;
+  // Dismantle post-slash Space-Warp Refraction Lens Wave (reference4 f160-f161 & f336-f337!)
+  private spaceWarpTimer = 0;
+  private readonly spaceWarpDur = 0.36;
+  private slashAngle = 0;
   private elapsedTime = 0;
   private bloomScale: number;
 
@@ -135,7 +139,9 @@ export class PostProcessor {
         uFlash: { value: 0 },
         uSpeedLines: { value: 0 },
         uImpactDust: { value: 0 },
-        uImpactMode: { value: 0 }, // 0=off, 1=White+StippledBlack+Burst, 2=BlackCenter+EdgeSpikes, 3=Black+InvertedSpikyWhiteGeometry, 4=WhiteGhostFade
+        uSpaceWarp: { value: 0 },
+        uSlashAngle: { value: 0 },
+        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle 4-Stage (BlueLightning -> WhiteSlash -> BlackStarburst -> Dissolve)
         uImpactFade: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
         uImpactSeed: { value: 0 },
@@ -151,6 +157,8 @@ export class PostProcessor {
         uniform float uFlash;
         uniform float uSpeedLines;
         uniform float uImpactDust;
+        uniform float uSpaceWarp;
+        uniform float uSlashAngle;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform vec2 uImpactCenter;
@@ -209,8 +217,24 @@ export class PostProcessor {
           vec2 fromCenter = (uv - 0.5) * aspect;
           float distCenter = length(fromCenter);
 
+          // Dismantle Post-Cut Space-Warp Bubble Refraction Wave (exact reference4 f160-f161 & f336-f337!)
+          float warpRingVis = 0.0;
+          if (uSpaceWarp > 0.001 && uImpactMode == 0) {
+            float prog = 1.0 - uSpaceWarp; // 0 -> 1 expanding outward
+            float ringR = mix(0.08, 1.32, prog);
+            float bandW = mix(0.16, 0.24, prog);
+            float band = 1.0 - smoothstep(0.0, bandW, abs(distCenter - ringR));
+            float ripple = sin((distCenter - ringR) * 34.0) * band * uSpaceWarp;
+            vec2 warpDir = fromCenter / max(0.001, distCenter);
+            uv += warpDir * ripple * 0.036;
+            // Secondary subtle shockwave ring line highlight
+            float crispRing = 1.0 - smoothstep(0.0, 0.022, abs(distCenter - ringR));
+            float innerRing = 1.0 - smoothstep(0.0, 0.016, abs(distCenter - ringR * 0.72));
+            warpRingVis = (crispRing * 0.55 + innerRing * 0.35) * uSpaceWarp;
+          }
+
           vec2 dir = normalize(uv - 0.5 + 1e-5);
-          float ca = uChroma * distCenter * 0.018;
+          float ca = (uChroma + uSpaceWarp * 0.95) * distCenter * 0.018;
           vec3 col;
           col.r = texture2D(tScene, uv + dir * ca).r;
           col.g = texture2D(tScene, uv).g;
@@ -218,6 +242,9 @@ export class PostProcessor {
 
           vec3 bloom = texture2D(tBloom, uv).rgb;
           col += bloom * uBloomStrength;
+          if (warpRingVis > 0.005) {
+            col = mix(col, vec3(0.88, 0.96, 1.0), clamp(warpRingVis * 0.42, 0.0, 0.42));
+          }
 
           // Subtle anime radial speed lines during supersonic dashes & knockback flights
           if (uSpeedLines > 0.02 && uImpactMode == 0) {
@@ -374,6 +401,77 @@ export class PostProcessor {
               // Crisp snap-fade from ghost frame back to full daylight scene
               col = mix(col, ghostCol, uImpactFade);
             }
+            // =======================================================================
+            // DISMANTLE 4-STAGE SAKUGA IMPACT FRAME (reference4_Dismantle.mp4 f149-f157 & f324-f333!)
+            // =======================================================================
+            else if (uImpactMode >= 11) {
+              // Signed distance to tilted razor cut line passing through screen center!
+              float cs = cos(uSlashAngle);
+              float sn = sin(uSlashAngle);
+              vec2 rotP = vec2(fromCenter.x * cs + fromCenter.y * sn, -fromCenter.x * sn + fromCenter.y * cs);
+              float lineDist = abs(rotP.y);
+              float cutCore = 1.0 - smoothstep(0.0025, 0.011, lineDist);
+              float cutHalo = 1.0 - smoothstep(0.006, 0.036, lineDist);
+
+              // STAGE D1 (f149-f150 / f324-f325): BLUE-CYAN POSTERIZED + JAGGED WHITE EDGE LIGHTNING + BLAZING CUT LINE!
+              if (uImpactMode == 11) {
+                float lum = dot(rawScene, vec3(0.299, 0.587, 0.114));
+                vec3 deepBlue = vec3(0.14, 0.44, 0.78);
+                vec3 midCyan  = vec3(0.42, 0.72, 0.94);
+                vec3 paleIce  = vec3(0.76, 0.90, 0.98);
+                vec3 poster = lum < 0.36 ? deepBlue : (lum < 0.64 ? midCyan : paleIce);
+
+                // Jagged white lightning corona along top & bottom edges (exact f149 & f324!)
+                float jag1 = 1.0 - abs(fract(uv.x * 7.5 + uImpactSeed * 0.27) * 2.0 - 1.0);
+                float jag2 = 1.0 - abs(fract(uv.x * 19.0 - uImpactSeed * 0.53) * 2.0 - 1.0);
+                float edgeHeight = 0.08 + jag1 * 0.14 + jag2 * 0.05;
+                float edgeMask = max(
+                  1.0 - smoothstep(edgeHeight - 0.02, edgeHeight + 0.02, uv.y),
+                  1.0 - smoothstep(edgeHeight - 0.02, edgeHeight + 0.02, 1.0 - uv.y)
+                );
+                // Crisp anticipation ring around center
+                float focusRing = 1.0 - smoothstep(0.002, 0.008, abs(distCenter - 0.42));
+
+                vec3 outCol = mix(poster, vec3(1.0), clamp(edgeMask * 0.96 + cutCore + cutHalo * 0.55 + focusRing * 0.6, 0.0, 1.0));
+                col = outCol;
+              }
+              // STAGE D2 (f151-f152 / f326-f327): STARK PURE WHITE + DARK RAZOR SLASH LINE + JAGGED FOCUS RING!
+              else if (uImpactMode == 12) {
+                float darkLine = 1.0 - smoothstep(0.002, 0.009, lineDist);
+                float ringNoise = (rayHashMed - 0.5) * 0.03;
+                float ring = 1.0 - smoothstep(0.003, 0.012, abs(distCenter - (0.44 + ringNoise)));
+                float slashDebris = step(0.84, rayHashMed) * step(0.48, pxHash) * smoothstep(0.14, 0.55, r) * (1.0 - smoothstep(0.55, 0.85, r));
+                float ink = clamp(darkLine + ring * 0.85 + slashDebris * 0.85, 0.0, 1.0);
+                col = mix(vec3(1.0), vec3(0.03, 0.04, 0.06), ink);
+              }
+              // STAGE D3 (f153-f155 / f328-f330): PITCH-BLACK 100% VOID + BLAZING WHITE CUT LINE + RADIAL STARBURST!
+              else if (uImpactMode == 13) {
+                // Intense white starburst spikes radiating outward from the cut center (exact f153-f155!)
+                float raySpike1 = step(0.68, sin(ang * 28.0 + uImpactSeed * 3.1) * 0.5 + 0.5);
+                float raySpike2 = step(0.74, rayHashMed);
+                float burstR = (1.0 - smoothstep(0.08, 0.48 + rayHashWide * 0.36, r)) * smoothstep(0.02, 0.12, r);
+                float edgeSpike = step(0.54 + (1.0 - abs(fract(ang * 9.0 / 3.14159 + uImpactSeed * 0.3) * 2.0 - 1.0)) * 0.34, r);
+                float razorWhite = 1.0 - smoothstep(0.002, 0.012, lineDist);
+                float centerFlare = (1.0 - smoothstep(0.0, 0.025, lineDist)) * (1.0 - smoothstep(0.05, 0.34, abs(rotP.x)));
+
+                float whiteMask = clamp(
+                  razorWhite +
+                  centerFlare * 0.85 +
+                  burstR * max(raySpike1 * 0.65, raySpike2) +
+                  edgeSpike * 0.72,
+                  0.0,
+                  1.0
+                );
+                col = mix(vec3(0.0), vec3(1.0), whiteMask);
+              }
+              // STAGE D4 (f156-f157 / f331-f333): SNAP DISSOLVE BACK INTO WORLD!
+              else {
+                float darkLine = (1.0 - smoothstep(0.002, 0.008, lineDist)) * uImpactFade;
+                float ghostWhite = clamp(uImpactFade * 0.88, 0.0, 1.0);
+                vec3 ghost = mix(vec3(1.0), vec3(0.05, 0.06, 0.09), darkLine);
+                col = mix(col, ghost, ghostWhite);
+              }
+            }
           } else {
             // Normal daylight: Filmic ACES tone mapping + clean anime contrast
             col = col / (col + vec3(0.84));
@@ -430,6 +528,18 @@ export class PostProcessor {
     this.chromaStrength = Math.max(this.chromaStrength, 1.35);
   }
 
+  public triggerDismantleImpact(slashAngleRad = 0, duration = 0.24): void {
+    this.impactStyle = 'dismantle';
+    this.impactDuration = Math.max(0.18, duration);
+    this.impactTimer = this.impactDuration;
+    this.impactSeed = Math.random() * 100;
+    this.impactCenter.set(0.5, 0.5);
+    this.slashAngle = slashAngleRad;
+    // Queue Space-Warp Bubble Refraction Wave right as the 4-stage impact frame finishes!
+    this.spaceWarpTimer = this.spaceWarpDur + this.impactDuration * 0.82;
+    this.chromaStrength = Math.max(this.chromaStrength, 1.85);
+  }
+
   public addChromaPunch(amount: number): void {
     this.chromaStrength = Math.min(2.0, Math.max(this.chromaStrength, amount));
   }
@@ -451,6 +561,9 @@ export class PostProcessor {
     this.chromaStrength = Math.max(0, this.chromaStrength - dt * 5.2);
     this.flashStrength = Math.max(0, this.flashStrength - dt * 6.5);
     this.impactDustStrength = Math.max(0, this.impactDustStrength - dt * 1.75);
+    if (this.spaceWarpTimer > 0) {
+      this.spaceWarpTimer = Math.max(0, this.spaceWarpTimer - dt);
+    }
     if (this.impactTimer > 0) {
       this.impactTimer = Math.max(0, this.impactTimer - dt);
       if (this.impactTimer <= 0) {
@@ -515,6 +628,12 @@ export class PostProcessor {
     u.uFlash.value = this.flashStrength;
     u.uSpeedLines.value = this.speedLinesStrength;
     u.uImpactDust.value = this.impactDustStrength;
+    // Space-warp bubble activates right when impact frame ends and expands smoothly over spaceWarpDur!
+    const warpActive = this.impactTimer <= 0 && this.spaceWarpTimer > 0
+      ? THREE.MathUtils.clamp(this.spaceWarpTimer / this.spaceWarpDur, 0, 1)
+      : 0;
+    u.uSpaceWarp.value = warpActive;
+    u.uSlashAngle.value = this.slashAngle;
     u.uImpactCenter.value.copy(this.impactCenter);
 
     // Exact 4-stage hard-cut anime sakuga Impact Frame choreography!
@@ -525,7 +644,22 @@ export class PostProcessor {
     if (this.impactTimer > 0 && this.impactStyle !== 'none') {
       const progress = 1 - this.impactTimer / Math.max(0.001, this.impactDuration);
 
-      if (this.impactStyle === 'halftone') {
+      if (this.impactStyle === 'dismantle') {
+        // Exact reference4_Dismantle.mp4 4-Stage Choreography:
+        // Blue-Cyan Lightning (f149-150) -> White Slash (f151-152) -> Pitch-Black Starburst (f153-155) -> Dissolve (f156-157)!
+        if (progress < 0.25) {
+          mode = 11;
+        } else if (progress < 0.43) {
+          mode = 12;
+          frameSeed += 4.2;
+        } else if (progress < 0.79) {
+          mode = 13;
+          frameSeed += progress > 0.62 ? 12.1 : 7.4;
+        } else {
+          mode = 14;
+          fade = 1.0 - (progress - 0.79) / 0.21;
+        }
+      } else if (this.impactStyle === 'halftone') {
         // Full 4-stage heavy sequence (v1_f22 -> f23 -> f24 -> f25-26 / v2_f287 -> f288-289 -> f290-291):
         if (progress < 0.25) {
           mode = 1; // White + Stippled Black Monoliths + Dense Radial Ink Burst

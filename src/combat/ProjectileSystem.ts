@@ -1426,6 +1426,40 @@ export class ProjectileSystem {
     if (idx !== -1) this.removeBoltAt(idx);
   }
 
+  /**
+   * Dismantle Spatial Severance: slices & destroys all enemy bolts/orbs/meteors crossing the cut plane!
+   */
+  public severEnemyProjectilesAlongPlane(
+    rayOrigin: THREE.Vector3,
+    rayDir: THREE.Vector3,
+    planeNormal: THREE.Vector3,
+    maxDistance = 260,
+    halfWidth = 44
+  ): number {
+    const dir = rayDir.clone().normalize();
+    const n = planeNormal.clone().normalize();
+    const right = new THREE.Vector3().crossVectors(dir, n).normalize();
+    let severed = 0;
+
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      const b = this.bolts[i];
+      if (!b.active || b.team !== 'boss') continue;
+      const rel = b.pos.clone().sub(rayOrigin);
+      const fwd = rel.dot(dir);
+      if (fwd < 0 || fwd > maxDistance) continue;
+      const lat = Math.abs(rel.dot(right));
+      if (lat > halfWidth) continue;
+      const distToPlane = Math.abs(rel.dot(n));
+      if (distToPlane <= 7.5 + b.radius) {
+        this.explosions.spawn(b.pos, 2.2 + b.radius * 0.8, 0.36);
+        this.removeBoltAt(i);
+        severed++;
+      }
+    }
+
+    return severed;
+  }
+
   public reset(): void {
     this.clashActive = false;
     this.clashPlayerBeam = null;

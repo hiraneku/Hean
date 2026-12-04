@@ -665,4 +665,130 @@ export class AudioSystem {
       osc.stop(st + 0.3);
     });
   }
+
+  /**
+   * Dismantle Charge SFX: high-tension razor metallic resonance rising in pitch!
+   */
+  public playDismantleCharge(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(340, t);
+    osc.frequency.exponentialRampToValueAtTime(1480, t + 0.44);
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1200, t);
+    bp.frequency.exponentialRampToValueAtTime(3600, t + 0.44);
+    bp.Q.value = 5.5;
+
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
+
+    osc.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.5);
+  }
+
+  /**
+   * Dismantle Release SFX: Razor Spatial Snap + Vacuum Sub-Bass Implosion + Concrete Shear!
+   */
+  public playDismantleRelease(slicedBuildings: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // 1. Ultra-sharp metallic razor slash snap
+    if (this.noiseBuffer) {
+      const slash = this.ctx.createBufferSource();
+      slash.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.setValueAtTime(5200, t);
+      hp.frequency.exponentialRampToValueAtTime(1100, t + 0.22);
+      hp.Q.value = 1.6;
+      const sG = this.ctx.createGain();
+      sG.gain.setValueAtTime(0.52, t);
+      sG.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      slash.connect(hp);
+      hp.connect(sG);
+      sG.connect(this.masterGain);
+      slash.start(t);
+      slash.stop(t + 0.28);
+    }
+
+    // 2. High crystalline blade ring overtone
+    const ring = this.ctx.createOscillator();
+    const rG = this.ctx.createGain();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(2480, t);
+    ring.frequency.exponentialRampToValueAtTime(1320, t + 0.34);
+    rG.gain.setValueAtTime(0.24, t);
+    rG.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    ring.connect(rG);
+    rG.connect(this.masterGain);
+    ring.start(t);
+    ring.stop(t + 0.38);
+
+    // 3. Vacuum sub-bass implosion right on the pitch-black impact frame!
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(145, t + 0.04);
+    sub.frequency.exponentialRampToValueAtTime(28, t + 0.52);
+    subG.gain.setValueAtTime(0.001, t);
+    subG.gain.linearRampToValueAtTime(0.62, t + 0.055);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + 0.56);
+    sub.connect(subG);
+    subG.connect(this.masterGain);
+    sub.start(t);
+    sub.stop(t + 0.58);
+
+    // 4. Deep concrete shearing groan if buildings were severed!
+    if (slicedBuildings > 0 && this.noiseBuffer) {
+      const shear = this.ctx.createBufferSource();
+      shear.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(420, t + 0.14);
+      lp.frequency.exponentialRampToValueAtTime(95, t + 0.78);
+      const shG = this.ctx.createGain();
+      shG.gain.setValueAtTime(0.001, t + 0.12);
+      shG.gain.linearRampToValueAtTime(0.32, t + 0.22);
+      shG.gain.exponentialRampToValueAtTime(0.001, t + 0.82);
+      shear.connect(lp);
+      lp.connect(shG);
+      shG.connect(this.masterGain);
+      shear.start(t + 0.12);
+      shear.stop(t + 0.85);
+    }
+  }
+
+  /**
+   * Heavy rumble when a sliced upper monolith half slams onto the arena floor!
+   */
+  public playBuildingCollapse(intensity = 0.75): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(290, t);
+    lp.frequency.exponentialRampToValueAtTime(68, t + 0.55);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.38 * intensity, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterGain);
+    src.start(t);
+    src.stop(t + 0.62);
+  }
 }

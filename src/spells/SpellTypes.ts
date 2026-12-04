@@ -9,6 +9,7 @@ export type DeckId = 'A' | 'B';
 export type SpellId =
   | 'zoltraak_rapid'
   | 'giant_zoltraak_beam'
+  | 'dismantle'
   | 'homing_zoltraak_barrage'
   | 'arcane_blink';
 
@@ -39,7 +40,7 @@ export interface SpellDefinition {
   colorHex: string;
   accentHex: string;
   sigilPalette: 'cyan' | 'gold' | 'crimson' | 'violet';
-  sigilVariant: 'lance' | 'beam' | 'barrage' | 'blink';
+  sigilVariant: 'lance' | 'beam' | 'dismantle' | 'barrage' | 'blink';
   stats: SpellStats;
   summary: string;
   guide: SpellGuide;

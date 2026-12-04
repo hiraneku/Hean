@@ -3,7 +3,7 @@ import type { ActiveGrimoireHud } from '../spells/SpellTypes';
 
 export type Team = 'player' | 'boss';
 
-export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette';
+export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette' | 'dismantle';
 
 export type BossDifficulty = 'zen' | 'normal' | 'hyper';
 
@@ -20,6 +20,15 @@ export interface BoxObstacle {
   intact?: boolean;
   hp?: number;
   maxHp?: number;
+  // Dismantle real-mesh slicing restoration metadata
+  originalGeo?: THREE.BufferGeometry;
+  originalMat?: THREE.Material | THREE.Material[];
+  originalBox?: THREE.Box3;
+  originalCenter?: THREE.Vector3;
+  originalSize?: THREE.Vector3;
+  slicedCount?: number;
+  cutGlowMat?: THREE.MeshStandardMaterial;
+  cutGlowAge?: number;
 }
 
 export interface RayHit {

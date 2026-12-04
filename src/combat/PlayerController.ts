@@ -13,6 +13,14 @@ import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
+export interface DismantleCastPayload {
+  origin: THREE.Vector3;
+  direction: THREE.Vector3;
+  planeNormal: THREE.Vector3;
+  tiltRad: number;
+  isOvercharge: boolean;
+}
+
 export interface PlayerCombatHooks {
   onCameraShake: (amount: number) => void;
   onImpactFrame: (style: 'halftone' | 'silhouette', duration: number, worldPos: THREE.Vector3) => void;
@@ -22,6 +30,15 @@ export interface PlayerCombatHooks {
   onImpactDust: (intensity: number) => void;
   onPerfectDodge: (worldPos: THREE.Vector3) => void;
   onEpicNotice: (text: string, tone: 'cyan' | 'gold' | 'crimson' | 'violet') => void;
+  onDismantlePreview: (
+    visible: boolean,
+    anchorPos: THREE.Vector3,
+    forwardDir: THREE.Vector3,
+    planeNormal: THREE.Vector3,
+    charge: number,
+    isOvercharge: boolean
+  ) => void;
+  onExecuteDismantle: (payload: DismantleCastPayload) => void;
 }
 
 export class PlayerController {
@@ -83,6 +100,13 @@ export class PlayerController {
   public beamCharge = 0;
   private readonly beamChargeTime = 0.65;
   private beamChargeSoundPlayed = false;
+
+  // Dismantle World-Slicing Charge state (Slot II · HEAVY)
+  public dismantleCharge = 0;
+  private isChargingDismantle = false;
+  private dismantleChargeSoundPlayed = false;
+  private dismantleTiltRad = 0.05;
+  private readonly dismantleChargeTime = 0.45;
 
   // Anime Knockback / Launch ("Terhempas") State + Queued Snap-Launch after Hitstop Freeze!
   public launchTimer = 0;
@@ -299,6 +323,10 @@ export class PlayerController {
     this.grimoireSwapTimer = 0;
     this.grimoireSwapSigil.setOpacity(0);
     this.grimoireSwapSigil.mesh.visible = false;
+    this.isChargingDismantle = false;
+    this.dismantleCharge = 0;
+    this.dismantleChargeSoundPlayed = false;
+    this.dismantleTiltRad = 0.06;
     this.fpRightFocusSigil.setOpacity(0);
     this.fpRightFocusSigil.mesh.visible = false;
     this.fpLeftFocusSigil.setOpacity(0);
@@ -334,11 +362,22 @@ export class PlayerController {
     this.grimoireSwapSigil.setPalette(deckId === 'B' ? 'violet' : 'cyan');
     this.grimoireSwapSigil.mesh.visible = true;
     this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.72);
-    // Cancel active beam charge cleanly if the newly active deck has no heavy spell equipped
-    if (this.isChargingBeam && !this.grimoire.getActiveSlotSpellId('heavy')) {
+    // Cancel active heavy charge cleanly if the newly active deck changes heavy spell
+    const newHeavy = this.grimoire.getActiveSlotSpellId('heavy');
+    if (this.isChargingBeam && newHeavy !== 'giant_zoltraak_beam') {
       this.isChargingBeam = false;
       this.beamCharge = 0;
     }
+    if (this.isChargingDismantle && newHeavy !== 'dismantle') {
+      this.isChargingDismantle = false;
+      this.dismantleCharge = 0;
+      this.dismantleChargeSoundPlayed = false;
+      this.hooks.onDismantlePreview(false, this.pos, new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), 0, false);
+    }
+  }
+
+  public getHeavyChargeRatio(): number {
+    return Math.max(this.beamCharge, this.dismantleCharge);
   }
 
   public isLaunched(): boolean {
@@ -963,6 +1002,7 @@ export class PlayerController {
       canCast &&
       input.isFireHeld() &&
       !this.isChargingBeam &&
+      !this.isChargingDismantle &&
       this.boltFireTimer <= 0
     ) {
       this.projectiles.spawnBolt({
@@ -1047,6 +1087,102 @@ export class PlayerController {
     } else if (this.isChargingBeam) {
       this.isChargingBeam = false;
       this.beamCharge = 0;
+    }
+
+    // HEAVY SPELL II: DISMANTLE — Hold to aim Spatial Severance Line + Cyan Surge, Release (or Full Overcharge) to Slice World!
+    const wantsDismantle = heavySpell === 'dismantle' && canCast && input.isBeamChargeHeld();
+    const dismantleManaCost = isInstantOvercharge ? 12 : 28;
+    const canAffordDismantle =
+      this.mana >= (isInstantOvercharge ? 10 : 22) || sandbox.infiniteMana || this.isChargingDismantle;
+
+    // Dynamically tilt the cut plane naturally (~±10°) based on strafe velocity so cuts look dynamic & anime!
+    const lateralSpeed = this.vel.dot(right);
+    const targetTilt = THREE.MathUtils.clamp(-lateralSpeed * 0.0022 + 0.045, -0.22, 0.22);
+    if (!this.isChargingDismantle) {
+      this.dismantleTiltRad = targetTilt;
+    } else {
+      this.dismantleTiltRad = THREE.MathUtils.lerp(this.dismantleTiltRad, targetTilt, 1 - Math.exp(-5.0 * dt));
+    }
+
+    // Build exact 3D cut plane normal (nearly vertical + subtle dramatic diagonal roll around forward axis)
+    const slicePlaneNormal = upDir
+      .clone()
+      .multiplyScalar(Math.cos(this.dismantleTiltRad))
+      .addScaledVector(right, Math.sin(this.dismantleTiltRad))
+      .normalize();
+
+    const triggerDismantleRelease = () => {
+      const origin = this.fpVisualActive
+        ? eyePos.clone().addScaledVector(forward, 1.5)
+        : this.pos.clone().add(new THREE.Vector3(0, 0.8, 0));
+      const sliceDir = aimPoint.clone().sub(origin).normalize();
+      if (!sandbox.infiniteMana) {
+        this.mana = Math.max(0, this.mana - dismantleManaCost);
+      }
+      if (isInstantOvercharge) {
+        this.perfectDodgeTimer = 0;
+      }
+      this.fpRightRecoil = 1.55;
+      this.fpPitchKick = Math.min(0.09, this.fpPitchKick + 0.055);
+      this.vel.addScaledVector(sliceDir, -14);
+      this.hooks.onDismantlePreview(false, origin, sliceDir, slicePlaneNormal, 0, false);
+      this.hooks.onExecuteDismantle({
+        origin,
+        direction: sliceDir,
+        planeNormal: slicePlaneNormal.clone(),
+        tiltRad: this.dismantleTiltRad,
+        isOvercharge: isInstantOvercharge,
+      });
+      this.isChargingDismantle = false;
+      this.dismantleCharge = 0;
+      this.dismantleChargeSoundPlayed = false;
+    };
+
+    if (wantsDismantle && canAffordDismantle) {
+      if (!this.isChargingDismantle) {
+        this.isChargingDismantle = true;
+        this.dismantleCharge = 0;
+        this.dismantleChargeSoundPlayed = false;
+      }
+      if (!this.dismantleChargeSoundPlayed) {
+        this.audio.playDismantleCharge();
+        this.dismantleChargeSoundPlayed = true;
+      }
+      const dChargeTime = isInstantOvercharge ? 0.11 : this.dismantleChargeTime;
+      this.dismantleCharge = Math.min(1, this.dismantleCharge + dt / dChargeTime);
+
+      const previewAnchor = this.fpVisualActive
+        ? eyePos.clone().addScaledVector(forward, 6.2).addScaledVector(upDir, -0.15)
+        : this.pos.clone().addScaledVector(forward, 7.5).add(new THREE.Vector3(0, 0.8, 0));
+      this.hooks.onDismantlePreview(
+        true,
+        previewAnchor,
+        forward,
+        slicePlaneNormal,
+        this.dismantleCharge,
+        isInstantOvercharge
+      );
+
+      this.castSigil.setPalette('crimson');
+      this.castSigil.setOpacity(0.88);
+      this.castSigil.setCharge(this.dismantleCharge);
+      this.castSigil.mesh.scale.setScalar(0.55 + this.dismantleCharge * 0.9);
+
+      // Auto-release smoothly if Overcharged or held slightly past full charge for snappy mobile feel!
+      if (isInstantOvercharge && this.dismantleCharge >= 1) {
+        triggerDismantleRelease();
+      }
+    } else if (this.isChargingDismantle) {
+      if (this.dismantleCharge >= 0.42 && canCast) {
+        triggerDismantleRelease();
+      } else {
+        this.isChargingDismantle = false;
+        this.dismantleCharge = 0;
+        this.dismantleChargeSoundPlayed = false;
+        this.hooks.onDismantlePreview(false, this.pos, forward, slicePlaneNormal, 0, false);
+      }
+    } else {
+      this.hooks.onDismantlePreview(false, this.pos, forward, slicePlaneNormal, 0, false);
     }
 
     // 6. Update Visuals (Tumble while launched vs crisp flight banking + Realistic 3D Quaternion Ragdoll!)
@@ -1147,13 +1283,16 @@ export class PlayerController {
       this.castSigil.setOpacity(0);
       this.castSigil.mesh.visible = false;
 
-      const chargeT = this.isChargingBeam ? this.beamCharge : 0;
+      const chargeT = this.isChargingBeam ? this.beamCharge : this.isChargingDismantle ? this.dismantleCharge : 0;
+      const isAnyHeavyCharge = this.isChargingBeam || this.isChargingDismantle;
       const idleBobY = Math.sin(this.energyPulseTime * 3.2) * 0.032;
       const idleBobX = Math.cos(this.energyPulseTime * 2.1) * 0.022;
       const speedNorm = THREE.MathUtils.clamp(this.vel.length() / 120, 0, 1);
 
-      // Right Arcane Casting Sigil: glides from lower-right hand into center-front when charging Giant Beam!
-      const rRight = THREE.MathUtils.lerp(0.96, 0.04, chargeT) + this.fpSwayX + idleBobX;
+      // Right Arcane Casting Sigil: glides inward when charging Beam or sweeps wide when drawing Dismantle!
+      const rRight = this.isChargingDismantle
+        ? THREE.MathUtils.lerp(0.96, 1.38, chargeT) + this.fpSwayX + idleBobX
+        : THREE.MathUtils.lerp(0.96, 0.04, chargeT) + this.fpSwayX + idleBobX;
       const rUp = THREE.MathUtils.lerp(-0.56, -0.24, chargeT) + this.fpSwayY + idleBobY;
       const rFwd = THREE.MathUtils.lerp(2.28, 2.55, chargeT) - this.fpRightRecoil * 0.28 - speedNorm * 0.14;
       const rPos = eyePos
@@ -1162,26 +1301,34 @@ export class PlayerController {
         .addScaledVector(right, rRight)
         .addScaledVector(upDir, rUp);
 
+      const fpActivePalette = this.isChargingDismantle
+        ? 'crimson'
+        : this.perfectDodgeTimer > 0
+          ? 'gold'
+          : deckSigilPalette;
+
       this.fpRightFocusSigil.mesh.visible = this.launchTimer <= 0.1;
       this.fpRightFocusSigil.mesh.position.copy(rPos);
       this.fpRightFocusSigil.mesh.lookAt(aimPoint);
-      this.fpRightFocusSigil.setPalette(this.perfectDodgeTimer > 0 ? 'gold' : deckSigilPalette);
+      this.fpRightFocusSigil.setPalette(fpActivePalette);
       this.fpRightFocusSigil.setOpacity(
-        this.isChargingBeam ? 0.95 : 0.42 + this.fpRightRecoil * 0.54 + (this.perfectDodgeTimer > 0 ? 0.22 : 0)
+        isAnyHeavyCharge ? 0.95 : 0.42 + this.fpRightRecoil * 0.54 + (this.perfectDodgeTimer > 0 ? 0.22 : 0)
       );
       this.fpRightFocusSigil.setCharge(
-        this.isChargingBeam ? chargeT : 0.22 + this.fpRightRecoil * 0.65 + (this.perfectDodgeTimer > 0 ? 0.35 : 0)
+        isAnyHeavyCharge ? chargeT : 0.22 + this.fpRightRecoil * 0.65 + (this.perfectDodgeTimer > 0 ? 0.35 : 0)
       );
       this.fpRightFocusSigil.mesh.scale.setScalar(
-        this.isChargingBeam
+        isAnyHeavyCharge
           ? 0.92 + chargeT * (this.perfectDodgeTimer > 0 ? 1.25 : 0.95)
           : 0.76 + this.fpRightRecoil * 0.28
       );
       this.fpRightFocusSigil.update(dt * (1.2 + chargeT * 2.2 + this.fpRightRecoil * 1.8));
 
-      // Left Arcane Casting Sigil: strictly for ACTIVE magic (beam convergence & overdrive),
+      // Left Arcane Casting Sigil: strictly for ACTIVE magic (beam/dismantle convergence & overdrive),
       // NEVER twitches or reacts to passive Auto-Defense Hex Shield!
-      const lRight = THREE.MathUtils.lerp(-1.04, -0.04, chargeT) + this.fpSwayX * 0.85 - idleBobX;
+      const lRight = this.isChargingDismantle
+        ? THREE.MathUtils.lerp(-1.04, -1.38, chargeT) + this.fpSwayX * 0.85 - idleBobX
+        : THREE.MathUtils.lerp(-1.04, -0.04, chargeT) + this.fpSwayX * 0.85 - idleBobX;
       const lUp = THREE.MathUtils.lerp(-0.66, -0.24, chargeT) + this.fpSwayY * 0.85 - idleBobY * 0.8;
       const lFwd = THREE.MathUtils.lerp(2.18, 2.88, chargeT) - speedNorm * 0.12;
       const lPos = eyePos
@@ -1190,16 +1337,17 @@ export class PlayerController {
         .addScaledVector(right, lRight)
         .addScaledVector(upDir, lUp);
 
-      const leftActiveVisible = this.launchTimer <= 0.1 && (this.isChargingBeam || this.perfectDodgeTimer > 0 || this.salvoShotsLeft > 0);
+      const leftActiveVisible =
+        this.launchTimer <= 0.1 && (isAnyHeavyCharge || this.perfectDodgeTimer > 0 || this.salvoShotsLeft > 0);
       this.fpLeftFocusSigil.mesh.visible = leftActiveVisible;
       if (leftActiveVisible) {
         this.fpLeftFocusSigil.mesh.position.copy(lPos);
         this.fpLeftFocusSigil.mesh.lookAt(aimPoint);
-        this.fpLeftFocusSigil.setPalette(this.perfectDodgeTimer > 0 ? 'gold' : deckSigilPalette);
-        this.fpLeftFocusSigil.setOpacity(this.isChargingBeam ? 0.84 : 0.48);
-        this.fpLeftFocusSigil.setCharge(this.isChargingBeam ? chargeT * 0.9 : 0.35);
+        this.fpLeftFocusSigil.setPalette(fpActivePalette);
+        this.fpLeftFocusSigil.setOpacity(isAnyHeavyCharge ? 0.84 : 0.48);
+        this.fpLeftFocusSigil.setCharge(isAnyHeavyCharge ? chargeT * 0.9 : 0.35);
         this.fpLeftFocusSigil.mesh.scale.setScalar(
-          this.isChargingBeam ? 0.72 + chargeT * 0.88 : 0.68
+          isAnyHeavyCharge ? 0.72 + chargeT * 0.88 : 0.68
         );
         this.fpLeftFocusSigil.update(-dt * (1.1 + chargeT * 2.0));
       }
@@ -1208,10 +1356,10 @@ export class PlayerController {
       const sigilPos = this.pos
         .clone()
         .addScaledVector(forward, 2.5)
-        .addScaledVector(right, this.isChargingBeam ? 0 : 0.9);
+        .addScaledVector(right, this.isChargingBeam || this.isChargingDismantle ? 0 : 0.9);
       this.castSigil.mesh.position.copy(sigilPos);
       this.castSigil.mesh.lookAt(aimPoint);
-      if (!this.isChargingBeam && this.boltFireTimer <= 0) {
+      if (!this.isChargingBeam && !this.isChargingDismantle && this.boltFireTimer <= 0) {
         const curOp = this.castSigil.getOpacity();
         this.castSigil.setOpacity(Math.max(0, curOp - dt * 4.5));
       }

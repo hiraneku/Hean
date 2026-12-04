@@ -559,6 +559,19 @@ body,
   box-shadow: 0 0 24px rgba(255, 186, 62, 0.78);
 }
 
+.tbtn-beam.dismantle-mode {
+  border-color: rgba(255, 76, 114, 0.9);
+  background: radial-gradient(circle, rgba(255, 48, 92, 0.4), rgba(28, 8, 22, 0.76));
+  color: #ffe0ea;
+  box-shadow: 0 0 18px rgba(255, 52, 96, 0.36);
+}
+
+.tbtn-beam.dismantle-mode.pressed {
+  background: radial-gradient(circle, rgba(102, 240, 255, 0.84), rgba(255, 42, 88, 0.86));
+  color: #16040b;
+  box-shadow: 0 0 28px rgba(255, 62, 108, 0.88);
+}
+
 .tbtn-salvo {
   right: 152px;
   bottom: 84px;

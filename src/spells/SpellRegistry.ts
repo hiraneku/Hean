@@ -123,6 +123,41 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     },
   },
 
+  dismantle: {
+    id: 'dismantle',
+    name: 'Dismantle',
+    arcaneTitle: 'WORLD-SLICING SEVERANCE · SPATIAL CLEAVE',
+    shortLabel: 'SLICE',
+    slot: 'heavy',
+    element: 'Crimson-Cyan',
+    castType: 'CHARGE · WORLD SLICE',
+    manaCostLabel: '28 MANA (12 OVERCHARGE)',
+    cooldownLabel: 'CHARGE 0.45s',
+    colorHex: '#ff3b5c',
+    accentHex: '#66f0ff',
+    sigilPalette: 'crimson',
+    sigilVariant: 'dismantle',
+    stats: {
+      power: 98,
+      speed: 92,
+      control: 86,
+      impact: 100,
+    },
+    summary:
+      'Mengunci bidang potong ruang di cakrawala lalu melepaskan tebasan pemisah absolut yang benar-benar membelah menara monolit menjadi dua dengan penampang menyala emas, menghancurkan proyektil di jalurnya, dan merobek tubuh Boss.',
+    guide: {
+      pc: 'Tahan KLIK KANAN (atau F / Q) hingga garis tebasan spasial berkilat cyan, lalu LEPASKAN untuk membelah seluruh bangunan & target di depanmu!',
+      mobile: 'Tahan tombol SLICE sampai garis potong menyala terang, lalu lepas. Saat Overcharge (Perfect Dodge), tap singkat langsung menebas!',
+      mechanics: [
+        'REAL 3D BUILDING SLICING: Seluruh menara & pilar monolit di jalur tebasan benar-benar terbelah dua — bagian atas sempat jeda lalu meluncur miring & runtuh dengan penampang menyala kuning-emas!',
+        'Memotong dan melenyapkan seluruh proyektil & meteor Boss yang melintas di bidang tebasan.',
+        'Memicu 4-Stage Sakuga Impact Frame (Blue Lightning → White Slash → Black Starburst) + Space-Warp Lens Distortion & Triple Shockwave Rings!',
+      ],
+      proTip:
+        'Terbang menyamping sedikit saat men-charge agar sudut tebasan miring secara sinematik — kamu bahkan bisa membelah menara yang sama berkali-kali!',
+    },
+  },
+
   homing_zoltraak_barrage: {
     id: 'homing_zoltraak_barrage',
     name: 'Octa-Halo Homing Barrage',
@@ -197,6 +232,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
 export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.zoltraak_rapid,
   SPELL_CATALOG.giant_zoltraak_beam,
+  SPELL_CATALOG.dismantle,
   SPELL_CATALOG.homing_zoltraak_barrage,
   SPELL_CATALOG.arcane_blink,
 ];
@@ -206,7 +242,7 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
     A: {
       id: 'A',
       name: 'DECK A · AETHER',
-      subtitle: 'Loadout Standar Lengkap (4 Slot Aktif)',
+      subtitle: 'Grand Zoltraak Beam Loadout (4 Slot Aktif)',
       accentHex: '#5eeeff',
       sigilPalette: 'cyan',
       slots: {
@@ -219,12 +255,12 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
     B: {
       id: 'B',
       name: 'DECK B · ECLIPSE',
-      subtitle: 'Deck Cadangan Quick-Swap (Bebas Kustom)',
+      subtitle: 'Dismantle World-Slicing Loadout (Quick-Swap)',
       accentHex: '#c98aff',
       sigilPalette: 'violet',
       slots: {
         primary: 'zoltraak_rapid',
-        heavy: 'giant_zoltraak_beam',
+        heavy: 'dismantle',
         signature: 'homing_zoltraak_barrage',
         utility: 'arcane_blink',
       },
@@ -268,6 +304,20 @@ export function renderSpellSigilSvg(
       <polygon points="50,94 12,28 88,28" fill="none" stroke="${accentHex}" stroke-width="1.5" opacity="0.9"/>
       <circle cx="50" cy="50" r="10" fill="${colorHex}" opacity="0.9"/>
       <circle cx="50" cy="50" r="5" fill="#ffffff"/>
+    </svg>`;
+  }
+
+  if (variant === 'dismantle') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="44" fill="none" stroke="${colorHex}" stroke-width="1.8" stroke-dasharray="18 5 4 5"/>
+      <circle cx="50" cy="50" r="28" fill="none" stroke="${accentHex}" stroke-width="1.3" opacity="0.85"/>
+      <!-- Primary world-slicing severance blade -->
+      <polygon points="4,52 44,47 50,41 56,47 96,48 56,53 50,59 44,53" fill="${colorHex}" opacity="0.9"/>
+      <line x1="6" y1="50" x2="94" y2="50" stroke="#ffffff" stroke-width="2.2"/>
+      <!-- Secondary diagonal cleave lines -->
+      <line x1="22" y1="22" x2="78" y2="78" stroke="${accentHex}" stroke-width="1.3" opacity="0.82"/>
+      <line x1="78" y1="22" x2="22" y2="78" stroke="${colorHex}" stroke-width="1.3" opacity="0.82"/>
+      <circle cx="50" cy="50" r="4.5" fill="#ffffff"/>
     </svg>`;
   }
 

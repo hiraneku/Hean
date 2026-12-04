@@ -247,6 +247,7 @@ function updateHud(state: HudState): void {
   tbtnFire.classList.toggle('sealed', !gHud.slots.primary.equipped);
   tbtnFireLabel.textContent = gHud.slots.primary.shortLabel;
   tbtnBeam.classList.toggle('sealed', !gHud.slots.heavy.equipped);
+  tbtnBeam.classList.toggle('dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');
   tbtnBeamLabel.textContent = gHud.slots.heavy.shortLabel;
 
   // Desktop telemetry & dynamic slot cooldowns

@@ -13,11 +13,13 @@ import { AudioSystem } from './AudioSystem';
 import { PostProcessor } from './PostProcessor';
 import { ArenaWorld } from '../world/ArenaWorld';
 import { DestructionSystem } from '../world/DestructionSystem';
+import { MonolithSlicer } from '../world/MonolithSlicer';
 import { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { ExplosionSystem } from '../vfx/ExplosionSystem';
 import { SonicBoomSystem } from '../vfx/SonicBoom';
+import { DismantleSlashVFX } from '../vfx/DismantleSlashVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
-import { PlayerController } from '../combat/PlayerController';
+import { PlayerController, type DismantleCastPayload } from '../combat/PlayerController';
 import { BossAI } from '../combat/BossAI';
 import { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
@@ -33,9 +35,11 @@ export class GameEngine {
   public readonly grimoire: GrimoireManager;
   private world: ArenaWorld;
   private destruction: DestructionSystem;
+  private monolithSlicer: MonolithSlicer;
   private hexShields: HexShieldSystem;
   private explosions: ExplosionSystem;
   private sonicBooms: SonicBoomSystem;
+  private dismantleVfx: DismantleSlashVFX;
   private projectiles: ProjectileSystem;
   private player: PlayerController;
   private boss: BossAI;
@@ -139,9 +143,11 @@ export class GameEngine {
 
     this.world = new ArenaWorld(this.scene, this.isMobile);
     this.destruction = new DestructionSystem(this.scene);
+    this.monolithSlicer = new MonolithSlicer(this.scene, this.destruction, this.audio);
     this.hexShields = new HexShieldSystem(this.scene);
     this.explosions = new ExplosionSystem(this.scene);
     this.sonicBooms = new SonicBoomSystem(this.scene);
+    this.dismantleVfx = new DismantleSlashVFX(this.scene);
 
     this.projectiles = new ProjectileSystem(
       this.scene,
@@ -181,6 +187,10 @@ export class GameEngine {
           this.perfectDodgeSlowTimer = 0.38;
         },
         onEpicNotice: (text, tone) => this.pushEpicNotice(text, tone),
+        onDismantlePreview: (vis, pos, fwd, normal, charge, over) => {
+          this.dismantleVfx.setChargePreview(vis, pos, fwd, normal, charge, over);
+        },
+        onExecuteDismantle: (payload) => this.executeDismantle(payload),
       }
     );
 
@@ -227,6 +237,8 @@ export class GameEngine {
     this.cameraShake = 0;
     this.epicNotice = null;
     this.epicNoticeTimer = 0;
+    this.monolithSlicer.reset(this.world.obstacles);
+    this.dismantleVfx.reset();
     this.world.resetBreakables();
     this.destruction.reset();
     this.hexShields.reset();
@@ -326,6 +338,79 @@ export class GameEngine {
     if (!this.sandbox.impactFrames) return;
     this.post.triggerImpactFrame(style, duration, worldPos, this.camera);
     this.audio.playImpactFrameSnap();
+  }
+
+  /**
+   * Executes World-Slicing DISMANTLE (reference4_Dismantle.mp4):
+   * - Real 3D plane-slicing of every monolith tower/pillar in path (molten gold seams + slide-off physics!)
+   * - Severs enemy projectiles & deals heavy knockback slash to Boss
+   * - 4-Stage Dismantle Impact Frame (Blue Lightning -> White Slash -> Black Starburst -> Dissolve)
+   * - Space-Warp Bubble Refraction + Triple Horizontal Shockwave Rings + Razor/Vacuum Audio!
+   */
+  private executeDismantle(payload: DismantleCastPayload): void {
+    const { origin, direction, planeNormal, tiltRad, isOvercharge } = payload;
+
+    // 1. REAL 3D MONOLITH PLANE SLICING across the arena skyline!
+    const sliceRes = this.monolithSlicer.sliceObstaclesAlongBlade(
+      this.world.obstacles,
+      origin,
+      direction,
+      planeNormal,
+      280,
+      isOvercharge ? 54 : 44
+    );
+
+    // 2. Sever enemy projectiles crossing the cut plane!
+    this.projectiles.severEnemyProjectilesAlongPlane(
+      origin,
+      direction,
+      planeNormal,
+      260,
+      isOvercharge ? 50 : 42
+    );
+
+    // 3. Check if Archmage Boss is intersected by the spatial cut plane!
+    let hitBoss = false;
+    if (!this.boss.isDefeated()) {
+      const toBoss = this.boss.pos.clone().sub(origin);
+      const fwd = toBoss.dot(direction);
+      const rightAxis = new THREE.Vector3().crossVectors(direction, planeNormal).normalize();
+      const lat = Math.abs(toBoss.dot(rightAxis));
+      const distToPlane = Math.abs(toBoss.dot(planeNormal));
+      if (fwd > 0 && fwd < 280 && lat <= (isOvercharge ? 48 : 40) && distToPlane <= this.boss.radius + 7.5) {
+        hitBoss = this.boss.takeDismantleHit(isOvercharge ? 215 : 180, direction);
+        if (hitBoss) {
+          this.dismantleVfx.spawnSeveranceFlash(this.boss.pos, rightAxis, planeNormal, 1.85);
+        }
+      }
+    }
+
+    // 4. Giant Spatial Slash Crescent + Triple Horizontal Shockwave Rings!
+    this.dismantleVfx.spawnReleaseSlash(origin, direction, planeNormal, sliceRes.slicePoints);
+
+    // 5. 4-Stage Dismantle Sakuga Impact Frame + Space-Warp Lens Wave + Hitstop + Audio!
+    if (this.sandbox.impactFrames) {
+      this.post.triggerDismantleImpact(tiltRad, 0.24);
+    } else {
+      this.post.addChromaPunch(1.55);
+      this.post.addFlash(0.28);
+    }
+    this.triggerHitstop(0.115);
+    this.addCameraShake(sliceRes.slicedCount > 0 || hitBoss ? 1.85 : 1.35);
+    this.audio.playDismantleRelease(sliceRes.slicedCount);
+
+    // 6. Anime Epic Moment Toast!
+    if (hitBoss && sliceRes.slicedCount > 0) {
+      this.pushEpicNotice(`DISMANTLE · BOSS & ${sliceRes.slicedCount} MONOLITHS!`, 'crimson', 1.9);
+    } else if (sliceRes.slicedCount >= 2) {
+      this.pushEpicNotice(`DISMANTLE · ${sliceRes.slicedCount} MONOLITHS SEVERED!`, 'crimson', 1.8);
+    } else if (hitBoss) {
+      this.pushEpicNotice('DISMANTLE · SEVERED!', 'crimson', 1.7);
+    } else if (sliceRes.slicedCount === 1) {
+      this.pushEpicNotice('DISMANTLE · MONOLITH SPLIT!', 'crimson', 1.65);
+    } else {
+      this.pushEpicNotice('DISMANTLE', 'crimson', 1.3);
+    }
   }
 
   private triggerHitstop(duration: number): void {
@@ -486,9 +571,11 @@ export class GameEngine {
 
       if (simDt > 0) {
         this.destruction.update(simDt);
+        this.monolithSlicer.update(simDt);
         this.hexShields.update(simDt);
         this.explosions.update(simDt, this.camera.position);
         this.sonicBooms.update(simDt);
+        this.dismantleVfx.update(simDt);
       }
 
       this.updateCamera(rawDt, true);
@@ -498,9 +585,11 @@ export class GameEngine {
       this.demoOrbitTime += rawDt;
       this.boss.syncIdleVisuals(rawDt, this.player.pos);
       this.destruction.update(rawDt);
+      this.monolithSlicer.update(rawDt);
       this.hexShields.update(rawDt);
       this.explosions.update(rawDt, this.camera.position);
       this.sonicBooms.update(rawDt);
+      this.dismantleVfx.update(rawDt);
       this.audio.updateWind(0);
 
       // Gentle wide camera framing matching reference videos (player lower-third, Boss sigil high in sky)
@@ -528,7 +617,7 @@ export class GameEngine {
       salvoCooldownRatio: this.player.getSalvoCooldownRatio(),
       salvoActive: this.player.isSalvoActive(),
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),
-      beamChargeRatio: this.player.beamCharge,
+      beamChargeRatio: this.player.getHeavyChargeRatio(),
       playerLaunched: this.player.isLaunched(),
       nearWallForKick: this.player.nearWallForKick,
       perfectDodgeTimer: this.player.perfectDodgeTimer,

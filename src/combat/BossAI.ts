@@ -1838,4 +1838,19 @@ export class BossAI {
       this.attackTimer = 0.7;
     }
   }
+
+  /**
+   * Handles a direct World-Slicing Dismantle strike on the Archmage Boss!
+   */
+  public takeDismantleHit(damage: number, slashDir: THREE.Vector3): boolean {
+    if (this.hp <= 0) return false;
+    this.applyDamage(damage, true);
+    this.explosions.spawn(this.pos, 11.5, 0.92, 'energy_clash');
+    this.staggerMeter = 0;
+    if (this.hp > 0) {
+      const knockDir = slashDir.clone().normalize();
+      this.launchBoss(knockDir.multiplyScalar(172).add(new THREE.Vector3(0, 16, 0)), 1.5, true);
+    }
+    return true;
+  }
 }
