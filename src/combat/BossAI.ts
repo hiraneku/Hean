@@ -134,6 +134,14 @@ export class BossAI {
   public readonly group: THREE.Group;
   private bodyMesh: THREE.Mesh;
   private bodyMat: THREE.MeshStandardMaterial;
+  // Stage 9 (B1): Phase II & III Monolith Visual Evolution (cracks, orbital halos, awakened energy wings)
+  private phase2CrackMesh: THREE.LineSegments;
+  private phase2CrackMat: THREE.LineBasicMaterial;
+  private phase2Halo: THREE.Mesh;
+  private phase2HaloMat: THREE.MeshBasicMaterial;
+  private phase3Halo: THREE.Mesh;
+  private phase3HaloMat: THREE.MeshBasicMaterial;
+  private phase3Wings: THREE.Group;
   private mainSigil: ArcaneSigil;
   private outerSigil: ArcaneSigil;
   private trail: RibbonTrail;
@@ -188,6 +196,68 @@ export class BossAI {
     this.bodyMesh = new THREE.Mesh(bodyGeo, this.bodyMat);
     this.bodyMesh.castShadow = true;
     this.group.add(this.bodyMesh);
+
+    // Stage 9 (B1): Phase II Glowing Fracture Seams + Orbital Halo & Phase III Awakened Wings + Outer Halo
+    const crackEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(4.52, 4.52, 4.52));
+    this.phase2CrackMat = new THREE.LineBasicMaterial({
+      color: 0xffa032,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+    });
+    this.phase2CrackMesh = new THREE.LineSegments(crackEdges, this.phase2CrackMat);
+    this.phase2CrackMesh.visible = false;
+    this.bodyMesh.add(this.phase2CrackMesh);
+
+    this.phase2HaloMat = new THREE.MeshBasicMaterial({
+      color: 0xffaa38,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.phase2Halo = new THREE.Mesh(new THREE.TorusGeometry(4.95, 0.13, 8, 40), this.phase2HaloMat);
+    this.phase2Halo.rotation.x = Math.PI * 0.38;
+    this.phase2Halo.visible = false;
+    this.group.add(this.phase2Halo);
+
+    this.phase3HaloMat = new THREE.MeshBasicMaterial({
+      color: 0xff2c64,
+      transparent: true,
+      opacity: 0.86,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.phase3Halo = new THREE.Mesh(new THREE.TorusGeometry(6.45, 0.16, 8, 48), this.phase3HaloMat);
+    this.phase3Halo.rotation.x = -Math.PI * 0.28;
+    this.phase3Halo.visible = false;
+    this.group.add(this.phase3Halo);
+
+    this.phase3Wings = new THREE.Group();
+    const wingGeo = new THREE.OctahedronGeometry(1.0, 0);
+    const wingMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b78,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const wingConfigs: [number, number, number, number][] = [
+      [-4.6, 2.2, -1.6, 0.55],
+      [4.6, 2.2, -1.6, -0.55],
+      [-4.2, -2.0, -1.8, 1.05],
+      [4.2, -2.0, -1.8, -1.05],
+    ];
+    for (const [wx, wy, wz, rz] of wingConfigs) {
+      const blade = new THREE.Mesh(wingGeo, wingMat);
+      blade.position.set(wx, wy, wz);
+      blade.scale.set(0.55, 3.6, 0.28);
+      blade.rotation.z = rz;
+      this.phase3Wings.add(blade);
+    }
+    this.phase3Wings.visible = false;
+    this.group.add(this.phase3Wings);
+
     this.group.position.copy(this.pos);
     scene.add(this.group);
 
@@ -402,6 +472,13 @@ export class BossAI {
     this.mainSigil.setPalette('gold');
     this.mainSigil.setCharge(0.25);
     this.mainSigil.mesh.scale.setScalar(1);
+    // Reset B1 Phase II/III evolution visuals back to clean Phase I Monolith
+    this.phase2CrackMesh.visible = false;
+    this.phase2CrackMat.color.setHex(0xffa032);
+    this.phase2Halo.visible = false;
+    this.phase2HaloMat.color.setHex(0xffaa38);
+    this.phase3Halo.visible = false;
+    this.phase3Wings.visible = false;
     this.trail.clear();
     this.group.visible = true;
     this.mainSigil.setOpacity(1.0);
@@ -630,8 +707,27 @@ export class BossAI {
       this.bodyMesh.rotation.z += dt * (0.45 + this.phase * 0.28);
     }
     this.bodyMat.emissive.setHex(
-      this.hurtFlash > 0 ? 0xffbb77 : this.phase === 3 ? 0x5c1808 : 0x2a1408
+      this.hurtFlash > 0 ? 0xffbb77 : this.phase === 3 ? 0x5c1808 : this.phase === 2 ? 0x421d09 : 0x2a1408
     );
+
+    // Stage 9 (B1): Animate Phase II & III Monolith Visual Evolution!
+    if (this.phase2Halo.visible) {
+      this.phase2Halo.rotation.z -= dt * (this.phase === 3 ? 2.4 : 1.35);
+      this.phase2Halo.rotation.y += dt * 0.7;
+      const pulse = 1 + Math.sin(this.elapsedTime * 6.5) * 0.04;
+      this.phase2Halo.scale.setScalar(pulse);
+    }
+    if (this.phase3Halo.visible) {
+      this.phase3Halo.rotation.z += dt * 2.1;
+      this.phase3Halo.rotation.x = -Math.PI * 0.28 + Math.sin(this.elapsedTime * 2.4) * 0.22;
+      const pulse3 = 1 + Math.sin(this.elapsedTime * 9.0) * 0.06;
+      this.phase3Halo.scale.setScalar(pulse3);
+    }
+    if (this.phase3Wings.visible) {
+      const wingBreath = 1 + Math.sin(this.elapsedTime * 7.5) * 0.09;
+      this.phase3Wings.scale.set(wingBreath, 1 + Math.cos(this.elapsedTime * 5.2) * 0.06, 1);
+      this.phase3Wings.rotation.z = Math.sin(this.elapsedTime * 3.1) * 0.14;
+    }
 
     const toPlayerDir = playerPos.clone().sub(this.pos).normalize();
     this.mainSigil.update(dt);
@@ -662,6 +758,11 @@ export class BossAI {
 
     if (next === 2) {
       this.stateLabel = 'SIX-CIRCLE FUNNEL STORM';
+      // Stage 9 (B1): Reveal Phase II Glowing Fracture Seams & Orbital Amber Halo!
+      this.phase2CrackMesh.visible = true;
+      this.phase2CrackMat.color.setHex(0xffa438);
+      this.phase2Halo.visible = true;
+      this.phase2HaloMat.color.setHex(0xffaa38);
       // Prioritize signature Phase 2 Orbital Cross-Laser Cage right after entering Phase 2!
       this.queuedSignatureAttack = 'cross_laser_cage';
       // Unlock all 6 orbiting Blue-Beam & Pink-Orb Magic Circles in Phase 2!
@@ -676,6 +777,13 @@ export class BossAI {
       this.outerSigil.setOpacity(0.58);
     } else {
       this.stateLabel = 'CATACLYSM OVERDRIVE';
+      // Stage 9 (B1): Full Awakened Phase III Form — Crimson-Violet Fracture Core + Dual Halos + Energy Wings!
+      this.phase2CrackMesh.visible = true;
+      this.phase2CrackMat.color.setHex(0xff2c68);
+      this.phase2Halo.visible = true;
+      this.phase2HaloMat.color.setHex(0xff5238);
+      this.phase3Halo.visible = true;
+      this.phase3Wings.visible = true;
       // Prioritize signature Phase 3 Skyfall Meteor Rain right after entering Phase 3!
       this.queuedSignatureAttack = 'skyfall_meteor_rain';
       this.mainSigil.setPalette('crimson');

@@ -28,6 +28,7 @@ export class PostProcessor {
   private chromaStrength = 0;
   private flashStrength = 0;
   private speedLinesStrength = 0;
+  private impactDustStrength = 0;
   private elapsedTime = 0;
   private bloomScale: number;
 
@@ -133,6 +134,7 @@ export class PostProcessor {
         uChroma: { value: 0 },
         uFlash: { value: 0 },
         uSpeedLines: { value: 0 },
+        uImpactDust: { value: 0 },
         uImpactMode: { value: 0 }, // 0=off, 1=White+StippledBlack+Burst, 2=BlackCenter+EdgeSpikes, 3=Black+InvertedSpikyWhiteGeometry, 4=WhiteGhostFade
         uImpactFade: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
@@ -148,6 +150,7 @@ export class PostProcessor {
         uniform float uChroma;
         uniform float uFlash;
         uniform float uSpeedLines;
+        uniform float uImpactDust;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform vec2 uImpactCenter;
@@ -378,6 +381,19 @@ export class PostProcessor {
             col = mix(col, vec3(1.0), clamp(uFlash, 0.0, 0.85));
             float vig = 1.0 - smoothstep(0.56, 1.38, distCenter);
             col *= mix(0.88, 1.0, vig);
+
+            // Stage 9 (A2): Ragdoll Wall/Ground Physical Impact Dust & Concrete Vignette at screen edges!
+            if (uImpactDust > 0.01) {
+              float edgeZone = smoothstep(0.30, 1.08, distCenter);
+              float angD = atan(fromCenter.y, fromCenter.x);
+              float grain1 = hash12(floor(uv * vec2(84.0, 48.0)) + floor(uTime * 18.0));
+              float grain2 = hash12(vec2(floor(angD * 28.0), floor(distCenter * 34.0 - uTime * 8.0)));
+              float dustCloud = smoothstep(0.28, 0.86, grain1 * 0.55 + grain2 * 0.45);
+              // Darken outer concussion rim slightly + billow pale concrete dust haze along screen edges!
+              col *= 1.0 - edgeZone * uImpactDust * 0.34;
+              vec3 dustCol = vec3(0.83, 0.80, 0.76);
+              col = mix(col, dustCol, clamp(edgeZone * dustCloud * uImpactDust * 0.62, 0.0, 0.65));
+            }
           }
 
           gl_FragColor = vec4(col, 1.0);
@@ -426,10 +442,15 @@ export class PostProcessor {
     this.speedLinesStrength = THREE.MathUtils.clamp(amount, 0, 1);
   }
 
+  public addImpactDust(amount: number): void {
+    this.impactDustStrength = Math.min(1.0, Math.max(this.impactDustStrength, amount));
+  }
+
   public update(dt: number): void {
     this.elapsedTime += dt;
     this.chromaStrength = Math.max(0, this.chromaStrength - dt * 5.2);
     this.flashStrength = Math.max(0, this.flashStrength - dt * 6.5);
+    this.impactDustStrength = Math.max(0, this.impactDustStrength - dt * 1.75);
     if (this.impactTimer > 0) {
       this.impactTimer = Math.max(0, this.impactTimer - dt);
       if (this.impactTimer <= 0) {
@@ -493,6 +514,7 @@ export class PostProcessor {
     u.uChroma.value = this.chromaStrength;
     u.uFlash.value = this.flashStrength;
     u.uSpeedLines.value = this.speedLinesStrength;
+    u.uImpactDust.value = this.impactDustStrength;
     u.uImpactCenter.value.copy(this.impactCenter);
 
     // Exact 4-stage hard-cut anime sakuga Impact Frame choreography!

@@ -158,6 +158,7 @@ export class GameEngine {
         onHitstop: (dur) => this.triggerHitstop(dur),
         onChroma: (a) => this.post.addChromaPunch(a),
         onFlash: (a) => this.post.addFlash(a),
+        onImpactDust: (a) => this.post.addImpactDust(a),
         onPerfectDodge: () => {
           this.perfectDodgeSlowTimer = 0.38;
         },
@@ -246,7 +247,9 @@ export class GameEngine {
     this.renderer.shadowMap.needsUpdate = true;
 
     this.post.setQuality(quality, Math.floor(width * dpr), Math.floor(height * dpr));
-    this.destruction.setQualityScale(quality === 'high' ? 1.0 : quality === 'balanced' ? 0.72 : 0.45);
+    const qScale = quality === 'high' ? 1.0 : quality === 'balanced' ? 0.72 : 0.45;
+    this.destruction.setQualityScale(qScale);
+    this.world.setQualityScale(qScale);
   }
 
   public setCameraSensitivity(mult: number): void {

@@ -10,6 +10,10 @@ export class ArenaWorld {
   private sunLight: THREE.DirectionalLight;
   private fog: THREE.FogExp2;
   private floorMat: THREE.MeshStandardMaterial;
+  // Stage 9 (B3): GPU-animated Theme Ambient Particles (Daylight Motes / Sunset Embers / Eclipse Mana Shards)
+  private ambientGeo: THREE.BufferGeometry;
+  private ambientMat: THREE.ShaderMaterial;
+  private readonly maxAmbientParticles = 240;
 
   constructor(scene: THREE.Scene, isMobile = false) {
     // 1. Crisp Daylight Lighting matching reference.mp4 & reference2.mp4 (switchable via 4A ArenaTheme!)
@@ -169,6 +173,83 @@ export class ArenaWorld {
 
     // 4. Grand-Scale Brutalist Monolith Arena Layout
     this.buildMonoliths(scene);
+
+    // 5. Stage 9 (B3): Theme-Driven GPU Ambient Particles (Daylight Motes / Sunset Embers / Eclipse Mana Shards)
+    const count = this.maxAmbientParticles;
+    const positions = new Float32Array(count * 3);
+    const seeds = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3 + 0] = (Math.random() - 0.5) * 340;
+      positions[i * 3 + 1] = Math.random() * 96;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 340;
+      seeds[i * 3 + 0] = Math.random(); // color mix + twinkle phase
+      seeds[i * 3 + 1] = 0.55 + Math.random() * 1.15; // individual size & speed scale
+      seeds[i * 3 + 2] = Math.random() * Math.PI * 2; // drift phase
+    }
+    this.ambientGeo = new THREE.BufferGeometry();
+    this.ambientGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.ambientGeo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 3));
+
+    this.ambientMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: new THREE.Color(0xffffff) },
+        uColorB: { value: new THREE.Color(0xfff1c8) },
+        uRiseSpeed: { value: 1.1 },
+        uDriftAmp: { value: 2.6 },
+        uShape: { value: 0.0 },
+        uAlpha: { value: 0.48 },
+      },
+      vertexShader: /* glsl */ `
+        attribute vec3 aSeed;
+        uniform float uTime;
+        uniform float uRiseSpeed;
+        uniform float uDriftAmp;
+        varying float vMix;
+        varying float vTwinkle;
+        void main() {
+          vec3 p = position;
+          float t = uTime * aSeed.y;
+          p.y = mod(p.y + t * uRiseSpeed, 96.0) + 1.5;
+          p.x += sin(t * 0.65 + aSeed.z) * uDriftAmp;
+          p.z += cos(t * 0.55 + aSeed.z * 1.3) * uDriftAmp;
+          vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+          float dist = max(10.0, -mvPos.z);
+          gl_PointSize = clamp((130.0 * aSeed.y) / dist, 2.0, 14.0);
+          vMix = aSeed.x;
+          vTwinkle = 0.58 + 0.42 * sin(uTime * (2.2 + aSeed.x * 3.4) + aSeed.z);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        uniform float uShape;
+        uniform float uAlpha;
+        varying float vMix;
+        varying float vTwinkle;
+        void main() {
+          vec2 p = gl_PointCoord * 2.0 - 1.0;
+          float circle = 1.0 - smoothstep(0.18, 1.0, length(p));
+          float diamond = 1.0 - smoothstep(0.24, 1.0, abs(p.x) + abs(p.y));
+          float mask = mix(circle, diamond, uShape);
+          if (mask < 0.02) discard;
+          vec3 col = mix(uColorA, uColorB, vMix);
+          gl_FragColor = vec4(col, mask * vTwinkle * uAlpha);
+        }
+      `,
+    });
+    const ambientPoints = new THREE.Points(this.ambientGeo, this.ambientMat);
+    ambientPoints.frustumCulled = false;
+    scene.add(ambientPoints);
+  }
+
+  public setQualityScale(scale: number): void {
+    const drawCount = Math.max(60, Math.round(this.maxAmbientParticles * THREE.MathUtils.clamp(scale, 0.35, 1.0)));
+    this.ambientGeo.setDrawRange(0, drawCount);
   }
 
   /**
@@ -197,6 +278,14 @@ export class ArenaWorld {
       this.fog.color.setHex(0xb8685c);
       this.fog.density = 0.00145;
       this.floorMat.color.setHex(0xc9aba0);
+      if (this.ambientMat) {
+        this.ambientMat.uniforms.uColorA.value.setHex(0xff8c2b);
+        this.ambientMat.uniforms.uColorB.value.setHex(0xffe074);
+        this.ambientMat.uniforms.uRiseSpeed.value = 5.4;
+        this.ambientMat.uniforms.uDriftAmp.value = 3.2;
+        this.ambientMat.uniforms.uShape.value = 0.0; // Glowing embers
+        this.ambientMat.uniforms.uAlpha.value = 0.82;
+      }
     } else if (theme === 'eclipse') {
       u.uSeaCol.value.setRGB(0.05, 0.06, 0.14);
       u.uHorizonCol.value.setRGB(0.16, 0.12, 0.30);
@@ -218,6 +307,14 @@ export class ArenaWorld {
       this.fog.color.setHex(0x1b1834);
       this.fog.density = 0.00165;
       this.floorMat.color.setHex(0x6f7488);
+      if (this.ambientMat) {
+        this.ambientMat.uniforms.uColorA.value.setHex(0x9d5eff);
+        this.ambientMat.uniforms.uColorB.value.setHex(0x66f0ff);
+        this.ambientMat.uniforms.uRiseSpeed.value = 2.4;
+        this.ambientMat.uniforms.uDriftAmp.value = 4.0;
+        this.ambientMat.uniforms.uShape.value = 1.0; // Diamond arcane mana shards
+        this.ambientMat.uniforms.uAlpha.value = 0.88;
+      }
     } else {
       // Default DAYLIGHT MONOLITH (exact reference.mp4 & reference2.mp4 match!)
       u.uSeaCol.value.setRGB(0.22, 0.36, 0.54);
@@ -240,6 +337,14 @@ export class ArenaWorld {
       this.fog.color.setHex(0x9ab5d4);
       this.fog.density = 0.00125;
       this.floorMat.color.setHex(0xded9d2);
+      if (this.ambientMat) {
+        this.ambientMat.uniforms.uColorA.value.setHex(0xffffff);
+        this.ambientMat.uniforms.uColorB.value.setHex(0xfff1c8);
+        this.ambientMat.uniforms.uRiseSpeed.value = 1.1;
+        this.ambientMat.uniforms.uDriftAmp.value = 2.6;
+        this.ambientMat.uniforms.uShape.value = 0.0; // Soft sunlit motes
+        this.ambientMat.uniforms.uAlpha.value = 0.48;
+      }
     }
   }
 
@@ -448,6 +553,7 @@ export class ArenaWorld {
 
   public update(dt: number): void {
     this.skyMat.uniforms.uTime.value += dt;
+    this.ambientMat.uniforms.uTime.value += dt;
   }
 
   /**

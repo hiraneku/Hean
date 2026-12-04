@@ -17,6 +17,7 @@ export interface PlayerCombatHooks {
   onHitstop: (duration: number) => void;
   onChroma: (amount: number) => void;
   onFlash: (amount: number) => void;
+  onImpactDust: (intensity: number) => void;
   onPerfectDodge: (worldPos: THREE.Vector3) => void;
 }
 
@@ -621,6 +622,7 @@ export class PlayerController {
           this.audio.playExplosion(1.55);
           this.hooks.onCameraShake(1.85);
           this.hooks.onChroma(1.3);
+          this.hooks.onImpactDust(THREE.MathUtils.clamp(impactIntoSurface / 42, 0.58, 1.0));
           if (impactIntoSurface > 38) {
             this.hooks.onImpactFrame('silhouette', 0.135, craterPos);
             this.hooks.onHitstop(0.095);
@@ -654,6 +656,7 @@ export class PlayerController {
         this.audio.playExplosion(1.5);
         this.hooks.onCameraShake(1.75);
         this.hooks.onChroma(1.2);
+        this.hooks.onImpactDust(THREE.MathUtils.clamp(impactIntoSurface / 45, 0.5, 0.95));
         if (impactIntoSurface > 42 && !this.wasWallSlammed) {
           this.hooks.onImpactFrame('silhouette', 0.14, craterPos);
           this.hooks.onHitstop(0.10);
@@ -692,6 +695,9 @@ export class PlayerController {
           ? THREE.MathUtils.clamp(horizSpeed / 46, 1.0, 2.0)
           : THREE.MathUtils.clamp(horizSpeed / 68, 0.75, 1.5);
         this.destruction.spawnSkimDebris(this.pos, this.vel, intensity, postSurf.y);
+        if (isKnockSkid && horizSpeed > 24) {
+          this.hooks.onImpactDust(THREE.MathUtils.clamp(horizSpeed / 120, 0.22, 0.44));
+        }
         this.skimTimer = isKnockSkid ? 0.022 : this.dashBurstTimer > 0 ? 0.03 : 0.055;
       }
     }
