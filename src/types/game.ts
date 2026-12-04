@@ -8,6 +8,8 @@ export type BossDifficulty = 'zen' | 'normal' | 'hyper';
 
 export type ArenaTheme = 'daylight' | 'sunset' | 'eclipse';
 
+export type GraphicsQuality = 'high' | 'balanced' | 'lite';
+
 export interface BoxObstacle {
   box: THREE.Box3;
   center: THREE.Vector3;
@@ -33,6 +35,9 @@ export interface SandboxConfig {
   bossActive: boolean;
   bossDifficulty: BossDifficulty;
   arenaTheme: ArenaTheme;
+  graphicsQuality: GraphicsQuality;
+  cameraSensitivity: number; // 0.4 .. 2.2 multiplier
+  baseFov: number; // 60 .. 105 deg
   impactFrames: boolean;
   slowMo: boolean;
   targetLock: boolean;

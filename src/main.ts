@@ -1,6 +1,6 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
-import type { ArenaTheme, BossDifficulty, HudState } from './types/game';
+import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
 const menuOverlay = document.getElementById('menu-overlay')!;
@@ -62,6 +62,20 @@ const themeEclipseBtn = document.getElementById('theme-eclipse') as HTMLButtonEl
 
 const povThirdBtn = document.getElementById('pov-third') as HTMLButtonElement;
 const povFirstBtn = document.getElementById('pov-first') as HTMLButtonElement;
+
+const gfxHighBtn = document.getElementById('gfx-high') as HTMLButtonElement;
+const gfxBalancedBtn = document.getElementById('gfx-balanced') as HTMLButtonElement;
+const gfxLiteBtn = document.getElementById('gfx-lite') as HTMLButtonElement;
+
+const tabBtnVisual = document.getElementById('tab-btn-visual') as HTMLButtonElement;
+const tabBtnControls = document.getElementById('tab-btn-controls') as HTMLButtonElement;
+const tabPanelVisual = document.getElementById('tab-panel-visual')!;
+const tabPanelControls = document.getElementById('tab-panel-controls')!;
+
+const sliderSens = document.getElementById('slider-sens') as HTMLInputElement;
+const valSens = document.getElementById('val-sens')!;
+const sliderFov = document.getElementById('slider-fov') as HTMLInputElement;
+const valFov = document.getElementById('val-fov')!;
 
 // Mobile Touch UI DOM
 const touchUi = document.getElementById('touch-ui')!;
@@ -256,6 +270,20 @@ optFpv.checked = engine.sandbox.firstPerson;
 optRagdoll.checked = engine.sandbox.ragdollCamera;
 optLock.checked = engine.sandbox.targetLock;
 
+// Stage 8 (D2): 2-Tab Menu Switcher
+const setMenuTab = (tab: 'visual' | 'controls') => {
+  const isVisual = tab === 'visual';
+  tabBtnVisual.classList.toggle('active', isVisual);
+  tabBtnVisual.setAttribute('aria-selected', String(isVisual));
+  tabPanelVisual.classList.toggle('active', isVisual);
+
+  tabBtnControls.classList.toggle('active', !isVisual);
+  tabBtnControls.setAttribute('aria-selected', String(!isVisual));
+  tabPanelControls.classList.toggle('active', !isVisual);
+};
+tabBtnVisual.addEventListener('click', () => setMenuTab('visual'));
+tabBtnControls.addEventListener('click', () => setMenuTab('controls'));
+
 // ==================== MENU & TOP-CHIP ACTIONS ====================
 btnPlay.addEventListener('click', () => {
   engine.startPlay();
@@ -370,6 +398,38 @@ const setCameraPov = (firstPerson: boolean) => {
 };
 povThirdBtn.addEventListener('click', () => setCameraPov(false));
 povFirstBtn.addEventListener('click', () => setCameraPov(true));
+
+// Stage 8 (D1): Graphics Quality Presets (HIGH / BALANCED / LITE)
+const setGraphicsQuality = (quality: GraphicsQuality) => {
+  engine.setGraphicsQuality(quality);
+  gfxHighBtn.classList.toggle('active', quality === 'high');
+  gfxBalancedBtn.classList.toggle('active', quality === 'balanced');
+  gfxLiteBtn.classList.toggle('active', quality === 'lite');
+};
+gfxHighBtn.addEventListener('click', () => setGraphicsQuality('high'));
+gfxBalancedBtn.addEventListener('click', () => setGraphicsQuality('balanced'));
+gfxLiteBtn.addEventListener('click', () => setGraphicsQuality('lite'));
+// Sync initial preset pill highlight with auto-detected mobile/PC default
+gfxHighBtn.classList.toggle('active', engine.sandbox.graphicsQuality === 'high');
+gfxBalancedBtn.classList.toggle('active', engine.sandbox.graphicsQuality === 'balanced');
+gfxLiteBtn.classList.toggle('active', engine.sandbox.graphicsQuality === 'lite');
+
+// Stage 8 (A3): Camera Sensitivity & Base FOV Sliders
+sliderSens.value = engine.sandbox.cameraSensitivity.toFixed(1);
+valSens.textContent = `${engine.sandbox.cameraSensitivity.toFixed(1)}x`;
+sliderSens.addEventListener('input', () => {
+  const v = parseFloat(sliderSens.value);
+  engine.setCameraSensitivity(v);
+  valSens.textContent = `${v.toFixed(1)}x`;
+});
+
+sliderFov.value = String(engine.sandbox.baseFov);
+valFov.textContent = `${engine.sandbox.baseFov}°`;
+sliderFov.addEventListener('input', () => {
+  const deg = Math.round(parseFloat(sliderFov.value));
+  engine.setBaseFov(deg);
+  valFov.textContent = `${deg}°`;
+});
 
 // ==================== MOBILE MULTI-TOUCH CONTROLLER ====================
 function safeCapture(el: Element, pointerId: number): void {

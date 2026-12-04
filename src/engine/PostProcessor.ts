@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ImpactFrameStyle } from '../types/game';
+import type { GraphicsQuality, ImpactFrameStyle } from '../types/game';
 
 export class PostProcessor {
   private renderer: THREE.WebGLRenderer;
@@ -436,6 +436,20 @@ export class PostProcessor {
         this.impactStyle = 'none';
       }
     }
+  }
+
+  public setQuality(quality: GraphicsQuality, width: number, height: number): void {
+    if (quality === 'high') {
+      this.bloomScale = 0.44;
+      this.compositeMat.uniforms.uBloomStrength.value = 0.8;
+    } else if (quality === 'balanced') {
+      this.bloomScale = 0.3;
+      this.compositeMat.uniforms.uBloomStrength.value = 0.72;
+    } else {
+      this.bloomScale = 0.2;
+      this.compositeMat.uniforms.uBloomStrength.value = 0.56;
+    }
+    this.resize(width, height);
   }
 
   public resize(width: number, height: number): void {

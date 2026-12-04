@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ArenaTheme, HudState, ImpactFrameStyle, SandboxConfig } from '../types/game';
+import type { ArenaTheme, GraphicsQuality, HudState, ImpactFrameStyle, SandboxConfig } from '../types/game';
 import { detectTouchDevice, InputManager } from './InputManager';
 import { AudioSystem } from './AudioSystem';
 import { PostProcessor } from './PostProcessor';
@@ -77,6 +77,9 @@ export class GameEngine {
       bossActive: true,
       bossDifficulty: 'normal',
       arenaTheme: 'daylight',
+      graphicsQuality: this.isMobile ? 'balanced' : 'high',
+      cameraSensitivity: 1.0,
+      baseFov: 74,
       impactFrames: true,
       slowMo: false,
       targetLock: this.isMobile, // Auto-enabled on HP for effortless 3D aerial dogfights!
@@ -178,6 +181,8 @@ export class GameEngine {
     );
 
     this.resetMatch();
+    this.setGraphicsQuality(this.sandbox.graphicsQuality);
+    this.setCameraSensitivity(this.sandbox.cameraSensitivity);
     window.addEventListener('resize', this.handleResize);
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
@@ -217,6 +222,44 @@ export class GameEngine {
     this.world.setTheme(theme);
   }
 
+  private getEffectiveDpr(quality: GraphicsQuality): number {
+    const raw = window.devicePixelRatio || 1;
+    if (quality === 'high') {
+      return Math.min(raw, this.isMobile ? 1.35 : 2.0);
+    }
+    if (quality === 'balanced') {
+      return Math.min(raw, this.isMobile ? 1.05 : 1.5);
+    }
+    return Math.min(raw, this.isMobile ? 0.82 : 1.0);
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.sandbox.graphicsQuality = quality;
+    const dpr = this.getEffectiveDpr(quality);
+    const parent = this.renderer.domElement.parentElement;
+    const width = parent?.clientWidth || window.innerWidth;
+    const height = parent?.clientHeight || window.innerHeight;
+
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(width, height);
+    this.renderer.shadowMap.enabled = quality !== 'lite';
+    this.renderer.shadowMap.needsUpdate = true;
+
+    this.post.setQuality(quality, Math.floor(width * dpr), Math.floor(height * dpr));
+    this.destruction.setQualityScale(quality === 'high' ? 1.0 : quality === 'balanced' ? 0.72 : 0.45);
+  }
+
+  public setCameraSensitivity(mult: number): void {
+    const clamped = THREE.MathUtils.clamp(mult, 0.4, 2.2);
+    this.sandbox.cameraSensitivity = clamped;
+    this.input.sensitivity = 0.0021 * clamped;
+    this.input.touchSensitivity = 0.0052 * clamped;
+  }
+
+  public setBaseFov(deg: number): void {
+    this.sandbox.baseFov = THREE.MathUtils.clamp(Math.round(deg), 60, 105);
+  }
+
   public setFirstPerson(enabled: boolean): void {
     this.sandbox.firstPerson = enabled;
     const fpActive = enabled && this.input.isPlayActive && !this.projectiles.isBeamClashActive();
@@ -252,11 +295,12 @@ export class GameEngine {
     const parent = this.renderer.domElement.parentElement;
     const width = parent?.clientWidth || window.innerWidth;
     const height = parent?.clientHeight || window.innerHeight;
+    const dpr = this.getEffectiveDpr(this.sandbox.graphicsQuality);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height);
-    const pr = this.renderer.getPixelRatio();
-    this.post.resize(Math.floor(width * pr), Math.floor(height * pr));
+    this.post.resize(Math.floor(width * dpr), Math.floor(height * dpr));
   };
 
   private loop = (now: number): void => {
@@ -458,8 +502,11 @@ export class GameEngine {
     const isPortrait = this.camera.aspect < 0.95;
     const isFirstPerson = this.sandbox.firstPerson && !clashActive;
 
-    // Wide cinematic anime FOV + dynamic speed/launch stretch (wider immersive FOV in First-Person!)
-    const baseFov = isFirstPerson ? (isPortrait ? 86 : 80) : isPortrait ? 76 : 70;
+    // Wide cinematic anime FOV + dynamic speed/launch stretch (respects user Base FOV slider in both POVs!)
+    const userFov = this.sandbox.baseFov;
+    const baseFov = isFirstPerson
+      ? Math.min(112, userFov + (isPortrait ? 12 : 8))
+      : Math.min(108, userFov + (isPortrait ? 4 : 0));
     const launchFovKick = launched
       ? (this.player.launchHeavy ? 14 : 8) * Math.max(0, 1 - this.player.launchElapsed * 0.9)
       : 0;

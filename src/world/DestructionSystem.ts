@@ -208,6 +208,7 @@ export class DestructionSystem {
   private decalGeo: THREE.PlaneGeometry;
   private groundRings: GroundDustRing[] = [];
   private scorchDecals: ScorchDecal[] = [];
+  private qualityScale = 1.0;
 
   private staticSlabs: StaticSlab[] = [];
   private flyingChunks: FlyingChunk[] = [];
@@ -441,7 +442,7 @@ export class DestructionSystem {
     }
 
     // 3. Billowing pale dusty-cream impact smoke ring
-    const dustCount = Math.min(22, Math.max(12, Math.floor(radius * 2.1)));
+    const dustCount = Math.max(4, Math.round(Math.min(22, Math.max(12, Math.floor(radius * 2.1))) * this.qualityScale));
     for (let i = 0; i < dustCount; i++) {
       const a = (i / dustCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
       const radial = tangent.clone().multiplyScalar(Math.cos(a)).addScaledVector(bitangent, Math.sin(a));
@@ -471,7 +472,7 @@ export class DestructionSystem {
 
     // 5. Section 2.3B: Heavy falling monolith edge concrete blocks when blasts shear monolith walls or elevated rooftops!
     if (radius >= 4.5 && (isWall || point.y >= 4.0)) {
-      const blockCount = Math.min(7, Math.max(3, Math.floor(radius * 0.72)));
+      const blockCount = Math.max(2, Math.round(Math.min(7, Math.max(3, Math.floor(radius * 0.72))) * this.qualityScale));
       this.spawnMonolithEdgeCollapse(point, n, blockCount);
     }
 
@@ -1107,6 +1108,10 @@ export class DestructionSystem {
       }
       s.mat.uniforms.uAge.value = s.age;
     }
+  }
+
+  public setQualityScale(scale: number): void {
+    this.qualityScale = THREE.MathUtils.clamp(scale, 0.35, 1.0);
   }
 
   public reset(): void {
