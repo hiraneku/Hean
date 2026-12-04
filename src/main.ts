@@ -30,24 +30,15 @@ const playerHpText = document.getElementById('player-hp-text')!;
 const playerManaFill = document.getElementById('player-mana-fill')!;
 const playerManaText = document.getElementById('player-mana-text')!;
 
+const pillMode = document.getElementById('pill-mode')!;
 const pillAutoDef = document.getElementById('pill-autodef')!;
-const pillDeflect = document.getElementById('pill-deflect')!;
-const pillFps = document.getElementById('pill-fps')!;
 
-const statDeflects = document.getElementById('stat-deflects')!;
-const statSpeed = document.getElementById('stat-speed')!;
-const statSalvo = document.getElementById('stat-salvo')!;
-const statBlink = document.getElementById('stat-blink')!;
-const statDash = document.getElementById('stat-dash')!;
-
-const btnHudDeck = document.getElementById('btn-hud-deck') as HTMLButtonElement;
 const btnHudPov = document.getElementById('btn-hud-pov') as HTMLButtonElement;
 const btnHudLock = document.getElementById('btn-hud-lock') as HTMLButtonElement;
-const btnHudSlow = document.getElementById('btn-hud-slow') as HTMLButtonElement;
 const btnHudReset = document.getElementById('btn-hud-reset') as HTMLButtonElement;
 const btnHudMenu = document.getElementById('btn-hud-menu') as HTMLButtonElement;
 
-// Desktop Bottom-Center Grimoire Loadout Dock
+// Desktop Bottom-Center Unified Grimoire & Cooldown Dock
 const hudDockDeckBtn = document.getElementById('hud-dock-deck-btn') as HTMLButtonElement;
 const hudDockDeckLabel = document.getElementById('hud-dock-deck-label')!;
 const gdockSlotPrimary = document.getElementById('gdock-slot-primary')!;
@@ -58,6 +49,9 @@ const gdockLabelPrimary = document.getElementById('gdock-label-primary')!;
 const gdockLabelHeavy = document.getElementById('gdock-label-heavy')!;
 const gdockLabelSignature = document.getElementById('gdock-label-signature')!;
 const gdockLabelUtility = document.getElementById('gdock-label-utility')!;
+const gdockStatSalvo = document.getElementById('gdock-stat-salvo')!;
+const gdockStatBlink = document.getElementById('gdock-stat-blink')!;
+const gdockStatDash = document.getElementById('gdock-stat-dash')!;
 
 const matchBanner = document.getElementById('match-banner')!;
 const bannerRank = document.getElementById('banner-rank')!;
@@ -118,6 +112,8 @@ const tbtnBeam = document.getElementById('tbtn-beam') as HTMLButtonElement;
 const tbtnBeamLabel = document.getElementById('tbtn-beam-label')!;
 const tbtnUp = document.getElementById('tbtn-up') as HTMLButtonElement;
 const tbtnDown = document.getElementById('tbtn-down') as HTMLButtonElement;
+const tbtnUpLabel = document.getElementById('tbtn-up-label')!;
+const tbtnDownLabel = document.getElementById('tbtn-down-label')!;
 
 // Sandbox toggles
 const optTouch = document.getElementById('opt-touch') as HTMLInputElement;
@@ -197,30 +193,38 @@ function updateHud(state: HudState): void {
   const dashOff = RETICLE_CIRCUMFERENCE * (1 - state.beamChargeRatio);
   reticleChargeEl.setAttribute('stroke-dashoffset', dashOff.toFixed(1));
 
-  // Status pills
-  pillAutoDef.textContent = state.autoDefense ? 'AUTO HEX: ON' : 'AUTO HEX: OFF';
+  // Minimal Status Pills (Mode + Auto-Hex only)
+  if (state.isFlying) {
+    pillMode.textContent = 'FLIGHT';
+    pillMode.className = 'pill pill-flight';
+  } else if (state.isSliding) {
+    pillMode.textContent = 'SLIDE';
+    pillMode.className = 'pill pill-slide';
+  } else {
+    pillMode.textContent = 'GROUND · +50% MP';
+    pillMode.className = 'pill pill-ground';
+  }
+  pillAutoDef.textContent = state.autoDefense ? 'HEX ON' : 'HEX OFF';
   pillAutoDef.className = state.autoDefense ? 'pill pill-cyan' : 'pill pill-dim';
-  pillDeflect.textContent = `DEFLECT: ${state.autoDeflectCount}`;
-  pillFps.textContent = `${state.fps} FPS`;
 
-  // Top-right quick chips
+  // Adaptive Mobile Vertical Labels (JUMP/SLIDE when grounded <-> NAIK/TURUN when flying!)
+  tbtnUpLabel.textContent = state.isFlying ? 'NAIK' : 'JUMP';
+  tbtnDownLabel.textContent = state.isFlying ? 'TURUN' : 'SLIDE';
+
+  // Top-right 4 Clean Quick Chips
   btnHudPov.classList.toggle('active', state.firstPerson);
-  btnHudPov.textContent = state.firstPerson ? 'POV: 1ST' : 'POV: 3RD';
+  btnHudPov.textContent = state.firstPerson ? '1ST' : '3RD';
   optFpv.checked = state.firstPerson;
   optRagdoll.checked = state.ragdollCamera;
   povThirdBtn.classList.toggle('active', !state.firstPerson);
   povFirstBtn.classList.toggle('active', state.firstPerson);
   btnHudLock.classList.toggle('active', state.targetLock);
-  btnHudLock.textContent = state.targetLock ? 'CAM: LOCK' : 'FREE FLY';
-  btnHudSlow.classList.toggle('active', state.slowMo);
+  btnHudLock.textContent = state.targetLock ? 'LOCK' : 'FREE';
   optLock.checked = state.targetLock;
 
-  // Active Grimoire 2-Deck HUD Synchronization (Top Chip, Desktop Dock, and Mobile Action Buttons!)
+  // Active Grimoire 2-Deck HUD Synchronization (Unified Desktop Dock & Mobile Action Buttons!)
   const gHud = state.grimoire;
   const isDeckB = gHud.activeDeck === 'B';
-  btnHudDeck.textContent = `DECK ${gHud.activeDeck}`;
-  btnHudDeck.classList.toggle('deck-a', !isDeckB);
-  btnHudDeck.classList.toggle('deck-b', isDeckB);
 
   hudDockDeckBtn.classList.toggle('deck-a', !isDeckB);
   hudDockDeckBtn.classList.toggle('deck-b', isDeckB);
@@ -250,27 +254,29 @@ function updateHud(state: HudState): void {
   tbtnBeam.classList.toggle('dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');
   tbtnBeamLabel.textContent = gHud.slots.heavy.shortLabel;
 
-  // Desktop telemetry & dynamic slot cooldowns
-  statDeflects.textContent = `${state.autoDeflectCount}`;
-  statSpeed.textContent = `${state.speed}`;
+  // Integrated Cooldown Badges in Unified Grimoire Dock + Mobile Touch Buttons
   const sigEquipped = gHud.slots.signature.equipped;
   tbtnSalvo.classList.toggle('sealed', !sigEquipped);
   if (!sigEquipped) {
-    statSalvo.textContent = '--';
+    gdockStatSalvo.textContent = '--';
+    gdockStatSalvo.className = 'gdock-badge on-cd';
     tbtnSalvo.classList.remove('cooldown', 'active-salvo');
     tbtnSalvoLabel.textContent = 'SEALED';
   } else if (state.salvoActive) {
-    statSalvo.textContent = 'FIRE!';
+    gdockStatSalvo.textContent = 'FIRE';
+    gdockStatSalvo.className = 'gdock-badge active-hot';
     tbtnSalvo.classList.remove('cooldown');
     tbtnSalvo.classList.add('active-salvo');
     tbtnSalvoLabel.textContent = 'FIRE!';
   } else if (state.salvoCooldownRatio <= 0.01) {
-    statSalvo.textContent = 'RDY';
+    gdockStatSalvo.textContent = 'RDY';
+    gdockStatSalvo.className = 'gdock-badge';
     tbtnSalvo.classList.remove('cooldown', 'active-salvo');
     tbtnSalvoLabel.textContent = gHud.slots.signature.shortLabel;
   } else {
     const pct = Math.round((1 - state.salvoCooldownRatio) * 100);
-    statSalvo.textContent = `${pct}%`;
+    gdockStatSalvo.textContent = `${pct}%`;
+    gdockStatSalvo.className = 'gdock-badge on-cd';
     tbtnSalvo.classList.add('cooldown');
     tbtnSalvo.classList.remove('active-salvo');
     tbtnSalvoLabel.textContent = `${pct}%`;
@@ -279,26 +285,31 @@ function updateHud(state: HudState): void {
   const utilEquipped = gHud.slots.utility.equipped;
   tbtnBlink.classList.toggle('sealed', !utilEquipped);
   if (!utilEquipped) {
-    statBlink.textContent = '--';
+    gdockStatBlink.textContent = '--';
+    gdockStatBlink.className = 'gdock-badge on-cd';
     tbtnBlink.classList.remove('cooldown');
     tbtnBlinkLabel.textContent = 'SEALED';
   } else if (state.blinkCharges > 0) {
-    statBlink.textContent = `${state.blinkCharges}/${state.blinkMaxCharges}`;
+    gdockStatBlink.textContent = `${state.blinkCharges}/${state.blinkMaxCharges}`;
+    gdockStatBlink.className = 'gdock-badge';
     tbtnBlink.classList.remove('cooldown');
     tbtnBlinkLabel.textContent = `${gHud.slots.utility.shortLabel} ${state.blinkCharges}`;
   } else {
     const pctBlink = Math.round((1 - state.blinkCooldownRatio) * 100);
-    statBlink.textContent = `${pctBlink}%`;
+    gdockStatBlink.textContent = `${pctBlink}%`;
+    gdockStatBlink.className = 'gdock-badge on-cd';
     tbtnBlink.classList.add('cooldown');
     tbtnBlinkLabel.textContent = `${pctBlink}%`;
   }
   if (state.dashCooldownRatio <= 0.01) {
-    statDash.textContent = 'RDY';
+    gdockStatDash.textContent = 'RDY';
+    gdockStatDash.className = 'gdock-badge';
     tbtnDash.classList.remove('cooldown');
     tbtnDashLabel.textContent = 'DASH';
   } else {
     const pct = Math.round((1 - state.dashCooldownRatio) * 100);
-    statDash.textContent = `${pct}%`;
+    gdockStatDash.textContent = `${pct}%`;
+    gdockStatDash.className = 'gdock-badge on-cd';
     tbtnDash.classList.add('cooldown');
     tbtnDashLabel.textContent = `${pct}%`;
   }
@@ -429,12 +440,6 @@ btnFullscreen.addEventListener('click', () => {
   }
 });
 
-btnHudDeck.addEventListener('click', (e) => {
-  e.stopPropagation();
-  engine.audio.unlock();
-  engine.swapGrimoireDeck();
-});
-
 hudDockDeckBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   engine.audio.unlock();
@@ -451,11 +456,6 @@ btnHudLock.addEventListener('click', (e) => {
   e.stopPropagation();
   engine.sandbox.targetLock = !engine.sandbox.targetLock;
   optLock.checked = engine.sandbox.targetLock;
-});
-
-btnHudSlow.addEventListener('click', (e) => {
-  e.stopPropagation();
-  engine.sandbox.slowMo = !engine.sandbox.slowMo;
 });
 
 btnHudReset.addEventListener('click', (e) => {
@@ -752,6 +752,7 @@ function setupMobileTouchControls(): void {
     tbtnUp,
     () => {
       engine.input.virtualAltY = 1;
+      engine.input.triggerVirtualJump();
     },
     () => {
       if (engine.input.virtualAltY > 0) engine.input.virtualAltY = 0;

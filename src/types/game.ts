@@ -77,6 +77,8 @@ export interface HudState {
   blinkCooldownRatio: number; // 0 = ready, 1 = just used (Stage 10 C3 Arcane Blink)
   blinkCharges: number;
   blinkMaxCharges: number;
+  isFlying: boolean;
+  isSliding: boolean;
   beamChargeRatio: number; // 0..1
   playerLaunched: boolean;
   nearWallForKick: boolean;

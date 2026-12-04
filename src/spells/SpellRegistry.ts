@@ -202,7 +202,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     element: 'Astral-Violet',
     castType: '2 CHARGES · FLIGHT WARP',
     manaCostLabel: '10 MANA (+30 ON DODGE)',
-    cooldownLabel: '1.9s / CHARGE',
+    cooldownLabel: '1.1s / CHARGE',
     colorHex: '#c47dff',
     accentHex: '#7ef3ff',
     sigilPalette: 'violet',
@@ -219,7 +219,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       pc: 'TAP X (atau 2 / B) untuk Warp instan SEARAH TERBANGMU (WASD/Space/C) — atau bidik Boss untuk AMBUSH! TAHAN tombol untuk Slow-Mo Portal Beacon 3D. Punya 2 Charge!',
       mobile: 'Arahkan joystick ke arah terbangmu lalu TAP BLINK (punya 2 Charge!), atau TAHAN untuk membidik Portal Beacon dalam slow-mo!',
       mechanics: [
-        'FLIGHT-DIRECTION WARP & 2-CHARGE STACK: Warp mengikuti arah terbang/gerakmu (kiri, kanan, mundur, naik, turun) dengan 2 Charge cepat (1,9 detik/charge)!',
+        'FLIGHT-DIRECTION WARP & 2-CHARGE STACK: Warp mengikuti arah terbang/gerakmu (kiri, kanan, mundur, naik, turun) dengan 2 Charge super cepat (1,1 detik/charge)!',
         'PHASE-THROUGH, AMBUSH & SPATIAL PARRY: Menembus dinding monolit Titanic, menyergap punggung Boss, dan gelombang kedatangannya otomatis memusnahkan peluru Boss di sekitar titik mendarat!',
         '5-GHOST AFTERIMAGE DECOY & CHARGE COMBO: Meninggalkan 5 bayangan astral + Decoy yang mengecoh homing Boss, serta TIDAK membatalkan charge Dismantle / Beam!',
       ],

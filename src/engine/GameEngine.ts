@@ -367,14 +367,14 @@ export class GameEngine {
   private executeDismantle(payload: DismantleCastPayload): void {
     const { origin, direction, planeNormal, tiltRad, isOvercharge } = payload;
 
-    // 1. REAL 3D MONOLITH PLANE SLICING across the expanded Titanic arena skyline!
+    // 1. REAL 3D MONOLITH PLANE SLICING across the Colossal Titanic canyon!
     const sliceRes = this.monolithSlicer.sliceObstaclesAlongBlade(
       this.world.obstacles,
       origin,
       direction,
       planeNormal,
-      440,
-      isOvercharge ? 74 : 60
+      520,
+      isOvercharge ? 96 : 80
     );
 
     // 2. Sever enemy projectiles crossing the cut plane!
@@ -653,6 +653,8 @@ export class GameEngine {
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),
       blinkCharges: this.player.getBlinkCharges(),
       blinkMaxCharges: this.player.getBlinkMaxCharges(),
+      isFlying: this.player.isFlying(),
+      isSliding: this.player.isSliding(),
       beamChargeRatio: this.player.getHeavyChargeRatio(),
       playerLaunched: this.player.isLaunched(),
       nearWallForKick: this.player.nearWallForKick,
@@ -727,8 +729,9 @@ export class GameEngine {
       const bobY = Math.sin(this.fpBobTime * 2.6) * 0.055 * hoverWeight;
       const bobX = Math.cos(this.fpBobTime * 1.3) * 0.03 * hoverWeight;
 
-      // Drop eye slightly toward body center during full ragdoll tumble so ground/wall slams never clip floor!
-      const eyeHeight = THREE.MathUtils.lerp(0.85, 0.28, ragBlend);
+      // Drop eye slightly toward body center during full ragdoll tumble, plus crisp run head-bob / slide dip / landing thud!
+      const fpGroundOffset = this.player.getFirstPersonCameraOffsetY() * (1 - ragBlend);
+      const eyeHeight = THREE.MathUtils.lerp(0.85, 0.28, ragBlend) + fpGroundOffset;
       const eyePos = this.player.pos
         .clone()
         .add(new THREE.Vector3(0, eyeHeight + bobY, 0))

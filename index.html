@@ -14,13 +14,10 @@
   <body>
     <div id="game-root"></div>
 
-    <!-- In-Game Minimal Tactical HUD -->
+    <!-- In-Game Minimal Tactical HUD (Clean & Decluttered!) -->
     <div id="hud" class="hud">
-      <!-- Top center: Boss Bar & Warning -->
+      <!-- Top center: Slim Boss Bar & Combat Alerts -->
       <div class="hud-top">
-        <div class="reset-hint desktop-only">
-          V = 1st/3rd Cam &nbsp;·&nbsp; R = Reset &nbsp;·&nbsp; TAB = Lock-On &nbsp;·&nbsp; T = Slow-Mo &nbsp;·&nbsp; ESC = Menu
-        </div>
         <div class="boss-panel">
           <div class="boss-header">
             <span class="boss-name">ARCHMAGE</span>
@@ -49,7 +46,7 @@
         </div>
       </div>
 
-      <!-- Top-Left Compact Vitals (moves cleanly out of joystick way on mobile!) -->
+      <!-- Top-Left Minimal Vitals (Clean HP/Mana + Mode & Auto-Hex pills only) -->
       <div class="hud-vitals">
         <div class="vital-row">
           <span class="vital-label">HP</span>
@@ -66,30 +63,23 @@
           <span id="player-mana-text" class="vital-num">100</span>
         </div>
         <div class="status-pills">
-          <span id="pill-autodef" class="pill pill-cyan">AUTO HEX: ON</span>
-          <span id="pill-deflect" class="pill pill-ready">DEFLECT: 0</span>
-          <span id="pill-fps" class="pill pill-dim">60 FPS</span>
+          <span id="pill-mode" class="pill pill-ground">GROUND · +50% MP</span>
+          <span id="pill-autodef" class="pill pill-cyan">HEX ON</span>
         </div>
       </div>
 
-      <!-- Top-Right Quick Touch/Click Actions -->
+      <!-- Top-Right Clean Quick Actions (4 Essential Chips Only!) -->
       <div class="hud-top-actions">
-        <button id="btn-hud-deck" class="hud-chip hud-chip-deck active" type="button" title="Quick-Swap Grimoire Deck A ↔ B (Z / 1 / Scroll)">
-          DECK A
-        </button>
         <button id="btn-hud-pov" class="hud-chip" type="button" title="Toggle First-Person vs Third-Person Camera (V)">
-          POV: 3RD
+          3RD
         </button>
         <button id="btn-hud-lock" class="hud-chip active" type="button" title="Toggle Cinematic Lock vs Free Fly (Tab)">
-          CAM: LOCK
+          LOCK
         </button>
-        <button id="btn-hud-slow" class="hud-chip" type="button" title="Slow-Mo (T)">
-          SLOW
+        <button id="btn-hud-reset" class="hud-chip hud-chip-icon" type="button" title="Reset Arena (R)">
+          ↻
         </button>
-        <button id="btn-hud-reset" class="hud-chip" type="button" title="Reset Arena (R)">
-          R
-        </button>
-        <button id="btn-hud-menu" class="hud-chip" type="button" title="Menu (ESC)">
+        <button id="btn-hud-menu" class="hud-chip hud-chip-icon" type="button" title="Menu (ESC)">
           ☰
         </button>
       </div>
@@ -103,12 +93,12 @@
         </svg>
       </div>
 
-      <!-- Desktop Bottom-Center Active Grimoire Loadout Dock -->
+      <!-- Desktop Single Unified Bottom-Center Grimoire & Cooldown Dock -->
       <div id="hud-grimoire-dock" class="hud-grimoire-dock desktop-only">
         <button id="hud-dock-deck-btn" class="gdock-deck-pill deck-a" type="button" title="Quick-Swap Deck (Z / 1 / Scroll)">
           <span class="gdock-deck-rune">✦</span>
           <span id="hud-dock-deck-label">DECK A</span>
-          <span class="gdock-deck-key">Z / 1</span>
+          <span class="gdock-deck-key">Z</span>
         </button>
         <div class="gdock-slots">
           <div id="gdock-slot-primary" class="gdock-slot">
@@ -124,37 +114,20 @@
           <div id="gdock-slot-signature" class="gdock-slot">
             <span class="gdock-roman">III</span>
             <span id="gdock-label-signature" class="gdock-name">SALVO</span>
+            <span id="gdock-stat-salvo" class="gdock-badge">RDY</span>
             <span class="gdock-key">E</span>
           </div>
           <div id="gdock-slot-utility" class="gdock-slot">
             <span class="gdock-roman">IV</span>
             <span id="gdock-label-utility" class="gdock-name">BLINK</span>
+            <span id="gdock-stat-blink" class="gdock-badge">2/2</span>
             <span class="gdock-key">X</span>
           </div>
-        </div>
-      </div>
-
-      <!-- Desktop Bottom-Right Extra Telemetry -->
-      <div class="hud-bottom-right desktop-only">
-        <div class="stat-box">
-          <div class="stat-label">DEFLECTS</div>
-          <div id="stat-deflects" class="stat-val">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">SPEED</div>
-          <div id="stat-speed" class="stat-val">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">SALVO (E)</div>
-          <div id="stat-salvo" class="stat-val">RDY</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">BLINK (X)</div>
-          <div id="stat-blink" class="stat-val">RDY</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">DASH</div>
-          <div id="stat-dash" class="stat-val">RDY</div>
+          <div id="gdock-slot-dash" class="gdock-slot gdock-slot-dash">
+            <span class="gdock-name">DASH</span>
+            <span id="gdock-stat-dash" class="gdock-badge">RDY</span>
+            <span class="gdock-key">SHIFT</span>
+          </div>
         </div>
       </div>
 
@@ -169,11 +142,11 @@
           <div id="joy-knob" class="joy-knob"></div>
         </div>
 
-        <!-- Right-Side Ergonomic Action Arc -->
+        <!-- Right-Side Ergonomic Action Arc (Spacious & Uncluttered) -->
         <div class="touch-actions">
           <div class="alt-stack">
-            <button id="tbtn-up" class="tbtn tbtn-mini" type="button">▲<span>NAIK</span></button>
-            <button id="tbtn-down" class="tbtn tbtn-mini" type="button">▼<span>TURUN</span></button>
+            <button id="tbtn-up" class="tbtn tbtn-mini" type="button">▲<span id="tbtn-up-label">JUMP</span></button>
+            <button id="tbtn-down" class="tbtn tbtn-mini" type="button">▼<span id="tbtn-down-label">SLIDE</span></button>
           </div>
 
           <button id="tbtn-beam" class="tbtn tbtn-beam" type="button">
@@ -199,7 +172,7 @@
 
           <button id="tbtn-fire" class="tbtn tbtn-fire" type="button">
             <span id="tbtn-fire-label">FIRE</span>
-            <small>GESER AIM</small>
+            <small>AIM</small>
           </button>
         </div>
       </div>
@@ -358,17 +331,14 @@
           <div class="menu-section">
             <h3>KONTROL HP (TOUCH) &amp; PC</h3>
             <ul class="controls-list">
-              <li><kbd>JOYSTICK</kbd> <span>Terbang 3D (PC: W A S D + Space/Ctrl)</span></li>
+              <li><kbd>GROUND ↔ FLY</kbd> <span>Jalan/Lari <strong>WASD</strong> (tahan <strong>Shift</strong> = Super-Sprint), <strong>Space</strong> = Lompat / Wall-Jump, <strong>Double-Tap Space</strong> (atau tahan ▲ di udara) = <strong>Terbang 360°</strong>, <strong>C / Ctrl</strong> = Power Slide / Mendarat!</span></li>
               <li><kbd>DECK A/B</kbd> <span><strong>Quick-Swap 2 Deck Grimoire</strong> di tengah duel (PC: Z / 1 / Scroll)</span></li>
               <li><kbd>1ST / 3RD</kbd> <span>Toggle kamera <strong>First-Person</strong> ↔ <strong>Third-Person</strong> (PC: V)</span></li>
-              <li><kbd>CAM LOCK</kbd> <span>Toggle <strong>CAM: LOCK</strong> vs <strong>FREE FLY</strong> (PC: Tab)</span></li>
-              <li><kbd>FIRE</kbd> <span>Tahan tembak Zoltraak &amp; geser bidik (PC: LMB)</span></li>
+              <li><kbd>FIRE / HEAVY</kbd> <span>Tembak Zoltraak (LMB) · Giant Beam / <strong>Dismantle</strong> (RMB / F / Q)</span></li>
               <li><kbd>SALVO</kbd> <span><strong>Homing Zoltraak Barrage</strong> — 8 lingkaran sihir + 12 tombak pelacak (PC: E / 3)</span></li>
-              <li><kbd>BLINK</kbd> <span><strong>Arcane Blink</strong> — teleportasi instan 35m &amp; kabur dari terhempas/cage (PC: X / 2)</span></li>
-              <li><kbd>DASH</kbd> <span>Sonic Air-Dash · Dash di detik akhir = <strong>PERFECT DODGE</strong> (Instant Zoltraak!)</span></li>
-              <li><kbd>WALL-KICK</kbd> <span>Tekan DASH dekat dinding monolit saat terhempas atau meluncur!</span></li>
-              <li><kbd>BEAM CLASH</kbd> <span>Adu <strong>Giant Beam</strong> (RMB / F) vs Beam Boss → tap/tahan FIRE untuk dorong!</span></li>
-              <li><kbd>AUTO HEX</kbd> <span>Perisai heksagonal otomatis memblokir &amp; memecah serangan musuh!</span></li>
+              <li><kbd>BLINK</kbd> <span><strong>Arcane Blink</strong> — 2 Charge cepat (1.1s), Warp searah terbangmu / tahan Slow-Mo Beacon (PC: X / 2 / B)</span></li>
+              <li><kbd>DASH</kbd> <span>Sonic Dash / Wall-Kick · Dash di detik akhir = <strong>PERFECT DODGE</strong> (Shift)</span></li>
+              <li><kbd>SHORTCUTS</kbd> <span><strong>Tab</strong> = Cam Lock · <strong>T</strong> = Slow-Mo · <strong>R</strong> = Reset · <strong>ESC</strong> = Menu</span></li>
             </ul>
           </div>
 

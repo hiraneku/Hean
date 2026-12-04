@@ -28,6 +28,7 @@ export class InputManager {
   public virtualBeam = false;
   public virtualBlinkHeld = false;
   private virtualDashQueued = false;
+  private virtualJumpQueued = false;
   private virtualSalvoQueued = false;
   private virtualBlinkQueued = false;
   private virtualDeckSwapQueued = false;
@@ -133,6 +134,7 @@ export class InputManager {
     this.virtualBeam = false;
     this.virtualBlinkHeld = false;
     this.virtualDashQueued = false;
+    this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;
     this.virtualBlinkQueued = false;
     this.virtualDeckSwapQueued = false;
@@ -151,6 +153,11 @@ export class InputManager {
     if (!this.isPlayActive) return;
     this.virtualDashQueued = true;
     this.virtualClashTapQueued = true;
+  }
+
+  public triggerVirtualJump(): void {
+    if (!this.isPlayActive) return;
+    this.virtualJumpQueued = true;
   }
 
   public triggerVirtualSalvo(): void {
@@ -196,6 +203,27 @@ export class InputManager {
 
   public isBeamChargeHeld(): boolean {
     return this.keys.has('KeyF') || this.keys.has('KeyQ') || this.mouseButtons.has(2) || this.virtualBeam;
+  }
+
+  public wasJumpPressed(): boolean {
+    return this.justPressedKeys.has('Space') || this.virtualJumpQueued;
+  }
+
+  public isSprintHeld(): boolean {
+    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
+
+  public isDescendHeld(): boolean {
+    return (
+      this.keys.has('ControlLeft') ||
+      this.keys.has('ControlRight') ||
+      this.keys.has('KeyC') ||
+      this.virtualAltY < -0.25
+    );
+  }
+
+  public isAscendHeld(): boolean {
+    return this.keys.has('Space') || this.virtualAltY > 0.25;
   }
 
   public wasDashPressed(): boolean {
@@ -284,6 +312,7 @@ export class InputManager {
     this.justPressedKeys.clear();
     this.justPressedButtons.clear();
     this.virtualDashQueued = false;
+    this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;
     this.virtualBlinkQueued = false;
     this.virtualDeckSwapQueued = false;

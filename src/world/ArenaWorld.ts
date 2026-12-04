@@ -465,29 +465,30 @@ export class ArenaWorld {
     };
 
     // =========================================================================
-    // 1. SIGNATURE TITANIC LANDMARKS (North Backdrop & Cantilevered Citadel)
+    // 1. SIGNATURE COLOSSAL TITANIC LANDMARKS (Broad, Thick & Monumental!)
     // =========================================================================
-    addSolidRock(0, 0, -172, 56, 118, 44, baseMat); // Grand Central Monolith Wall
-    addSolidRock(-42, 74, -172, 46, 44, 44, darkMat); // Massive Cantilevered Overhang Block (100% solid!)
-    addSolidRock(118, 0, -152, 48, 162, 44, baseMat); // East Titanic Spire
-    addSolidRock(-124, 0, -138, 52, 138, 48, darkMat); // West Titanic Fortress
+    addSolidRock(0, 0, -210, 96, 142, 72, baseMat); // Colossal Central Monolith Massif
+    addSolidRock(-72, 86, -210, 76, 54, 72, darkMat); // Massive Cantilevered Overhang Block (100% solid!)
+    addSolidRock(168, 0, -182, 82, 168, 72, baseMat); // Broad East Titanic Spire
+    addSolidRock(-172, 0, -168, 86, 152, 74, darkMat); // Broad West Titanic Fortress
 
     // =========================================================================
-    // 2. INNER COMBAT RING (Wide open central duel floor radius ~75m, flanked by massive rocks)
+    // 2. INNER COMBAT RING (Wide open central duel/running floor radius ~92m,
+    //    flanked by broad, thick, parkour-friendly Titanic rock blocks!)
     // =========================================================================
     const innerRocks: [number, number, number, number, number, number, number][] = [
       // [x, y, z, w, h, d, matIdx (0=base,1=dark,2=pale)]
-      [-92, 0, -48, 42, 74, 36, 1],
-      [-92, 0, -12, 42, 22, 30, 2], // Wide stepped rock ledge
-      [96, 0, -56, 38, 68, 36, 0],
-      [68, 0, -106, 32, 36, 32, 1],
-      [-68, 0, -110, 34, 44, 34, 0],
-      [74, 0, 34, 34, 34, 34, 1],
-      [-82, 0, 56, 38, 42, 36, 0],
-      [48, 0, -34, 22, 18, 22, 2], // Mid-ground aerial skim rocks
-      [-52, 0, 24, 24, 20, 24, 1],
-      [42, 0, 92, 30, 28, 30, 0],
-      [-46, 0, 108, 32, 36, 30, 1],
+      [-126, 0, -56, 68, 86, 58, 1],
+      [-126, 0, 6, 68, 26, 48, 2], // Broad stepped running plateau
+      [130, 0, -64, 64, 82, 56, 0],
+      [96, 0, -132, 54, 48, 52, 1],
+      [-96, 0, -136, 56, 56, 52, 0],
+      [108, 0, 48, 58, 44, 54, 1],
+      [-114, 0, 74, 62, 52, 56, 0],
+      [74, 0, -34, 38, 22, 36, 2], // Wide mid-ground parkour slabs
+      [-76, 0, 32, 42, 24, 38, 1],
+      [68, 0, 118, 54, 36, 48, 0],
+      [-72, 0, 134, 56, 46, 50, 1],
     ];
     const mats = [baseMat, darkMat, paleMat];
     for (const [x, y, z, w, h, d, mIdx] of innerRocks) {
@@ -495,7 +496,7 @@ export class ArenaWorld {
     }
 
     // =========================================================================
-    // 3. 6 TALL BREAKABLE SOLID COVER PILLARS (Scaled up for the wider arena!)
+    // 3. 6 TALL & STOUT BREAKABLE SOLID COVER PILLARS (Wider for Titanic scale!)
     // =========================================================================
     const breakMat = new THREE.MeshStandardMaterial({
       color: 0x5d6676,
@@ -504,12 +505,12 @@ export class ArenaWorld {
       side: THREE.DoubleSide,
     });
     const breakableSpecs: [number, number, number, number][] = [
-      [-34, -4, 9.2, 46],
-      [34, -4, 9.2, 50],
-      [-48, -62, 10.0, 56],
-      [48, -62, 10.0, 52],
-      [-38, 52, 9.0, 42],
-      [38, 52, 9.0, 44],
+      [-46, -6, 14.0, 52],
+      [46, -6, 14.0, 56],
+      [-64, -76, 15.0, 62],
+      [64, -76, 15.0, 58],
+      [-52, 64, 13.5, 48],
+      [52, 64, 13.5, 50],
     ];
     for (const [x, z, w, h] of breakableSpecs) {
       const geo = new THREE.BoxGeometry(w, h, w);
@@ -529,54 +530,54 @@ export class ArenaWorld {
         mesh: pillar,
         breakable: true,
         intact: true,
-        hp: 110,
-        maxHp: 110,
+        hp: 120,
+        maxHp: 120,
       });
     }
 
     // =========================================================================
-    // 4. MID-RING MEGA-CLIFFS & BROAD TITANIC WALLS (r ~ 190-310m) — ALL SOLID!
+    // 4. MID-RING MEGA-MASSIFS & BROAD TITANIC WALLS (r ~ 220-340m) — ALL SOLID!
     // =========================================================================
     const midTitanic: [number, number, number, number, number, number, number, number, number][] = [
       // [x, y, z, w, h, d, matIdx, rotZ, rotY]
-      [-210, 0, -128, 62, 152, 52, 0, 0, 0],
-      [-228, 0, 28, 58, 126, 54, 1, 0, 0],
-      [-186, 0, 178, 66, 144, 56, 0, 0, 0],
-      [208, 0, -104, 60, 158, 54, 1, 0, 0],
-      [226, 0, 62, 56, 118, 52, 2, 0, 0],
-      [182, 0, 194, 64, 164, 54, 1, 0, 0],
-      [0, 0, 224, 82, 98, 48, 0, 0, 0], // Broad Southern Titanic Dam Wall
-      [-104, 0, 206, 52, 82, 46, 1, 0, 0],
-      [106, 0, 198, 50, 76, 44, 2, 0, 0],
-      [-168, 0, -242, 72, 134, 56, 1, 0, 0],
-      [172, 0, -248, 68, 142, 58, 0, 0, 0],
-      // Leaning Titanic Megaliths — 100% SOLID WITH OBB COLLISION & SLICEABLE!
-      [-262, -14, -52, 48, 146, 48, 1, 0.19, 0.12],
-      [268, -14, -152, 52, 168, 48, 0, -0.17, -0.08],
-      [-118, -12, -286, 58, 124, 52, 1, 0.22, 0.15],
-      [126, -12, 284, 56, 132, 50, 1, -0.20, -0.1],
+      [-248, 0, -148, 102, 162, 82, 0, 0, 0],
+      [-268, 0, 38, 96, 138, 84, 1, 0, 0],
+      [-218, 0, 206, 108, 154, 86, 0, 0, 0],
+      [246, 0, -124, 98, 168, 84, 1, 0, 0],
+      [266, 0, 74, 94, 132, 82, 2, 0, 0],
+      [216, 0, 224, 106, 174, 86, 1, 0, 0],
+      [0, 0, 258, 138, 112, 76, 0, 0, 0], // Broad Southern Titanic Dam Wall
+      [-136, 0, 238, 88, 96, 72, 1, 0, 0],
+      [138, 0, 230, 86, 88, 70, 2, 0, 0],
+      [-204, 0, -282, 118, 148, 88, 1, 0, 0],
+      [208, 0, -288, 114, 156, 88, 0, 0, 0],
+      // Colossal Broad Leaning Megaliths — 100% SOLID WITH OBB COLLISION & SLICEABLE!
+      [-310, -18, -62, 82, 164, 76, 1, 0.18, 0.12],
+      [314, -18, -176, 86, 182, 78, 0, -0.16, -0.08],
+      [-142, -16, -328, 94, 142, 80, 1, 0.20, 0.14],
+      [148, -16, 326, 92, 148, 78, 1, -0.18, -0.1],
     ];
     for (const [x, y, z, w, h, d, mIdx, rz, ry] of midTitanic) {
       addSolidRock(x, y, z, w, h, d, mats[mIdx], rz, ry);
     }
 
     // =========================================================================
-    // 5. OUTER TITANIC CITADEL PEAKS (r ~ 340-490m) — COLOSSAL SKYSCRAPER-SCALE SOLID ROCKS!
+    // 5. OUTER COLOSSAL MOUNTAIN WALLS (r ~ 380-500m) — MASSIVE, WIDE & SOLID!
     // =========================================================================
     const outerTitanic: [number, number, number, number, number, number, number, number][] = [
       // [x, z, w, h, d, matIdx, rotZ, rotY]
-      [0, -415, 114, 245, 76, 1, 0, 0],
-      [-215, -375, 92, 215, 72, 0, 0.08, 0.18],
-      [225, -380, 96, 232, 74, 1, -0.07, -0.16],
-      [-385, -245, 86, 198, 70, 2, 0, 0.25],
-      [392, -230, 88, 218, 72, 0, 0, -0.22],
-      [-430, 15, 98, 256, 78, 1, 0.06, 0],
-      [435, 25, 94, 242, 76, 1, -0.06, 0],
-      [-375, 270, 90, 204, 72, 0, 0, -0.24],
-      [380, 280, 92, 224, 74, 2, 0, 0.22],
-      [-195, 405, 88, 188, 68, 1, -0.09, 0.12],
-      [205, 412, 94, 208, 70, 0, 0.08, -0.14],
-      [0, 445, 118, 196, 74, 1, 0, 0],
+      [0, -445, 188, 258, 118, 1, 0, 0],
+      [-245, -405, 148, 228, 108, 0, 0.07, 0.18],
+      [255, -410, 154, 244, 112, 1, -0.06, -0.16],
+      [-420, -260, 138, 212, 106, 2, 0, 0.24],
+      [425, -245, 142, 232, 108, 0, 0, -0.22],
+      [-455, 20, 158, 268, 120, 1, 0.05, 0],
+      [458, 30, 152, 254, 118, 1, -0.05, 0],
+      [-405, 295, 144, 218, 108, 0, 0, -0.22],
+      [410, 305, 148, 238, 112, 2, 0, 0.20],
+      [-220, 435, 146, 202, 104, 1, -0.08, 0.12],
+      [228, 442, 152, 222, 108, 0, 0.07, -0.14],
+      [0, 470, 192, 214, 116, 1, 0, 0],
     ];
     for (const [x, z, w, h, d, mIdx, rz, ry] of outerTitanic) {
       addSolidRock(x, -8, z, w, h, d, mats[mIdx], rz, ry);
