@@ -42,6 +42,8 @@ export class GameEngine {
   private currentCamPos = new THREE.Vector3(0, 12, 70);
   private currentLookTarget = new THREE.Vector3(0, 12, 0);
   private currentCamDist = 22;
+  private fpCurrentRoll = 0;
+  private fpBobTime = 0;
   private matchStatus: 'playing' | 'victory' | 'defeat' = 'playing';
   private duelTime = 0;
   private beamClashWins = 0;
@@ -74,6 +76,7 @@ export class GameEngine {
       impactFrames: true,
       slowMo: false,
       targetLock: this.isMobile, // Auto-enabled on HP for effortless 3D aerial dogfights!
+      firstPerson: false,
       showTouchControls: this.isMobile,
     };
 
@@ -209,6 +212,20 @@ export class GameEngine {
     this.world.setTheme(theme);
   }
 
+  public setFirstPerson(enabled: boolean): void {
+    this.sandbox.firstPerson = enabled;
+    const fpActive = enabled && this.input.isPlayActive && !this.projectiles.isBeamClashActive();
+    this.player.setFirstPersonVisualMode(fpActive);
+    if (!enabled) {
+      this.fpCurrentRoll = 0;
+    }
+    this.updateCamera(0.016, false, true);
+  }
+
+  public toggleFirstPerson(): void {
+    this.setFirstPerson(!this.sandbox.firstPerson);
+  }
+
   /**
    * Manual showcase trigger for testing both impact frame styles on demand.
    */
@@ -252,7 +269,7 @@ export class GameEngine {
       this.fpsAccum = 0;
     }
 
-    // Global hotkeys (R = Reset, T = Slow-Mo toggle, Tab = Target Lock-On toggle)
+    // Global hotkeys (R = Reset, T = Slow-Mo toggle, Tab = Target Lock-On toggle, V = 1st/3rd Person Camera)
     if (this.input.wasKeyPressed('KeyR')) {
       this.resetMatch();
     }
@@ -261,6 +278,9 @@ export class GameEngine {
     }
     if (this.input.wasKeyPressed('Tab') && this.input.isPlayActive) {
       this.sandbox.targetLock = !this.sandbox.targetLock;
+    }
+    if (this.input.wasKeyPressed('KeyV') && this.input.isPlayActive) {
+      this.toggleFirstPerson();
     }
 
     // Update post-processor timers in real time (impact frames stay snappy even during hitstop!)
@@ -291,6 +311,8 @@ export class GameEngine {
     }
 
     if (this.input.isPlayActive) {
+      const fpVisualNow = this.sandbox.firstPerson && !this.projectiles.isBeamClashActive();
+      this.player.setFirstPersonVisualMode(fpVisualNow);
       if (this.matchStatus === 'playing') {
         this.duelTime += rawDt;
         if (simDt > 0) {
@@ -359,7 +381,8 @@ export class GameEngine {
 
       this.updateCamera(rawDt, true);
     } else {
-      // Live scenic preview when paused / on title screen
+      // Live scenic preview when paused / on title screen (always show player monolith in 3rd-person showcase)
+      this.player.setFirstPersonVisualMode(false);
       this.demoOrbitTime += rawDt;
       this.boss.syncIdleVisuals(rawDt, this.player.pos);
       this.destruction.update(rawDt);
@@ -414,6 +437,7 @@ export class GameEngine {
       fps: this.currentFps,
       locked: this.input.isPlayActive,
       targetLock: this.sandbox.targetLock,
+      firstPerson: this.sandbox.firstPerson,
       slowMo: this.sandbox.slowMo,
       autoDefense: this.sandbox.autoDefense,
     });
@@ -426,21 +450,86 @@ export class GameEngine {
     const launched = this.player.isLaunched();
     const clashActive = this.projectiles.isBeamClashActive();
     const isPortrait = this.camera.aspect < 0.95;
+    const isFirstPerson = this.sandbox.firstPerson && !clashActive;
 
-    // Wide cinematic anime FOV + dynamic speed/launch stretch (framerate-independent exponential damping)
-    const baseFov = isPortrait ? 76 : 70;
-    const launchFovKick = launched ? (this.player.launchHeavy ? 14 : 8) * Math.max(0, 1 - this.player.launchElapsed * 0.9) : 0;
+    // Wide cinematic anime FOV + dynamic speed/launch stretch (wider immersive FOV in First-Person!)
+    const baseFov = isFirstPerson ? (isPortrait ? 86 : 80) : isPortrait ? 76 : 70;
+    const launchFovKick = launched
+      ? (this.player.launchHeavy ? 14 : 8) * Math.max(0, 1 - this.player.launchElapsed * 0.9)
+      : 0;
     const clashFovKick = clashActive ? 6 : 0;
-    const targetFov = baseFov + THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18) + launchFovKick + clashFovKick;
-    const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-8.5 * dt));
+    const speedFovGain = isFirstPerson
+      ? THREE.MathUtils.clamp((speed - 22) * 0.26, 0, 22)
+      : THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18);
+    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick;
+    const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-9.0 * dt));
     if (Math.abs(nextFov - this.currentFov) > 0.01) {
       this.currentFov = nextFov;
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
     }
 
-    const speedLineAmt = clashActive ? 0.62 : THREE.MathUtils.clamp((speed - 36) / 50, 0, 1);
+    const speedLineAmt = clashActive
+      ? 0.62
+      : THREE.MathUtils.clamp((speed - (isFirstPerson ? 32 : 36)) / 48, 0, 1);
     this.post.setSpeedLines(speedLineAmt);
+
+    // ==================== DEDICATED FIRST-PERSON CAMERA PIPELINE ====================
+    if (isFirstPerson) {
+      this.fpBobTime += dt;
+      const hoverWeight = THREE.MathUtils.clamp(1 - speed / 42, 0, 1);
+      const bobY = Math.sin(this.fpBobTime * 2.6) * 0.055 * hoverWeight;
+      const bobX = Math.cos(this.fpBobTime * 1.3) * 0.03 * hoverWeight;
+
+      // Exact eye position inside player's head with subtle hover float (ZERO latency, ZERO clipping!)
+      const eyePos = this.player.pos
+        .clone()
+        .add(new THREE.Vector3(0, 0.85 + bobY, 0))
+        .addScaledVector(right, bobX);
+
+      // Anti-nausea aerodynamic banking roll while strafing + dramatic impact dutch-tilt when launched!
+      const localRightVel = this.player.vel.dot(right);
+      let targetRoll = THREE.MathUtils.clamp(-localRightVel * 0.0021, -0.105, 0.105);
+      if (launched) {
+        const launchFade = Math.max(0, 1 - this.player.launchElapsed * 0.65);
+        const dirSign = localRightVel >= 0 ? 1 : -1;
+        targetRoll = dirSign * (this.player.launchHeavy ? 0.28 : 0.18) * launchFade;
+      }
+      this.fpCurrentRoll = snap
+        ? targetRoll
+        : THREE.MathUtils.lerp(this.fpCurrentRoll, targetRoll, 1 - Math.exp(-10.5 * dt));
+
+      // Keep 3rd-person cache aligned so toggling back to 3RD feels instant & smooth
+      this.currentCamPos.copy(eyePos);
+      this.currentLookTarget.copy(eyePos).addScaledVector(forward, 58);
+
+      const finalPos = eyePos.clone();
+      let shakeYaw = 0;
+      let shakePitch = 0;
+      let shakeRoll = 0;
+      if (applyShake && this.cameraShake > 0.005) {
+        const s = this.cameraShake * this.cameraShake;
+        finalPos.x += (Math.random() - 0.5) * s * 0.24;
+        finalPos.y += (Math.random() - 0.5) * s * 0.24;
+        finalPos.z += (Math.random() - 0.5) * s * 0.24;
+        shakeYaw = (Math.random() - 0.5) * s * 0.022;
+        shakePitch = (Math.random() - 0.5) * s * 0.022;
+        shakeRoll = (Math.random() - 0.5) * s * 0.036;
+      }
+
+      const pitchKick = this.player.getFirstPersonPitchKick();
+      this.camera.position.copy(finalPos);
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.set(
+        THREE.MathUtils.clamp(this.player.pitch + pitchKick + shakePitch, -1.42, 1.42),
+        this.player.yaw + shakeYaw,
+        this.fpCurrentRoll + shakeRoll
+      );
+      return;
+    }
+
+    // ==================== THIRD-PERSON & CINEMATIC BEAM CLASH CAMERA ====================
+    this.fpCurrentRoll = 0;
 
     // Wide third-person anime framing + CINEMATIC LAGGED LAUNCH CAMERA + HEROIC BEAM CLASH SIDE-ANGLE!
     const baseDist = isPortrait ? 25.0 : 21.5;

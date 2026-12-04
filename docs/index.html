@@ -10,8 +10,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
-    <script type="module" crossorigin src="./assets/index-txWuQFI4.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BOW-LP94.css">
+    <script type="module" crossorigin src="./assets/index-DRP2ae6g.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-C2T_CH8P.css">
   </head>
   <body>
     <div id="game-root"></div>
@@ -21,7 +21,7 @@
       <!-- Top center: Boss Bar & Warning -->
       <div class="hud-top">
         <div class="reset-hint desktop-only">
-          R = Reset &nbsp;·&nbsp; TAB = Lock-On &nbsp;·&nbsp; T = Slow-Mo &nbsp;·&nbsp; ESC = Menu
+          V = 1st/3rd Cam &nbsp;·&nbsp; R = Reset &nbsp;·&nbsp; TAB = Lock-On &nbsp;·&nbsp; T = Slow-Mo &nbsp;·&nbsp; ESC = Menu
         </div>
         <div class="boss-panel">
           <div class="boss-header">
@@ -75,6 +75,9 @@
 
       <!-- Top-Right Quick Touch/Click Actions -->
       <div class="hud-top-actions">
+        <button id="btn-hud-pov" class="hud-chip" type="button" title="Toggle First-Person vs Third-Person Camera (V)">
+          3RD
+        </button>
         <button id="btn-hud-lock" class="hud-chip active" type="button" title="Toggle Cinematic Lock vs Free Fly (Tab)">
           CAM: LOCK
         </button>
@@ -217,6 +220,7 @@
             <h3>KONTROL HP (TOUCH) &amp; PC</h3>
             <ul class="controls-list">
               <li><kbd>JOYSTICK</kbd> <span>Terbang 3D (PC: W A S D + Space/Ctrl)</span></li>
+              <li><kbd>1ST / 3RD</kbd> <span>Toggle kamera <strong>First-Person</strong> ↔ <strong>Third-Person</strong> (PC: V)</span></li>
               <li><kbd>CAM LOCK</kbd> <span>Toggle <strong>CAM: LOCK</strong> vs <strong>FREE FLY</strong> (PC: Tab)</span></li>
               <li><kbd>FIRE</kbd> <span>Tahan tembak Zoltraak &amp; geser bidik (PC: LMB)</span></li>
               <li><kbd>SALVO</kbd> <span><strong>Homing Zoltraak Barrage</strong> — 8 lingkaran sihir + 12 tombak pelacak (PC: E / 3)</span></li>
@@ -249,6 +253,10 @@
               <label class="toggle-item">
                 <input type="checkbox" id="opt-touch" />
                 <span>Tombol Sentuh HP (Touch Controls)</span>
+              </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-fpv" />
+                <span>Kamera First-Person (1ST PERSON · tombol V)</span>
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-lock" />

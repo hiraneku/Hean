@@ -978,25 +978,25 @@ body,
   }
 
   .hud-vitals {
-    width: 146px;
+    width: 136px;
     padding: 5px 6px;
     gap: 3px;
   }
 
   .vital-row {
-    grid-template-columns: 32px 1fr 22px;
+    grid-template-columns: 30px 1fr 22px;
     gap: 4px;
   }
 
   .hud-top-actions {
-    gap: 4px;
+    gap: 3.5px;
   }
 
   .hud-chip {
-    min-width: 28px;
-    height: 30px;
-    padding: 0 7px;
-    font-size: 9.5px;
+    min-width: 26px;
+    height: 29px;
+    padding: 0 5.5px;
+    font-size: 8.8px;
   }
 
   .hud-top {

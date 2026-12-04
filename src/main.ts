@@ -35,6 +35,7 @@ const statSpeed = document.getElementById('stat-speed')!;
 const statSalvo = document.getElementById('stat-salvo')!;
 const statDash = document.getElementById('stat-dash')!;
 
+const btnHudPov = document.getElementById('btn-hud-pov') as HTMLButtonElement;
 const btnHudLock = document.getElementById('btn-hud-lock') as HTMLButtonElement;
 const btnHudSlow = document.getElementById('btn-hud-slow') as HTMLButtonElement;
 const btnHudReset = document.getElementById('btn-hud-reset') as HTMLButtonElement;
@@ -77,6 +78,7 @@ const tbtnDown = document.getElementById('tbtn-down') as HTMLButtonElement;
 
 // Sandbox toggles
 const optTouch = document.getElementById('opt-touch') as HTMLInputElement;
+const optFpv = document.getElementById('opt-fpv') as HTMLInputElement;
 const optLock = document.getElementById('opt-lock') as HTMLInputElement;
 const optAutoDef = document.getElementById('opt-autodef') as HTMLInputElement;
 const optInfMana = document.getElementById('opt-infmana') as HTMLInputElement;
@@ -149,6 +151,9 @@ function updateHud(state: HudState): void {
   pillFps.textContent = `${state.fps} FPS`;
 
   // Top-right quick chips
+  btnHudPov.classList.toggle('active', state.firstPerson);
+  btnHudPov.textContent = state.firstPerson ? '1ST' : '3RD';
+  optFpv.checked = state.firstPerson;
   btnHudLock.classList.toggle('active', state.targetLock);
   btnHudLock.textContent = state.targetLock ? 'CAM: LOCK' : 'FREE FLY';
   btnHudSlow.classList.toggle('active', state.slowMo);
@@ -240,6 +245,7 @@ const engine = new GameEngine(root, updateHud, (active) => {
 
 // Sync initial toggle states with engine auto-detection
 optTouch.checked = engine.sandbox.showTouchControls;
+optFpv.checked = engine.sandbox.firstPerson;
 optLock.checked = engine.sandbox.targetLock;
 
 // ==================== MENU & TOP-CHIP ACTIONS ====================
@@ -265,6 +271,12 @@ btnFullscreen.addEventListener('click', () => {
   } else {
     document.exitFullscreen?.().catch?.(() => {});
   }
+});
+
+btnHudPov.addEventListener('click', (e) => {
+  e.stopPropagation();
+  engine.toggleFirstPerson();
+  optFpv.checked = engine.sandbox.firstPerson;
 });
 
 btnHudLock.addEventListener('click', (e) => {
@@ -293,6 +305,9 @@ optTouch.addEventListener('change', () => {
   engine.sandbox.showTouchControls = optTouch.checked;
   engine.input.isTouchMode = optTouch.checked;
   syncTouchUiVisibility(engine.input.isPlayActive);
+});
+optFpv.addEventListener('change', () => {
+  engine.setFirstPerson(optFpv.checked);
 });
 optLock.addEventListener('change', () => {
   engine.sandbox.targetLock = optLock.checked;

@@ -104,6 +104,15 @@ export class PlayerController {
   private ribbon: RibbonTrail;
   private castSigil: ArcaneSigil;
 
+  // First-Person Viewmodel Rig (Dual Floating Arcane Hand-Sigils + Smooth Flight Sway & Recoil!)
+  private fpVisualActive = false;
+  private fpRightFocusSigil: ArcaneSigil;
+  private fpLeftFocusSigil: ArcaneSigil;
+  private fpRightRecoil = 0;
+  private fpSwayX = 0;
+  private fpSwayY = 0;
+  private fpPitchKick = 0;
+
   private world: ArenaWorld;
   private destruction: DestructionSystem;
   private audio: AudioSystem;
@@ -185,6 +194,17 @@ export class PlayerController {
     this.castSigil.setOpacity(0);
     scene.add(this.castSigil.mesh);
 
+    // First-Person Viewmodel Rig: Dual Floating Arcane Hand-Sigils (Right Offense + Left Defense/Resonance)
+    this.fpRightFocusSigil = new ArcaneSigil('cyan', 0.56);
+    this.fpRightFocusSigil.setOpacity(0);
+    this.fpRightFocusSigil.mesh.visible = false;
+    scene.add(this.fpRightFocusSigil.mesh);
+
+    this.fpLeftFocusSigil = new ArcaneSigil('cyan', 0.46);
+    this.fpLeftFocusSigil.setOpacity(0);
+    this.fpLeftFocusSigil.mesh.visible = false;
+    scene.add(this.fpLeftFocusSigil.mesh);
+
     // 2A: 8 Floating Cyan Arcane Halo Circles flanking player's back for Homing Zoltraak Barrage!
     for (let i = 0; i < this.salvoSigilOffsets.length; i++) {
       const s = new ArcaneSigil('cyan', 1.48);
@@ -239,8 +259,34 @@ export class PlayerController {
     this.wallKickCount = 0;
     this.ribbon.clear();
     this.castSigil.setOpacity(0);
+    this.fpRightRecoil = 0;
+    this.fpSwayX = 0;
+    this.fpSwayY = 0;
+    this.fpPitchKick = 0;
+    this.fpRightFocusSigil.setOpacity(0);
+    this.fpRightFocusSigil.mesh.visible = false;
+    this.fpLeftFocusSigil.setOpacity(0);
+    this.fpLeftFocusSigil.mesh.visible = false;
     this.group.position.copy(this.pos);
     this.group.rotation.set(0, 0, 0);
+  }
+
+  /**
+   * Toggles First-Person visual mode cleanly: hides monolith body & flight ribbon to prevent clipping,
+   * and activates the Dual Arcane Hand-Sigil First-Person viewmodel rig!
+   */
+  public setFirstPersonVisualMode(active: boolean): void {
+    this.fpVisualActive = active;
+    this.group.visible = !active;
+    this.ribbon.mesh.visible = !active;
+    if (!active) {
+      this.fpRightFocusSigil.mesh.visible = false;
+      this.fpLeftFocusSigil.mesh.visible = false;
+    }
+  }
+
+  public getFirstPersonPitchKick(): number {
+    return this.fpPitchKick;
   }
 
   public isLaunched(): boolean {
@@ -325,9 +371,17 @@ export class PlayerController {
       this.yaw -= mouse.x;
       this.pitch = THREE.MathUtils.clamp(this.pitch - mouse.y, -1.25, 1.25);
       this.manualLookCooldown = 0.42;
+      // Subtle First-Person arcane viewmodel inertia sway opposite to camera turn
+      this.fpSwayX = THREE.MathUtils.clamp(this.fpSwayX - mouse.x * 1.15, -0.22, 0.22);
+      this.fpSwayY = THREE.MathUtils.clamp(this.fpSwayY + mouse.y * 1.15, -0.18, 0.18);
     } else {
       this.manualLookCooldown = Math.max(0, this.manualLookCooldown - dt);
     }
+    const swayDecay = Math.exp(-9.5 * dt);
+    this.fpSwayX *= swayDecay;
+    this.fpSwayY *= swayDecay;
+    this.fpRightRecoil = Math.max(0, this.fpRightRecoil - dt * 5.8);
+    this.fpPitchKick *= Math.exp(-14.0 * dt);
 
     if (sandbox.targetLock && this.manualLookCooldown <= 0) {
       const toBoss = bossPos.clone().sub(this.pos);
@@ -629,8 +683,16 @@ export class PlayerController {
     this.processAutoDefenseAndDamage(dt, sandbox);
 
     // 5. Offensive Magic Casting (paused briefly during heavy launch stun)
+    const upDir = new THREE.Vector3().crossVectors(right, forward).normalize();
+    const eyePos = this.pos.clone().add(new THREE.Vector3(0, 0.85, 0));
     const aimPoint = this.computeAimPoint(camera, bossPos, sandbox.targetLock);
-    const castOrigin = this.pos.clone().addScaledVector(right, 1.2).addScaledVector(forward, 1.6);
+    const castOrigin = this.fpVisualActive
+      ? eyePos
+          .clone()
+          .addScaledVector(forward, 2.25)
+          .addScaledVector(right, 0.92)
+          .addScaledVector(upDir, -0.54)
+      : this.pos.clone().addScaledVector(right, 1.2).addScaledVector(forward, 1.6);
     const aimDir = aimPoint.clone().sub(castOrigin).normalize();
 
     const canCast = this.launchTimer <= 0.15 && !inBeamClash;
@@ -658,9 +720,8 @@ export class PlayerController {
       this.hooks.onChroma(0.42);
     }
 
-    // Update & Fire from the 8 Floating Halo Arcane Circles behind player's back
+    // Update & Fire from the 8 Floating Halo Arcane Circles (positioned flanking player's FOV in First-Person!)
     if (this.salvoShotsLeft > 0 || this.salvoVisTimer > 0) {
-      const upDir = new THREE.Vector3().crossVectors(right, forward).normalize();
       const appearT = THREE.MathUtils.clamp((1.25 - this.salvoVisTimer) / 0.14, 0, 1);
       const fadeOutT = this.salvoShotsLeft > 0 ? 1 : THREE.MathUtils.clamp(this.salvoVisTimer / 0.42, 0, 1);
       const baseOpacity = Math.min(appearT, fadeOutT) * 0.96;
@@ -672,11 +733,17 @@ export class PlayerController {
 
         const spreadExpand = 0.72 + appearT * 0.28 + this.salvoPulse[i] * 0.12;
         const bob = Math.sin(this.energyPulseTime * 7.0 + i * 0.9) * 0.18;
-        const worldPos = this.pos
-          .clone()
-          .addScaledVector(right, cfg.x * spreadExpand)
-          .addScaledVector(upDir, (cfg.y - 1.2) * spreadExpand + bob)
-          .addScaledVector(forward, cfg.z);
+        const worldPos = this.fpVisualActive
+          ? eyePos
+              .clone()
+              .addScaledVector(right, cfg.x * 0.96 * spreadExpand)
+              .addScaledVector(upDir, (cfg.y - 3.0) * 0.72 * spreadExpand + bob)
+              .addScaledVector(forward, 3.6 + (i % 4) * 0.35)
+          : this.pos
+              .clone()
+              .addScaledVector(right, cfg.x * spreadExpand)
+              .addScaledVector(upDir, (cfg.y - 1.2) * spreadExpand + bob)
+              .addScaledVector(forward, cfg.z);
 
         sig.mesh.visible = baseOpacity > 0.02;
         sig.mesh.position.copy(worldPos);
@@ -763,6 +830,8 @@ export class PlayerController {
       });
       this.audio.playMagicBolt(false);
       this.boltFireTimer = 0.135;
+      this.fpRightRecoil = 1.0;
+      this.fpPitchKick = Math.min(0.032, this.fpPitchKick + 0.011);
       this.castSigil.setPalette('cyan');
       this.castSigil.setOpacity(0.84);
       this.castSigil.setCharge(0.35);
@@ -791,7 +860,9 @@ export class PlayerController {
       this.castSigil.mesh.scale.setScalar(0.65 + this.beamCharge * (isInstantOvercharge ? 1.55 : 1.2));
 
       if (this.beamCharge >= 1) {
-        const beamOrigin = this.pos.clone().addScaledVector(forward, 2.8);
+        const beamOrigin = this.fpVisualActive
+          ? eyePos.clone().addScaledVector(forward, 2.75).addScaledVector(upDir, -0.34)
+          : this.pos.clone().addScaledVector(forward, 2.8);
         const beamDir = aimPoint.clone().sub(beamOrigin).normalize();
         this.projectiles.spawnBeam({
           team: 'player',
@@ -812,6 +883,8 @@ export class PlayerController {
         if (isInstantOvercharge) {
           this.perfectDodgeTimer = 0;
         }
+        this.fpRightRecoil = 1.4;
+        this.fpPitchKick = Math.min(0.085, this.fpPitchKick + 0.055);
         this.vel.addScaledVector(beamDir, -22);
         this.hooks.onCameraShake(isInstantOvercharge ? 1.28 : 1.05);
         this.hooks.onChroma(isInstantOvercharge ? 1.25 : 1.0);
@@ -873,15 +946,81 @@ export class PlayerController {
     this.ribbon.update(dt, camera.position);
 
     this.castSigil.update(dt);
-    const sigilPos = this.pos
-      .clone()
-      .addScaledVector(forward, 2.5)
-      .addScaledVector(right, this.isChargingBeam ? 0 : 0.9);
-    this.castSigil.mesh.position.copy(sigilPos);
-    this.castSigil.mesh.lookAt(aimPoint);
-    if (!this.isChargingBeam && this.boltFireTimer <= 0) {
-      const curOp = this.castSigil.getOpacity();
-      this.castSigil.setOpacity(Math.max(0, curOp - dt * 4.5));
+    if (this.fpVisualActive) {
+      // First-Person Mode: replace bulky 3rd-person cast sigil with sleek Dual Arcane Hand-Sigil Viewmodel!
+      this.castSigil.setOpacity(0);
+      this.castSigil.mesh.visible = false;
+
+      const chargeT = this.isChargingBeam ? this.beamCharge : 0;
+      const idleBobY = Math.sin(this.energyPulseTime * 3.2) * 0.032;
+      const idleBobX = Math.cos(this.energyPulseTime * 2.1) * 0.022;
+      const speedNorm = THREE.MathUtils.clamp(this.vel.length() / 120, 0, 1);
+
+      // Right Arcane Casting Sigil: glides from lower-right hand into center-front when charging Giant Beam!
+      const rRight = THREE.MathUtils.lerp(0.96, 0.04, chargeT) + this.fpSwayX + idleBobX;
+      const rUp = THREE.MathUtils.lerp(-0.56, -0.24, chargeT) + this.fpSwayY + idleBobY;
+      const rFwd = THREE.MathUtils.lerp(2.28, 2.55, chargeT) - this.fpRightRecoil * 0.28 - speedNorm * 0.14;
+      const rPos = eyePos
+        .clone()
+        .addScaledVector(forward, rFwd)
+        .addScaledVector(right, rRight)
+        .addScaledVector(upDir, rUp);
+
+      this.fpRightFocusSigil.mesh.visible = this.launchTimer <= 0.1;
+      this.fpRightFocusSigil.mesh.position.copy(rPos);
+      this.fpRightFocusSigil.mesh.lookAt(aimPoint);
+      this.fpRightFocusSigil.setPalette(this.perfectDodgeTimer > 0 ? 'gold' : 'cyan');
+      this.fpRightFocusSigil.setOpacity(
+        this.isChargingBeam ? 0.95 : 0.42 + this.fpRightRecoil * 0.54 + (this.perfectDodgeTimer > 0 ? 0.22 : 0)
+      );
+      this.fpRightFocusSigil.setCharge(
+        this.isChargingBeam ? chargeT : 0.22 + this.fpRightRecoil * 0.65 + (this.perfectDodgeTimer > 0 ? 0.35 : 0)
+      );
+      this.fpRightFocusSigil.mesh.scale.setScalar(
+        this.isChargingBeam
+          ? 0.92 + chargeT * (this.perfectDodgeTimer > 0 ? 1.25 : 0.95)
+          : 0.76 + this.fpRightRecoil * 0.28
+      );
+      this.fpRightFocusSigil.update(dt * (1.2 + chargeT * 2.2 + this.fpRightRecoil * 1.8));
+
+      // Left Arcane Defense/Resonance Sigil: pulses brightly on Auto-Hex Deflects & converges during Giant Beam!
+      const lRight = THREE.MathUtils.lerp(-1.04, -0.04, chargeT) + this.fpSwayX * 0.85 - idleBobX;
+      const lUp = THREE.MathUtils.lerp(-0.66, -0.24, chargeT) + this.fpSwayY * 0.85 - idleBobY * 0.8;
+      const lFwd = THREE.MathUtils.lerp(2.18, 2.88, chargeT) + this.energyStripFlash * 0.18 - speedNorm * 0.12;
+      const lPos = eyePos
+        .clone()
+        .addScaledVector(forward, lFwd)
+        .addScaledVector(right, lRight)
+        .addScaledVector(upDir, lUp);
+
+      this.fpLeftFocusSigil.mesh.visible = this.launchTimer <= 0.1;
+      this.fpLeftFocusSigil.mesh.position.copy(lPos);
+      this.fpLeftFocusSigil.mesh.lookAt(aimPoint);
+      this.fpLeftFocusSigil.setPalette(this.perfectDodgeTimer > 0 ? 'gold' : 'cyan');
+      this.fpLeftFocusSigil.setOpacity(
+        this.isChargingBeam
+          ? 0.82
+          : 0.26 + this.energyStripFlash * 0.68 + (this.perfectDodgeTimer > 0 ? 0.25 : 0)
+      );
+      this.fpLeftFocusSigil.setCharge(
+        this.isChargingBeam ? chargeT * 0.9 : 0.18 + this.energyStripFlash * 0.75
+      );
+      this.fpLeftFocusSigil.mesh.scale.setScalar(
+        this.isChargingBeam ? 0.72 + chargeT * 0.88 : 0.68 + this.energyStripFlash * 0.34
+      );
+      this.fpLeftFocusSigil.update(-dt * (1.1 + chargeT * 2.0 + this.energyStripFlash * 2.4));
+    } else {
+      this.castSigil.mesh.visible = true;
+      const sigilPos = this.pos
+        .clone()
+        .addScaledVector(forward, 2.5)
+        .addScaledVector(right, this.isChargingBeam ? 0 : 0.9);
+      this.castSigil.mesh.position.copy(sigilPos);
+      this.castSigil.mesh.lookAt(aimPoint);
+      if (!this.isChargingBeam && this.boltFireTimer <= 0) {
+        const curOp = this.castSigil.getOpacity();
+        this.castSigil.setOpacity(Math.max(0, curOp - dt * 4.5));
+      }
     }
 
     // Crisp 3D anime wind-streak lines streaking past during high-speed flight & dashes (reference.mp4 f72-f186!)

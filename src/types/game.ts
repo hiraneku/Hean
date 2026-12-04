@@ -36,6 +36,7 @@ export interface SandboxConfig {
   impactFrames: boolean;
   slowMo: boolean;
   targetLock: boolean;
+  firstPerson: boolean;
   showTouchControls: boolean;
 }
 
@@ -69,6 +70,7 @@ export interface HudState {
   fps: number;
   locked: boolean;
   targetLock: boolean;
+  firstPerson: boolean;
   slowMo: boolean;
   autoDefense: boolean;
 }
