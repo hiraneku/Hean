@@ -2914,32 +2914,42 @@ export class PlayerController {
     gateIndex: number
   ): void {
     const portraitView = camera.aspect < 0.95;
-    const side = Math.random() < 0.5 ? -1 : 1;
     let gateOrigin: THREE.Vector3;
     let portalScale: number;
 
     if (this.fpVisualActive) {
-      const aimDepth = Math.max(0.8, aimPoint.clone().sub(eyePos).dot(forward));
-      const gateDepth = Math.min(2.85, Math.max(0.78, aimDepth * 0.54)) + Math.random() * 0.12;
+      // Keep first-person Gates in the visible camera volume, but vary their depth and screen-space orbit.
+      const aimDepth = Math.max(1, aimPoint.clone().sub(eyePos).dot(forward));
+      const baseGateDepth = Math.min(2.5, Math.max(1.55, aimDepth * 0.42));
+      const gateDepth = THREE.MathUtils.clamp(
+        baseGateDepth + (Math.random() - 0.5) * 0.75,
+        1.2,
+        2.95
+      );
       const viewHalfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * gateDepth;
       const narrowViewHalfExtent = Math.min(viewHalfHeight, viewHalfHeight * camera.aspect);
-      const sideOffset = narrowViewHalfExtent * (0.5 + Math.random() * 0.1);
-      const heightOffset = (Math.random() - 0.5) * 0.65;
-      portalScale = THREE.MathUtils.clamp(narrowViewHalfExtent * 0.2, 0.32, 0.75);
+      const orbitAngle = Math.random() * Math.PI * 2;
+      const screenRadius = narrowViewHalfExtent * (0.28 + Math.random() * 0.16);
+      const lateralOffset = Math.cos(orbitAngle) * screenRadius;
+      const heightOffset = Math.sin(orbitAngle) * screenRadius * 0.72;
+      portalScale = THREE.MathUtils.clamp(narrowViewHalfExtent * 0.2, 0.32, 0.72);
       gateOrigin = eyePos
         .clone()
         .addScaledVector(forward, gateDepth)
-        .addScaledVector(right, side * sideOffset)
+        .addScaledVector(right, lateralOffset)
         .addScaledVector(upDir, heightOffset);
     } else {
-      const sideOffset = 2.45 + Math.random() * 0.75;
-      const heightOffset = 1.65 + Math.random() * 0.72;
-      const depthOffset = -0.4 + Math.random() * 0.3;
+      // Scatter Gates around the full horizontal orbit of the player, not along a fixed left/right rail.
+      const orbitAngle = Math.random() * Math.PI * 2;
+      const orbitRadius = 2.5 + Math.random() * 1.05;
+      const heightOffset = 1.5 + Math.random() * 1.05;
+      const horizontalForward = forward.clone().setY(0).normalize();
+      const horizontalRight = right.clone().setY(0).normalize();
       gateOrigin = this.pos
         .clone()
-        .addScaledVector(right, side * sideOffset)
-        .addScaledVector(upDir, heightOffset)
-        .addScaledVector(forward, depthOffset);
+        .addScaledVector(horizontalRight, Math.cos(orbitAngle) * orbitRadius)
+        .addScaledVector(horizontalForward, Math.sin(orbitAngle) * orbitRadius)
+        .add(new THREE.Vector3(0, heightOffset, 0));
       portalScale = portraitView ? 0.76 : 0.92;
     }
 
@@ -2994,7 +3004,7 @@ export class PlayerController {
       },
     });
 
-    // Every FIRE edge opens one Gate at a randomized, moderate left/right flank position.
+    // Every FIRE edge opens one Gate at a randomized, moderate position around the player.
     this.audio.playGateOfBabylonOpen();
     this.energyStripFlash = Math.max(this.energyStripFlash, 0.66);
     this.fpRightRecoil = Math.min(1.35, this.fpRightRecoil + 0.22);

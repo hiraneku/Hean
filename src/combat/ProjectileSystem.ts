@@ -1067,15 +1067,12 @@ export class ProjectileSystem {
     bolt.mesh.lookAt(bolt.pos.clone().add(reveal.direction));
 
     const variant = bolt.weaponVariant ?? 'sword';
-    const tumbleBias = variant === 'spear' ? 0.32 : variant === 'axe' ? 0.26 : 0.43;
+    const axialRollRate = variant === 'spear' ? 0.55 : variant === 'axe' ? 2.2 : 1.6;
     const weapon = bolt.mesh.children[0];
     if (weapon) {
-      const revealSway = Math.sin(reveal.age * 13.5) * 0.035;
-      weapon.rotation.set(
-        tumbleBias + revealSway,
-        Math.sin(reveal.age * 7.0) * 0.035,
-        Math.sin(reveal.age * 10.0) * 0.065
-      );
+      // Weapon tips are modeled along local +Z; axial roll adds life without tipping the point off its launch line.
+      const revealRoll = reveal.age * axialRollRate * 0.35 + Math.sin(reveal.age * 10.0) * 0.035;
+      weapon.rotation.set(0, 0, revealRoll);
     }
     const scalePulse = 1 + Math.sin(reveal.age * 26.0) * 0.012;
     bolt.mesh.scale.copy(reveal.baseScale).multiplyScalar((0.82 + ease * 0.18) * scalePulse);
@@ -1089,7 +1086,7 @@ export class ProjectileSystem {
     bolt.age = 0;
     bolt.mesh.position.copy(bolt.pos);
     bolt.mesh.scale.copy(reveal.baseScale);
-    if (weapon) weapon.rotation.set(tumbleBias, 0, 0);
+    if (weapon) weapon.rotation.set(0, 0, 0);
     bolt.trail?.addPoint(bolt.pos);
     this.audio.playGateOfBabylonLaunch(variant);
     reveal.onLaunch?.();
@@ -1850,15 +1847,9 @@ export class ProjectileSystem {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
         const weapon = b.mesh.children[0];
         if (weapon) {
-          const tumbleBias = b.weaponVariant === 'spear' ? 0.32 : b.weaponVariant === 'axe' ? 0.26 : 0.43;
-          const tumbleRate = b.weaponVariant === 'spear' ? 0.55 : b.weaponVariant === 'axe' ? 2.2 : 1.6;
-          const axialRoll = b.weaponVariant === 'spear' ? 0.18 : b.weaponVariant === 'axe' ? 0.72 : 0.36;
-          // Cant each relic just off-axis so its actual silhouette reads from the chase camera.
-          weapon.rotation.set(
-            tumbleBias + b.age * tumbleRate,
-            Math.sin(b.age * 8.0) * 0.045,
-            b.age * axialRoll
-          );
+          const axialRollRate = b.weaponVariant === 'spear' ? 0.55 : b.weaponVariant === 'axe' ? 2.2 : 1.6;
+          // The relic's +Z tip stays aligned to velocity; spin only around that axis so it flies point-first.
+          weapon.rotation.set(0, 0, b.age * axialRollRate);
         }
       } else if (!b.heavyOrb) {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
