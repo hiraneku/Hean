@@ -833,10 +833,10 @@ export class GameEngine {
       sliceRes.slicePoints
     );
 
-    // 5. Build Shrine Dust Synergy (+3 stacks!) + Screen-Space World Split + 4-Stage Void Impact Frame!
+    // 5. Build Shrine Dust Synergy (+3 stacks!) + Screen-Space World Split (strictly matched angle = -tiltRad!)
     this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 3);
     if (this.sandbox.impactFrames) {
-      this.post.triggerWorldCuttingSlashImpact(tiltRad, 0.29);
+      this.post.triggerWorldCuttingSlashImpact(-tiltRad, 0.30);
     } else {
       this.post.addChromaPunch(2.0);
       this.post.addFlash(0.42);

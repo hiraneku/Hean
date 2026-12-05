@@ -1533,15 +1533,8 @@ export class PlayerController {
 
     // 2A-WCS: SUKUNA'S WORLD-CUTTING SLASH (世界を断つ斬撃) — 3-Stage Shinjuku Chant -> Reality Bisect!
     const wcsManaCost = this.perfectDodgeTimer > 0 ? 18 : 38;
-    const wcsTiltPattern = [0.24, -0.26, 0.08, -0.14];
+    const wcsTiltPattern = [0.0, -0.24, 0.24, -0.08];
     if (signatureSpell === 'world_cutting_slash') {
-      const tilt = this.wcsTiltRad;
-      const wcsPlaneNormal = upDir
-        .clone()
-        .multiplyScalar(Math.cos(tilt))
-        .addScaledVector(right, Math.sin(tilt))
-        .normalize();
-
       if (
         canCast &&
         input.wasSalvoPressed() &&
@@ -1562,6 +1555,12 @@ export class PlayerController {
         this.hooks.onCameraShake(0.22);
         this.hooks.onEpicNotice('「龍鱗」 DRAGON SCALES', 'crimson');
       } else if (this.isChantingWcs) {
+        const tilt = this.wcsTiltRad;
+        const wcsPlaneNormal = upDir
+          .clone()
+          .multiplyScalar(Math.cos(tilt))
+          .addScaledVector(right, Math.sin(tilt))
+          .normalize();
         this.wcsChantTimer += dt;
         const prog = THREE.MathUtils.clamp(this.wcsChantTimer / this.wcsChantDuration, 0, 1);
 

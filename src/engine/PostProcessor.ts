@@ -236,24 +236,27 @@ export class PostProcessor {
           // WORLD-CUTTING SLASH: REAL SCREEN-SPACE REALITY SPLIT (both halves of the screen shear & separate!)
           float wcsSeamMask = 0.0;
           float wcsSeamRim = 0.0;
+          float wcsSeamVein = 0.0;
           if (uWorldSplit > 0.001) {
             float csW = cos(uSlashAngle);
             float snW = sin(uSlashAngle);
             vec2 rotW = vec2(fromCenter.x * csW + fromCenter.y * snW, -fromCenter.x * snW + fromCenter.y * csW);
             float splitSide = rotW.y >= 0.0 ? 1.0 : -1.0;
-            float jagW = (noise1D(rotW.x * 38.0 + uImpactSeed * 3.1) - 0.5) * 0.0075 * uWorldSplit;
+            float jagW = (noise1D(rotW.x * 38.0 + uImpactSeed * 3.1) - 0.5) * 0.0085 * uWorldSplit
+                       + (noise1D(rotW.x * 110.0 - uImpactSeed * 7.4) - 0.5) * 0.003 * uWorldSplit;
             float seamDist = abs(rotW.y + jagW);
-            float splitAmt = pow(uWorldSplit, 0.72);
-            // Tangential slide along the cut line + perpendicular opening gap!
+            float splitAmt = pow(uWorldSplit, 0.68);
+            // Tangential reality slide along the cut line + perpendicular void gap!
             vec2 cutTangent = vec2(csW, snW) / aspect;
             vec2 cutNormal  = vec2(-snW, csW) / aspect;
-            uv += cutTangent * splitSide * (0.048 * splitAmt);
-            uv -= cutNormal  * splitSide * (0.011 * splitAmt);
+            uv += cutTangent * splitSide * (0.068 * splitAmt);
+            uv -= cutNormal  * splitSide * (0.015 * splitAmt);
             uv = clamp(uv, vec2(0.001), vec2(0.999));
 
-            float halfGap = 0.003 + 0.018 * splitAmt;
-            wcsSeamMask = 1.0 - smoothstep(halfGap * 0.55, halfGap * 1.05, seamDist);
-            wcsSeamRim  = (1.0 - smoothstep(halfGap * 0.85, halfGap * 2.15, seamDist)) * (1.0 - wcsSeamMask * 0.85);
+            float halfGap = 0.0035 + 0.022 * splitAmt;
+            wcsSeamMask = 1.0 - smoothstep(halfGap * 0.52, halfGap * 1.02, seamDist);
+            wcsSeamRim  = (1.0 - smoothstep(halfGap * 0.82, halfGap * 2.35, seamDist)) * (1.0 - wcsSeamMask * 0.85);
+            wcsSeamVein = smoothstep(0.66, 0.92, noise1D(rotW.x * 84.0 + uTime * 16.0)) * wcsSeamMask;
           }
 
           // Dismantle Post-Cut Space-Warp Bubble Refraction Wave (exact reference4 f160-f161 & f336-f337!)
@@ -311,9 +314,10 @@ export class PostProcessor {
           }
           // World-Cutting Slash Post-Impact Lingering Void Seam across the split screen!
           if (uWorldSplit > 0.005 && uImpactMode == 0) {
-            vec3 rimCol = mix(vec3(1.0, 0.14, 0.32), vec3(1.0, 0.98, 1.0), smoothstep(0.25, 0.85, uWorldSplit));
-            col = mix(col, rimCol * 1.45, clamp(wcsSeamRim * uWorldSplit * 1.1, 0.0, 1.0));
-            col = mix(col, vec3(0.015, 0.01, 0.03), clamp(wcsSeamMask * smoothstep(0.05, 0.35, uWorldSplit), 0.0, 1.0));
+            vec3 rimCol = mix(vec3(1.0, 0.12, 0.30), vec3(1.0, 0.98, 1.0), smoothstep(0.22, 0.85, uWorldSplit));
+            col = mix(col, rimCol * 1.55, clamp(wcsSeamRim * uWorldSplit * 1.25, 0.0, 1.0));
+            vec3 abyssVoid = vec3(0.012, 0.006, 0.026) + vec3(1.0, 0.16, 0.34) * wcsSeamVein * 0.95;
+            col = mix(col, abyssVoid, clamp(wcsSeamMask * smoothstep(0.04, 0.30, uWorldSplit), 0.0, 1.0));
           }
           // 2-Frame Anime Dimensional Snap: brief high-contrast Void-Violet Inversion + Prism Ripple!
           if (uBlinkWarp > 0.01 && uImpactMode == 0) {
