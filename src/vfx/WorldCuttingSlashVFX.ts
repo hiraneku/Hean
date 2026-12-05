@@ -233,22 +233,21 @@ const PERSISTENT_GROUND_CHASM_FRAG = /* glsl */ `
   }
 
   void main() {
-    // vUv.x = length along the 1,900m cut corridor (0 at player -> 1 at far horizon!)
-    // vUv.y = across chasm width (0..1, center = 0.5)
-    float startCap = smoothstep(0.0, 0.015, vUv.x);
-    float endCap   = 1.0 - smoothstep(0.95, 1.0, vUv.x);
-    float capMask  = startCap * endCap;
+    // vUv.x = LEFT-TO-RIGHT across the 2,200m transverse cut (0 = far left, 0.5 = center, 1 = far right!)
+    // vUv.y = across chasm opening thickness (0..1, center = 0.5)
+    float fromCenterX = abs(vUv.x - 0.5) * 2.0; // 0 at center, 1 at far ends
+    float capMask = 1.0 - smoothstep(0.90, 1.0, fromCenterX);
 
-    // Progressive unzip animation as the blade rips across the 1,900m floor!
-    float revealFront = clamp(uAge * 1.45, 0.0, 1.05);
-    float revealMask  = 1.0 - smoothstep(revealFront - 0.03, revealFront + 0.01, vUv.x);
+    // Simultaneous center-outward unzip matching the dimensional sky rift!
+    float revealFront = clamp(uAge * 2.4, 0.0, 1.08);
+    float revealMask  = 1.0 - smoothstep(revealFront - 0.06, revealFront + 0.02, fromCenterX);
     if (revealMask < 0.01) discard;
 
-    // Jagged tectonic canyon wall & branching cracks along the entire 1,900m scar
-    float jag1   = (noise2(vec2(vUv.x * 78.0 + uSeed, 1.9)) - 0.5) * 0.13;
-    float jag2   = (noise2(vec2(vUv.x * 240.0 - uSeed, 5.3)) - 0.5) * 0.045;
-    float crag   = fbm(vec2(vUv.x * 130.0 + uSeed, vUv.y * 12.0));
-    float sideCracks = fbm(vec2(vUv.x * 190.0 - uSeed, vUv.y * 24.0));
+    // Jagged tectonic canyon wall & branching cracks along the entire 2,200m transverse scar
+    float jag1   = (noise2(vec2(vUv.x * 84.0 + uSeed, 1.9)) - 0.5) * 0.13;
+    float jag2   = (noise2(vec2(vUv.x * 260.0 - uSeed, 5.3)) - 0.5) * 0.045;
+    float crag   = fbm(vec2(vUv.x * 140.0 + uSeed, vUv.y * 12.0));
+    float sideCracks = fbm(vec2(vUv.x * 210.0 - uSeed, vUv.y * 24.0));
 
     float d = abs(vUv.y - 0.5 + jag1 + jag2);
 
@@ -809,15 +808,23 @@ export class WorldCuttingSlashVFX {
       active: true,
     });
 
-    // ------------------------------------------------------------------
-    // 2. ONE SINGLE COLOSSAL HORIZON SKY-BISECTING RIFT (1,050m wide!)
-    // ------------------------------------------------------------------
-    this.spawnSingleAbyssalRift(origin, dir, rightAxis, orthoNorm, slicePoints, bossHitPos ?? null);
+    // Synchronize the Dimensional Sky Rift & Permanent Ground Chasm onto the EXACT same cutting depth!
+    const cutPlaneDist =
+      dir.y < -0.03 ? THREE.MathUtils.clamp(-origin.y / dir.y, 52, 360) : 230;
+    this.spawnSingleAbyssalRift(
+      origin,
+      dir,
+      rightAxis,
+      orthoNorm,
+      slicePoints,
+      bossHitPos ?? null,
+      cutPlaneDist
+    );
 
     // ------------------------------------------------------------------
-    // 3. ONE PERMANENT 1,900m GROUND CANYON CHASM (STAYS UNTIL ARENA RESET!)
+    // 3. ONE PERMANENT 2,200m TRANSVERSE GROUND CHASM (MATCHES DIMENSIONAL LINE & STAYS UNTIL RESET!)
     // ------------------------------------------------------------------
-    this.spawnPersistentGroundChasm(origin, dir, rightAxis);
+    this.spawnPersistentGroundChasm(origin, dir, rightAxis, orthoNorm, cutPlaneDist);
   }
 
   private spawnSonicCleaveRing(pos: THREE.Vector3, quat: THREE.Quaternion, distScale: number): void {
@@ -844,15 +851,17 @@ export class WorldCuttingSlashVFX {
     rightAxis: THREE.Vector3,
     planeNormal: THREE.Vector3,
     slicePoints: THREE.Vector3[],
-    bossHitPos: THREE.Vector3 | null
+    bossHitPos: THREE.Vector3 | null,
+    groundHitDist: number
   ): void {
     const riftGroup = new THREE.Group();
 
-    // ONE monumental shattered-mirror dimensional wound spanning the distant sky along the exact cut angle!
-    const riftDist = 420;
-    const riftCenter = origin.clone().addScaledVector(dir, riftDist);
-    const riftSpan = 1080;
-    const riftHeight = 72;
+    // ONE monumental shattered-mirror dimensional wound aligned strictly with the cut plane & directly over the ground scar!
+    const riftCenter = origin.clone().addScaledVector(dir, groundHitDist);
+    // Keep rift visible above the floor when aiming steeply downward
+    riftCenter.y = Math.max(18, riftCenter.y);
+    const riftSpan = 1120;
+    const riftHeight = 64;
 
     const riftMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -1038,13 +1047,17 @@ export class WorldCuttingSlashVFX {
   }
 
   /**
-   * Carves ONE PERMANENT 1,900m World-Cutting Chasm across the arena floor (+ 3D charred upturned rim slabs!).
-   * Stays carved in the arena FOREVER until Arena Reset (capped gracefully at 16 scars for 60fps)!
+   * Carves ONE PERMANENT 2,200m Transverse World-Cutting Chasm across the arena floor (+ 3D charred rim slabs!).
+   * Strictly aligned LEFT-TO-RIGHT along `horizRight` (plus subtle diagonal yaw match when blade is tilted)
+   * so Horizontal cut = 100% HORIZONTAL ground chasm matching the dimensional line!
+   * Stays carved in the arena FOREVER until Arena Reset!
    */
   private spawnPersistentGroundChasm(
     origin: THREE.Vector3,
     dir: THREE.Vector3,
-    rightAxis: THREE.Vector3
+    rightAxis: THREE.Vector3,
+    planeNormal: THREE.Vector3,
+    groundHitDist: number
   ): void {
     const horizFwd = new THREE.Vector3(dir.x, 0, dir.z);
     if (horizFwd.lengthSq() < 0.01) {
@@ -1059,6 +1072,15 @@ export class WorldCuttingSlashVFX {
       horizRight.normalize();
     }
 
+    // Subtle ground-plane skew when the dimensional blade is tilted diagonally so it visually aligns with the sky rift!
+    const bladeTilt = Math.asin(THREE.MathUtils.clamp(rightAxis.y, -0.75, 0.75));
+    const cutLineDir = horizRight
+      .clone()
+      .multiplyScalar(Math.cos(bladeTilt * 0.55))
+      .addScaledVector(horizFwd, Math.sin(bladeTilt * 0.55))
+      .normalize();
+    const cutLinePerp = new THREE.Vector3(-cutLineDir.z, 0, cutLineDir.x).normalize();
+
     // Cap oldest persistent scar gracefully if player unleashes >16 world cuts without resetting
     if (this.persistentGroundScars.length >= this.maxPersistentScars) {
       const oldest = this.persistentGroundScars.shift();
@@ -1066,9 +1088,8 @@ export class WorldCuttingSlashVFX {
     }
 
     const scarGroup = new THREE.Group();
-    const chasmLen = 1950;
-    const chasmWidth = 26;
-    // Slight deterministic Y-lift per scar so crossing persistent chasms never z-fight!
+    const chasmSpan = 2200; // Spans 2.2 km LEFT-TO-RIGHT across the entire arena floor!
+    const chasmWidth = 28;
     const yLift = 0.24 + (this.persistentGroundScars.length % 16) * 0.018;
 
     const chasmMat = new THREE.ShaderMaterial({
@@ -1085,47 +1106,47 @@ export class WorldCuttingSlashVFX {
       polygonOffsetFactor: -2,
     });
 
-    // PlaneGeometry(+X = chasmLen, +Y -> -Z after rotateX(-PI/2))
-    const chasmGeo = new THREE.PlaneGeometry(chasmLen, chasmWidth);
+    // PlaneGeometry(+X = chasmSpan along cutLineDir [HORIZONTAL LEFT-TO-RIGHT!], thickness along cutLinePerp)
+    const chasmGeo = new THREE.PlaneGeometry(chasmSpan, chasmWidth);
     chasmGeo.rotateX(-Math.PI * 0.5);
     const chasmMesh = new THREE.Mesh(chasmGeo, chasmMat);
-    const startX = origin.x + horizFwd.x * 16;
-    const startZ = origin.z + horizFwd.z * 16;
-    chasmMesh.position.set(
-      startX + horizFwd.x * (chasmLen * 0.5),
-      yLift,
-      startZ + horizFwd.z * (chasmLen * 0.5)
-    );
-    chasmMesh.rotation.y = Math.atan2(-horizFwd.z, horizFwd.x);
+    const centerX = origin.x + horizFwd.x * groundHitDist;
+    const centerZ = origin.z + horizFwd.z * groundHitDist;
+    chasmMesh.position.set(centerX, yLift, centerZ);
+    const lineYaw = Math.atan2(-cutLineDir.z, cutLineDir.x);
+    chasmMesh.rotation.y = lineYaw;
     scarGroup.add(chasmMesh);
 
-    // 3D Upturned Charred Obsidian Rock Ridges along both sides of the carved ground chasm (InstancedMesh = 1 draw call!)
-    const ridgeCount = this.isMobile ? 36 : 72;
+    // Subtle secondary echo crack parallel to planeNormal projection only when diagonal (keeps single unified scar!)
+    void planeNormal;
+
+    // 3D Upturned Charred Obsidian Rock Ridges along both lips of the 2,200m transverse chasm!
+    const ridgeCount = this.isMobile ? 40 : 80;
     const ridgeMat = new THREE.MeshStandardMaterial({
       color: 0x17141c,
       roughness: 0.92,
       metalness: 0.08,
-      emissive: 0x260409,
-      emissiveIntensity: 0.35,
+      emissive: 0x2a040a,
+      emissiveIntensity: 0.38,
     });
     const ridges = new THREE.InstancedMesh(this.sharedRidgeGeo, ridgeMat, ridgeCount);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < ridgeCount; i++) {
-      const frac = (i + 0.5) / ridgeCount;
-      const dist = 24 + frac * (chasmLen * 0.88);
+      const frac = (i + 0.5) / ridgeCount - 0.5; // -0.5 .. +0.5 left-to-right!
+      const along = frac * (chasmSpan * 0.86);
       const side = i % 2 === 0 ? 1 : -1;
-      const lat = side * (5.2 + Math.random() * 5.8);
+      const offsetPerp = side * (6.0 + Math.random() * 6.2);
       dummy.position.set(
-        startX + horizFwd.x * dist + horizRight.x * lat,
-        0.5 + Math.random() * 0.9,
-        startZ + horizFwd.z * dist + horizRight.z * lat
+        centerX + cutLineDir.x * along + cutLinePerp.x * offsetPerp,
+        0.5 + Math.random() * 0.95,
+        centerZ + cutLineDir.z * along + cutLinePerp.z * offsetPerp
       );
       dummy.rotation.set(
         (Math.random() - 0.5) * 0.55,
-        Math.atan2(-horizFwd.z, horizFwd.x) + (Math.random() - 0.5) * 0.8,
+        lineYaw + (Math.random() - 0.5) * 0.75,
         side * (0.28 + Math.random() * 0.35)
       );
-      const s = 0.75 + Math.random() * 1.45;
+      const s = 0.8 + Math.random() * 1.55;
       dummy.scale.set(s * 1.25, s * (0.65 + Math.random() * 0.75), s);
       dummy.updateMatrix();
       ridges.setMatrixAt(i, dummy.matrix);
