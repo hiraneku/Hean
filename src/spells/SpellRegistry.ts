@@ -95,7 +95,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     shortLabel: 'BABYLON',
     slot: 'primary',
     element: 'Treasury Gold',
-    castType: 'TAP · SINGLE GATE',
+    castType: 'TAP / HOLD · SINGLE GATE',
     manaCostLabel: '0 MANA',
     cooldownLabel: '0.24s · 1 RELIK',
     colorHex: '#f6c452',
@@ -109,19 +109,20 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       impact: 72,
     },
     summary:
-      '「王の財宝」 Setiap tap membuka satu Gate emas di titik acak yang mengitari Gilgamesh pada jarak sedang, bukan di satu lajur kanan/kiri yang tetap. Satu relik kerajaan muncul sebagian dari aperture, tertahan sejenak dalam cahaya emas, lalu ujung senjatanya mengarah ke sasaran dan melesat. Tap berikutnya membuka Gate berikutnya; menahan FIRE tidak mengulang.',
+      '「王の財宝」 Satu tap saat siap langsung membuka satu Gate emas di titik acak yang mengitari Gilgamesh pada jarak sedang. Tahan FIRE untuk terus membuka satu Gate setiap 0,24 detik; tap lain saat cooldown diabaikan, bukan diantrikan. Tiap relik muncul sebagian, tertahan dramatis, lalu ujung senjata mengarah ke sasaran saat melesat.',
     guide: {
-      pc: 'KLIK KIRI sekali untuk satu Gate di posisi acak sekitar Gilgamesh. Jaraknya sedang dan sudutnya berubah setiap tap. Relik muncul sebagian, berhenti sejenak, lalu melesat dengan ujung senjata tepat mengarah ke sasaran. Lepas dan tap lagi untuk Gate berikutnya; menahan klik tidak mengulang.',
-      mobile: 'TAP FIRE untuk satu Gate di posisi acak sekitar player—bukan hanya di sisi kanan/kiri yang sama. Relik muncul sebagian, berhenti sejenak, lalu melesat dengan ujungnya mengarah ke sasaran. Tap lagi untuk Gate berikutnya; menahan FIRE tidak mengulang. Geser jempol untuk membidik.',
+      pc: 'Klik kiri untuk langsung membuka satu Gate di posisi acak sekitar Gilgamesh. Tahan klik untuk mengulang satu Gate tiap 0,24 detik; lepaskan untuk berhenti. Klik tambahan selama cooldown dibuang, bukan menunggu giliran. Relik muncul sebagian, jeda, lalu melesat dengan ujung mengarah ke sasaran.',
+      mobile: 'Tap FIRE untuk satu Gate langsung; tahan FIRE untuk terus membuka satu Gate tiap 0,24 detik. Posisi Gate berubah mengitari player. Lepaskan untuk berhenti; tap saat cooldown diabaikan, bukan diantrikan. Geser jempol sambil menahan FIRE untuk membidik.',
       mechanics: [
-        'ONE TAP, ONE GATE: Satu edge input membuka satu aperture dan satu relik; tap berikutnya membuka Gate berikutnya, bukan lima portal sekaligus.',
-        'FULL ORBIT SPAWNS: Di third-person, sudut Gate diacak mengitari player dalam 360° pada radius sedang; posisinya tidak terpaku pada satu lajur kanan/kiri.',
-        'FIRST-PERSON VISIBILITY: Di first-person, Gate tetap di area layar yang terlihat, tetapi berputar acak di sekitar bidikan dengan variasi posisi dan kedalaman.',
-        'TIP-FIRST FLIGHT: Sumbu ujung pedang/tombak/kapak sejajar dengan arah luncur; senjata tidak terlempar menyamping atau tegak dari lintasannya.',
-        'ROYAL REVEAL & TAP: Relik muncul sebagian, tertahan dramatis, lalu melesat. Tiap tap terpisah membuka tepat satu Gate; tahan FIRE tidak mengulang.',
+        'ONE TAP, ONE GATE: Setiap aktivasi menghasilkan tepat satu aperture dan satu relik, bukan satu formasi lima portal.',
+        'FULL ORBIT SPAWNS: Di third-person, sudut Gate diacak mengitari player dalam 360° pada radius sedang; bukan lajur kanan/kiri tetap.',
+        'FIRST-PERSON VISIBILITY: Gate tetap di area layar yang terlihat, dengan sudut, posisi, dan kedalaman acak di sekitar bidikan.',
+        'TIP-FIRST FLIGHT: Sumbu ujung senjata sejajar dengan arah luncur; relik melesat point-first, bukan menyamping atau tegak dari lintasannya.',
+        'HOLD TO REPEAT, NO BACKLOG: FIRE yang ditahan membuka satu Gate tiap 0,24 detik. Tap saat cooldown dibuang; tidak ada antrean tembakan tertunda.',
+        'ROYAL REVEAL: Relik muncul sebagian dari aperture, tertahan dramatis, lalu meluncur dengan wake keemasan.',
       ],
       proTip:
-        'Arahkan crosshair ke Boss lalu tap FIRE. Gate akan muncul dari sudut berbeda mengitari player; lepas tombol dan tap lagi untuk satu relik berikutnya.',
+        'Arahkan crosshair ke Boss. Tap untuk satu Gate langsung atau tahan FIRE untuk rentetan Gate; lepaskan untuk berhenti tanpa tembakan susulan.',
     },
   },
 

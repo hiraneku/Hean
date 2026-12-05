@@ -79,8 +79,8 @@ const GATE_PORTAL_FRAG = /* glsl */ `
 `;
 
 /**
- * Gilgamesh's golden spatial apertures. A reusable pool lets Gates from repeated FIRE taps overlap
- * during a royal barrage without allocating geometry, materials, or shader programs while firing.
+ * Gilgamesh's golden spatial apertures. A reusable pool lets Gates from held or rapidly repeated FIRE
+ * inputs overlap without allocating geometry, materials, or shader programs while firing.
  */
 export class GateOfBabylonVFX {
   private readonly scene: THREE.Scene;

@@ -15,7 +15,7 @@ import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
-const ROYAL_GATE_TAP_COOLDOWN = 0.24;
+const ROYAL_GATE_FIRE_INTERVAL = 0.24;
 
 export interface DismantleCastPayload {
   origin: THREE.Vector3;
@@ -184,8 +184,8 @@ export class PlayerController {
   private readonly dashMaxCooldown = 0.72;
   private dashBurstTimer = 0;
   private boltFireTimer = 0;
+  private gateFireTimer = 0;
   private gateShotSequence = 0;
-  private gateTapQueue = 0;
 
   // Per-Deck Independent Cooldowns & Charges (Deck A & Deck B NEVER block each other's cooldowns!)
   private readonly blinkMaxCharges = 2;
@@ -526,8 +526,8 @@ export class PlayerController {
     this.dashCooldown = 0;
     this.dashBurstTimer = 0;
     this.boltFireTimer = 0;
+    this.gateFireTimer = 0;
     this.gateShotSequence = 0;
-    this.gateTapQueue = 0;
     this.gateOfBabylonVfx.reset();
     for (const id of ['A', 'B'] as const) {
       this.deckCd[id].salvoCooldown = 0;
@@ -985,6 +985,7 @@ export class PlayerController {
     this.dashCooldown = Math.max(0, this.dashCooldown - dt * cdMult);
     this.dashBurstTimer = Math.max(0, this.dashBurstTimer - dt);
     this.boltFireTimer = Math.max(0, this.boltFireTimer - dt);
+    this.gateFireTimer = Math.max(0, this.gateFireTimer - dt);
     this.salvoVisTimer = Math.max(0, this.salvoVisTimer - dt);
     this.hurtInvuln = Math.max(0, this.hurtInvuln - dt);
     this.beamShieldTick = Math.max(0, this.beamShieldTick - dt);
@@ -2407,19 +2408,6 @@ export class PlayerController {
       }
     }
 
-    if (primarySpell !== 'gate_of_babylon') {
-      this.gateTapQueue = 0;
-    } else if (
-      canCast &&
-      !this.isChargingBeam &&
-      !this.isChargingDismantle &&
-      !input.isBeamChargeHeld() &&
-      input.wasFirePressed()
-    ) {
-      // Each press edge queues exactly one Gate; holding FIRE does not create additional taps.
-      this.gateTapQueue = Math.min(8, this.gateTapQueue + 1);
-    }
-
     // Rapid Zoltraak Bolts OR Hybrid Adaptive CLEAVE (LMB / Mobile FIRE) — data-driven via Grimoire Primary slot!
     if (
       primarySpell === 'cleave' &&
@@ -2450,14 +2438,14 @@ export class PlayerController {
     } else if (
       primarySpell === 'gate_of_babylon' &&
       canCast &&
-      this.gateTapQueue > 0 &&
+      (input.wasFirePressed() || input.isFireHeld()) &&
       !this.isChargingBeam &&
       !this.isChargingDismantle &&
       !input.isBeamChargeHeld() &&
-      this.boltFireTimer <= 0
+      this.gateFireTimer <= 0
     ) {
-      this.gateTapQueue--;
-      this.boltFireTimer = ROYAL_GATE_TAP_COOLDOWN;
+      // Fire immediately when ready; held FIRE repeats on cooldown, while taps during cooldown are dropped.
+      this.gateFireTimer = ROYAL_GATE_FIRE_INTERVAL;
       this.spawnRoyalGateShot(
         camera,
         eyePos,
@@ -2888,7 +2876,12 @@ export class PlayerController {
         .addScaledVector(right, this.isChargingBeam || this.isChargingDismantle ? 0 : 0.9);
       this.castSigil.mesh.position.copy(sigilPos);
       this.castSigil.mesh.lookAt(aimPoint);
-      if (!this.isChargingBeam && !this.isChargingDismantle && this.boltFireTimer <= 0) {
+      if (
+        !this.isChargingBeam &&
+        !this.isChargingDismantle &&
+        this.boltFireTimer <= 0 &&
+        this.gateFireTimer <= 0
+      ) {
         const curOp = this.castSigil.getOpacity();
         this.castSigil.setOpacity(Math.max(0, curOp - dt * 4.5));
       }
