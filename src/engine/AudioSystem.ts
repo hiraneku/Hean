@@ -164,7 +164,7 @@ export class AudioSystem {
     osc2.stop(t + 0.16);
   }
 
-  /** Golden spatial aperture opens with a restrained bronze chime and a short inward air-suck. */
+  /** A royal chord, low spatial thump, and rising vacuum sweep announce the opening formation. */
   public playGateOfBabylonOpen(): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const t = this.ctx.currentTime;
@@ -179,7 +179,7 @@ export class AudioSystem {
     bell2.frequency.setValueAtTime(1760, t + 0.012);
     bell2.frequency.exponentialRampToValueAtTime(1090, t + 0.24);
     bellGain.gain.setValueAtTime(0.001, t);
-    bellGain.gain.linearRampToValueAtTime(0.12, t + 0.018);
+    bellGain.gain.linearRampToValueAtTime(0.16, t + 0.018);
     bellGain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
     bell.connect(bellGain);
     bell2.connect(bellGain);
@@ -189,16 +189,30 @@ export class AudioSystem {
     bell.stop(t + 0.3);
     bell2.stop(t + 0.3);
 
+    // A low throne-room pressure hit makes the Gates feel like space is being forced open.
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(96, t);
+    sub.frequency.exponentialRampToValueAtTime(34, t + 0.34);
+    subGain.gain.setValueAtTime(0.001, t);
+    subGain.gain.linearRampToValueAtTime(0.2, t + 0.024);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+    sub.connect(subGain);
+    subGain.connect(this.masterGain);
+    sub.start(t);
+    sub.stop(t + 0.4);
+
     const air = this.ctx.createBufferSource();
     air.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(760, t);
-    filter.frequency.exponentialRampToValueAtTime(2400, t + 0.11);
+    filter.frequency.setValueAtTime(620, t);
+    filter.frequency.exponentialRampToValueAtTime(3200, t + 0.14);
     filter.Q.value = 1.15;
     const airGain = this.ctx.createGain();
     airGain.gain.setValueAtTime(0.001, t);
-    airGain.gain.linearRampToValueAtTime(0.12, t + 0.055);
+    airGain.gain.linearRampToValueAtTime(0.18, t + 0.055);
     airGain.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
     air.connect(filter);
     filter.connect(airGain);
@@ -241,6 +255,19 @@ export class AudioSystem {
     metal.stop(t + 0.17);
     overtone.stop(t + 0.17);
 
+    const launchBody = this.ctx.createOscillator();
+    const bodyGain = this.ctx.createGain();
+    launchBody.type = 'sine';
+    launchBody.frequency.setValueAtTime(138, t);
+    launchBody.frequency.exponentialRampToValueAtTime(48, t + 0.13);
+    bodyGain.gain.setValueAtTime(0.001, t);
+    bodyGain.gain.linearRampToValueAtTime(0.14, t + 0.008);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    launchBody.connect(bodyGain);
+    bodyGain.connect(this.masterGain);
+    launchBody.start(t);
+    launchBody.stop(t + 0.16);
+
     const rush = this.ctx.createBufferSource();
     rush.buffer = this.noiseBuffer;
     const highpass = this.ctx.createBiquadFilter();
@@ -257,9 +284,9 @@ export class AudioSystem {
     rush.stop(t + 0.16);
   }
 
-  /** Short gold-metal impact, lightly rate-limited so a tight three-weapon volley stays musical. */
+  /** Gold-metal clang with a low body hit, lightly rate-limited for the five-relic cascade. */
   public playGateOfBabylonImpact(variant: 'sword' | 'spear' | 'axe'): void {
-    if (!this.ctx || !this.masterGain) return;
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const t = this.ctx.currentTime;
     if (t - this.lastGateImpactTime < 0.028) return;
     this.lastGateImpactTime = t;
@@ -284,6 +311,35 @@ export class AudioSystem {
     shimmer.start(t);
     clang.stop(t + 0.29);
     shimmer.stop(t + 0.29);
+
+    const impactBody = this.ctx.createOscillator();
+    const bodyGain = this.ctx.createGain();
+    impactBody.type = 'triangle';
+    impactBody.frequency.setValueAtTime(126, t);
+    impactBody.frequency.exponentialRampToValueAtTime(42, t + 0.18);
+    bodyGain.gain.setValueAtTime(0.001, t);
+    bodyGain.gain.linearRampToValueAtTime(0.2, t + 0.006);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    impactBody.connect(bodyGain);
+    bodyGain.connect(this.masterGain);
+    impactBody.start(t);
+    impactBody.stop(t + 0.21);
+
+    const grit = this.ctx.createBufferSource();
+    grit.buffer = this.noiseBuffer;
+    const gritFilter = this.ctx.createBiquadFilter();
+    gritFilter.type = 'bandpass';
+    gritFilter.frequency.setValueAtTime(2400, t);
+    gritFilter.frequency.exponentialRampToValueAtTime(520, t + 0.12);
+    gritFilter.Q.value = 0.9;
+    const gritGain = this.ctx.createGain();
+    gritGain.gain.setValueAtTime(0.11, t);
+    gritGain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    grit.connect(gritFilter);
+    gritFilter.connect(gritGain);
+    gritGain.connect(this.masterGain);
+    grit.start(t);
+    grit.stop(t + 0.15);
   }
 
   public playHexDeflect(reflected = false): void {

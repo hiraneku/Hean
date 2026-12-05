@@ -8,6 +8,8 @@ interface GoldenGatePortal {
   outerMat: THREE.MeshBasicMaterial;
   haloRing: THREE.Mesh;
   haloMat: THREE.MeshBasicMaterial;
+  shockwaveRing: THREE.Mesh;
+  shockwaveMat: THREE.MeshBasicMaterial;
   innerRing: THREE.Mesh;
   innerMat: THREE.MeshBasicMaterial;
   crownRing: THREE.Mesh;
@@ -19,6 +21,7 @@ interface GoldenGatePortal {
   age: number;
   life: number;
   launchAge: number;
+  shockwaveAge: number;
   scale: number;
   seed: number;
   active: boolean;
@@ -41,9 +44,6 @@ const GATE_PORTAL_FRAG = /* glsl */ `
   uniform float uLaunchEnergy;
   varying vec2 vUv;
 
-  const float PI = 3.14159265359;
-  const float TAU = 6.28318530718;
-
   void main() {
     vec2 p = vUv * 2.0 - 1.0;
     float r = length(p);
@@ -63,14 +63,14 @@ const GATE_PORTAL_FRAG = /* glsl */ `
     float burstRadius = 0.035 + uLaunchProgress * 0.92;
     float launchBurst = (1.0 - smoothstep(0.0, 0.075, abs(r - burstRadius))) * uLaunchEnergy;
 
-    vec3 deepGold = vec3(0.82, 0.31, 0.035);
-    vec3 royalGold = vec3(1.65, 0.88, 0.18);
-    vec3 hotGold = vec3(2.0, 1.72, 0.78);
+    vec3 deepGold = vec3(1.15, 0.35, 0.018);
+    vec3 royalGold = vec3(2.45, 1.12, 0.10);
+    vec3 hotGold = vec3(3.8, 2.55, 0.92);
     float energy = clamp(spiral * 0.64 + ripple * 0.48 + spokes * 0.72 + innerRing * 0.35 + rim * 0.58, 0.0, 1.0);
     vec3 col = mix(deepGold, royalGold, clamp(spiral * 0.65 + spokes * 0.55, 0.0, 1.0));
     col = mix(col, hotGold, clamp(innerRing * 0.72 + ripple * 0.30 + rim * 0.22, 0.0, 1.0));
-    col += vec3(1.6, 0.82, 0.12) * (veil + spokes * 0.48);
-    col += vec3(1.8, 1.25, 0.5) * launchBurst;
+    col += vec3(2.15, 1.05, 0.075) * (veil + spokes * 0.48);
+    col += vec3(2.8, 1.75, 0.64) * launchBurst;
 
     float alpha = clamp((spiral * 0.28 + ripple * 0.38 + spokes * 0.28 + innerRing * 0.45 + rim * 0.72 + veil * 0.26) * uOpacity + launchBurst * 0.72, 0.0, 0.96);
     alpha *= 1.0 - smoothstep(0.94, 0.99, r);
@@ -79,8 +79,8 @@ const GATE_PORTAL_FRAG = /* glsl */ `
 `;
 
 /**
- * Gilgamesh's golden spatial apertures. A reusable pool keeps the three-gate volley lush without
- * allocating geometry, materials, or shader programs on every primary-fire frame.
+ * Gilgamesh's golden spatial apertures. A reusable pool stages the five-gate royal fan without
+ * allocating geometry, materials, or shader programs during a primary-fire volley.
  */
 export class GateOfBabylonVFX {
   private readonly scene: THREE.Scene;
@@ -88,26 +88,28 @@ export class GateOfBabylonVFX {
   private readonly portalNormal = new THREE.Vector3(0, 0, 1);
   private readonly jewelGeo = new THREE.OctahedronGeometry(0.072, 0);
   private readonly apertureGeo = new THREE.CircleGeometry(0.78, 48);
-  private readonly outerRingGeo = new THREE.TorusGeometry(0.91, 0.038, 8, 48);
-  private readonly haloRingGeo = new THREE.TorusGeometry(1.08, 0.012, 5, 48);
-  private readonly innerRingGeo = new THREE.TorusGeometry(0.72, 0.016, 6, 40);
-  private readonly crownRingGeo = new THREE.TorusGeometry(0.55, 0.009, 5, 32);
+  private readonly outerRingGeo = new THREE.TorusGeometry(0.94, 0.043, 8, 48);
+  private readonly haloRingGeo = new THREE.TorusGeometry(1.28, 0.018, 5, 48);
+  private readonly shockwaveGeo = new THREE.TorusGeometry(1.04, 0.026, 5, 48);
+  private readonly innerRingGeo = new THREE.TorusGeometry(0.66, 0.019, 6, 40);
+  private readonly crownRingGeo = new THREE.TorusGeometry(0.4, 0.013, 5, 32);
   private readonly glyphGeo = this.createGlyphGeometry();
   private nextPortal = 0;
 
-  constructor(scene: THREE.Scene, poolSize = 12) {
+  constructor(scene: THREE.Scene, poolSize = 15) {
     this.scene = scene;
     for (let i = 0; i < poolSize; i++) {
       this.portals.push(this.createPortal());
     }
   }
 
-  /** Open one portal in the three-gate formation before its weapon leaves the treasury. */
+  /** Open a spaced aperture in the royal fan and return its pool handle for the launch pulse. */
   public openPortal(
     position: THREE.Vector3,
     direction: THREE.Vector3,
     firstPerson: boolean,
-    seed: number
+    seed: number,
+    options: { scale?: number; delay?: number } = {}
   ): number {
     const portalIndex = this.nextPortal;
     const portal = this.portals[portalIndex];
@@ -117,15 +119,28 @@ export class GateOfBabylonVFX {
     portal.group.position.copy(position);
     portal.group.quaternion.setFromUnitVectors(this.portalNormal, normal);
     portal.group.visible = true;
-    portal.age = 0;
-    portal.life = 0.62;
+    portal.group.scale.setScalar(0);
+    portal.age = -Math.max(0, options.delay ?? 0);
+    portal.life = 0.7;
     portal.launchAge = -1;
-    portal.scale = firstPerson ? 0.92 : 1.16;
+    portal.shockwaveAge = 0;
+    portal.scale = options.scale ?? (firstPerson ? 0.92 : 1.16);
     portal.seed = (seed % 97) * 0.173;
     portal.active = true;
+    portal.apertureMat.opacity = 0;
+    portal.rippleMat.uniforms.uTime.value = 0;
+    portal.rippleMat.uniforms.uOpacity.value = 0;
     portal.rippleMat.uniforms.uSeed.value = portal.seed;
     portal.rippleMat.uniforms.uLaunchProgress.value = 0;
     portal.rippleMat.uniforms.uLaunchEnergy.value = 0;
+    portal.outerMat.opacity = 0;
+    portal.haloMat.opacity = 0;
+    portal.shockwaveMat.opacity = 0;
+    portal.shockwaveRing.scale.setScalar(0.22);
+    portal.innerMat.opacity = 0;
+    portal.crownMat.opacity = 0;
+    portal.glyphMat.opacity = 0;
+    portal.jewelMat.opacity = 0;
 
     // The layered ellipses rotate against one another, like each Gate is a separate lens into the Treasury.
     portal.outerRing.rotation.z = portal.seed * 1.7;
@@ -142,6 +157,9 @@ export class GateOfBabylonVFX {
     const portal = this.portals[portalIndex];
     if (!portal?.active) return;
     portal.launchAge = 0;
+    portal.shockwaveAge = 0;
+    portal.rippleMat.uniforms.uLaunchProgress.value = 0;
+    portal.shockwaveRing.scale.setScalar(0.22);
   }
 
   public update(dt: number): void {
@@ -149,15 +167,17 @@ export class GateOfBabylonVFX {
       if (!portal.active) continue;
 
       portal.age += dt;
+      if (portal.age < 0) continue;
       if (portal.age >= portal.life) {
         portal.active = false;
         portal.group.visible = false;
+        portal.shockwaveMat.opacity = 0;
         continue;
       }
 
-      // A sharp spatial snap, a short stable aperture, then a layered golden after-ripple.
-      const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.075);
-      const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.34, portal.life);
+      // Gates unfold in a readable beat, hold during the volley, then leave a short incandescent afterimage.
+      const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
+      const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
       const opacity = open * close;
       const pulse = 1 + Math.sin(portal.age * 48 + portal.seed) * 0.045 * close;
 
@@ -168,7 +188,7 @@ export class GateOfBabylonVFX {
       );
       portal.apertureMat.opacity = opacity * 0.62;
       portal.rippleMat.uniforms.uTime.value = portal.age;
-      portal.rippleMat.uniforms.uOpacity.value = opacity * 0.92;
+      portal.rippleMat.uniforms.uOpacity.value = opacity * 1.05;
       if (portal.launchAge >= 0) {
         portal.launchAge += dt;
         const launchDuration = 0.24;
@@ -183,7 +203,17 @@ export class GateOfBabylonVFX {
       } else {
         portal.rippleMat.uniforms.uLaunchEnergy.value = 0;
       }
-      portal.outerMat.opacity = opacity * 0.98;
+      if (portal.shockwaveAge >= 0) {
+        portal.shockwaveAge += dt;
+        const waveProgress = THREE.MathUtils.clamp(portal.shockwaveAge / 0.32, 0, 1);
+        const waveEase = THREE.MathUtils.smoothstep(waveProgress, 0, 1);
+        portal.shockwaveRing.scale.setScalar(0.2 + waveEase * 1.45);
+        portal.shockwaveMat.opacity = opacity * Math.pow(1 - waveProgress, 1.45) * 0.92;
+        if (waveProgress >= 1) portal.shockwaveAge = -1;
+      } else {
+        portal.shockwaveMat.opacity = 0;
+      }
+      portal.outerMat.opacity = opacity * 1.0;
       portal.haloMat.opacity = opacity * 0.72;
       portal.innerMat.opacity = opacity * 0.9;
       portal.crownMat.opacity = opacity * 0.74;
@@ -205,6 +235,7 @@ export class GateOfBabylonVFX {
       portal.active = false;
       portal.age = 0;
       portal.launchAge = -1;
+      portal.shockwaveAge = -1;
       portal.group.visible = false;
       portal.apertureMat.opacity = 0;
       portal.rippleMat.uniforms.uOpacity.value = 0;
@@ -212,6 +243,7 @@ export class GateOfBabylonVFX {
       portal.rippleMat.uniforms.uLaunchEnergy.value = 0;
       portal.outerMat.opacity = 0;
       portal.haloMat.opacity = 0;
+      portal.shockwaveMat.opacity = 0;
       portal.innerMat.opacity = 0;
       portal.crownMat.opacity = 0;
       portal.glyphMat.opacity = 0;
@@ -226,6 +258,7 @@ export class GateOfBabylonVFX {
       portal.rippleMat.dispose();
       portal.outerMat.dispose();
       portal.haloMat.dispose();
+      portal.shockwaveMat.dispose();
       portal.innerMat.dispose();
       portal.crownMat.dispose();
       portal.glyphMat.dispose();
@@ -234,6 +267,7 @@ export class GateOfBabylonVFX {
     this.apertureGeo.dispose();
     this.outerRingGeo.dispose();
     this.haloRingGeo.dispose();
+    this.shockwaveGeo.dispose();
     this.innerRingGeo.dispose();
     this.crownRingGeo.dispose();
     this.glyphGeo.dispose();
@@ -276,7 +310,7 @@ export class GateOfBabylonVFX {
     rippleMesh.renderOrder = 9;
 
     const outerMat = new THREE.MeshBasicMaterial({
-      color: 0xffbd43,
+      color: new THREE.Color().setRGB(2.3, 1.1, 0.12),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -286,7 +320,7 @@ export class GateOfBabylonVFX {
     outerRing.renderOrder = 10;
 
     const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xffe398,
+      color: new THREE.Color().setRGB(2.55, 1.85, 0.42),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -296,8 +330,21 @@ export class GateOfBabylonVFX {
     haloRing.position.z = -0.006;
     haloRing.renderOrder = 9;
 
+    const shockwaveMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(3.0, 1.6, 0.24),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const shockwaveRing = new THREE.Mesh(this.shockwaveGeo, shockwaveMat);
+    shockwaveRing.position.z = 0.01;
+    shockwaveRing.scale.setScalar(0.2);
+    shockwaveRing.renderOrder = 10;
+
     const innerMat = new THREE.MeshBasicMaterial({
-      color: 0xfff4cb,
+      color: new THREE.Color().setRGB(3.0, 2.35, 0.92),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -308,7 +355,7 @@ export class GateOfBabylonVFX {
     innerRing.renderOrder = 11;
 
     const crownMat = new THREE.MeshBasicMaterial({
-      color: 0xffa92e,
+      color: new THREE.Color().setRGB(2.2, 0.76, 0.035),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -319,7 +366,7 @@ export class GateOfBabylonVFX {
     crownRing.renderOrder = 11;
 
     const glyphMat = new THREE.LineBasicMaterial({
-      color: 0xffe8aa,
+      color: new THREE.Color().setRGB(2.65, 1.9, 0.68),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -330,7 +377,7 @@ export class GateOfBabylonVFX {
     glyphs.renderOrder = 12;
 
     const jewelMat = new THREE.MeshBasicMaterial({
-      color: 0xffdc7b,
+      color: new THREE.Color().setRGB(3.1, 1.95, 0.31),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -342,7 +389,7 @@ export class GateOfBabylonVFX {
     const dummy = new THREE.Object3D();
     for (let i = 0; i < 8; i++) {
       const angle = (i / 8) * Math.PI * 2;
-      dummy.position.set(Math.cos(angle) * 0.91, Math.sin(angle) * 0.91, 0.045);
+      dummy.position.set(Math.cos(angle) * 1.12, Math.sin(angle) * 1.12, 0.045);
       dummy.rotation.set(angle * 0.4, angle, angle * 0.6);
       dummy.scale.setScalar(i % 2 === 0 ? 1 : 0.72);
       dummy.updateMatrix();
@@ -351,7 +398,7 @@ export class GateOfBabylonVFX {
     jewelOrbit.add(jewels);
     jewels.renderOrder = 13;
 
-    group.add(aperture, rippleMesh, haloRing, outerRing, innerRing, crownRing, glyphs, jewelOrbit);
+    group.add(aperture, rippleMesh, haloRing, shockwaveRing, outerRing, innerRing, crownRing, glyphs, jewelOrbit);
     this.scene.add(group);
 
     return {
@@ -362,6 +409,8 @@ export class GateOfBabylonVFX {
       outerMat,
       haloRing,
       haloMat,
+      shockwaveRing,
+      shockwaveMat,
       innerRing,
       innerMat,
       crownRing,
@@ -371,8 +420,9 @@ export class GateOfBabylonVFX {
       jewelOrbit,
       jewelMat,
       age: 0,
-      life: 0.62,
+      life: 0.7,
       launchAge: -1,
+      shockwaveAge: -1,
       scale: 1,
       seed: 0,
       active: false,

@@ -95,6 +95,7 @@ export class BossAI {
   private hurtFlash = 0;
   private shieldCooldown = 0;
   private beamDamageTick = 0;
+  private royalImpactAccentTimer = 0;
 
   // 3A: Phase 2+ Orbital Cross-Laser Cage (6 surrounding crimson sigils + telegraph lasers -> 6 simultaneous cross beams!)
   private cageNodes: CageLaserNode[] = [];
@@ -463,6 +464,7 @@ export class BossAI {
     this.isTelegraphingBigAttack = false;
     this.hurtFlash = 0;
     this.shieldCooldown = 0;
+    this.royalImpactAccentTimer = 0;
     this.launchTimer = 0;
     this.staggerMeter = 0;
     this.hasSlammedThisLaunch = false;
@@ -582,6 +584,7 @@ export class BossAI {
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     this.shieldCooldown = Math.max(0, this.shieldCooldown - dt);
     this.beamDamageTick = Math.max(0, this.beamDamageTick - dt);
+    this.royalImpactAccentTimer = Math.max(0, this.royalImpactAccentTimer - dt);
     this.staggerMeter = Math.max(0, this.staggerMeter - 8 * dt);
 
     // 1. Check incoming player projectiles & beams
@@ -1701,7 +1704,7 @@ export class BossAI {
       if (dist < this.radius + b.radius + 1.2) {
         const hitDir = b.vel.clone().normalize();
         this.applyDamage(b.damage, false);
-        this.staggerMeter += 16;
+        this.staggerMeter += b.style === 'royal_weapon' ? 10 : 16;
         this.vel.addScaledVector(hitDir, 24);
 
         if (this.staggerMeter >= 52 && this.launchTimer <= 0) {
@@ -1712,11 +1715,16 @@ export class BossAI {
         }
 
         if (b.style === 'royal_weapon') {
-          this.projectiles.spawnRoyalImpact(b.pos, hitDir.clone().negate(), 0.88);
+          this.projectiles.spawnRoyalImpact(b.pos, hitDir.clone().negate(), 1.08);
           this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword');
-          this.explosions.spawn(b.pos, 1.65, 0.34);
-          this.hooks.onCameraShake(0.11);
-          this.hooks.onFlash(0.075);
+          this.explosions.spawn(b.pos, 1.9, 0.4);
+          this.hooks.onCameraShake(0.18);
+          this.hooks.onFlash(0.14);
+          if (this.royalImpactAccentTimer <= 0) {
+            this.hooks.onImpactFrame('halftone', 0.11, b.pos);
+            this.hooks.onHitstop(0.045);
+            this.royalImpactAccentTimer = 0.34;
+          }
         } else {
           this.explosions.spawn(b.pos, 2.4, 0.42);
           this.audio.playExplosion(0.45);

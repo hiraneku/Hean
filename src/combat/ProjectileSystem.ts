@@ -380,9 +380,7 @@ export class ProjectileSystem {
   private royalBladeGeo: THREE.BufferGeometry;
   private royalBladeEdgeGeo: THREE.EdgesGeometry;
   private royalBladeRidgeGeo: THREE.BufferGeometry;
-  private royalSpearTipGeo: THREE.BufferGeometry;
   private royalShaftGeo: THREE.BufferGeometry;
-  private royalSwordTipGeo: THREE.BufferGeometry;
   private royalGuardGeo: THREE.BufferGeometry;
   private royalRubyGeo: THREE.BufferGeometry;
   private royalAxeBladeGeo: THREE.BufferGeometry;
@@ -490,46 +488,33 @@ export class ProjectileSystem {
     this.muzzleRingGeo = new THREE.RingGeometry(0.75, 1.05, 24);
 
     // King Gilgamesh's 3D treasury relic silhouettes, shared across every primary projectile.
-    this.royalBladeGeo = new THREE.CylinderGeometry(0.075, 0.235, 2.45, 8, 1, false);
-    this.royalBladeGeo.rotateX(Math.PI / 2);
-    this.royalBladeEdgeGeo = new THREE.EdgesGeometry(this.royalBladeGeo, 22);
-    this.royalBladeRidgeGeo = new THREE.BoxGeometry(0.055, 0.052, 2.08);
-    this.royalSwordTipGeo = new THREE.ConeGeometry(0.205, 0.7, 6, 1);
-    this.royalSwordTipGeo.rotateX(Math.PI / 2);
-    this.royalSpearTipGeo = new THREE.ConeGeometry(0.275, 0.82, 8, 1);
-    this.royalSpearTipGeo.rotateX(Math.PI / 2);
-    this.royalShaftGeo = new THREE.CylinderGeometry(0.075, 0.095, 2.7, 8, 1, false);
+    this.royalBladeGeo = this.buildRoyalBladeGeometry();
+    this.royalBladeEdgeGeo = new THREE.EdgesGeometry(this.royalBladeGeo, 16);
+    this.royalBladeRidgeGeo = new THREE.BoxGeometry(0.042, 0.028, 1.72);
+    this.royalShaftGeo = new THREE.CylinderGeometry(0.075, 0.095, 2.7, 10, 1, false);
     this.royalShaftGeo.rotateX(Math.PI / 2);
-    this.royalGuardGeo = new THREE.BoxGeometry(0.78, 0.13, 0.18);
-    this.royalRubyGeo = new THREE.OctahedronGeometry(0.145, 0);
+    this.royalGuardGeo = new THREE.BoxGeometry(1.02, 0.14, 0.2);
+    this.royalRubyGeo = new THREE.OctahedronGeometry(0.145, 1);
 
     const axeShape = new THREE.Shape();
-    axeShape.moveTo(0, 0.55);
-    axeShape.lineTo(-0.25, 0.48);
-    axeShape.lineTo(-0.78, 0.88);
-    axeShape.lineTo(-1.04, 0.61);
-    axeShape.lineTo(-0.84, 0.1);
-    axeShape.lineTo(-1.0, -0.31);
-    axeShape.lineTo(-0.72, -0.76);
-    axeShape.lineTo(-0.22, -0.53);
-    axeShape.lineTo(0, -0.62);
-    axeShape.lineTo(0.22, -0.53);
-    axeShape.lineTo(0.72, -0.76);
-    axeShape.lineTo(1.0, -0.31);
-    axeShape.lineTo(0.84, 0.1);
-    axeShape.lineTo(1.04, 0.61);
-    axeShape.lineTo(0.78, 0.88);
-    axeShape.lineTo(0.25, 0.48);
+    axeShape.moveTo(0.02, 0.36);
+    axeShape.quadraticCurveTo(0.45, 0.62, 1.08, 1.1);
+    axeShape.quadraticCurveTo(1.43, 0.56, 1.2, -0.24);
+    axeShape.quadraticCurveTo(0.91, -0.77, 0.54, -0.64);
+    axeShape.quadraticCurveTo(0.29, -0.54, 0.22, -0.24);
+    axeShape.lineTo(0.03, -0.3);
+    axeShape.lineTo(0.17, -0.02);
+    axeShape.lineTo(0.01, 0.2);
     axeShape.closePath();
     this.royalAxeBladeGeo = new THREE.ExtrudeGeometry(axeShape, {
-      depth: 0.16,
+      depth: 0.14,
       bevelEnabled: true,
-      bevelSegments: 1,
+      bevelSegments: 2,
       steps: 1,
-      bevelSize: 0.035,
-      bevelThickness: 0.035,
+      bevelSize: 0.04,
+      bevelThickness: 0.045,
     });
-    this.royalAxeBladeGeo.translate(0, 0, -0.08);
+    this.royalAxeBladeGeo.translate(0, 0, -0.07);
     this.royalAxeEdgeGeo = new THREE.EdgesGeometry(this.royalAxeBladeGeo, 18);
     this.royalImpactRaysGeo = this.buildRoyalImpactRays();
 
@@ -597,17 +582,19 @@ export class ProjectileSystem {
     });
 
     this.matRoyalGold = new THREE.MeshStandardMaterial({
-      color: 0xe9b745,
-      metalness: 0.72,
-      roughness: 0.2,
-      emissive: 0x5b2b04,
-      emissiveIntensity: 0.9,
+      color: 0xf3c34c,
+      metalness: 0.82,
+      roughness: 0.17,
+      emissive: new THREE.Color().setRGB(0.95, 0.38, 0.025),
+      emissiveIntensity: 1.75,
     });
-    this.matRoyalEdge = new THREE.MeshBasicMaterial({ color: 0xffefb0 });
+    this.matRoyalEdge = new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(2.45, 1.86, 0.74),
+    });
     this.matRoyalGlow = new THREE.MeshBasicMaterial({
-      color: 0xffbd42,
+      color: new THREE.Color().setRGB(2.65, 1.28, 0.12),
       transparent: true,
-      opacity: 0.54,
+      opacity: 0.38,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -767,85 +754,120 @@ export class ProjectileSystem {
     return m;
   }
 
+  private buildRoyalBladeGeometry(): THREE.BufferGeometry {
+    const bladeShape = new THREE.Shape();
+    bladeShape.moveTo(0, 2.28);
+    bladeShape.bezierCurveTo(0.1, 2.02, 0.24, 1.25, 0.34, 0.62);
+    bladeShape.quadraticCurveTo(0.41, 0.17, 0.2, 0);
+    bladeShape.lineTo(-0.2, 0);
+    bladeShape.quadraticCurveTo(-0.41, 0.17, -0.34, 0.62);
+    bladeShape.bezierCurveTo(-0.24, 1.25, -0.1, 2.02, 0, 2.28);
+
+    const blade = new THREE.ExtrudeGeometry(bladeShape, {
+      depth: 0.1,
+      bevelEnabled: true,
+      bevelSegments: 2,
+      steps: 1,
+      bevelSize: 0.045,
+      bevelThickness: 0.04,
+    });
+    blade.rotateX(Math.PI / 2);
+    blade.translate(0, 0.05, 0);
+    blade.computeVertexNormals();
+    return blade;
+  }
+
   private createRoyalWeaponModel(variant: RoyalWeaponVariant): THREE.Group {
     const weapon = new THREE.Group();
 
     if (variant === 'sword') {
       const blade = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGold);
-      blade.position.z = 0.48;
+      blade.position.z = 0.04;
       const bladeAura = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGlow);
       bladeAura.position.copy(blade.position);
-      bladeAura.scale.set(1.2, 1.34, 1.05);
+      bladeAura.scale.set(1.18, 1.3, 1.04);
       const bladeEdge = new THREE.LineSegments(this.royalBladeEdgeGeo, this.matRoyalEdge);
       bladeEdge.position.copy(blade.position);
-      const bladeRidge = new THREE.Mesh(this.royalBladeRidgeGeo, this.matRoyalEdge);
-      bladeRidge.position.set(0, 0, 0.56);
+      const fuller = new THREE.Mesh(this.royalBladeRidgeGeo, this.matRoyalEdge);
+      fuller.position.set(0, 0.062, 0.9);
 
-      const point = new THREE.Mesh(this.royalSwordTipGeo, this.matRoyalEdge);
-      point.position.z = 1.83;
       const guard = new THREE.Mesh(this.royalGuardGeo, this.matRoyalGold);
-      guard.position.z = -0.82;
+      guard.position.set(0, 0, 0.02);
+      guard.rotation.z = 0.08;
       const grip = new THREE.Mesh(this.royalShaftGeo, this.matRoyalDark);
-      grip.scale.z = 0.27;
-      grip.position.z = -1.3;
+      grip.scale.set(0.38, 0.38, 0.4);
+      grip.position.z = -0.54;
+      const gripBand = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
+      gripBand.scale.set(0.47, 0.47, 0.09);
+      gripBand.position.z = -0.16;
       const ruby = new THREE.Mesh(this.royalRubyGeo, this.matRoyalRuby);
-      ruby.position.z = -0.84;
-      ruby.scale.set(0.84, 0.84, 0.72);
-      const pommel = new THREE.Mesh(this.royalRubyGeo, this.matRoyalEdge);
-      pommel.position.z = -1.72;
-      pommel.scale.setScalar(0.52);
+      ruby.position.set(0, 0.105, 0.12);
+      ruby.scale.set(0.74, 0.82, 0.65);
+      const pommel = new THREE.Mesh(this.royalRubyGeo, this.matRoyalGold);
+      pommel.position.z = -1.08;
+      pommel.scale.setScalar(0.62);
 
-      weapon.add(bladeAura, blade, bladeEdge, bladeRidge, point, guard, grip, ruby, pommel);
+      weapon.add(bladeAura, blade, bladeEdge, fuller, guard, grip, gripBand, ruby, pommel);
     } else if (variant === 'spear') {
       const shaft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
+      shaft.scale.set(0.78, 0.78, 1.58);
       const shaftAura = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGlow);
-      shaftAura.scale.set(1.8, 1.8, 1.04);
-      const tip = new THREE.Mesh(this.royalSpearTipGeo, this.matRoyalEdge);
-      tip.position.z = 1.74;
-      const tipAura = new THREE.Mesh(this.royalSpearTipGeo, this.matRoyalGlow);
+      shaftAura.scale.set(1.22, 1.22, 1.6);
+      const tip = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGold);
+      tip.position.z = 1.32;
+      tip.scale.set(0.72, 0.78, 0.56);
+      const tipAura = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGlow);
       tipAura.position.copy(tip.position);
-      tipAura.scale.set(1.22, 1.22, 1.1);
+      tipAura.scale.set(0.84, 0.92, 0.59);
+      const tipEdge = new THREE.LineSegments(this.royalBladeEdgeGeo, this.matRoyalEdge);
+      tipEdge.position.copy(tip.position);
+      tipEdge.scale.copy(tip.scale);
       const guard = new THREE.Mesh(this.royalGuardGeo, this.matRoyalGold);
-      guard.position.z = 1.13;
-      guard.scale.set(0.7, 1.0, 0.72);
+      guard.position.z = 1.27;
+      guard.scale.set(0.68, 0.8, 0.72);
       const ruby = new THREE.Mesh(this.royalRubyGeo, this.matRoyalRuby);
-      ruby.position.z = 1.12;
-      ruby.scale.set(0.78, 0.78, 0.7);
+      ruby.position.set(0, 0.09, 1.45);
+      ruby.scale.set(0.72, 0.85, 0.68);
       const buttCap = new THREE.Mesh(this.royalRubyGeo, this.matRoyalEdge);
-      buttCap.position.z = -1.42;
-      buttCap.scale.set(0.54, 0.54, 0.8);
+      buttCap.position.z = -2.04;
+      buttCap.scale.set(0.5, 0.5, 0.78);
 
-      weapon.add(shaftAura, shaft, tipAura, tip, guard, ruby, buttCap);
+      weapon.add(shaftAura, shaft, tipAura, tip, tipEdge, guard, ruby, buttCap);
     } else {
       const haft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalDark);
-      haft.scale.set(0.82, 0.82, 0.88);
+      haft.scale.set(0.82, 0.82, 1.5);
       const haftInlay = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
-      haftInlay.scale.set(0.34, 0.34, 0.65);
-      haftInlay.position.z = -0.15;
+      haftInlay.scale.set(0.34, 0.34, 0.82);
+      haftInlay.position.z = -0.12;
       const blade = new THREE.Mesh(this.royalAxeBladeGeo, this.matRoyalGold);
       blade.position.z = 1.02;
-      blade.scale.set(0.83, 0.82, 0.9);
+      blade.scale.set(0.9, 0.9, 0.92);
       const bladeAura = new THREE.Mesh(this.royalAxeBladeGeo, this.matRoyalGlow);
       bladeAura.position.copy(blade.position);
-      bladeAura.scale.set(0.91, 0.91, 1.35);
+      bladeAura.scale.set(1.04, 1.05, 1.08);
       const bladeEdge = new THREE.LineSegments(this.royalAxeEdgeGeo, this.matRoyalEdge);
       bladeEdge.position.copy(blade.position);
       bladeEdge.scale.copy(blade.scale);
       const ruby = new THREE.Mesh(this.royalRubyGeo, this.matRoyalRuby);
-      ruby.position.set(0, 0.02, 1.18);
-      ruby.scale.set(0.94, 0.94, 0.62);
+      ruby.position.set(0.22, 0.14, 1.12);
+      ruby.scale.set(0.82, 0.9, 0.68);
       const collar = new THREE.Mesh(this.collarRingGeo, this.matRoyalGlow);
-      collar.position.z = -0.98;
-      collar.scale.setScalar(0.34);
+      collar.position.z = -1.1;
+      collar.scale.setScalar(0.32);
 
       weapon.add(haft, haftInlay, bladeAura, blade, bladeEdge, ruby, collar);
     }
 
-    // The aperture's afterglow clings to each weapon as it clears the gate.
+    // Two incandescent rings give every physical relic a short-lived golden launch wake.
+    const wakeZ = variant === 'spear' ? -1.92 : variant === 'axe' ? -1.48 : -1.08;
     const wakeRing = new THREE.Mesh(this.collarRingGeo, this.matRoyalGlow);
-    wakeRing.position.z = -1.35;
-    wakeRing.scale.setScalar(0.38);
-    weapon.add(wakeRing);
+    wakeRing.position.z = wakeZ;
+    wakeRing.scale.setScalar(variant === 'spear' ? 0.25 : 0.32);
+    const wakeRing2 = new THREE.Mesh(this.collarRingGeo, this.matRoyalEdge);
+    wakeRing2.position.set(0, 0, wakeZ - 0.16);
+    wakeRing2.rotation.x = 0.16;
+    wakeRing2.scale.setScalar(variant === 'spear' ? 0.19 : 0.24);
+    weapon.add(wakeRing, wakeRing2);
     weapon.renderOrder = 12;
     return weapon;
   }
@@ -878,21 +900,21 @@ export class ProjectileSystem {
     group.renderOrder = 18;
 
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xffd05c,
+      color: new THREE.Color().setRGB(3.0, 1.48, 0.12),
       transparent: true,
       opacity: 0.98,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const flashMat = new THREE.MeshBasicMaterial({
-      color: 0xfff3c2,
+      color: new THREE.Color().setRGB(3.2, 2.5, 1.05),
       transparent: true,
       opacity: 0.82,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const rayMat = new THREE.LineBasicMaterial({
-      color: 0xffe9a0,
+      color: new THREE.Color().setRGB(2.75, 1.85, 0.52),
       transparent: true,
       opacity: 0.96,
       blending: THREE.AdditiveBlending,
@@ -904,7 +926,7 @@ export class ProjectileSystem {
     const rays = new THREE.LineSegments(this.royalImpactRaysGeo, rayMat);
     group.add(ring, flash, rays);
     this.scene.add(group);
-    this.royalImpactEffects.push({ group, ring, flash, rays, ringMat, flashMat, rayMat, age: 0, life: 0.22, scale });
+    this.royalImpactEffects.push({ group, ring, flash, rays, ringMat, flashMat, rayMat, age: 0, life: 0.28, scale });
   }
 
   private updateRoyalImpacts(dt: number): void {
@@ -1661,9 +1683,15 @@ export class ProjectileSystem {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
         const weapon = b.mesh.children[0];
         if (weapon) {
-          weapon.rotation.z += dt * (b.weaponVariant === 'axe' ? 3.3 : b.weaponVariant === 'spear' ? 2.1 : 4.6);
-          weapon.rotation.x = Math.sin(b.age * 12.0) * (b.weaponVariant === 'spear' ? 0.025 : 0.055);
-          weapon.rotation.y = Math.cos(b.age * 9.0) * (b.weaponVariant === 'axe' ? 0.07 : 0.04);
+          const tumbleBias = b.weaponVariant === 'spear' ? 0.32 : b.weaponVariant === 'axe' ? 0.26 : 0.43;
+          const tumbleRate = b.weaponVariant === 'spear' ? 0.55 : b.weaponVariant === 'axe' ? 2.2 : 1.6;
+          const axialRoll = b.weaponVariant === 'spear' ? 0.18 : b.weaponVariant === 'axe' ? 0.72 : 0.36;
+          // Cant each relic just off-axis so its actual silhouette reads from the chase camera.
+          weapon.rotation.set(
+            tumbleBias + b.age * tumbleRate,
+            Math.sin(b.age * 8.0) * 0.045,
+            b.age * axialRoll
+          );
         }
       } else if (!b.heavyOrb) {
         b.mesh.lookAt(b.pos.clone().add(b.vel));

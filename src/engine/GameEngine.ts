@@ -212,6 +212,9 @@ export class GameEngine {
       this.grimoire,
       {
         onCameraShake: (a) => this.addCameraShake(a),
+        onFovPunch: (degrees) => {
+          this.blinkFovPunch = Math.max(this.blinkFovPunch, degrees);
+        },
         onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
         onHitstop: (dur) => this.triggerHitstop(dur),
         onChroma: (a) => this.post.addChromaPunch(a),

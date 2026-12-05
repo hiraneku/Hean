@@ -90,14 +90,14 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
 
   gate_of_babylon: {
     id: 'gate_of_babylon',
-    name: 'Gate of Babylon · Royal Volley',
+    name: 'Gate of Babylon · Royal Barrage',
     arcaneTitle: '王の財宝 · GATE OF BABYLON · KING’S TREASURY',
     shortLabel: 'BABYLON',
     slot: 'primary',
     element: 'Treasury Gold',
-    castType: 'TAHAN · TRIPLE ROYAL VOLLEY',
+    castType: 'TAHAN · ROYAL BARRAGE',
     manaCostLabel: '0 MANA',
-    cooldownLabel: '0.42s · 3 RELIK',
+    cooldownLabel: '0.82s · 5 RELIK',
     colorHex: '#f6c452',
     accentHex: '#fff1b1',
     sigilPalette: 'gold',
@@ -109,18 +109,18 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       impact: 72,
     },
     summary:
-      '「王の財宝」 Tiga riak ruang emas terbuka serentak di sekeliling sang Raja Pahlawan. Setelah aperture mengembang, pedang berpermata, tombak kerajaan, dan kapak sabit keluar satu per satu dalam rentetan presisi—senjata 3D sungguhan, bukan laser—dengan jejak emas dan benturan yang terasa berat.',
+      '「王の財宝」 Lima Gate bercahaya emas membentang jauh dalam formasi kipas. Aperture terbuka bergiliran, lalu pedang, tombak, dan kapak 3D melesat dalam kaskade deras—tiap relik punya siluet logam, aura emas menyala, jejak panas, dan benturan sinematik.',
     guide: {
-      pc: 'TAHAN KLIK KIRI untuk memanggil tiga portal serentak, lalu menembakkan senjatanya berurutan. Bidik dengan crosshair; TARGET LOCK memberi koreksi ringan ke Boss.',
-      mobile: 'TAHAN tombol FIRE sambil menggeser jempol. Tiga portal emas terbuka bersama, lalu melepas senjata satu per satu ke arah bidikan.',
+      pc: 'TAHAN KLIK KIRI untuk membuka lima Gate dalam formasi lebar, lalu melepas rentetan lima relik. Bidik dengan crosshair; TARGET LOCK memberi koreksi ringan ke Boss.',
+      mobile: 'TAHAN tombol FIRE sambil menggeser jempol. Lima Gate berjarak terbuka membentuk kipas, lalu melepas senjata satu per satu ke arah bidikan.',
       mechanics: [
-        'THREE-GATE FORMATION: Tiga portal emas terbuka bersamaan di sisi dan atas Gilgamesh, mengembang dengan riak berlapis, lalu menembakkan pedang, tombak, dan kapak satu per satu dalam jeda cepat.',
-        'HARTA KARUN 3D: Senjata memiliki siluet logam, permata merah, putaran, dan jejak keemasan; proyektil mengikuti bidikan dengan sedikit bantuan lock-on—bukan homing otomatis yang agresif.',
-        'KONTAK FISIK: Relik bisa dicegat barrier Boss, menabrak monolit, atau menghantam tanah dan memercikkan kilatan emas; tiap hit memberi damage dan stagger ringan.',
-        'PRIMARY BERKELANJUTAN: Tidak memakai Mana. Menahan FIRE mengulang rentetan dengan ritme terukur, menjaga serangan tetap kuat tetapi tidak menyaingi Royal Barrage atau Ea.',
+        'FIVE-GATE ROYAL FAN: Lima portal berjauhan terbuka dalam ketukan berurutan, membentuk kipas besar di sekitar Gilgamesh sebelum lima senjata dilepas dalam kaskade cepat.',
+        'NOBLE PHANTASM 3D: Pedang, tombak, dan kapak punya bentuk logam yang tegas, permata merah, detail tepi, kilau emas emissive, serta tumble yang berbeda saat melesat.',
+        'IMPACT CINEMATIC: Setiap relik membawa wake keemasan dan meledak dengan shock-ring, kilatan putih-emas, camera punch, serta hit-stop singkat saat menghantam Boss.',
+        'PRIMARY BERKELANJUTAN: Tidak memakai Mana. Menahan FIRE mengulang barrage berirama; bidikan tetap responsif dan lock-on hanya memberi koreksi lintasan ringan.',
       ],
       proTip:
-        'Kunci Boss, tahan FIRE, lalu bergerak menyamping. Rentetan tiga senjata datang dari sudut portal berbeda, jadi terus tekan sambil menghindari tembakan balasan.',
+        'Kunci Boss lalu tahan FIRE. Gate yang terbentang lebar membuat kaskade senjata datang dari beberapa sudut—terus strafe agar sulit dibalas.',
     },
   },
 
@@ -557,10 +557,12 @@ export function renderSpellSigilSvg(
       <circle cx="50" cy="50" r="29" fill="none" stroke="${colorHex}" stroke-width="1.8"/>
       <ellipse cx="50" cy="50" rx="19" ry="33" fill="none" stroke="${accentHex}" stroke-width="1.5" transform="rotate(35 50 50)"/>
       <ellipse cx="50" cy="50" rx="19" ry="33" fill="none" stroke="${colorHex}" stroke-width="1.5" transform="rotate(-35 50 50)"/>
-      <!-- The three royal weapons, crossing the treasury aperture -->
-      <path d="M50 14 L54 37 L50 43 L46 37 Z" fill="${accentHex}" stroke="${colorHex}" stroke-width="1.2"/>
-      <path d="M25 68 L48 52 L52 55 L32 75 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="0.9"/>
-      <path d="M75 68 L52 52 L48 55 L68 75 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="0.9"/>
+      <!-- Five royal relics fan out from the treasury aperture -->
+      <path d="M50 12 L54 36 L50 43 L46 36 Z" fill="${accentHex}" stroke="${colorHex}" stroke-width="1.2"/>
+      <path d="M18 22 L40 40 L42 46 L35 43 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="0.9"/>
+      <path d="M82 22 L60 40 L58 46 L65 43 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="0.9"/>
+      <path d="M17 78 L39 56 L45 55 L29 82 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="0.9"/>
+      <path d="M83 78 L61 56 L55 55 L71 82 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="0.9"/>
       <circle cx="50" cy="50" r="5.5" fill="#fff7d1" stroke="${colorHex}" stroke-width="1.5"/>
       <circle cx="50" cy="7" r="2.4" fill="${accentHex}"/>
       <circle cx="13" cy="50" r="2.4" fill="${accentHex}"/>
