@@ -28,7 +28,6 @@ import {
   createRng,
   createShuffleBag,
   sampleOrbitRadius,
-  ringRadius,
   surroundBonus,
   tiltGateNormal,
   treasuryBurstDamage,
@@ -224,10 +223,29 @@ export class PlayerController {
   private treasuryStacks = 0;
   private treasuryTimer = 0;
   /** Angles of gates still alive on the ring (for even placement). */
-  private liveGateAngles: number[] = [];
+  /**
+   * Live gate slots as { absolute bearing, ring clock at spawn }.
+   *
+   * The absolute bearing is `slotAngle + spin × spinPhase`, so the array never
+   * needs rewriting as the ring turns. Spacing checks only ever need bearings.
+   */
+  private liveGateSlots: { angle: number; phase: number }[] = [];
   private liveGateAnglesAge = 0;
   /** Ring clock so held volleys can slowly rotate the treasury. */
   private ringClock = 0;
+
+  /**
+   * Absolute ring bearings of the gates that are currently open.
+   *
+   * A gate's rendered bearing is `slotAngle + spin × (now - spawnClock)`, so the
+   * bearing at any earlier moment is exact; spacing maths must use those, not
+   * the spawn-time snapshot (which is only correct for the first frame).
+   */
+  private liveGateBearings(atClock = this.ringClock): number[] {
+    const spin = GATE_OF_BABYLON.orbitSpinSpeed;
+    const phase = atClock * spin;
+    return this.liveGateSlots.map((slot) => normalizeAngle(slot.angle + spin * slot.phase + (phase - spin * slot.phase) * 0));
+  }
   /** 0..1 gate readiness for the crosshair ring. */
   private gateReadyRatio = 1;
   /** Accessibility scalars written by GameEngine from the sandbox settings. */
@@ -586,7 +604,7 @@ export class PlayerController {
     this.gateFireTimer = 0;
     this.gateShotSequence = 0;
     this.royalFormationTrigger = 0;
-    this.liveGateAngles = [];
+    this.liveGateSlots = [];
     this.liveGateAnglesAge = 0;
     this.ringClock = 0;
     this.treasuryStacks = 0;
@@ -2892,9 +2910,9 @@ export class PlayerController {
     // Gate lifetimes are short; drop stale angles so the ring never "remembers"
     // apertures that already closed.
     this.liveGateAnglesAge += dt;
-    if (this.liveGateAnglesAge > 0.24 && this.liveGateAngles.length > 0) {
+    if (this.liveGateAnglesAge > 0.24 && this.liveGateSlots.length > 0) {
       const open = this.gateOfBabylonVfx.countActivePortals();
-      while (this.liveGateAngles.length > open) this.liveGateAngles.shift();
+      while (this.liveGateSlots.length > open) this.liveGateSlots.shift();
       this.liveGateAnglesAge = 0;
     }
     // 3D Grimoire Quick-Swap Resonance Ring animation (works in both 3RD & 1ST Person!)
@@ -3072,7 +3090,7 @@ export class PlayerController {
     // Spread the formation across the widest empty arc so a cascade or fan never
     // stacks its gates on top of each other or on gates that are already open.
     const arcSlots = spreadAcrossFreeArc(
-      this.liveGateAngles,
+      this.liveGateBearings(),
       0,
       GATE_OF_BABYLON.crosshairExclusion,
       formation.length
@@ -3129,6 +3147,10 @@ export class PlayerController {
     const portraitView = camera.aspect < 0.95;
     let gateOrigin: THREE.Vector3;
     let portalScale: number;
+    // Ring state shared by placement (both views) and the orbit anchor (3P).
+    let slotAngle = 0;
+    let ringRight = new THREE.Vector3(1, 0, 0);
+    let ringForward = new THREE.Vector3(0, 0, 1);
     const fpCfg = GATE_OF_BABYLON.firstPerson;
     const tpCfg = GATE_OF_BABYLON.thirdPerson;
     const fpcScreenCap = fpCfg.maxScreenRadius;
@@ -3169,36 +3191,39 @@ export class PlayerController {
       flatForward.normalize();
       const flatRight = new THREE.Vector3(-flatForward.z, 0, flatForward.x);
 
-      // Ring placement operates in ABSOLUTE angle space (the same space the
-      // portals revolve in), so separation is measured correctly even while the
-      // ring spins. Previously the spin was added after placement, which shifted
-      // gates together and made them look stacked.
-      let angle: number;
+      ringRight.copy(flatRight);
+      ringForward.copy(flatForward);
+
+      // Spacing is reasoned about on the ring's CURRENT bearings, because the
+      // ring keeps revolving: a slot chosen against spawn-time angles would
+      // already be `spin × age` out of date and land next to a neighbour.
+      const liveBearings = this.liveGateBearings();
+      let slotBearing: number;
       if (fixedAngle !== undefined) {
-        angle = fixedAngle;
+        slotBearing = normalizeAngle(fixedAngle);
       } else {
-        const placement = placeGateOnRing({
-          liveAngles: this.liveGateAngles,
+        slotBearing = placeGateOnRing({
+          liveAngles: liveBearings,
           minSeparation: GATE_OF_BABYLON.orbitMinSeparation,
           crosshairAngle: 0,
           crosshairCone: GATE_OF_BABYLON.crosshairExclusion,
           roll: this.gateRng,
-        });
-        angle = placement.angle;
+        }).angle;
       }
       // Formation offsets become individual slots on the ring.
-      if (formationShot) angle += formationShot.angleOffset * 0.25;
-      // Anti-crowding: if this gate still landed too close to a live one, nudge
-      // it out along the circle before it is committed.
-      angle = separateFromLiveGates(
-        normalizeAngle(angle),
-        this.liveGateAngles,
+      if (formationShot) slotBearing += formationShot.angleOffset * 0.25;
+      slotBearing = separateFromLiveGates(
+        normalizeAngle(slotBearing),
+        liveBearings,
         GATE_OF_BABYLON.orbitMinSeparation,
         0,
         GATE_OF_BABYLON.crosshairExclusion
       ).angle;
-      this.liveGateAngles.push(angle);
-      if (this.liveGateAngles.length > 12) this.liveGateAngles.shift();
+      // Store the slot as (bearing at spawn, spawn clock). The ring then revolves
+      // from there, so the same record serves both spacing maths and the VFX.
+      this.liveGateSlots.push({ angle: normalizeAngle(slotBearing), phase: this.ringClock });
+      if (this.liveGateSlots.length > 12) this.liveGateSlots.shift();
+      slotAngle = normalizeAngle(slotBearing);
 
       const radiusScale =
         (portraitView ? tpCfg.portraitRadiusScale : 1) * (formationShot?.radiusScale ?? 1);
@@ -3214,17 +3239,19 @@ export class PlayerController {
         rollAngle: 0,
         rollHeight: this.gateRng(),
       });
-      const breathingRadius = Math.min(
-        tpCfg.maxRadius,
-        ringRadius(orbitRadius, this.ringClock, GATE_OF_BABYLON.orbitRadiusBreath)
-      );
+      // Store the un-breathed radius: the VFX applies the same breathing curve
+      // every frame. Breathing twice desynced gates from their ring by up to 3%.
+      const breathingRadius = Math.min(tpCfg.maxRadius, orbitRadius);
       // Alternate heights so the ring reads as a corkscrew, not a flat halo.
       const heightOffset =
         tpCfg.heightMin + this.gateRng() * tpCfg.heightVariance + (this.gateShotSequence % 2) * tpCfg.heightJitter;
+      // Ring convention: x = flatRight, z = flatForward. With the phase stored
+      // relative to this clock, the spawn position is exactly the chosen slot.
+      const worldAngle = slotBearing;
       gateOrigin = this.pos
         .clone()
-        .addScaledVector(flatForward, Math.cos(angle) * breathingRadius)
-        .addScaledVector(flatRight, Math.sin(angle) * breathingRadius)
+        .addScaledVector(flatRight, Math.cos(worldAngle) * breathingRadius)
+        .addScaledVector(flatForward, Math.sin(worldAngle) * breathingRadius)
         .add(new THREE.Vector3(0, heightOffset, 0));
 
       // Scale the aperture with the ring radius so a wider treasury still fills
@@ -3268,17 +3295,31 @@ export class PlayerController {
     const gateDelay = formationShot?.delay ?? 0;
     // Third-person gates join the revolving treasury ring; first-person gates
     // stay screen-anchored so they never swing out of view.
+    // The anchor stores the ring phase from the moment of placement, so the
+    // portal's first rendered frame is exactly the slot gameplay picked.
     const orbitAnchor = this.fpVisualActive
       ? undefined
       : {
           center: this.pos.clone(),
-          // Absolute angle computed at placement time keeps the portal exactly on
-          // its allocated ring slot while the whole ring slowly rotates.
-          angle: Math.atan2(gateOrigin.z - this.pos.z, gateOrigin.x - this.pos.x),
+          angle: slotAngle,
           radius: Math.hypot(gateOrigin.x - this.pos.x, gateOrigin.z - this.pos.z),
           height: gateOrigin.y - this.pos.y,
           spin: GATE_OF_BABYLON.orbitSpinSpeed,
+          spinPhase: this.ringClock,
+          right: ringRight.clone(),
+          forward: ringForward.clone(),
         };
+    // A gate must stay open until its relic has fully left, otherwise the weapon
+    // appears out of a hole that already closed.
+    const revealDuration =
+      gateDelay +
+      Math.max(0, GATE_OF_BABYLON.royalRevealDelay) +
+      spec.drawIn +
+      spec.peekHold +
+      spec.windUp +
+      spec.launch +
+      GATE_OF_BABYLON.portalLifeHeadroom;
+    const portalLife = Math.max(this.gateOfBabylonVfx.portalLifetime, revealDuration);
     const handle = this.gateOfBabylonVfx.openPortal(
       gateOrigin,
       launchDir,
@@ -3287,6 +3328,7 @@ export class PlayerController {
       {
         scale: portalScale,
         delay: gateDelay,
+        life: portalLife,
         facing: facingVec,
         orbit: orbitAnchor,
       }
@@ -3322,7 +3364,7 @@ export class PlayerController {
       colorGlow: variant === 'royal' ? 0xffe08a : 0xffc344,
       royalReveal: {
         // Cascade gates emerge one after another, matching their portal stagger.
-        revealDelay: gateDelay + 0.1,
+        revealDelay: gateDelay + GATE_OF_BABYLON.royalRevealDelay,
         drawIn: spec.drawIn,
         peekHold: spec.peekHold,
         windUp: spec.windUp,
@@ -3333,6 +3375,7 @@ export class PlayerController {
         peekTilt: spec.peekTilt,
         revealDistance: spec.revealDistance,
         launchOffset: spec.launchOffset * spec.modelScale,
+        anchor: () => this.gateOfBabylonVfx.portalPosition(handle),
         onPeek: () => {
           // Half-drawn glint: the aperture swells and catches the treasury light.
           this.gateOfBabylonVfx.glintPortal(handle);

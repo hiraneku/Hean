@@ -40,6 +40,13 @@ export interface RoyalWeaponRevealOptions {
   revealDistance?: number;
   /** How far in front of the Gate plane the weapon releases. */
   launchOffset?: number;
+  /**
+   * Live position of the gate hosting this relic. When provided, the drawn
+   * weapon rides the aperture instead of being pinned to its spawn-time
+   * snapshot: the treasury ring revolves and the caster can move during the
+   * half-second draw, which used to leave relics stranded in empty air.
+   */
+  anchor?: () => THREE.Vector3 | null;
   /** Where the relic halts while it hovers half-drawn. */
   peekDistance?: number;
   /** How far the relic retreats during the wind-up. */
@@ -69,6 +76,9 @@ interface StagedRoyalWeaponReveal {
   peekTilt: number;
   /** Distance from the aperture where physics takes over. */
   releaseDistance: number;
+  /** Live gate position for mid-draw parenting (null once the gate closes). */
+  anchor: (() => THREE.Vector3 | null) | null;
+  anchorOffset: THREE.Vector3;
   /** Set once the peek beat fires its glint callback. */
   peekFired: boolean;
   onLaunch?: () => void;
@@ -1300,7 +1310,17 @@ export class ProjectileSystem {
 
     // Forward motion along the launch line, so the relic reads as emerging from
     // the aperture instead of sliding sideways through it.
-    bolt.pos.copy(reveal.startPosition).addScaledVector(reveal.direction, pose.distance);
+    const local = reveal.startPosition.clone().addScaledVector(reveal.direction, pose.distance);
+    const liveAnchor = reveal.anchor?.() ?? null;
+    if (liveAnchor) {
+      // Ride the aperture: subtract the original snapshot so the draw offsets
+      // stay relative to the gate, then add the gate's live position.
+      bolt.pos.copy(local).add(liveAnchor).sub(reveal.startPosition);
+      reveal.releasePosition.copy(liveAnchor).addScaledVector(reveal.direction, reveal.releaseDistance);
+    } else {
+      bolt.pos.copy(local);
+      reveal.releasePosition.copy(reveal.startPosition).addScaledVector(reveal.direction, reveal.releaseDistance);
+    }
     bolt.mesh.position.copy(bolt.pos);
 
     // Aim the relic down its launch line, then add the staged pitch tilt.
@@ -1517,6 +1537,8 @@ export class ProjectileSystem {
               hoverAmplitude: Math.max(0, royalReveal.hoverAmplitude ?? 0.03),
               peekTilt: Math.max(0, royalReveal.peekTilt ?? 0.1),
               releaseDistance: launchOffset,
+              anchor: royalReveal.anchor ?? null,
+              anchorOffset: new THREE.Vector3(),
               peekFired: false,
               onLaunch: royalReveal.onLaunch,
               onPeek: royalReveal.onPeek,

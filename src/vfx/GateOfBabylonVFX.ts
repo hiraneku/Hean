@@ -2,6 +2,29 @@ import * as THREE from 'three';
 import { GATE_OF_BABYLON } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { occlusionOpacity } from '../spells/gateOfBabylon/GateOrbitMath';
 
+/**
+ * Ring anchor for a revolving gate.
+ *
+ * `angle` is a phase in the ring's own 2D basis (`right` / `forward`), NOT a
+ * world bearing, matching how gameplay places slots. `spin` is applied relative
+ * to `spinPhase`, the ring clock when this gate opened, so a gate never jumps to
+ * the ring's accumulated rotation on its first frame (that jump is what threw
+ * newly spawned gates clear of the treasury ring).
+ */
+export interface OrbitAnchor {
+  center: THREE.Vector3;
+  angle: number;
+  radius: number;
+  height: number;
+  spin: number;
+  /** Ring clock at spawn time; spin is measured from here. */
+  spinPhase: number;
+  /** Horizontal unit vector of ring angle 0. */
+  right: THREE.Vector3;
+  /** Horizontal unit vector of ring angle +90°. */
+  forward: THREE.Vector3;
+}
+
 export interface GoldenGateHandle {
   /** Pool slot index (0..poolSize-1). */
   index: number;
@@ -47,7 +70,7 @@ interface GoldenGatePortal {
   /** Base aim direction the gate faces. */
   facing: THREE.Vector3;
   /** Optional orbit anchor: the gate revolves with the ring while it is open. */
-  orbit: { center: THREE.Vector3; angle: number; radius: number; height: number; spin: number } | null;
+  orbit: OrbitAnchor | null;
   /** 0..1 recoil kick applied to the portal when its relic launches. */
   recoil: number;
   active: boolean;
@@ -175,6 +198,11 @@ export class GateOfBabylonVFX {
    * Open one royal aperture and return its pool handle (used later for the
    * launch pulse and for stage-managed formations).
    */
+  /** Configured open time for a gate, before the hosting reveal headroom. */
+  public get portalLifetime(): number {
+    return GATE_OF_BABYLON.portalLife;
+  }
+
   public openPortal(
     position: THREE.Vector3,
     direction: THREE.Vector3,
@@ -183,8 +211,10 @@ export class GateOfBabylonVFX {
     options: {
       scale?: number;
       delay?: number;
+      /** Open time override, so a gate can outlive a staged relic reveal. */
+      life?: number;
       facing?: THREE.Vector3;
-      orbit?: { center: THREE.Vector3; angle: number; radius: number; height: number; spin: number };
+      orbit?: OrbitAnchor;
     } = {}
   ): GoldenGateHandle {
     const portalIndex = this.nextPortal;
@@ -200,7 +230,7 @@ export class GateOfBabylonVFX {
     portal.group.visible = true;
     portal.group.scale.setScalar(0);
     portal.age = -Math.max(0, options.delay ?? 0);
-    portal.life = GATE_OF_BABYLON.portalLife;
+    portal.life = Math.max(0.05, options.life ?? GATE_OF_BABYLON.portalLife);
     portal.launchAge = -1;
     portal.shockwaveAge = 0;
     portal.glint = 0;
@@ -210,11 +240,10 @@ export class GateOfBabylonVFX {
     portal.facing.copy(facing);
     portal.orbit = options.orbit
       ? {
+          ...options.orbit,
           center: options.orbit.center.clone(),
-          angle: options.orbit.angle,
-          radius: options.orbit.radius,
-          height: options.orbit.height,
-          spin: options.orbit.spin,
+          right: options.orbit.right.clone(),
+          forward: options.orbit.forward.clone(),
         }
       : null;
     portal.recoil = 0;
@@ -290,6 +319,53 @@ export class GateOfBabylonVFX {
     return count;
   }
 
+  /**
+   * Ring position for a slot at a given clock time.
+   *
+   * `angle` is the gate's bearing at the moment it opened; the ring then
+   * revolves from there. Pure function so the mapping can be unit-tested
+   * without a WebGL context.
+   */
+  public static orbitPositionAt(
+    orbit: Pick<OrbitAnchor, 'center' | 'angle' | 'radius' | 'height' | 'spin' | 'spinPhase' | 'right' | 'forward'>,
+    clock: number,
+    out = new THREE.Vector3()
+  ): THREE.Vector3 {
+    const angle = orbit.angle + (clock - orbit.spinPhase) * orbit.spin;
+    out.copy(orbit.center)
+      .addScaledVector(orbit.right, Math.cos(angle) * orbit.radius)
+      .addScaledVector(orbit.forward, Math.sin(angle) * orbit.radius);
+    out.y = orbit.center.y + orbit.height;
+    return out;
+  }
+
+  /**
+   * Ring position at the given clock time.
+   *
+   * The phase is a parameter in the ring basis: `x = right`, `z = forward`.
+   * Placement computes the same expression from the caster's facing, so the
+   * first rendered frame matches the chosen slot exactly. The spin term is
+   * relative to `spinPhase` (the gate's spawn time), which keeps every gate at
+   * its assigned angle instead of jumping to the ring's accumulated rotation.
+   */
+  private updateOrbitPosition(portal: GoldenGatePortal): void {
+    const orbit = portal.orbit;
+    if (!orbit) return;
+    // Breathing lives here so gameplay never has to replicate the curve.
+    const radius = orbit.radius * (1 + Math.sin(this.time * 1.7) * 0.03);
+    GateOfBabylonVFX.orbitPositionAt({ ...orbit, radius }, this.time, portal.group.position);
+  }
+
+  /**
+   * Live world position of a still-open gate, or null once it has closed.
+   * Relics mid-draw parent themselves to this so they ride the ring.
+   */
+  public portalPosition(handle: GoldenGateHandle): THREE.Vector3 | null {
+    const portal = this.portals[handle.index];
+    if (!portal || !portal.active || portal.generation !== handle.generation) return null;
+    return portal.group.position;
+  }
+
   public update(dt: number, cameraPos?: THREE.Vector3): void {
     this.time += dt;
     this.refreshOcclusion(cameraPos);
@@ -298,6 +374,12 @@ export class GateOfBabylonVFX {
       if (!portal.active) continue;
 
       portal.age += dt;
+      // Revolve BEFORE the age gate below can skip this frame, so a relic that
+      // is still being drawn always has a live, up-to-date ring position.
+      if (portal.orbit) {
+        this.updateOrbitPosition(portal);
+        portal.lightPos.copy(portal.group.position);
+      }
       if (portal.age < 0) continue;
       if (portal.age >= portal.life) {
         portal.active = false;
@@ -307,18 +389,7 @@ export class GateOfBabylonVFX {
         continue;
       }
 
-      // Revolve with the treasury ring so the gates feel deployed, not pasted.
-      if (portal.orbit) {
-        const orbitTime = this.time * portal.orbit.spin;
-        const angle = portal.orbit.angle + orbitTime;
-        const radius = portal.orbit.radius * (1 + Math.sin(this.time * 1.7) * 0.03);
-        portal.group.position.set(
-          portal.orbit.center.x + Math.cos(angle) * radius,
-          portal.orbit.center.y + portal.orbit.height,
-          portal.orbit.center.z + Math.sin(angle) * radius
-        );
-        portal.lightPos.copy(portal.group.position);
-      }
+
       portal.recoil = Math.max(0, portal.recoil - dt * 7.5);
 
       const vis = portal.visibility;

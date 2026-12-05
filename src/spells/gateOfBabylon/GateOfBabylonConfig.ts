@@ -215,10 +215,19 @@ export const ROYAL_VARIANT_ORDER: RoyalWeaponVariant[] = ['sword', 'spear', 'axe
 export interface GateOfBabylonConfig {
   /** Seconds between gates while FIRE is held. */
   fireInterval: number;
+  /** Delay between a gate opening and its relic starting to emerge (seconds). */
+  royalRevealDelay: number;
   /** Portal pool size. */
   portalPool: number;
   /** Portal lifetime (open -> close). */
   portalLife: number;
+  /**
+   * Extra open time added to `portalLife` for one gate, keyed by the delay of
+   * the relic stage it is hosting. A gate must outlive the relic's whole reveal
+   * (draw-in + peek + wind-up + snap), otherwise the weapon emerges from a hole
+   * that has already closed.
+   */
+  portalLifeHeadroom: number;
   /** How many sequential gate shots make a Royal Cascade. */
   cascadeShots: number;
   /** Delay between cascade gates. */
@@ -302,8 +311,10 @@ export interface GateOfBabylonConfig {
 
 export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   fireInterval: 0.24,
+  royalRevealDelay: 0.1,
   portalPool: 15,
   portalLife: 0.7,
+  portalLifeHeadroom: 0.16,
   cascadeShots: 4,
   cascadeDelay: 0.055,
   fanShots: 3,
