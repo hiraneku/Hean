@@ -3229,7 +3229,7 @@ export class PlayerController {
 
       // Scale the aperture with the ring radius so a wider treasury still fills
       // its slot visually instead of reading as tiny distant circles.
-      const ringScaleGain = THREE.MathUtils.clamp(breathingRadius / tpCfg.radiusMin, 1, 1.45);
+      const ringScaleGain = THREE.MathUtils.clamp(breathingRadius / tpCfg.radiusMin, 1, 1.22);
       const baseScale = (portraitView ? tpCfg.portraitScale : tpCfg.scale) * ringScaleGain;
       portalScale = baseScale * (formationShot?.scaleMultiplier ?? 1);
       void upDir;
