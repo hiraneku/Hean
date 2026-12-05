@@ -8,6 +8,7 @@ export type DeckId = 'A' | 'B';
  */
 export type SpellId =
   | 'zoltraak_rapid'
+  | 'gate_of_babylon'
   | 'cleave'
   | 'giant_zoltraak_beam'
   | 'dismantle'
@@ -48,6 +49,7 @@ export interface SpellDefinition {
   sigilPalette: 'cyan' | 'gold' | 'crimson' | 'violet';
   sigilVariant:
     | 'lance'
+    | 'gate'
     | 'cleave'
     | 'beam'
     | 'dismantle'

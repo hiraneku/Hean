@@ -88,6 +88,42 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     },
   },
 
+  gate_of_babylon: {
+    id: 'gate_of_babylon',
+    name: 'Gate of Babylon · Royal Volley',
+    arcaneTitle: '王の財宝 · GATE OF BABYLON · KING’S TREASURY',
+    shortLabel: 'BABYLON',
+    slot: 'primary',
+    element: 'Treasury Gold',
+    castType: 'TAHAN · TRIPLE ROYAL VOLLEY',
+    manaCostLabel: '0 MANA',
+    cooldownLabel: '0.42s · 3 RELIK',
+    colorHex: '#f6c452',
+    accentHex: '#fff1b1',
+    sigilPalette: 'gold',
+    sigilVariant: 'gate',
+    stats: {
+      power: 67,
+      speed: 97,
+      control: 93,
+      impact: 72,
+    },
+    summary:
+      '「王の財宝」 Riak-riak emas Gate of Babylon terbuka mengitari sang Raja Pahlawan, lalu melontarkan tiga harta karun senjata 3D—pedang berpermata, tombak kerajaan, dan kapak sabit—dalam rentetan presisi. Bukan laser: setiap relik benar-benar melesat, berputar, berjejak emas, lalu menabrak Boss, perisai, atau monolit.',
+    guide: {
+      pc: 'TAHAN KLIK KIRI untuk menembakkan rentetan tiga senjata. Bidik dengan crosshair; aktifkan TARGET LOCK agar lintasan mendapat koreksi ringan ke Boss.',
+      mobile: 'TAHAN tombol FIRE sambil menggeser jempol untuk membidik. Tiga portal emas akan bergantian terbuka dan melepas senjata ke arah crosshair.',
+      mechanics: [
+        'ROYAL VOLLEY: Setiap rentetan membuka tiga portal emas berbeda di sisi dan atas Gilgamesh, lalu melepas pedang, tombak, dan kapak secara berurutan dalam jeda singkat.',
+        'HARTA KARUN 3D: Senjata memiliki siluet logam, permata merah, putaran, dan jejak keemasan; proyektil mengikuti bidikan dengan sedikit bantuan lock-on—bukan homing otomatis yang agresif.',
+        'KONTAK FISIK: Relik bisa dicegat barrier Boss, menabrak monolit, atau menghantam tanah dan memercikkan kilatan emas; tiap hit memberi damage dan stagger ringan.',
+        'PRIMARY BERKELANJUTAN: Tidak memakai Mana. Menahan FIRE mengulang rentetan dengan ritme terukur, menjaga serangan tetap kuat tetapi tidak menyaingi Royal Barrage atau Ea.',
+      ],
+      proTip:
+        'Kunci Boss, tahan FIRE, lalu bergerak menyamping. Rentetan tiga senjata datang dari sudut portal berbeda, jadi terus tekan sambil menghindari tembakan balasan.',
+    },
+  },
+
   cleave: {
     id: 'cleave',
     name: 'Cleave',
@@ -442,6 +478,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
 
 export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.zoltraak_rapid,
+  SPELL_CATALOG.gate_of_babylon,
   SPELL_CATALOG.cleave,
   SPELL_CATALOG.giant_zoltraak_beam,
   SPELL_CATALOG.dismantle,
@@ -509,6 +546,25 @@ export function renderSpellSigilSvg(
       <polygon points="50,10 61,40 90,50 61,60 50,90 39,60 10,50 39,40" fill="none" stroke="${colorHex}" stroke-width="1.6" opacity="0.88"/>
       <polygon points="50,21 71,50 50,79 29,50" fill="none" stroke="${accentHex}" stroke-width="1.4" opacity="0.95"/>
       <circle cx="50" cy="50" r="7" fill="${accentHex}" opacity="0.85"/>
+    </svg>`;
+  }
+
+  if (variant === 'gate') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <!-- Golden Treasury: opened spatial gate with layered concentric apertures -->
+      <circle cx="50" cy="50" r="44" fill="rgba(95,54,7,0.28)" stroke="${colorHex}" stroke-width="2.2"/>
+      <circle cx="50" cy="50" r="37" fill="none" stroke="${accentHex}" stroke-width="1.2" stroke-dasharray="2 3"/>
+      <circle cx="50" cy="50" r="29" fill="none" stroke="${colorHex}" stroke-width="1.8"/>
+      <ellipse cx="50" cy="50" rx="19" ry="33" fill="none" stroke="${accentHex}" stroke-width="1.5" transform="rotate(35 50 50)"/>
+      <ellipse cx="50" cy="50" rx="19" ry="33" fill="none" stroke="${colorHex}" stroke-width="1.5" transform="rotate(-35 50 50)"/>
+      <!-- The three royal weapons, crossing the treasury aperture -->
+      <path d="M50 14 L54 37 L50 43 L46 37 Z" fill="${accentHex}" stroke="${colorHex}" stroke-width="1.2"/>
+      <path d="M25 68 L48 52 L52 55 L32 75 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="0.9"/>
+      <path d="M75 68 L52 52 L48 55 L68 75 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="0.9"/>
+      <circle cx="50" cy="50" r="5.5" fill="#fff7d1" stroke="${colorHex}" stroke-width="1.5"/>
+      <circle cx="50" cy="7" r="2.4" fill="${accentHex}"/>
+      <circle cx="13" cy="50" r="2.4" fill="${accentHex}"/>
+      <circle cx="87" cy="50" r="2.4" fill="${accentHex}"/>
     </svg>`;
   }
 

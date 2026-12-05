@@ -1711,8 +1711,14 @@ export class BossAI {
           this.launchBoss(hitDir.multiplyScalar(155).add(new THREE.Vector3(0, 14, 0)), 1.35, true);
         }
 
-        this.explosions.spawn(b.pos, 2.4, 0.42);
-        this.audio.playExplosion(0.45);
+        if (b.style === 'royal_weapon') {
+          this.projectiles.spawnRoyalImpact(b.pos, hitDir.clone().negate(), 0.88);
+          this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword');
+          this.explosions.spawn(b.pos, 1.65, 0.34);
+        } else {
+          this.explosions.spawn(b.pos, 2.4, 0.42);
+          this.audio.playExplosion(0.45);
+        }
         this.projectiles.removeBoltAt(i);
       }
     }

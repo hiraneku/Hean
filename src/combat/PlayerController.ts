@@ -10,6 +10,7 @@ import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { ProjectileSystem } from './ProjectileSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
+import { GateOfBabylonVFX } from '../vfx/GateOfBabylonVFX';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
@@ -180,6 +181,10 @@ export class PlayerController {
   private readonly dashMaxCooldown = 0.72;
   private dashBurstTimer = 0;
   private boltFireTimer = 0;
+  private gateVolleyShotsRemaining = 0;
+  private gateVolleyShotTimer = 0;
+  private gateVolleyShotIndex = 0;
+  private gateVolleySequence = 0;
 
   // Per-Deck Independent Cooldowns & Charges (Deck A & Deck B NEVER block each other's cooldowns!)
   private readonly blinkMaxCharges = 2;
@@ -356,6 +361,7 @@ export class PlayerController {
   private energyPulseTime = 0;
   private ribbon: RibbonTrail;
   private castSigil: ArcaneSigil;
+  private gateOfBabylonVfx: GateOfBabylonVFX;
 
   // First-Person Viewmodel Rig (Dual Floating Arcane Hand-Sigils + Smooth Flight Sway & Recoil!)
   private fpVisualActive = false;
@@ -447,6 +453,7 @@ export class PlayerController {
 
     this.group.position.copy(this.pos);
     scene.add(this.group);
+    this.gateOfBabylonVfx = new GateOfBabylonVFX(scene);
 
     // Crisp luminous white flight ribbon trail (longer & higher resolution for sweeping curves & crisp wall-drop pivots!)
     this.ribbon = new RibbonTrail(scene, {
@@ -518,6 +525,11 @@ export class PlayerController {
     this.dashCooldown = 0;
     this.dashBurstTimer = 0;
     this.boltFireTimer = 0;
+    this.gateVolleyShotsRemaining = 0;
+    this.gateVolleyShotTimer = 0;
+    this.gateVolleyShotIndex = 0;
+    this.gateVolleySequence = 0;
+    this.gateOfBabylonVfx.reset();
     for (const id of ['A', 'B'] as const) {
       this.deckCd[id].salvoCooldown = 0;
       this.deckCd[id].salvoCurrentMaxCd = this.salvoMaxCooldown;
@@ -2424,6 +2436,30 @@ export class PlayerController {
       this.castSigil.setOpacity(wasTrueCleave ? 0.92 : 0.62);
       this.castSigil.mesh.scale.setScalar(wasTrueCleave ? 1.15 : 0.72);
     } else if (
+      primarySpell === 'gate_of_babylon' &&
+      canCast &&
+      input.isFireHeld() &&
+      !this.isChargingBeam &&
+      !this.isChargingDismantle &&
+      this.boltFireTimer <= 0 &&
+      this.gateVolleyShotsRemaining <= 0
+    ) {
+      // Hold-to-fire Royal Volley: three different treasury relics leave successive spatial gates.
+      this.gateVolleyShotsRemaining = 3;
+      this.gateVolleyShotTimer = 0;
+      this.gateVolleyShotIndex = 0;
+      this.gateVolleySequence++;
+      this.boltFireTimer = 0.42;
+      this.energyStripFlash = 0.58;
+      this.fpRightRecoil = Math.min(1.2, this.fpRightRecoil + 0.42);
+      this.fpPitchKick = Math.min(0.052, this.fpPitchKick + 0.006);
+      this.audio.playGateOfBabylonOpen();
+      this.hooks.onCameraShake(0.055);
+      this.castSigil.setPalette('gold');
+      this.castSigil.setOpacity(0.78);
+      this.castSigil.setCharge(0.48);
+      this.castSigil.mesh.scale.setScalar(0.72);
+    } else if (
       primarySpell === 'zoltraak_rapid' &&
       canCast &&
       input.isFireHeld() &&
@@ -2454,6 +2490,69 @@ export class PlayerController {
       this.castSigil.setOpacity(0.84);
       this.castSigil.setCharge(0.35);
       this.castSigil.mesh.scale.setScalar(0.56);
+    }
+
+    // Each golden aperture flashes once; weapon meshes use real projectile collision/damage, not just decorative streaks.
+    if (this.gateVolleyShotsRemaining > 0 && canCast) {
+      this.gateVolleyShotTimer -= dt;
+      if (this.gateVolleyShotTimer <= 0) {
+        const shotIndex = this.gateVolleyShotIndex;
+        const sidePattern = [-1, 0, 1] as const;
+        const heightPattern = [0.2, 0.94, 0.48] as const;
+        const depthPattern = [0.08, -0.38, 0.34] as const;
+        const orbit = this.gateVolleySequence * 0.34;
+        const side = sidePattern[shotIndex] ?? 0;
+        const depth = depthPattern[shotIndex] ?? 0;
+        const lateralOffset = side * Math.cos(orbit) + depth * Math.sin(orbit);
+        const forwardOffset = depth * Math.cos(orbit) - side * Math.sin(orbit);
+        const portalPos = this.fpVisualActive
+          ? eyePos
+              .clone()
+              .addScaledVector(forward, 2.58 + forwardOffset * 0.18)
+              .addScaledVector(right, lateralOffset * 1.32)
+              .addScaledVector(upDir, 0.52 + (heightPattern[shotIndex] ?? 0.4))
+          : this.pos
+              .clone()
+              .addScaledVector(right, lateralOffset * 2.35)
+              .addScaledVector(forward, forwardOffset * 1.35)
+              .addScaledVector(upDir, 1.5 + (heightPattern[shotIndex] ?? 0.4));
+        const launchDir = aimPoint.clone().sub(portalPos).normalize();
+        const weaponTypes = ['sword', 'spear', 'axe'] as const;
+        const weaponVariant = weaponTypes[(this.gateVolleySequence - 1 + shotIndex) % weaponTypes.length];
+
+        this.gateOfBabylonVfx.openPortal(
+          portalPos,
+          launchDir,
+          this.fpVisualActive,
+          this.gateVolleySequence * 3 + shotIndex
+        );
+        this.projectiles.spawnBolt({
+          team: 'player',
+          style: 'royal_weapon',
+          weaponVariant,
+          origin: portalPos.clone().addScaledVector(launchDir, 0.82),
+          direction: launchDir,
+          speed: 182,
+          damage: 8.2,
+          knockbackForce: 30,
+          radius: 0.48,
+          homingStrength: sandbox.targetLock ? 0.65 : 0,
+          explosiveScale: 1.25,
+          maxAge: 7.5,
+          withTrail: true,
+          trailAge: 0.34,
+          trailWidth: 0.38,
+          colorGlow: 0xffc344,
+        });
+        this.audio.playGateOfBabylonLaunch(weaponVariant);
+        this.gateVolleyShotsRemaining--;
+        this.gateVolleyShotIndex++;
+        this.gateVolleyShotTimer = 0.052;
+        this.energyStripFlash = Math.max(this.energyStripFlash, 0.32);
+        this.fpRightRecoil = Math.min(1.28, this.fpRightRecoil + 0.17);
+        this.fpPitchKick = Math.min(0.058, this.fpPitchKick + 0.0035);
+        this.hooks.onCameraShake(0.035);
+      }
     }
 
     // Charged Giant Piercing Beam (F / Q / Mobile BEAM) — data-driven via Grimoire Heavy slot!
@@ -2727,6 +2826,7 @@ export class PlayerController {
     this.ribbon.update(dt, camera.position);
 
     this.castSigil.update(dt);
+    this.gateOfBabylonVfx.update(dt);
     // 3D Grimoire Quick-Swap Resonance Ring animation (works in both 3RD & 1ST Person!)
     if (this.grimoireSwapTimer > 0) {
       this.grimoireSwapTimer = Math.max(0, this.grimoireSwapTimer - dt);
@@ -2752,7 +2852,14 @@ export class PlayerController {
       this.grimoireSwapSigil.mesh.visible = false;
     }
 
-    const deckSigilPalette = this.grimoire.getActiveDeckId() === 'B' ? 'violet' : 'cyan';
+    const deckSigilPalette =
+      primarySpell === 'gate_of_babylon'
+        ? 'gold'
+        : primarySpell === 'cleave'
+          ? 'crimson'
+          : this.grimoire.getActiveDeckId() === 'B'
+            ? 'violet'
+            : 'cyan';
     if (this.fpVisualActive) {
       // First-Person Mode: replace bulky 3rd-person cast sigil with sleek Dual Arcane Hand-Sigil Viewmodel!
       this.castSigil.setOpacity(0);
@@ -2828,6 +2935,7 @@ export class PlayerController {
       }
     } else {
       this.castSigil.mesh.visible = true;
+      this.castSigil.setPalette(deckSigilPalette);
       const sigilPos = this.pos
         .clone()
         .addScaledVector(forward, 2.5)

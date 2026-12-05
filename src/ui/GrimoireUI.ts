@@ -16,7 +16,7 @@ export class GrimoireUI {
 
   private editingDeck: DeckId = 'A';
   private filterSlot: SpellSlot | 'all' = 'all';
-  private selectedSpellId: SpellId = 'zoltraak_rapid';
+  private selectedSpellId: SpellId = 'gate_of_babylon';
 
   constructor(
     container: HTMLElement,

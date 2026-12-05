@@ -7,13 +7,23 @@ import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 
-export type BoltStyle = 'fireball' | 'arcane_lance' | 'pink_orb' | 'curved_arc' | 'cataclysm_orb' | 'sky_meteor';
+export type RoyalWeaponVariant = 'sword' | 'spear' | 'axe';
+
+export type BoltStyle =
+  | 'fireball'
+  | 'arcane_lance'
+  | 'pink_orb'
+  | 'curved_arc'
+  | 'cataclysm_orb'
+  | 'sky_meteor'
+  | 'royal_weapon';
 
 export interface MagicBolt {
   active: boolean;
   id: number;
   team: Team;
   style: BoltStyle;
+  weaponVariant?: RoyalWeaponVariant;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   speed: number;
@@ -34,6 +44,19 @@ export interface MagicBolt {
   explosiveScale: number;
   mesh: THREE.Group;
   trail: RibbonTrail | null;
+}
+
+interface RoyalImpactEffect {
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  flash: THREE.Mesh;
+  rays: THREE.LineSegments;
+  ringMat: THREE.MeshBasicMaterial;
+  flashMat: THREE.MeshBasicMaterial;
+  rayMat: THREE.LineBasicMaterial;
+  age: number;
+  life: number;
+  scale: number;
 }
 
 export interface MagicBeam {
@@ -80,6 +103,8 @@ export interface BeamClashStepResult {
 export interface BoltSpawnOptions {
   team: Team;
   style?: BoltStyle;
+  weaponVariant?: RoyalWeaponVariant;
+  maxAge?: number;
   origin: THREE.Vector3;
   direction: THREE.Vector3;
   speed?: number;
@@ -351,6 +376,15 @@ export class ProjectileSystem {
   private beamCylGeo: THREE.CylinderGeometry;
   private flareGeo: THREE.SphereGeometry;
   private muzzleRingGeo: THREE.RingGeometry;
+  private royalBladeGeo: THREE.BufferGeometry;
+  private royalSpearTipGeo: THREE.BufferGeometry;
+  private royalShaftGeo: THREE.BufferGeometry;
+  private royalSwordTipGeo: THREE.BufferGeometry;
+  private royalGuardGeo: THREE.BufferGeometry;
+  private royalRubyGeo: THREE.BufferGeometry;
+  private royalAxeBladeGeo: THREE.BufferGeometry;
+  private royalAxeEdgeGeo: THREE.EdgesGeometry;
+  private royalImpactRaysGeo: THREE.BufferGeometry;
 
   // Pre-compiled SHARED Materials (ZERO runtime shader compiles -> silky 60 FPS on mobile!)
   private sharedShaderMats: THREE.ShaderMaterial[] = [];
@@ -371,6 +405,12 @@ export class ProjectileSystem {
   private matOrbShell: THREE.ShaderMaterial;
   private matMeteorRock: THREE.ShaderMaterial;
   private matMeteorRing: THREE.MeshBasicMaterial;
+  private matRoyalGold: THREE.MeshStandardMaterial;
+  private matRoyalEdge: THREE.MeshBasicMaterial;
+  private matRoyalGlow: THREE.MeshBasicMaterial;
+  private matRoyalDark: THREE.MeshStandardMaterial;
+  private matRoyalRuby: THREE.MeshStandardMaterial;
+  private royalImpactEffects: RoyalImpactEffect[] = [];
 
   private onBeamImpact?: BeamHitCallback['onExplosion'];
   private hexShields?: HexShieldSystem;
@@ -446,6 +486,48 @@ export class ProjectileSystem {
     this.flareGeo = new THREE.SphereGeometry(1, 12, 10);
     this.muzzleRingGeo = new THREE.RingGeometry(0.75, 1.05, 24);
 
+    // King Gilgamesh's 3D treasury relic silhouettes, shared across every primary projectile.
+    this.royalBladeGeo = new THREE.CylinderGeometry(0.075, 0.235, 2.45, 8, 1, false);
+    this.royalBladeGeo.rotateX(Math.PI / 2);
+    this.royalSwordTipGeo = new THREE.ConeGeometry(0.205, 0.7, 6, 1);
+    this.royalSwordTipGeo.rotateX(Math.PI / 2);
+    this.royalSpearTipGeo = new THREE.ConeGeometry(0.275, 0.82, 8, 1);
+    this.royalSpearTipGeo.rotateX(Math.PI / 2);
+    this.royalShaftGeo = new THREE.CylinderGeometry(0.075, 0.095, 2.7, 8, 1, false);
+    this.royalShaftGeo.rotateX(Math.PI / 2);
+    this.royalGuardGeo = new THREE.BoxGeometry(0.78, 0.13, 0.18);
+    this.royalRubyGeo = new THREE.OctahedronGeometry(0.145, 0);
+
+    const axeShape = new THREE.Shape();
+    axeShape.moveTo(0, 0.55);
+    axeShape.lineTo(-0.25, 0.48);
+    axeShape.lineTo(-0.78, 0.88);
+    axeShape.lineTo(-1.04, 0.61);
+    axeShape.lineTo(-0.84, 0.1);
+    axeShape.lineTo(-1.0, -0.31);
+    axeShape.lineTo(-0.72, -0.76);
+    axeShape.lineTo(-0.22, -0.53);
+    axeShape.lineTo(0, -0.62);
+    axeShape.lineTo(0.22, -0.53);
+    axeShape.lineTo(0.72, -0.76);
+    axeShape.lineTo(1.0, -0.31);
+    axeShape.lineTo(0.84, 0.1);
+    axeShape.lineTo(1.04, 0.61);
+    axeShape.lineTo(0.78, 0.88);
+    axeShape.lineTo(0.25, 0.48);
+    axeShape.closePath();
+    this.royalAxeBladeGeo = new THREE.ExtrudeGeometry(axeShape, {
+      depth: 0.16,
+      bevelEnabled: true,
+      bevelSegments: 1,
+      steps: 1,
+      bevelSize: 0.035,
+      bevelThickness: 0.035,
+    });
+    this.royalAxeBladeGeo.translate(0, 0, -0.08);
+    this.royalAxeEdgeGeo = new THREE.EdgesGeometry(this.royalAxeBladeGeo, 18);
+    this.royalImpactRaysGeo = this.buildRoyalImpactRays();
+
     // Pre-compile ALL shared bolt materials ONCE at startup -> zero runtime GPU stalls!
     // Section C11: High-contrast cel-shaded firebolts (blazing white-yellow core + fiery orange mid + bold crimson rim!)
     this.matFireCore = new THREE.MeshBasicMaterial({ color: 0xffffe8 });
@@ -508,6 +590,37 @@ export class ProjectileSystem {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
+
+    this.matRoyalGold = new THREE.MeshStandardMaterial({
+      color: 0xd8a238,
+      metalness: 0.82,
+      roughness: 0.24,
+      emissive: 0x472400,
+      emissiveIntensity: 0.75,
+    });
+    this.matRoyalEdge = new THREE.MeshBasicMaterial({ color: 0xffefb0 });
+    this.matRoyalGlow = new THREE.MeshBasicMaterial({
+      color: 0xffbd42,
+      transparent: true,
+      opacity: 0.54,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.matRoyalDark = new THREE.MeshStandardMaterial({
+      color: 0x54320e,
+      metalness: 0.72,
+      roughness: 0.32,
+      emissive: 0x251100,
+    });
+    this.matRoyalRuby = new THREE.MeshStandardMaterial({
+      color: 0xd31838,
+      metalness: 0.5,
+      roughness: 0.2,
+      emissive: 0x5b0618,
+      emissiveIntensity: 1.1,
+    });
+
     this.sharedShaderMats.push(this.matMeteorRock);
 
     // Section 2.2: Reusable Mid-Air Beam Clash Energy Orb (blazing yellow core + violet-gold plasma aura + slash rings!)
@@ -649,6 +762,167 @@ export class ProjectileSystem {
     return m;
   }
 
+  private createRoyalWeaponModel(variant: RoyalWeaponVariant): THREE.Group {
+    const weapon = new THREE.Group();
+
+    if (variant === 'sword') {
+      const blade = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGold);
+      blade.position.z = 0.48;
+      const bladeAura = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGlow);
+      bladeAura.position.copy(blade.position);
+      bladeAura.scale.set(1.2, 1.34, 1.05);
+
+      const point = new THREE.Mesh(this.royalSwordTipGeo, this.matRoyalEdge);
+      point.position.z = 1.83;
+      const guard = new THREE.Mesh(this.royalGuardGeo, this.matRoyalGold);
+      guard.position.z = -0.82;
+      const grip = new THREE.Mesh(this.royalShaftGeo, this.matRoyalDark);
+      grip.scale.z = 0.27;
+      grip.position.z = -1.3;
+      const ruby = new THREE.Mesh(this.royalRubyGeo, this.matRoyalRuby);
+      ruby.position.z = -0.84;
+      ruby.scale.set(0.84, 0.84, 0.72);
+      const pommel = new THREE.Mesh(this.royalRubyGeo, this.matRoyalEdge);
+      pommel.position.z = -1.72;
+      pommel.scale.setScalar(0.52);
+
+      weapon.add(bladeAura, blade, point, guard, grip, ruby, pommel);
+    } else if (variant === 'spear') {
+      const shaft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
+      const shaftAura = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGlow);
+      shaftAura.scale.set(1.8, 1.8, 1.04);
+      const tip = new THREE.Mesh(this.royalSpearTipGeo, this.matRoyalEdge);
+      tip.position.z = 1.74;
+      const tipAura = new THREE.Mesh(this.royalSpearTipGeo, this.matRoyalGlow);
+      tipAura.position.copy(tip.position);
+      tipAura.scale.set(1.22, 1.22, 1.1);
+      const guard = new THREE.Mesh(this.royalGuardGeo, this.matRoyalGold);
+      guard.position.z = 1.13;
+      guard.scale.set(0.7, 1.0, 0.72);
+      const ruby = new THREE.Mesh(this.royalRubyGeo, this.matRoyalRuby);
+      ruby.position.z = 1.12;
+      ruby.scale.set(0.78, 0.78, 0.7);
+      const buttCap = new THREE.Mesh(this.royalRubyGeo, this.matRoyalEdge);
+      buttCap.position.z = -1.42;
+      buttCap.scale.set(0.54, 0.54, 0.8);
+
+      weapon.add(shaftAura, shaft, tipAura, tip, guard, ruby, buttCap);
+    } else {
+      const haft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalDark);
+      haft.scale.set(0.82, 0.82, 0.88);
+      const haftInlay = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
+      haftInlay.scale.set(0.34, 0.34, 0.65);
+      haftInlay.position.z = -0.15;
+      const blade = new THREE.Mesh(this.royalAxeBladeGeo, this.matRoyalGold);
+      blade.position.z = 1.02;
+      blade.scale.set(0.83, 0.82, 0.9);
+      const bladeAura = new THREE.Mesh(this.royalAxeBladeGeo, this.matRoyalGlow);
+      bladeAura.position.copy(blade.position);
+      bladeAura.scale.set(0.91, 0.91, 1.35);
+      const bladeEdge = new THREE.LineSegments(this.royalAxeEdgeGeo, this.matRoyalEdge);
+      bladeEdge.position.copy(blade.position);
+      bladeEdge.scale.copy(blade.scale);
+      const ruby = new THREE.Mesh(this.royalRubyGeo, this.matRoyalRuby);
+      ruby.position.set(0, 0.02, 1.18);
+      ruby.scale.set(0.94, 0.94, 0.62);
+      const collar = new THREE.Mesh(this.collarRingGeo, this.matRoyalGlow);
+      collar.position.z = -0.98;
+      collar.scale.setScalar(0.34);
+
+      weapon.add(haft, haftInlay, bladeAura, blade, bladeEdge, ruby, collar);
+    }
+
+    // The aperture's afterglow clings to each weapon as it clears the gate.
+    const wakeRing = new THREE.Mesh(this.collarRingGeo, this.matRoyalGlow);
+    wakeRing.position.z = -1.35;
+    wakeRing.scale.setScalar(0.38);
+    weapon.add(wakeRing);
+    weapon.renderOrder = 12;
+    return weapon;
+  }
+
+  private buildRoyalImpactRays(): THREE.BufferGeometry {
+    const coords: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const angle = (i / 10) * Math.PI * 2;
+      const inner = i % 2 === 0 ? 0.36 : 0.48;
+      const outer = i % 2 === 0 ? 1.32 : 0.96;
+      coords.push(
+        Math.cos(angle) * inner,
+        Math.sin(angle) * inner,
+        0,
+        Math.cos(angle) * outer,
+        Math.sin(angle) * outer,
+        0
+      );
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(coords, 3));
+    return geometry;
+  }
+
+  public spawnRoyalImpact(position: THREE.Vector3, normal: THREE.Vector3, scale = 1.0): void {
+    const group = new THREE.Group();
+    group.position.copy(position);
+    const n = normal.lengthSq() > 1e-5 ? normal.clone().normalize() : new THREE.Vector3(0, 1, 0);
+    group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+    group.renderOrder = 18;
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffd05c,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xfff3c2,
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const rayMat = new THREE.LineBasicMaterial({
+      color: 0xffe9a0,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const ring = new THREE.Mesh(this.collarRingGeo, ringMat);
+    const flash = new THREE.Mesh(this.flareGeo, flashMat);
+    const rays = new THREE.LineSegments(this.royalImpactRaysGeo, rayMat);
+    group.add(ring, flash, rays);
+    this.scene.add(group);
+    this.royalImpactEffects.push({ group, ring, flash, rays, ringMat, flashMat, rayMat, age: 0, life: 0.22, scale });
+  }
+
+  private updateRoyalImpacts(dt: number): void {
+    for (let i = this.royalImpactEffects.length - 1; i >= 0; i--) {
+      const fx = this.royalImpactEffects[i];
+      fx.age += dt;
+      const t = THREE.MathUtils.clamp(fx.age / fx.life, 0, 1);
+      const fade = 1 - t;
+      fx.ring.scale.setScalar(fx.scale * (0.3 + t * 1.65));
+      fx.ring.rotation.z += dt * 9.0;
+      fx.flash.scale.setScalar(fx.scale * (0.22 + fade * 0.42));
+      fx.rays.scale.setScalar(fx.scale * (0.3 + t * 1.8));
+      fx.rays.rotation.z -= dt * 3.8;
+      fx.ringMat.opacity = fade * 0.96;
+      fx.flashMat.opacity = fade * 0.78;
+      fx.rayMat.opacity = fade * 0.94;
+
+      if (t >= 1) {
+        this.scene.remove(fx.group);
+        fx.ringMat.dispose();
+        fx.flashMat.dispose();
+        fx.rayMat.dispose();
+        this.royalImpactEffects.splice(i, 1);
+      }
+    }
+  }
+
   public spawnBolt(opts: BoltSpawnOptions): MagicBolt {
     const dir = opts.direction.clone().normalize();
     const speed = opts.speed ?? 100;
@@ -694,6 +968,13 @@ export class ProjectileSystem {
       trailWidth = radius * 1.48;
       trailAge = 0.72;
       trailPoints = 48;
+    } else if (style === 'royal_weapon') {
+      // Physical jewel-set sword, royal spear, or double-crescent axe emitted from a golden Gate.
+      group.add(this.createRoyalWeaponModel(opts.weaponVariant ?? 'sword'));
+      trailColor = 0xffc344;
+      trailWidth = radius * 0.82;
+      trailAge = 0.34;
+      trailPoints = 32;
     } else if (style === 'arcane_lance') {
       // High-Contrast Player Zoltraak Arcane Energy Spear (cel cobalt-cyan rim + blinding white core!)
       group.add(new THREE.Mesh(this.lanceCoreGeo, this.matArcaneCore));
@@ -784,6 +1065,7 @@ export class ProjectileSystem {
       id: this.nextId++,
       team: opts.team,
       style,
+      weaponVariant: style === 'royal_weapon' ? opts.weaponVariant ?? 'sword' : undefined,
       pos: opts.origin.clone(),
       vel: dir.multiplyScalar(speed),
       speed,
@@ -791,13 +1073,14 @@ export class ProjectileSystem {
       knockbackForce: opts.knockbackForce ?? (heavyOrb ? 195 : 118),
       radius,
       age: 0,
-      maxAge: 18.0, // Persists long across entire arena until hitting something!
+      maxAge: opts.maxAge ?? 18.0, // Persists until collision, with an optional per-spell range budget.
       homingStrength: opts.homingStrength ?? 0,
       curveAxis,
       curveStrength: opts.curveStrength ?? 0,
       dispersed: false,
       disperseAge: 0,
-      disperseDuration: style === 'curved_arc' || style === 'pink_orb' ? 0.25 : 0.21,
+      disperseDuration:
+        style === 'royal_weapon' ? 0.18 : style === 'curved_arc' || style === 'pink_orb' ? 0.25 : 0.21,
       disperseBaseScale: group.scale.clone(),
       piercesDefense: !!opts.piercesDefense || heavyOrb,
       heavyOrb,
@@ -1230,6 +1513,7 @@ export class ProjectileSystem {
     onDecoyHit?: () => void
   ): void {
     this.globalTime += dt;
+    this.updateRoyalImpacts(dt);
     for (const sm of this.sharedShaderMats) {
       sm.uniforms.uTime.value = this.globalTime;
     }
@@ -1314,6 +1598,10 @@ export class ProjectileSystem {
         envHit = this.world.checkSphereHit(nextPos, Math.max(0.35, b.radius * 0.85));
       }
       if (envHit) {
+        if (b.style === 'royal_weapon') {
+          this.spawnRoyalImpact(envHit.point, envHit.normal, 0.78);
+          this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword');
+        }
         this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : 0.4);
         const broken = this.world.damageBreakableNear(
           envHit.point,
@@ -1360,6 +1648,10 @@ export class ProjectileSystem {
         }
         const pulse = 1 + Math.sin(b.age * 34) * 0.06;
         b.mesh.scale.setScalar(b.radius * pulse);
+      } else if (b.style === 'royal_weapon') {
+        b.mesh.lookAt(b.pos.clone().add(b.vel));
+        const weapon = b.mesh.children[0];
+        if (weapon) weapon.rotation.z += dt * (b.weaponVariant === 'axe' ? 3.0 : 4.6);
       } else if (!b.heavyOrb) {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
       } else {
@@ -1516,6 +1808,13 @@ export class ProjectileSystem {
     while (this.bolts.length > 0) {
       this.removeBoltAt(0);
     }
+    for (const fx of this.royalImpactEffects) {
+      this.scene.remove(fx.group);
+      fx.ringMat.dispose();
+      fx.flashMat.dispose();
+      fx.rayMat.dispose();
+    }
+    this.royalImpactEffects.length = 0;
     for (const bm of this.beams) {
       this.scene.remove(bm.group);
       bm.coreMat.dispose();
