@@ -249,7 +249,15 @@ export class PlayerController {
    * Live gate handles opened by the unsealing. Kept separate from the volley
    * ring so a full treasury never blocks (or is blocked by) normal fire.
    */
-  private unsealGates: { angle: number; phase: number; index: number }[] = [];
+  /**
+   * Live unsealing gates.
+   *
+   * The full pool handle is stored — not just the slot index — because the VFX
+   * pool recycles slots and validates a monotonic generation. Dropping the
+   * generation made every anchor lookup fail, so relics were launched from the
+   * caster instead of from their gate.
+   */
+  private unsealGates: { angle: number; phase: number; handle: { index: number; generation: number } }[] = [];
 
   /**
    * Absolute ring bearings of the gates that are currently open.
@@ -948,6 +956,15 @@ export class PlayerController {
   /** Graphics presets shrink the treasury's light budget without rebuilding portals. */
   public setGateLightBudget(count: number): void {
     this.gateOfBabylonVfx.setLightBudget(count);
+  }
+
+  /**
+   * Detail level for the unsealing's ripple wall. Mobile drops the fine ripple
+   * math: the gate silhouette and rim stay identical, so it still reads as gold.
+   */
+  public setTreasuryDetail(detail: 'high' | 'low'): void {
+    this.treasuryDetail = detail;
+    this.treasuryField.setDetail(detail === 'high');
   }
 
   /** 0..1 gate cooldown ring for the crosshair HUD. */
@@ -3133,6 +3150,11 @@ export class PlayerController {
   // ---------------------------------------------------------------------------
 
   /** True while the treasury is unsealed and firing on its own. */
+  /** Current ripple-wall detail level ('high' keeps the fine ripple math). */
+  public get treasuryDetailLevel(): 'high' | 'low' {
+    return this.treasuryDetail;
+  }
+
   public get isUnsealing(): boolean {
     return this.unsealing !== null;
   }
@@ -3252,7 +3274,11 @@ export class PlayerController {
     for (let i = 0; i < this.unsealGates.length; i++) {
       const age = (state.gateAge[i] = (state.gateAge[i] ?? 0) + dt);
       if (!shouldGateFire(age, i, cfg.heroFireInterval, dt)) continue;
-      this.fireUnsealRelic(i, aimPoint, targetLock, 1);
+      // A gate looses a short burst, not a single dart: the armory reads as a
+      // torrent rather than a row of pistols.
+      for (let v = 0; v < Math.max(1, cfg.relicsPerVolley); v++) {
+        this.fireUnsealRelic(i, aimPoint, targetLock, 1);
+      }
     }
 
     // Climax: every live gate looses a simultaneous extra volley once.
@@ -3276,6 +3302,7 @@ export class PlayerController {
 
   /** Echo target volume, tracked so the instanced field is not rebuilt per frame. */
   private echoTarget = 0;
+  private treasuryDetail: 'high' | 'low' = 'high';
 
   /**
    * Opens one hero gate on the surrounding arc.
@@ -3308,7 +3335,7 @@ export class PlayerController {
       this.fpVisualActive,
       slotIndex,
       {
-        scale: tpCfg.scale * 1.05,
+        scale: tpCfg.scale * cfg.heroGateScale,
         delay: 0,
         // Gates must outlive the whole treasury, not one relic.
         life: cfg.duration + 0.4,
@@ -3324,7 +3351,7 @@ export class PlayerController {
         },
       }
     );
-    this.unsealGates.push({ angle: bearing, phase: this.ringClock, index: handle.index });
+    this.unsealGates.push({ angle: bearing, phase: this.ringClock, handle });
     this.audio.playGateOfBabylonOpen(slotIndex);
   }
 
@@ -3361,7 +3388,7 @@ export class PlayerController {
     );
     const launchDir = toAim.clone().add(spread).normalize();
 
-    const pulse = () => this.gateOfBabylonVfx.pulsePortal({ index: gate.index, generation: 0 });
+    const pulse = () => this.gateOfBabylonVfx.pulsePortal(gate.handle);
 
     this.projectiles.spawnBolt({
       team: 'player',
@@ -3399,7 +3426,7 @@ export class PlayerController {
         peekTilt: spec.peekTilt,
         revealDistance: spec.revealDistance,
         launchOffset: spec.launchOffset * spec.modelScale,
-        anchor: () => this.gateOfBabylonVfx.portalPosition({ index: gate.index, generation: 0 }),
+        anchor: () => this.gateOfBabylonVfx.portalPosition(gate.handle),
         onLaunch: pulse,
       },
     });
@@ -3409,7 +3436,7 @@ export class PlayerController {
   private liveGateSlotFor(index: number): THREE.Vector3 | null {
     const gate = this.unsealGates[index];
     if (!gate) return null;
-    return this.gateOfBabylonVfx.portalPosition({ index: gate.index, generation: 0 });
+    return this.gateOfBabylonVfx.portalPosition(gate.handle);
   }
 
   /** Seals the treasury and starts the cooldown. */

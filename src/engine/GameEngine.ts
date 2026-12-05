@@ -472,6 +472,9 @@ export class GameEngine {
     this.post.setQuality(quality, Math.floor(width * dpr), Math.floor(height * dpr));
     // Gate of Babylon: shrink the golden light budget on weaker presets.
     this.player.setGateLightBudget(lightBudgetForQuality(quality));
+    // The unsealing's ripple wall keeps its silhouette on mobile but drops the
+    // fine ripple math, which is where most of the per-pixel cost lives.
+    this.player.setTreasuryDetail(quality === 'high' ? 'high' : 'low');
     const qScale = quality === 'high' ? 1.0 : quality === 'balanced' ? 0.72 : 0.45;
     this.destruction.setQualityScale(qScale);
     this.world.setQualityScale(qScale);

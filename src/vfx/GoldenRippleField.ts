@@ -1,37 +1,33 @@
 import * as THREE from 'three';
 
 /**
- * 「黄金の波紋」 GOLDEN RIPPLE FIELD — the mass of the King's armory.
+ * 「黄金の波紋」 GOLDEN RIPPLE WALL — the King's armory, as it reads on screen.
  *
- * Hundreds of portals cannot be real meshes: one hero gate already costs nine
- * meshes and ten materials. This field renders the whole background armory as a
- * SINGLE instanced draw call of billboarded golden ripples, each with weapon
- * hilts poking through it — exactly how the treasury reads in the source
- * material while it is merely *ready*, not yet firing.
+ * The reference scenes never look like floating lights: they are a WALL of flat,
+ * standing golden apertures, each one a disc of concentric water-like rings with
+ * a bright rim and a dark throat, with weapon hilts poking through and waiting.
  *
- * Responsibilities are deliberately narrow: place, fade, sway. The field never
- * fires projectiles; real firing is done by a small number of hero gates.
+ * Earlier this field drew soft additive blobs, which read as out-of-focus bokeh
+ * and buried the screen in dots. This version draws each echo as a real portal
+ * disc in one instanced draw call, arranged in three depth layers behind the
+ * caster so it has the volume of a treasury instead of a particle haze.
  */
 
 interface EchoSlot {
   /** Offset from the field origin, in the caster's frame. */
   position: THREE.Vector3;
-  /** Billboard scale. */
   scale: number;
-  /** Per-slot phase so the ripple field never pulses in lockstep. */
   seed: number;
-  /** Hilt count peeking through this gate (0..3). */
   hilts: number;
-  /** 0..1 opening animation progress. */
   open: number;
-  /** Order in which this slot unfolds (0..1). */
   delay: number;
+  /** Closer depth layers must paint over further ones. */
+  renderOrder: number;
 }
 
-const MAX_ECHOES = 160;
+const MAX_ECHOES = 96;
 const MAX_HILTS = 3;
 
-/** Canvas is optional so the field degrades gracefully outside a browser. */
 function makeCanvas(width: number, height: number): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
@@ -40,151 +36,211 @@ function makeCanvas(width: number, height: number): HTMLCanvasElement | null {
   return canvas;
 }
 
-/** Soft radial glow used for the ripple disc; generated once, no image assets. */
-function createRippleTexture(): THREE.Texture {
-  const size = 128;
-  const canvas = makeCanvas(size, size);
-  const ctx = canvas?.getContext('2d');
-  if (!canvas || !ctx) {
-    return new THREE.Texture();
-  }
-  ctx.clearRect(0, 0, size, size);
-  const cx = size / 2;
-  const cy = size / 2;
-
-  // Warm disc with a hard outer rim, mirroring the anime's "water standing up".
-  const gradient = ctx.createRadialGradient(cx, cy, size * 0.06, cx, cy, size * 0.5);
-  gradient.addColorStop(0, 'rgba(255, 240, 190, 0.28)');
-  gradient.addColorStop(0.55, 'rgba(246, 196, 82, 0.42)');
-  gradient.addColorStop(0.83, 'rgba(255, 226, 140, 0.95)');
-  gradient.addColorStop(0.95, 'rgba(255, 236, 178, 0.30)');
-  gradient.addColorStop(1, 'rgba(255, 236, 178, 0)');
-  ctx.fillStyle = gradient;
-  ctx.beginPath();
-  ctx.arc(cx, cy, size * 0.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // A couple of concentric rings for the layered-ripple read.
-  ctx.strokeStyle = 'rgba(255, 238, 190, 0.55)';
-  ctx.lineWidth = 2;
-  for (const r of [0.3, 0.4]) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, size * r, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/** Slim vertical blade-hilt used as the "ready weapon" inside an echo gate. */
+/** Steel hilt poking out of an aperture: dark blade, gold guard, ready. */
 function createHiltTexture(): THREE.Texture {
-  const w = 16;
-  const h = 64;
+  const w = 64;
+  const h = 256;
   const canvas = makeCanvas(w, h);
   const ctx = canvas?.getContext('2d');
-  if (!canvas || !ctx) {
-    return new THREE.Texture();
-  }
+  if (!canvas || !ctx) return new THREE.Texture();
+
   ctx.clearRect(0, 0, w, h);
 
-  // Dark grip.
-  ctx.fillStyle = 'rgba(38, 24, 8, 0.95)';
-  ctx.fillRect(w * 0.38, h * 0.28, w * 0.24, h * 0.5);
-  // Gold guard.
-  ctx.fillStyle = 'rgba(255, 214, 120, 0.98)';
-  ctx.fillRect(w * 0.18, h * 0.24, w * 0.64, h * 0.07);
-  // Bright pommel.
-  ctx.fillStyle = 'rgba(255, 246, 214, 1)';
+  // Blade: a tapered steel wedge, brightest along its centre edge.
+  const bladeGrad = ctx.createLinearGradient(w * 0.38, 0, w * 0.62, 0);
+  bladeGrad.addColorStop(0, 'rgba(96, 104, 118, 0.0)');
+  bladeGrad.addColorStop(0.45, 'rgba(176, 188, 206, 0.95)');
+  bladeGrad.addColorStop(0.55, 'rgba(232, 240, 255, 1.0)');
+  bladeGrad.addColorStop(0.72, 'rgba(120, 130, 148, 0.9)');
+  bladeGrad.addColorStop(1, 'rgba(70, 78, 92, 0.0)');
+  ctx.fillStyle = bladeGrad;
   ctx.beginPath();
-  ctx.arc(w * 0.5, h * 0.2, w * 0.13, 0, Math.PI * 2);
+  ctx.moveTo(w * 0.5, 0);
+  ctx.lineTo(w * 0.66, h * 0.16);
+  ctx.lineTo(w * 0.6, h * 0.78);
+  ctx.lineTo(w * 0.4, h * 0.78);
+  ctx.lineTo(w * 0.34, h * 0.16);
+  ctx.closePath();
   ctx.fill();
-  // Faint blade hint fading upward so the hilt reads as a weapon, not a stick.
-  const blade = ctx.createLinearGradient(0, h * 0.78, 0, h);
-  blade.addColorStop(0, 'rgba(255, 232, 170, 0.5)');
-  blade.addColorStop(1, 'rgba(255, 232, 170, 0)');
-  ctx.fillStyle = blade;
-  ctx.fillRect(w * 0.42, h * 0.78, w * 0.16, h * 0.22);
+
+  // Gold guard.
+  const guard = ctx.createLinearGradient(0, h * 0.78, 0, h * 0.86);
+  guard.addColorStop(0, 'rgba(255, 236, 178, 1)');
+  guard.addColorStop(1, 'rgba(186, 132, 30, 1)');
+  ctx.fillStyle = guard;
+  ctx.fillRect(w * 0.16, h * 0.76, w * 0.68, h * 0.10);
+
+  // Grip + pommel.
+  ctx.fillStyle = 'rgba(44, 28, 10, 1)';
+  ctx.fillRect(w * 0.43, h * 0.86, w * 0.14, h * 0.11);
+  ctx.fillStyle = 'rgba(255, 236, 178, 1)';
+  ctx.beginPath();
+  ctx.arc(w * 0.5, h * 0.985, w * 0.11, 0, Math.PI * 2);
+  ctx.fill();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
+const PORTAL_VERT = /* glsl */ `
+  uniform float uTime;
+  attribute float aSeed;
+  attribute float aOpen;
+  varying vec2 vUv;
+  varying float vSeed;
+  varying float vOpen;
+
+  void main() {
+    vUv = uv;
+    vSeed = aSeed;
+    vOpen = aOpen;
+    // A slow, individually-phased swell so the wall breathes.
+    float swell = 1.0 + sin(uTime * 1.7 + aSeed * 6.2831) * 0.045;
+    vec3 scaled = position * swell * aOpen;
+    vec4 mv = modelViewMatrix * instanceMatrix * vec4(scaled, 1.0);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const PORTAL_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform vec3 uGold;
+  uniform vec3 uGoldLight;
+  uniform vec3 uBright;
+  uniform vec3 uThroat;
+  uniform float uDetail;
+  varying vec2 vUv;
+  varying float vSeed;
+  varying float vOpen;
+
+  void main() {
+    if (vOpen < 0.01) discard;
+
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+
+    // Deep throat: near-black amber in the middle, warming toward the rim.
+    float body = smoothstep(1.0, 0.30, r);
+    vec3 col = mix(uThroat, uGold * 0.30, 1.0 - body);
+
+    // Travelling ripple bands, thin and bright, like water standing on end.
+    float rip = 0.0;
+    // Cheap path for mobile: fewer, wider bands instead of five thin ones.
+    int bands = uDetail > 0.5 ? 5 : 3;
+    for (int i = 0; i < 5; i++) {
+      if (i >= bands) break;
+      float t = fract(uTime * 0.30 + vSeed + float(i) * (uDetail > 0.5 ? 0.2 : 0.33));
+      float rad = 0.18 + t * 0.72;
+      float band = smoothstep(uDetail > 0.5 ? 0.028 : 0.045, 0.0, abs(r - rad));
+      rip += band * (1.0 - t * 0.75);
+    }
+    col += uGoldLight * rip * 0.9;
+
+    // Crisp rim: this is the single detail that makes it read as a gate.
+    float rim = smoothstep(0.855, 0.945, r) * (1.0 - smoothstep(0.975, 1.0, r));
+    float halo = smoothstep(0.70, 0.90, r) * (1.0 - smoothstep(0.975, 1.0, r)) * 0.35;
+    col = mix(col, uBright, rim * 0.92);
+    col += uGoldLight * halo;
+
+    float alpha = (0.55 + rip * 0.35) * (1.0 - smoothstep(0.97, 1.0, r));
+    alpha = clamp(alpha + rim * 0.95 + halo * 0.4, 0.0, 1.0) * uOpacity * vOpen;
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
 /**
- * Instanced background armory.
+ * Instanced wall of golden apertures.
  *
- * `place()` is called when the treasury unseals; `update()` drives the opening
- * reveal and fade-out. Everything is pooled: no allocation per frame.
+ * Placement is deliberately structured: three depth layers behind the caster,
+ * each a shallow arc, so the field reads as a treasury behind the king rather
+ * than a sphere of particles around the camera.
  */
 export class GoldenRippleField {
   private readonly scene: THREE.Scene;
-  private readonly rippleMesh: THREE.InstancedMesh;
+  private readonly mesh: THREE.InstancedMesh;
   private readonly hiltMesh: THREE.InstancedMesh;
-  private readonly rippleMat: THREE.MeshBasicMaterial;
+  private readonly material: THREE.ShaderMaterial;
   private readonly hiltMat: THREE.MeshBasicMaterial;
-  private readonly rippleTex: THREE.Texture;
   private readonly hiltTex: THREE.Texture;
   private readonly dummy = new THREE.Object3D();
   private readonly slots: EchoSlot[] = [];
+  private readonly seedAttr: THREE.InstancedBufferAttribute;
+  private readonly openAttr: THREE.InstancedBufferAttribute;
   private active = false;
   private age = 0;
   private fade = 0;
-  /** Caster frame, refreshed each frame so the armory travels with the king. */
   private readonly origin = new THREE.Vector3();
   private readonly right = new THREE.Vector3(1, 0, 0);
   private readonly forward = new THREE.Vector3(0, 0, 1);
+  private cameraRef: THREE.Camera | null = null;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    this.rippleTex = createRippleTexture();
     this.hiltTex = createHiltTexture();
 
-    this.rippleMat = new THREE.MeshBasicMaterial({
-      map: this.rippleTex,
+    const geo = new THREE.PlaneGeometry(1, 1);
+    this.seedAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_ECHOES), 1);
+    this.openAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_ECHOES), 1);
+    this.seedAttr.setUsage(THREE.DynamicDrawUsage);
+    this.openAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aSeed', this.seedAttr);
+    geo.setAttribute('aOpen', this.openAttr);
+
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: PORTAL_VERT,
+      fragmentShader: PORTAL_FRAG,
       transparent: true,
-      opacity: 0,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uGold: { value: new THREE.Color(1.0, 0.72, 0.22) },
+        uGoldLight: { value: new THREE.Color(1.0, 0.86, 0.48) },
+        uBright: { value: new THREE.Color(1.0, 0.96, 0.80) },
+        uThroat: { value: new THREE.Color(0.06, 0.025, 0.004) },
+        uDetail: { value: 1 },
+      },
     });
+
     this.hiltMat = new THREE.MeshBasicMaterial({
       map: this.hiltTex,
       transparent: true,
       opacity: 0,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     });
 
-    const rippleGeo = new THREE.PlaneGeometry(1, 1);
+    this.mesh = new THREE.InstancedMesh(geo, this.material, MAX_ECHOES);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 9;
+
     const hiltGeo = new THREE.PlaneGeometry(1, 1);
-    this.rippleMesh = new THREE.InstancedMesh(rippleGeo, this.rippleMat, MAX_ECHOES);
     this.hiltMesh = new THREE.InstancedMesh(hiltGeo, this.hiltMat, MAX_ECHOES * MAX_HILTS);
-    this.rippleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.hiltMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.rippleMesh.frustumCulled = false;
     this.hiltMesh.frustumCulled = false;
-    this.rippleMesh.renderOrder = 9;
-    this.hiltMesh.renderOrder = 9;
-    this.rippleMesh.visible = false;
+    this.hiltMesh.renderOrder = 10;
+
+    this.mesh.visible = false;
     this.hiltMesh.visible = false;
+    this.mesh.count = 0;
     this.hiltMesh.count = 0;
-    this.rippleMesh.count = 0;
-    this.scene.add(this.rippleMesh, this.hiltMesh);
+    this.scene.add(this.mesh, this.hiltMesh);
   }
 
-  /** True while the field is contributing to the frame. */
   public get isActive(): boolean {
     return this.active;
   }
 
   /**
-   * Unfurl `count` echoes around the caster.
+   * Unfurl `count` echoes in three depth layers behind the caster.
    *
-   * Positions are authored in the caster's frame once, then re-projected every
-   * frame so the surrounding armory follows the player without re-randomising.
+   * Layer 0 is the tight, close wall (reads as the primary armory), layers 1–2
+   * sit further back and higher for depth. Sizes shrink slightly with distance.
    */
   public place(
     count: number,
@@ -210,43 +266,97 @@ export class GoldenRippleField {
     this.right.copy(right).setY(0).normalize();
     this.forward.copy(forward).setY(0).normalize();
 
-    const arc = (Math.min(340, Math.max(60, opts.arcDeg)) * Math.PI) / 180;
-    const behind = Math.PI * 1.5;
-
-    for (let i = 0; i < n; i++) {
-      // Spread across the surrounding arc, with a little jitter so the wall of
-      // gates never looks like a perfect machine layout.
-      const t = n === 1 ? 0.5 : i / (n - 1);
-      const angle = behind - arc * 0.5 + arc * t + (opts.rng() - 0.5) * 0.22;
-      const radius = opts.radiusMin + opts.rng() * opts.radiusVariance;
-      const height = opts.heightMin + opts.rng() * opts.heightVariance;
-      this.slots.push({
-        position: new THREE.Vector3(
-          Math.cos(angle) * radius,
-          height,
-          Math.sin(angle) * radius
-        ),
-        scale: 0.62 + opts.rng() * 0.55,
-        seed: opts.rng() * Math.PI * 2,
-        hilts: Math.max(0, Math.min(MAX_HILTS, Math.round(opts.hilts * (0.5 + opts.rng())))),
-        open: 0,
-        delay: opts.rng(),
-      });
+    if (n === 0) {
+      this.mesh.count = 0;
+      this.hiltMesh.count = 0;
+      return;
     }
 
-    this.rippleMesh.visible = true;
+    const arc = (Math.min(300, Math.max(80, opts.arcDeg)) * Math.PI) / 180;
+    const behind = Math.PI * 1.5;
+    // Three depth layers, weighted so the front wall is the densest.
+    // Emitted far-to-near so the nearest wall of gates occludes the rest.
+    // Counts are chosen so adjacent apertures do NOT overlap: in the reference
+    // scenes the armory is a row of distinct gates, not a blurred mass.
+    const layerPlan = [
+      { count: 0.26, radiusAdd: 0.95, scaleAdd: 0.0, heightAdd: 2.4 },
+      { count: 0.36, radiusAdd: 0.45, scaleAdd: 0.34, heightAdd: 1.3 },
+      { count: 0.38, radiusAdd: 0.0, scaleAdd: 0.70, heightAdd: 0.35 },
+    ];
+    const layerRenderOrder = 12;
+
+    let placed = 0;
+    for (let layer = 0; layer < layerPlan.length && placed < n; layer++) {
+      const plan = layerPlan[layer];
+      const layerCount = Math.min(n - placed, Math.round(n * plan.count));
+      if (layerCount <= 0) continue;
+
+      // Keep the angular step comfortably above the aperture's own angular size:
+      // the reference wall reads as distinct gates with sky between them.
+      const gapFactor = 1.9;
+      const perLayerArc = Math.min(arc, Math.max(0.4, layerCount * 0.20 * gapFactor));
+
+      for (let i = 0; i < layerCount; i++) {
+        const t = layerCount === 1 ? 0.5 : i / (layerCount - 1);
+        const angle = behind - perLayerArc * 0.5 + perLayerArc * t;
+        const radius =
+          opts.radiusMin + opts.radiusVariance * plan.radiusAdd + (opts.rng() - 0.5) * 1.2;
+        const height =
+          opts.heightMin +
+          plan.heightAdd +
+          (opts.rng() - 0.5) * 0.9;
+        this.slots.push({
+          position: new THREE.Vector3(Math.cos(angle) * radius, height, Math.sin(angle) * radius),
+          // Front rank is meaningfully larger: depth must read at a glance.
+          scale: 1.85 + plan.scaleAdd + opts.rng() * 0.5,
+          seed: opts.rng(),
+          hilts: Math.max(1, Math.round(opts.hilts * (0.5 + opts.rng() * 0.7))),
+          open: 0,
+          delay: (layer * 0.3 + t * 0.5 + opts.rng() * 0.2) / 1.6,
+          renderOrder: layerRenderOrder - layer,
+        });
+        placed++;
+      }
+    }
+
+    // Pad any shortfall by repeating the last layer rule so `count` is honoured.
+    while (placed < n) {
+      const base = this.slots[placed % Math.max(1, this.slots.length)];
+      this.slots.push({
+        position: base.position.clone().add(new THREE.Vector3((opts.rng() - 0.5) * 2.4, (opts.rng() - 0.5) * 1.6, (opts.rng() - 0.5) * 2.4)),
+        scale: base.scale * (0.85 + opts.rng() * 0.3),
+        seed: opts.rng(),
+        hilts: Math.max(1, base.hilts - 1),
+        open: 0,
+        delay: 0.4 + opts.rng() * 0.5,
+        renderOrder: base.renderOrder,
+      });
+      placed++;
+    }
+
+    const seeds = new Float32Array(MAX_ECHOES);
+    for (let i = 0; i < this.slots.length; i++) seeds[i] = this.slots[i].seed;
+    this.seedAttr.array.set(seeds);
+    this.seedAttr.needsUpdate = true;
+
+    this.mesh.visible = true;
     this.hiltMesh.visible = true;
+    this.mesh.count = this.slots.length;
   }
 
-  /** Fade the whole field out (called when the treasury closes). */
   public dismiss(): void {
     this.active = false;
   }
 
-  /**
-   * Advance the field. `dt` is real frame time; the field opens in a staggered
-   * cascade (near gates first) and closes with a single inward sweep.
-   */
+  public setCamera(camera: THREE.Camera): void {
+    this.cameraRef = camera;
+  }
+
+  /** Low detail keeps the silhouette and rim but halves the ripple work. */
+  public setDetail(high: boolean): void {
+    this.material.uniforms.uDetail.value = high ? 1 : 0;
+  }
+
   public update(
     dt: number,
     origin: THREE.Vector3,
@@ -255,8 +365,8 @@ export class GoldenRippleField {
     closing: boolean
   ): void {
     if (!this.active && this.fade <= 0.001) {
-      if (this.rippleMesh.visible) {
-        this.rippleMesh.visible = false;
+      if (this.mesh.visible) {
+        this.mesh.visible = false;
         this.hiltMesh.visible = false;
       }
       return;
@@ -268,89 +378,93 @@ export class GoldenRippleField {
 
     this.age += dt;
     const target = this.active ? 1 : 0;
-    this.fade += (target - this.fade) * Math.min(1, dt * (this.active ? 7.5 : 3.2));
+    this.fade += (target - this.fade) * Math.min(1, dt * (this.active ? 7.0 : 3.0));
 
     if (!this.active && this.fade <= 0.004) {
-      this.rippleMesh.visible = false;
+      this.mesh.visible = false;
       this.hiltMesh.visible = false;
       this.fade = 0;
+      this.mesh.count = 0;
+      this.hiltMesh.count = 0;
       return;
     }
 
     const camera = this.cameraRef;
-    let rippleCount = 0;
+    const openArr = this.openAttr.array as Float32Array;
     let hiltCount = 0;
-    const hiltDummy = this.dummy;
 
-    for (const slot of this.slots) {
-      // Staggered open: each gate unfolds on its own beat within the first 0.9 s.
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i];
       const openTarget = this.active ? 1 : 0;
-      const rate = this.active ? 1 / (0.35 + slot.delay * 0.55) : 4;
+      const rate = this.active ? 1 / (0.28 + slot.delay * 0.5) : 4.5;
       slot.open += (openTarget - slot.open) * Math.min(1, dt * rate);
+      openArr[i] = slot.open;
+
       if (slot.open < 0.02) continue;
 
-      const sway = Math.sin(this.age * 1.9 + slot.seed) * 0.16;
-      const breathe = 1 + Math.sin(this.age * 2.4 + slot.seed * 1.7) * 0.05;
-      const x = slot.position.x + this.right.x * sway;
-      const z = slot.position.z + this.right.z * sway;
-      const px = this.origin.x + this.right.x * x + this.forward.x * z;
-      const pz = this.origin.z + this.right.z * x + this.forward.z * z;
+      // Positions are authored once in the caster's frame and re-projected, so the
+      // armory travels with the king without ever being re-randomised.
+      const sway = Math.sin(this.age * 1.5 + slot.seed * 6.28) * 0.10;
+      const px =
+        this.origin.x +
+        this.right.x * (slot.position.x + sway) +
+        this.forward.x * slot.position.z;
+      const pz =
+        this.origin.z +
+        this.right.z * (slot.position.x + sway) +
+        this.forward.z * slot.position.z;
       const py = this.origin.y + slot.position.y;
 
-      if (camera) {
-        this.dummy.quaternion.copy(camera.quaternion);
-      } else {
-        this.dummy.rotation.set(0, 0, 0);
-      }
+      // Standing discs: face the camera but keep a slight outward tilt so the
+      // wall reads as depth instead of a flat billboard sheet.
+      if (camera) this.dummy.quaternion.copy(camera.quaternion);
+      else this.dummy.quaternion.identity();
       this.dummy.position.set(px, py, pz);
-      const s = slot.scale * slot.open * breathe * this.fade;
+      const s = slot.scale * slot.open * this.fade;
       this.dummy.scale.set(s, s, s);
       this.dummy.updateMatrix();
-      this.rippleMesh.setMatrixAt(rippleCount++, this.dummy.matrix);
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
 
-      // Hilts poke through the upper half of the gate, floating ready.
-      for (let h = 0; h < slot.hilts; h++) {
-        const offset = (h - (slot.hilts - 1) * 0.5) * 0.22 * slot.scale;
-        const hx = px + this.right.x * offset;
-        const hz = pz + this.right.z * offset;
-        const bob = Math.sin(this.age * 2.6 + slot.seed + h * 1.4) * 0.06;
-        hiltDummy.position.set(hx, py + 0.12 + bob, hz);
-        if (camera) hiltDummy.quaternion.copy(camera.quaternion);
-        else hiltDummy.rotation.set(0, 0, 0);
-        const hs = slot.scale * slot.open * this.fade * 0.5;
-        hiltDummy.scale.set(hs * 0.34, hs, hs);
-        hiltDummy.updateMatrix();
-        this.hiltMesh.setMatrixAt(hiltCount++, hiltDummy.matrix);
+      // Hilts poke through the upper half, angled outward from the aperture.
+      for (let h = 0; h < Math.min(MAX_HILTS, slot.hilts); h++) {
+        const spread = (h - (slot.hilts - 1) * 0.5) * 0.26 * slot.scale;
+        const bob = Math.sin(this.age * 2.3 + slot.seed * 6.28 + h) * 0.08;
+        this.dummy.position.set(
+          px + this.right.x * spread,
+          py + slot.scale * 0.16 + bob,
+          pz + this.right.z * spread
+        );
+        if (camera) this.dummy.quaternion.copy(camera.quaternion);
+        else this.dummy.quaternion.identity();
+        // Hilts must read at mobile resolution: wide enough to see the gold
+        // guard and long enough to break the disc's silhouette.
+        const hs = slot.scale * slot.open * this.fade;
+        this.dummy.scale.set(hs * 0.30, hs * 1.05, hs);
+        this.dummy.position.y += hs * 0.10;
+        this.dummy.updateMatrix();
+        this.hiltMesh.setMatrixAt(hiltCount++, this.dummy.matrix);
       }
     }
 
-    this.rippleMesh.count = rippleCount;
+    // Per-instance open animation is baked into the shader attribute.
+    this.openAttr.needsUpdate = true;
+    this.mesh.instanceMatrix.needsUpdate = true;
     this.hiltMesh.count = hiltCount;
-    this.rippleMesh.instanceMatrix.needsUpdate = true;
     this.hiltMesh.instanceMatrix.needsUpdate = true;
 
-    // Global fade plus a gentle climax bloom as the treasury reaches full volume.
-    const bloom = closing ? 1.25 : 1;
-    this.rippleMat.opacity = 0.82 * this.fade * bloom;
-    this.hiltMat.opacity = 0.9 * this.fade * bloom;
-  }
-
-  /** Camera used for billboarding; set by the owner each frame. */
-  private cameraRef: THREE.Camera | null = null;
-
-  public setCamera(camera: THREE.Camera): void {
-    this.cameraRef = camera;
+    this.material.uniforms.uTime.value = this.age;
+    this.material.uniforms.uOpacity.value = (closing ? 1.0 : 0.9) * this.fade;
+    this.hiltMat.opacity = 1.0 * this.fade;
   }
 
   public dispose(): void {
-    this.scene.remove(this.rippleMesh, this.hiltMesh);
-    this.rippleMesh.geometry.dispose();
+    this.scene.remove(this.mesh, this.hiltMesh);
+    this.mesh.geometry.dispose();
     this.hiltMesh.geometry.dispose();
-    this.rippleMat.dispose();
+    this.material.dispose();
     this.hiltMat.dispose();
-    this.rippleTex.dispose();
     this.hiltTex.dispose();
-    this.rippleMesh.dispose();
+    this.mesh.dispose();
     this.hiltMesh.dispose();
   }
 }

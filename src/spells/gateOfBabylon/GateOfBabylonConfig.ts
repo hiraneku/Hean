@@ -70,6 +70,10 @@ export interface GateOfBabylonUnsealingConfig {
   surroundArcDeg: number;
   /** Speed at which relics curve toward the target (rad/s). */
   relicTurnRate: number;
+  /** Portal scale multiplier for gates opened by the unsealing. */
+  heroGateScale: number;
+  /** Relics launched per hero gate per volley. */
+  relicsPerVolley: number;
 }
 
 export interface RoyalWeaponVariantSpec {
@@ -424,25 +428,32 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
     manaCost: 65,
     openTime: 0.85,
     closeTime: 1.5,
-    damageScale: 0.35,
+    // Doubling relics per volley halves the per-relic budget so a full cast
+    // still lands around 1200-1300 on a 2400 HP boss.
+    damageScale: 0.2,
     maxHeroGates: 12,
     heroSeparation: (52 * Math.PI) / 180,
     ramp: {
       startGates: 2,
       peakGates: 10,
-      startEchoes: 14,
-      peakEchoes: 140,
+      startEchoes: 8,
+      peakEchoes: 44,
       curve: 1.65,
     },
     heroFireInterval: 0.26,
     finisherVolley: 3,
     echoHiltCount: 3,
-    echoRadiusMin: 7.5,
-    echoRadiusVariance: 6.5,
-    echoHeightMin: 1.2,
-    echoHeightVariance: 7.0,
-    surroundArcDeg: 260,
+    // The third-person camera sits ~21.5 m back, so the armory wall must sit
+    // well behind and above the king; the old 7.5 m ring landed on top of the
+    // camera and buried the frame in dots.
+    echoRadiusMin: 14.5,
+    echoRadiusVariance: 7.5,
+    echoHeightMin: 3.6,
+    echoHeightVariance: 8.0,
+    surroundArcDeg: 210,
     relicTurnRate: 2.1,
+    heroGateScale: 2.35,
+    relicsPerVolley: 2,
   },
   thirdPerson: {
     // A real treasury ring: wide enough to frame Gilgamesh, far enough from the
