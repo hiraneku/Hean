@@ -236,7 +236,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     shortLabel: 'FUGA',
     slot: 'signature',
     element: 'Divine Flame',
-    castType: 'TAP · BOW DRAW → INFERNO',
+    castType: 'TAP · OPEN → FLAME ARROW',
     manaCostLabel: '34 MANA',
     cooldownLabel: '7.5s CD',
     colorHex: '#ff7b24',
@@ -245,19 +245,19 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'fuga',
     stats: {
       power: 99,
-      speed: 86,
-      control: 82,
+      speed: 88,
+      control: 84,
       impact: 100,
     },
     summary:
-      '「開」 Open — Membentuk Busur & Anak Panah Api Ilahi 3D lalu melesatkannya untuk meledakkan Pilar Api Thermobaric menjulang 245m ke langit (persis Shibuya!). Makin dahsyat jika didahului tebasan Cleave / Dismantle (Shrine Dust Stack)!',
+      '「竈 開」 Open — Tanpa busur fisik! Langsung menyalakan bola api tungku dan menarik Anak Panah Api Ilahi 4-Sayap di udara, lalu melesatkannya sejauh 2.650m hingga menghantam target dan meledakkan Pilar Api Thermobaric 315m+ langsung dari permukaan tanah!',
     guide: {
-      pc: 'Tekan E (atau 3) untuk membuka Busur Api Fuga (0.6s draw) sambil terus membidik crosshair — anak panah api melesat otomatis dan meledakkan Pilar Api Raksasa!',
-      mobile: 'Tap tombol FUGA lalu arahkan bidikan selama menarik busur api — begitu terlepas, Pilar Api Thermobaric menjulang ke langit!',
+      pc: 'Tekan E (atau 3) untuk membuka 「開」 dan langsung membentuk Anak Panah Api Fuga (0.62s) sambil membidik — anak panah terus melesat jauh sampai menghantam target lalu meledakkan Pilar Api raksasa dari tanah!',
+      mobile: 'Tap tombol FUGA lalu arahkan bidikan saat bola api memanjang menjadi Anak Panah Api Ilahi — begitu menghantam target, Pilar Api Thermobaric meledak menjulang dari tanah ke langit!',
       mechanics: [
-        'OPEN & FLAME BOW DRAW: Menarik busur api 3D menyala sambil menyedot pusaran bara panas; tetap bisa terbang & membidik saat menarik busur!',
-        'SHRINE DUST SYNERGY (LORE JJK): Setiap hantaman Cleave atau Dismantle sebelumnya mengumpulkan hingga 5 Shrine Dust Stack — memperbesar pilar api +38% dan menambah damage hingga +45%!',
-        'THERMOBARIC FURNACE PILLAR: Meledak setinggi 245m dengan Thermal Impact Frame, 3 gelombang kejut api, pembakaran berkala (burn DoT), dan menguapkan seluruh peluru Boss!',
+        'CANON DIRECT FLAME ARROW (TANPA BUSUR): Membuka Bola Api Tungku lalu langsung memanjangkan Anak Panah Api 4-Sayap berheliks plasma di antara tangan!',
+        'LONG-RANGE IMPACT & GROUNDED INFERNO: Anak panah terus melesat sejauh 2.650m sampai menabrak Boss/monolit/tanah — dan ledakan Pilar Api 315m+, awan jamur, serta retakan lava SELALU mengakar di permukaan tanah (tidak pernah melayang)!',
+        'SHRINE DUST SYNERGY (LORE JJK): Tebasan Cleave, Dismantle, & World-Cutting Slash sebelumnya mengumpulkan hingga 5 Shrine Dust Stack — memperbesar pilar api & menambah damage hingga +45%!',
       ],
       proTip:
         'Tebas Boss atau batu berkali-kali dengan Cleave & Dismantle terlebih dulu untuk mengisi Shrine Dust, lalu tekan E (FUGA) sebagai jurus pamungkas pembakar arena!',
@@ -469,16 +469,19 @@ export function renderSpellSigilSvg(
   if (variant === 'fuga') {
     return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
       <circle cx="50" cy="50" r="45" fill="none" stroke="${colorHex}" stroke-width="1.8" stroke-dasharray="14 4"/>
-      <circle cx="50" cy="50" r="32" fill="none" stroke="${accentHex}" stroke-width="1.2" opacity="0.75"/>
-      <!-- Divine Flame Bow Arc -->
-      <path d="M 38 14 Q 72 50 38 86" fill="none" stroke="${colorHex}" stroke-width="3.2" stroke-linecap="round"/>
-      <path d="M 38 14 Q 72 50 38 86" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>
-      <!-- Pulled Flame Bowstring -->
-      <polyline points="38,14 20,50 38,86" fill="none" stroke="${accentHex}" stroke-width="1.6" opacity="0.92"/>
-      <!-- Blazing Arrow -->
-      <line x1="20" y1="50" x2="86" y2="50" stroke="#ffffff" stroke-width="2.6"/>
-      <polygon points="92,50 74,41 78,50 74,59" fill="${colorHex}"/>
-      <circle cx="55" cy="50" r="5" fill="${accentHex}" opacity="0.9"/>
+      <!-- Hexagonal Furnace Open Seal -->
+      <polygon points="50,18 78,34 78,66 50,82 22,66 22,34" fill="none" stroke="${accentHex}" stroke-width="1.2" opacity="0.72"/>
+      <!-- Pure Direct-Forged Divine Flame Arrow (NO bow!) -->
+      <line x1="12" y1="50" x2="84" y2="50" stroke="${colorHex}" stroke-width="5.2" opacity="0.55" stroke-linecap="round"/>
+      <line x1="14" y1="50" x2="86" y2="50" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+      <!-- Swept Flame Fletching Tail -->
+      <polyline points="28,38 14,50 28,62" fill="none" stroke="${colorHex}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- 4-Winged Broadhead Flame Spearhead -->
+      <polygon points="94,50 70,37 76,50 70,63" fill="${colorHex}"/>
+      <polygon points="91,50 75,43 78,50 75,57" fill="#ffffff"/>
+      <!-- Open Furnace Core Orb -->
+      <circle cx="48" cy="50" r="7.5" fill="${colorHex}" opacity="0.88"/>
+      <circle cx="48" cy="50" r="4" fill="#ffffff"/>
     </svg>`;
   }
 

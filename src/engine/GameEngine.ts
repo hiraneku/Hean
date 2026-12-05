@@ -715,44 +715,54 @@ export class GameEngine {
   }
 
   private detonateFuga(point: THREE.Vector3, dustStacks: number): void {
-    const blastRadius = 46 + dustStacks * 6.5;
+    const blastRadius = 50 + dustStacks * 7.5;
+    // CANON SHIBUYA THERMOBARIC FURNACE: Pillar, fissures, crater & shockwaves ALWAYS erupt from the GROUND (y = 0)!
+    const groundPoint = new THREE.Vector3(point.x, 0.0, point.z);
 
-    // 1. Colossal 245m Shibuya Thermobaric Flame Pillar + ongoing Burn DoT Zone!
+    // 1. Colossal 315m+ Shibuya Thermobaric Flame Pillar anchored strictly on the ground + Burn DoT Column!
     this.fugaVfx.spawnThermobaricPillar({
-      point,
+      point: groundPoint,
       dustStacks,
       onBurnTick: (center, rad, height) => {
         if (this.boss.isDefeated()) return;
         const horizDist = Math.hypot(this.boss.pos.x - center.x, this.boss.pos.z - center.z);
         if (horizDist <= rad + this.boss.radius && this.boss.pos.y <= center.y + height) {
-          this.boss.takeFugaHit(24 + dustStacks * 4, new THREE.Vector3(0, 1, 0), true);
+          this.boss.takeFugaHit(26 + dustStacks * 4, new THREE.Vector3(0, 1, 0), true);
         }
       },
     });
 
-    // 2. Vaporize all enemy projectiles inside the thermobaric shockwave!
-    this.projectiles.deflectEnemyProjectilesInSphere(point, 98);
+    // 2. Vaporize all enemy projectiles inside both the ground blast and upper impact column!
+    this.projectiles.deflectEnemyProjectilesInSphere(groundPoint, 110);
+    if (point.y > 8) {
+      this.projectiles.deflectEnemyProjectilesInSphere(point, 90);
+    }
 
-    // 3. Direct Boss Thermobaric Blast Damage & Launch!
+    // 3. Direct Boss Thermobaric Blast Damage & Launch (cylindrical column check so airborne Boss gets blasted too!)
     let hitBoss = false;
     if (!this.boss.isDefeated()) {
-      const distBoss = this.boss.pos.distanceTo(point);
-      if (distBoss <= blastRadius + this.boss.radius) {
-        const blastDir = this.boss.pos.clone().sub(point);
+      const horizBoss = Math.hypot(this.boss.pos.x - groundPoint.x, this.boss.pos.z - groundPoint.z);
+      const dist3DBoss = this.boss.pos.distanceTo(point);
+      if (horizBoss <= blastRadius + this.boss.radius || dist3DBoss <= blastRadius + this.boss.radius) {
+        const blastDir = this.boss.pos.clone().sub(groundPoint);
         if (blastDir.lengthSq() < 0.01) blastDir.set(0, 1, 0);
-        const dmg = Math.round(198 * (1 + dustStacks * 0.09));
+        const dmg = Math.round(215 * (1 + dustStacks * 0.09));
         hitBoss = this.boss.takeFugaHit(dmg, blastDir, false);
       }
     }
 
-    // 4. Scorched Crater + Explosive Molten Stone Cubes + Fireball Burst!
-    this.destruction.spawnCrater(point, new THREE.Vector3(0, 1, 0), 11.5 + dustStacks * 1.4);
-    this.cleaveVfx.spawnCubeShatter(point, new THREE.Vector3(0, 1, 0), true, 32);
-    this.explosions.spawn(point, 26 + dustStacks * 3.5, 1.35, 'classic');
+    // 4. Grounded Scorched Crater + Explosive Molten Stone Cubes + Fireball Burst (ALWAYS on the ground!)
+    this.destruction.spawnCrater(groundPoint, new THREE.Vector3(0, 1, 0), 14.0 + dustStacks * 1.6);
+    this.cleaveVfx.spawnCubeShatter(groundPoint, new THREE.Vector3(0, 1, 0), true, 36);
+    this.explosions.spawn(groundPoint, 30 + dustStacks * 4.0, 1.45, 'classic');
+    if (point.y > 10) {
+      // Secondary mid-air contact burst at the exact arrow impact point while the pillar erupts up from the floor!
+      this.explosions.spawn(point, 20 + dustStacks * 2.5, 1.15, 'classic');
+    }
 
     // 5. Shibuya Sakuga Thermal Impact Frame + Hitstop + Monster Sub-Bass Audio!
     if (this.sandbox.impactFrames) {
-      this.post.triggerFugaImpact(point, this.camera);
+      this.post.triggerFugaImpact(groundPoint, this.camera);
     } else {
       this.post.addChromaPunch(1.85);
       this.post.addFlash(0.36);

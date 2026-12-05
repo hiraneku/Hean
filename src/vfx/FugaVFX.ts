@@ -372,11 +372,12 @@ void main() {
 export class FugaVFX {
   private scene: THREE.Scene;
 
-  // Bespoke 3D Recurve Divine Flame Bow & Spearhead Arrow Rig (100% Right-Handed -> ALWAYS points FORWARD!)
+  // Canon JJK "Open" Direct Divine Flame Arrow Forge (NO physical bow — forges & draws the Flame Arrow directly!)
   private bowGroup: THREE.Group;
   private bowFlameMat: THREE.ShaderMaterial;
-  private bowStringUpper: THREE.Mesh;
-  private bowStringLower: THREE.Mesh;
+  private forgeFireball: THREE.Mesh;
+  private forgeSpiralGroup: THREE.Group;
+  private forgeStarFlare: THREE.Group;
   private bowArrowGroup: THREE.Group;
   private bowCoreOrb: THREE.Mesh;
   private bowHaloOuter: THREE.Mesh;
@@ -413,7 +414,6 @@ export class FugaVFX {
 
   private readonly tmpUp = new THREE.Vector3(0, 1, 0);
   private readonly tmpZ = new THREE.Vector3(0, 0, 1);
-  private readonly tmpY = new THREE.Vector3(0, 1, 0);
 
   constructor(scene: THREE.Scene, isMobile = false) {
     this.scene = scene;
@@ -473,22 +473,13 @@ export class FugaVFX {
     }
 
     // =========================================================================
-    // BESPOKE 3D RECURVE DIVINE FLAME BOW & BROADHEAD ARROW RIG (Sukuna Anime!)
-    // Local space: +Z = FORWARD toward crosshair/Boss, -Z = BACKWARD toward archer
+    // CANON JJK 「竈 開」 DIRECT DIVINE FLAME ARROW FORGE (NO PHYSICAL BOW!)
+    // Opens an incandescent Furnace Fireball directly between the caster's hands
+    // and elongates the 4-winged Divine Flame Arrow itself straight along +Z!
     // =========================================================================
     this.bowGroup = new THREE.Group();
     this.bowGroup.visible = false;
 
-    // Dramatic Recurve Bow silhouette: graceful swept limbs with flared fiery horns at both tips!
-    const bowCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 2.75, -0.32), // Flared upper horn tip
-      new THREE.Vector3(0, 2.2, -0.78),  // Upper recurve nock
-      new THREE.Vector3(0, 1.32, 0.58),  // Upper belly curving forward
-      new THREE.Vector3(0, 0, 1.18),     // Grip / riser pointing forward (+Z)
-      new THREE.Vector3(0, -1.32, 0.58), // Lower belly
-      new THREE.Vector3(0, -2.2, -0.78), // Lower recurve nock
-      new THREE.Vector3(0, -2.75, -0.32),// Flared lower horn tip
-    ]);
     this.bowFlameMat = new THREE.ShaderMaterial({
       vertexShader: FIRE_VERT,
       fragmentShader: BOW_FLAME_FRAG,
@@ -496,123 +487,160 @@ export class FugaVFX {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      fog: false,
       uniforms: {
         uTime: { value: 0 },
         uDraw: { value: 0 },
       },
     });
-    const bowOuter = new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 40, 0.24, 10, false), this.bowFlameMat);
-    const bowCore = new THREE.Mesh(
-      new THREE.TubeGeometry(bowCurve, 40, 0.085, 8, false),
+
+    // 1. "OPEN" Incandescent Furnace Fireball Core (ignites between hands then condenses into the Arrow!)
+    this.forgeFireball = new THREE.Mesh(
+      new THREE.SphereGeometry(0.92, 24, 18),
+      this.bowFlameMat
+    );
+    this.forgeFireball.position.z = 0.25;
+    this.forgeFireball.renderOrder = 15;
+    this.bowGroup.add(this.forgeFireball);
+
+    // Subtle dark volcanic contrast ring behind the ignition point so flames pop sharply in bright Daylight!
+    const darkContrastRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 1.52, 32),
       new THREE.MeshBasicMaterial({
-        color: 0xfff8dc,
+        color: 0x1a0602,
         transparent: true,
-        opacity: 0.98,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.48,
+        side: THREE.DoubleSide,
         depthWrite: false,
       })
     );
-    bowOuter.renderOrder = 15;
-    bowCore.renderOrder = 16;
-    this.bowGroup.add(bowOuter, bowCore);
+    darkContrastRing.position.z = 0.05;
+    darkContrastRing.renderOrder = 13;
+    this.bowGroup.add(darkContrastRing);
 
-    // Dynamic Flame Bowstring connecting recurve nocks (y = ±2.2, z = -0.78) to pulled arrow nock!
-    const stringGeo = new THREE.CylinderGeometry(0.042, 0.042, 1, 6);
-    const stringMat = new THREE.MeshBasicMaterial({
-      color: 0xffe88c,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    this.bowStringUpper = new THREE.Mesh(stringGeo, stringMat);
-    this.bowStringLower = new THREE.Mesh(stringGeo, stringMat);
-    this.bowStringUpper.renderOrder = 15;
-    this.bowStringLower.renderOrder = 15;
-    this.bowGroup.add(this.bowStringUpper, this.bowStringLower);
+    // 2. Twin Helical Living-Flame Streams spiraling tightly around the arrow as it forges & lengthens!
+    this.forgeSpiralGroup = new THREE.Group();
+    for (let s = 0; s < 2; s++) {
+      const pts: THREE.Vector3[] = [];
+      const phase = s * Math.PI;
+      for (let k = 0; k <= 24; k++) {
+        const t = k / 24;
+        const ang = phase + t * Math.PI * 5.2;
+        const rad = 0.42 * (1.0 - t * 0.65) + 0.08;
+        pts.push(new THREE.Vector3(Math.cos(ang) * rad, Math.sin(ang) * rad, -1.8 + t * 4.4));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const spiralMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 32, 0.075, 6, false),
+        this.bowFlameMat
+      );
+      spiralMesh.renderOrder = 16;
+      this.forgeSpiralGroup.add(spiralMesh);
+    }
+    this.bowGroup.add(this.forgeSpiralGroup);
 
-    // Drawn Bespoke Broadhead Flame Arrow (strictly points along +Z toward target!)
+    // 3. Direct-Forged Bespoke 4-Wing Broadhead Flame Arrow (strictly points along +Z toward target!)
     this.bowArrowGroup = new THREE.Group();
     const shaftMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.98,
+      opacity: 0.99,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      fog: false,
     });
     const auraMat = new THREE.MeshBasicMaterial({
       color: 0xff5a12,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      fog: false,
     });
     const bladeMat = new THREE.MeshBasicMaterial({
-      color: 0xfff3ba,
+      color: 0xfff5c8,
       transparent: true,
-      opacity: 0.98,
+      opacity: 0.99,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      fog: false,
     });
     const fletchMat = new THREE.MeshBasicMaterial({
-      color: 0xff7018,
+      color: 0xff6e18,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
+      fog: false,
     });
 
     const drawShaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.065, 0.095, 4.1, 8).rotateX(Math.PI * 0.5),
+      new THREE.CylinderGeometry(0.068, 0.105, 4.6, 10).rotateX(Math.PI * 0.5),
       shaftMat
     );
     const drawGlow = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.28, 4.3, 10).rotateX(Math.PI * 0.5),
+      new THREE.CylinderGeometry(0.20, 0.30, 4.8, 12).rotateX(Math.PI * 0.5),
       auraMat
     );
 
     // 4-winged Diamond Broadhead Spearhead at +Z tip!
     const headCore = new THREE.Mesh(
-      new THREE.ConeGeometry(0.28, 1.35, 4).rotateX(Math.PI * 0.5),
+      new THREE.ConeGeometry(0.30, 1.55, 4).rotateX(Math.PI * 0.5),
       bladeMat
     );
-    headCore.position.z = 2.38;
+    headCore.position.z = 2.68;
     const headWingH = new THREE.Mesh(
-      new THREE.ConeGeometry(0.46, 1.5, 4).rotateX(Math.PI * 0.5),
+      new THREE.ConeGeometry(0.52, 1.72, 4).rotateX(Math.PI * 0.5),
       auraMat
     );
-    headWingH.scale.set(1.25, 0.25, 1.0);
-    headWingH.position.z = 2.25;
+    headWingH.scale.set(1.3, 0.24, 1.0);
+    headWingH.position.z = 2.52;
     const headWingV = new THREE.Mesh(
-      new THREE.ConeGeometry(0.46, 1.5, 4).rotateX(Math.PI * 0.5),
+      new THREE.ConeGeometry(0.52, 1.72, 4).rotateX(Math.PI * 0.5),
       auraMat
     );
-    headWingV.scale.set(0.25, 1.25, 1.0);
-    headWingV.position.z = 2.25;
+    headWingV.scale.set(0.24, 1.3, 1.0);
+    headWingV.position.z = 2.52;
 
     // 3 Swept Flame Fletching Fins at -Z tail!
     for (let f = 0; f < 3; f++) {
-      const fin = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 1.15), fletchMat);
+      const fin = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 1.3), fletchMat);
       const ang = (f * Math.PI * 2) / 3;
-      fin.position.set(Math.cos(ang) * 0.28, Math.sin(ang) * 0.28, -1.55);
+      fin.position.set(Math.cos(ang) * 0.30, Math.sin(ang) * 0.30, -1.78);
       fin.rotation.set(Math.PI * 0.5, 0, ang + Math.PI * 0.5);
       fin.renderOrder = 15;
       this.bowArrowGroup.add(fin);
     }
 
-    // Incandescent "Open" Furnace Orb blazing around the broadhead tip!
+    // Incandescent "Open" Core Orb + 4-Ray Starburst Flare blazing at the spearhead!
     this.bowCoreOrb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.36, 12, 10),
+      new THREE.SphereGeometry(0.38, 12, 10),
       new THREE.MeshBasicMaterial({
-        color: 0xffe488,
+        color: 0xffe894,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
-    this.bowCoreOrb.position.z = 2.15;
+    this.bowCoreOrb.position.z = 2.42;
+
+    this.forgeStarFlare = new THREE.Group();
+    this.forgeStarFlare.position.z = 2.65;
+    const flareMat = new THREE.MeshBasicMaterial({
+      color: 0xfff8dc,
+      transparent: true,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const flareH = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.14), flareMat);
+    const flareV = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 2.6), flareMat);
+    flareH.renderOrder = 18;
+    flareV.renderOrder = 18;
+    this.forgeStarFlare.add(flareH, flareV);
 
     drawShaft.renderOrder = 16;
     drawGlow.renderOrder = 15;
@@ -620,16 +648,24 @@ export class FugaVFX {
     headWingH.renderOrder = 16;
     headWingV.renderOrder = 16;
     this.bowCoreOrb.renderOrder = 17;
-    this.bowArrowGroup.add(drawShaft, drawGlow, headCore, headWingH, headWingV, this.bowCoreOrb);
+    this.bowArrowGroup.add(
+      drawShaft,
+      drawGlow,
+      headCore,
+      headWingH,
+      headWingV,
+      this.bowCoreOrb,
+      this.forgeStarFlare
+    );
     this.bowGroup.add(this.bowArrowGroup);
 
-    // Double Counter-Rotating Furnace Seal Rings around the bow riser
+    // Double Counter-Rotating Furnace Seal Rings around the direct arrow forge
     this.bowHaloOuter = new THREE.Mesh(
-      new THREE.RingGeometry(1.68, 1.92, 40),
+      new THREE.RingGeometry(1.42, 1.62, 40),
       new THREE.MeshBasicMaterial({
         color: 0xff6e18,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.72,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -639,11 +675,11 @@ export class FugaVFX {
     this.bowHaloOuter.renderOrder = 14;
 
     this.bowHaloInner = new THREE.Mesh(
-      new THREE.RingGeometry(1.02, 1.18, 6), // Hexagonal furnace seal!
+      new THREE.RingGeometry(0.86, 1.0, 6), // Hexagonal furnace seal!
       new THREE.MeshBasicMaterial({
         color: 0xffe68a,
         transparent: true,
-        opacity: 0.82,
+        opacity: 0.8,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -653,13 +689,14 @@ export class FugaVFX {
     this.bowHaloInner.renderOrder = 14;
     this.bowGroup.add(this.bowHaloOuter, this.bowHaloInner);
 
-    this.bowLight = new THREE.PointLight(0xff7e20, 0, 32);
+    this.bowLight = new THREE.PointLight(0xff7e20, 0, 34);
     this.bowGroup.add(this.bowLight);
     scene.add(this.bowGroup);
   }
 
   /**
-   * Positions & animates the 3D Recurve Divine Flame Bow strictly FORWARD along `forwardDir`!
+   * Positions & animates Canon JJK "Open" Direct Flame Arrow Formation strictly FORWARD along `forwardDir`!
+   * NO curved bow — ignites a living Furnace Fireball then directly draws & elongates the Flame Arrow itself!
    */
   public setBowDraw(
     visible: boolean,
@@ -677,7 +714,6 @@ export class FugaVFX {
 
     const fwd = forwardDir.clone().normalize();
     // STRICT RIGHT-HANDED BASIS (det = +1): X = up × fwd, Y = fwd × X, Z = fwd!
-    // Guarantees +Z ALWAYS faces forward toward the crosshair/Boss — NEVER flipped backward!
     const xAxis = new THREE.Vector3().crossVectors(this.tmpUp, fwd);
     if (xAxis.lengthSq() < 1e-4) xAxis.set(1, 0, 0);
     xAxis.normalize();
@@ -687,49 +723,52 @@ export class FugaVFX {
     const basis = new THREE.Matrix4().makeBasis(xAxis, yAxis, fwd);
     this.bowGroup.quaternion.setFromRotationMatrix(basis);
 
-    const baseScale = isFirstPerson ? 0.5 : 1.38;
-    const grow = 0.72 + 0.34 * Math.sin(drawProgress * Math.PI * 0.5);
+    const baseScale = isFirstPerson ? 0.48 : 1.35;
+    const grow = 0.78 + 0.28 * Math.sin(drawProgress * Math.PI * 0.5);
     this.bowGroup.scale.setScalar(baseScale * grow);
 
-    // Update animated flame shader on the bow limbs
+    // Update animated living-flame shader
     this.bowFlameMat.uniforms.uTime.value += dt;
     this.bowFlameMat.uniforms.uDraw.value = drawProgress;
 
-    // Pull arrow nock & bowstring smoothly backward (-Z) as drawProgress goes 0 -> 1!
-    const pullZ = THREE.MathUtils.lerp(-0.78, -2.05, drawProgress);
-    const nockPt = new THREE.Vector3(0, 0, pullZ);
-    const topTip = new THREE.Vector3(0, 2.2, -0.78);
-    const botTip = new THREE.Vector3(0, -2.2, -0.78);
+    // 1. Furnace Fireball ignites huge at "Open" (0..0.35), then condenses tightly into the drawn Arrow!
+    const ballPulse = 1.0 + Math.sin(performance.now() * 0.032) * 0.08;
+    const ballSize = THREE.MathUtils.lerp(1.18, 0.42, THREE.MathUtils.smoothstep(drawProgress, 0.22, 0.95));
+    this.forgeFireball.scale.setScalar(ballSize * ballPulse);
+    this.forgeFireball.rotation.y += dt * 4.2;
+    this.forgeFireball.rotation.x += dt * 2.6;
 
-    const alignString = (mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) => {
-      const mid = a.clone().add(b).multiplyScalar(0.5);
-      const seg = b.clone().sub(a);
-      const len = Math.max(0.05, seg.length());
-      mesh.position.copy(mid);
-      mesh.scale.set(1, len, 1);
-      mesh.quaternion.setFromUnitVectors(this.tmpY, seg.divideScalar(len));
-    };
-    alignString(this.bowStringUpper, topTip, nockPt);
-    alignString(this.bowStringLower, botTip, nockPt);
+    // 2. Twin Helical Flame Streams spin faster & stretch forward as the arrow elongates!
+    this.forgeSpiralGroup.rotation.z += dt * (5.5 + drawProgress * 12.0);
+    const spiralLen = THREE.MathUtils.lerp(0.25, 1.15, drawProgress);
+    const spiralRad = THREE.MathUtils.lerp(1.35, 0.65, drawProgress);
+    this.forgeSpiralGroup.scale.set(spiralRad, spiralRad, spiralLen);
 
-    // Arrow draws back cleanly with its broadhead tip resting blazing ahead of the riser (+Z)!
-    const vib = drawProgress > 0.68 ? (Math.random() - 0.5) * 0.045 : 0;
-    this.bowArrowGroup.position.set(vib, vib, pullZ + 1.95);
-    const arrowHeat = 0.88 + drawProgress * 0.42;
-    this.bowArrowGroup.scale.set(arrowHeat, arrowHeat, 1 + drawProgress * 0.16);
-    this.bowCoreOrb.scale.setScalar(0.65 + drawProgress * 1.15 + Math.sin(performance.now() * 0.04) * 0.12);
+    // 3. The Divine Flame Arrow itself materializes & stretches forward from the fireball!
+    const vib = drawProgress > 0.66 ? (Math.random() - 0.5) * 0.04 : 0;
+    const arrowStretchZ = THREE.MathUtils.lerp(0.22, 1.18, THREE.MathUtils.smoothstep(drawProgress, 0.06, 0.88));
+    const arrowHeat = 0.72 + drawProgress * 0.42;
+    const drawOffsetZ = THREE.MathUtils.lerp(0.35, -0.35, drawProgress);
+    this.bowArrowGroup.position.set(vib, vib, drawOffsetZ);
+    this.bowArrowGroup.scale.set(arrowHeat, arrowHeat, arrowStretchZ);
+
+    this.bowCoreOrb.scale.setScalar(0.55 + drawProgress * 1.1 + Math.sin(performance.now() * 0.04) * 0.12);
+    const flareAmt = THREE.MathUtils.smoothstep(drawProgress, 0.45, 1.0);
+    this.forgeStarFlare.visible = flareAmt > 0.01;
+    this.forgeStarFlare.scale.setScalar(0.25 + flareAmt * 1.15);
+    this.forgeStarFlare.rotation.z += dt * 3.8;
 
     this.bowHaloOuter.rotation.z += dt * 4.5;
-    this.bowHaloInner.rotation.z -= dt * 6.2;
-    this.bowHaloOuter.scale.setScalar(0.58 + drawProgress * 0.72);
-    this.bowHaloInner.scale.setScalar(0.55 + drawProgress * 0.65);
-    this.bowLight.intensity = 3.2 + drawProgress * 6.5;
+    this.bowHaloInner.rotation.z -= dt * 6.4;
+    this.bowHaloOuter.scale.setScalar(0.55 + drawProgress * 0.68);
+    this.bowHaloInner.scale.setScalar(0.52 + drawProgress * 0.62);
+    this.bowLight.intensity = 3.5 + drawProgress * 7.2;
 
-    // Thermal Vortex Embers spiraling inward into the broadhead tip!
+    // Thermal Vortex Embers spiraling inward into the forging arrow!
     this.bowVortexTimer -= dt;
     if (this.bowVortexTimer <= 0) {
       this.bowVortexTimer = 0.018;
-      const tipWorld = anchorPos.clone().addScaledVector(fwd, isFirstPerson ? 1.15 : 2.8);
+      const tipWorld = anchorPos.clone().addScaledVector(fwd, isFirstPerson ? 1.05 : 2.6);
       for (let k = 0; k < 3; k++) {
         const e = this.embers[this.emberPoolIdx];
         this.emberPoolIdx = (this.emberPoolIdx + 1) % this.embers.length;
@@ -772,24 +811,27 @@ export class FugaVFX {
     const whiteMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.98,
+      opacity: 0.99,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      fog: false,
     });
     const goldMat = new THREE.MeshBasicMaterial({
       color: 0xffe47a,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.97,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      fog: false,
     });
     const fletchMat = new THREE.MeshBasicMaterial({
       color: 0xff5a12,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
+      fog: false,
     });
 
     // 1. Blinding White Plasma Shaft
@@ -829,6 +871,7 @@ export class FugaVFX {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      fog: false,
       uniforms: {
         uTime: { value: 0 },
       },
@@ -844,10 +887,11 @@ export class FugaVFX {
       const cMat = new THREE.MeshBasicMaterial({
         color: i === 0 ? 0xfff0a0 : i === 1 ? 0xff7b1c : 0xff2e0e,
         transparent: true,
-        opacity: 0.72 - i * 0.16,
+        opacity: 0.75 - i * 0.16,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
+        fog: false,
       });
       const cone = new THREE.Mesh(this.machConeGeo, cMat);
       cone.position.z = 5.2 - i * 5.2;
@@ -864,12 +908,14 @@ export class FugaVFX {
     group.scale.setScalar(stackScale);
     this.scene.add(group);
 
+    // Ultra-long flight range (~2,650m at 295 m/s) so the Fuga Arrow NEVER vanishes mid-air prematurely
+    // — it keeps blazing until it impacts Boss, monolith, floor, or extreme far horizon!
     this.arrows.push({
       group,
       pos: opts.origin.clone(),
-      vel: dir.multiplyScalar(245),
+      vel: dir.multiplyScalar(295),
       age: 0,
-      maxAge: 2.3,
+      maxAge: 9.0,
       dustStacks: opts.dustStacks,
       sheathMat,
       cones,
@@ -881,25 +927,26 @@ export class FugaVFX {
   }
 
   /**
-   * Detonates the COLOSSAL MAPPA-STYLE SHIBUYA THERMOBARIC FLAME PILLAR (280m+ towering furnace!)
-   * Features: Dark Obsidian Ash Contrast Mantle + Blinding White-Gold Core + Mushroom Fireball Crown +
-   * Double Wilson Cloud Rings + 4 Scorching Shockwaves + Radial Ground Fire Fissures + 75 Lava Shards!
+   * Detonates the COLOSSAL MAPPA-STYLE SHIBUYA THERMOBARIC FLAME PILLAR (310m+ towering furnace!)
+   * ALWAYS ANCHORED STRICTLY ON THE GROUND (y = 0) — NEVER FLOATS IN MID-AIR!
+   * Even when the arrow hits a high-flying Boss or tall monolith top, the thermobaric furnace erupts
+   * directly from the earth up through the impact point into the sky!
    */
   public spawnThermobaricPillar(opts: {
     point: THREE.Vector3;
     dustStacks: number;
     onBurnTick?: (center: THREE.Vector3, radius: number, height: number) => void;
   }): void {
-    const scaleBoost = 1 + opts.dustStacks * 0.08;
-    const radius = 28 * scaleBoost;
-    const height = 285 * scaleBoost;
+    const scaleBoost = 1 + opts.dustStacks * 0.085;
+    const radius = 31 * scaleBoost;
+    const height = Math.max(315 * scaleBoost, opts.point.y + 230);
 
     const group = new THREE.Group();
-    const basePos = opts.point.clone();
-    if (basePos.y < 16) basePos.y = 0.25;
+    // ALWAYS grounded strictly at y = 0.05 — NEVER floating in mid-air!
+    const basePos = new THREE.Vector3(opts.point.x, 0.05, opts.point.z);
     group.position.copy(basePos);
 
-    // 0. DARK VOLCANIC SMOKE & CRIMSON MANTLE (NormalBlending -> gives massive anime contrast in Daylight!)
+    // 0. DARK VOLCANIC SMOKE & CRIMSON MANTLE (NormalBlending + fog:false -> titanic anime contrast even far away!)
     const smokeMat = new THREE.ShaderMaterial({
       vertexShader: FIRE_VERT,
       fragmentShader: SMOKE_MANTLE_FRAG,
@@ -907,13 +954,14 @@ export class FugaVFX {
       depthWrite: false,
       blending: THREE.NormalBlending,
       side: THREE.DoubleSide,
+      fog: false,
       uniforms: {
         uTime: { value: 0 },
         uProgress: { value: 0 },
       },
     });
     const smokeMesh = new THREE.Mesh(this.pillarSmokeGeo, smokeMat);
-    smokeMesh.scale.set(radius * 1.05, height * 0.96, radius * 1.05);
+    smokeMesh.scale.set(radius * 1.08, height * 0.96, radius * 1.08);
     smokeMesh.renderOrder = 14;
     group.add(smokeMesh);
 
@@ -925,6 +973,7 @@ export class FugaVFX {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      fog: false,
       uniforms: {
         uTime: { value: 0 },
         uProgress: { value: 0 },
@@ -944,6 +993,7 @@ export class FugaVFX {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      fog: false,
       uniforms: {
         uTime: { value: 0 },
         uProgress: { value: 0 },
@@ -951,11 +1001,11 @@ export class FugaVFX {
       },
     });
     const outerMesh = new THREE.Mesh(this.pillarOuterGeo, outerMat);
-    outerMesh.scale.set(radius * 1.02, height * 0.95, radius * 1.02);
+    outerMesh.scale.set(radius * 1.04, height * 0.95, radius * 1.04);
     outerMesh.renderOrder = 15;
     group.add(outerMesh);
 
-    // 3. Base Thermobaric Fireball Dome + Huge Shibuya Mushroom Crown (Dark Ash + Blazing Core!)
+    // 3. Grounded Base Thermobaric Fireball Dome + Huge Shibuya Mushroom Crown (Dark Ash + Blazing Core!)
     const domeMat = new THREE.ShaderMaterial({
       vertexShader: FIRE_VERT,
       fragmentShader: DOME_FRAG,
@@ -963,6 +1013,7 @@ export class FugaVFX {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      fog: false,
       uniforms: {
         uTime: { value: 0 },
         uProgress: { value: 0 },
@@ -975,6 +1026,7 @@ export class FugaVFX {
       depthWrite: false,
       blending: THREE.NormalBlending,
       side: THREE.DoubleSide,
+      fog: false,
       uniforms: {
         uTime: { value: 0 },
         uProgress: { value: 0 },
@@ -982,23 +1034,23 @@ export class FugaVFX {
     });
 
     const baseDome = new THREE.Mesh(this.domeGeo, domeMat);
-    baseDome.scale.set(radius * 2.15, radius * 1.65, radius * 2.15);
+    baseDome.scale.set(radius * 2.4, radius * 1.8, radius * 2.4);
     baseDome.renderOrder = 16;
     group.add(baseDome);
 
     const crownDark = new THREE.Mesh(this.crownGeo, crownSmokeMat);
     crownDark.position.y = height * 0.74;
-    crownDark.scale.set(radius * 2.75, radius * 1.25, radius * 2.75);
+    crownDark.scale.set(radius * 2.95, radius * 1.32, radius * 2.95);
     crownDark.renderOrder = 14;
     group.add(crownDark);
 
     const crownGlow = new THREE.Mesh(this.crownGeo, domeMat);
     crownGlow.position.y = height * 0.72;
-    crownGlow.scale.set(radius * 2.45, radius * 1.08, radius * 2.45);
+    crownGlow.scale.set(radius * 2.65, radius * 1.15, radius * 2.65);
     crownGlow.renderOrder = 15;
     group.add(crownGlow);
 
-    // 4. Molten Ground Scorch Crater + Radial Starburst Fire Fissures!
+    // 4. Molten Ground Scorch Crater + Radial Starburst Fire Fissures (ALWAYS anchored at ground y = 0!)
     const scorchMat = new THREE.ShaderMaterial({
       vertexShader: SCORCH_VERT,
       fragmentShader: SCORCH_FRAG,
@@ -1006,6 +1058,7 @@ export class FugaVFX {
       depthWrite: false,
       blending: THREE.NormalBlending,
       side: THREE.DoubleSide,
+      fog: false,
       uniforms: {
         uTime: { value: 0 },
         uProgress: { value: 0 },
@@ -1013,8 +1066,8 @@ export class FugaVFX {
     });
     const scorchMesh = new THREE.Mesh(this.scorchGeo, scorchMat);
     scorchMesh.rotation.x = -Math.PI * 0.5;
-    scorchMesh.position.y = 0.28;
-    scorchMesh.scale.setScalar(radius * 4.5);
+    scorchMesh.position.y = 0.25;
+    scorchMesh.scale.setScalar(radius * 5.2);
     scorchMesh.renderOrder = 12;
     group.add(scorchMesh);
 
@@ -1025,6 +1078,7 @@ export class FugaVFX {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      fog: false,
       uniforms: {
         uTime: { value: 0 },
         uProgress: { value: 0 },
@@ -1032,8 +1086,8 @@ export class FugaVFX {
     });
     const fissureMesh = new THREE.Mesh(this.scorchGeo, fissureMat);
     fissureMesh.rotation.x = -Math.PI * 0.5;
-    fissureMesh.position.y = 0.45;
-    fissureMesh.scale.setScalar(radius * 5.8);
+    fissureMesh.position.y = 0.42;
+    fissureMesh.scale.setScalar(radius * 6.8);
     fissureMesh.renderOrder = 15;
     group.add(fissureMesh);
 
@@ -1050,13 +1104,14 @@ export class FugaVFX {
       }
       const curve = new THREE.CatmullRomCurve3(pts);
       const ribbonMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 38, 1.65 * scaleBoost, 6, false),
+        new THREE.TubeGeometry(curve, 38, 1.75 * scaleBoost, 6, false),
         new THREE.MeshBasicMaterial({
           color: h % 2 === 0 ? 0xffea85 : 0xff420e,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.82,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          fog: false,
         })
       );
       ribbonMesh.renderOrder = 16;
@@ -1074,9 +1129,10 @@ export class FugaVFX {
       const wMat = new THREE.MeshBasicMaterial({
         color: ws.col,
         transparent: true,
-        opacity: 0.52,
+        opacity: 0.54,
         blending: THREE.NormalBlending,
         depthWrite: false,
+        fog: false,
       });
       const wMesh = new THREE.Mesh(this.wilsonGeo, wMat);
       wMesh.position.y = ws.y;
