@@ -542,11 +542,16 @@ export class MalevolentShrineVFX {
   private rocksBlasting = false;
   private rocksBlastAge = 0;
 
-  // ERUPTION IMPACT DOME SHELL (0.56s -> 1.10s: 280m Blood-Black Hemisphere sweeping past the camera!)
+  // ERUPTION IMPACT CATACLYSM (Tahap ke-2: Dual-Layer 285m Domes, 12 Radial Pillars, 16 Sky Lightning Bolts, & 12 Colossal Horizon Blades!)
   private readonly eruptionDome: THREE.Mesh;
   private readonly eruptionDomeMat: THREE.ShaderMaterial;
+  private readonly eruptionInnerDome: THREE.Mesh;
+  private readonly eruptionInnerMat: THREE.MeshBasicMaterial;
   private eruptionDomeAge = -1;
-  private readonly eruptionDomeLife = 0.56;
+  private readonly eruptionDomeLife = 0.72;
+  private readonly eruptionPillars: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; angle: number }[] = [];
+  private readonly skyLightningBolts: { line: THREE.Line; mat: THREE.LineBasicMaterial; age: number; life: number }[] = [];
+  private readonly horizonBlades: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; age: number; life: number; sx: number; sy: number }[] = [];
 
   public active = false;
   public readonly center = new THREE.Vector3();
@@ -812,7 +817,7 @@ export class MalevolentShrineVFX {
       });
     }
 
-    // 10. ERUPTION IMPACT DOME SHELL (280m Blood-Black Hemisphere sweeping past the camera on T = 0.56s!)
+    // 10. STAGE-2 ERUPTION IMPACT CATACLYSM: Dual-Layer 285m Domes + 12 Towering 185m Radial Blood Pillars!
     this.eruptionDomeMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
@@ -825,12 +830,40 @@ export class MalevolentShrineVFX {
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
-    this.eruptionDome = new THREE.Mesh(
-      new THREE.SphereGeometry(1.0, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.52),
-      this.eruptionDomeMat
-    );
+    const domeGeo = new THREE.SphereGeometry(1.0, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.54);
+    this.eruptionDome = new THREE.Mesh(domeGeo, this.eruptionDomeMat);
     this.eruptionDome.visible = false;
     this.scene.add(this.eruptionDome);
+
+    this.eruptionInnerMat = new THREE.MeshBasicMaterial({
+      color: 0xffd8de,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      wireframe: false,
+    });
+    this.eruptionInnerDome = new THREE.Mesh(domeGeo, this.eruptionInnerMat);
+    this.eruptionInnerDome.visible = false;
+    this.scene.add(this.eruptionInnerDome);
+
+    // 12 Towering Radial Blood-Fire Eruption Pillars (185m tall) sweeping 360° outward on Stage 2!
+    const ePillarGeo = new THREE.CylinderGeometry(1.1, 4.8, 185, 8, 1, true);
+    for (let i = 0; i < 12; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? 0xffffff : 0xff1434,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const pm = new THREE.Mesh(ePillarGeo, mat);
+      pm.visible = false;
+      this.scene.add(pm);
+      this.eruptionPillars.push({ mesh: pm, mat, angle: (i / 12) * Math.PI * 2 });
+    }
   }
 
   /** Builds a sharp tapered X-Cross 3D slash blade geometry for violent Shibuya Cleave bursts */
@@ -1344,38 +1377,128 @@ export class MalevolentShrineVFX {
       r.blastVel.y += 18 + Math.random() * 24;
     }
 
-    // Launch the 280m Eruption Blood-Black Dome Shell centered at the player so it VISCERALLY engulfs the camera!
+    // Launch Dual-Layer 285m Eruption Domes + 12 Radial Blood-Fire Pillars centered at the player so Stage 2 VISCERALLY engulfs the camera!
     this.eruptionDomeAge = 0;
     this.eruptionDome.visible = true;
     this.eruptionDome.position.set(anchorPos.x, 0.0, anchorPos.z);
     this.eruptionDome.scale.setScalar(6.0);
+    this.eruptionInnerDome.visible = true;
+    this.eruptionInnerDome.position.set(anchorPos.x, 0.0, anchorPos.z);
+    this.eruptionInnerDome.scale.setScalar(3.0);
+
+    for (const ep of this.eruptionPillars) {
+      ep.mesh.visible = true;
+      ep.mesh.position.set(
+        anchorPos.x + Math.cos(ep.angle) * 16,
+        92.5,
+        anchorPos.z + Math.sin(ep.angle) * 16
+      );
+      ep.mat.opacity = 0.92;
+    }
 
     this.active = true;
     this.elapsed = 0;
     this.duration = duration;
     this.animTime = 0;
-    this.pulseGlow = 2.0;
+    this.pulseGlow = 2.4;
     this.stormSpawnAccum = 0;
     this.collapseSoundFired = false;
     this.rootGroup.visible = true;
 
-    // Immediate cataclysmic shockwave rings (both around caster & Shrine!) + 60-Blade Slash Tsunami sweeping forward!
-    this.spawnHeartbeatRing(265, 0.92, 0xff1c36);
-    this.spawnHeartbeatRing(210, 0.68, 0xffffff);
-    this.spawnHeartbeatRing(155, 0.52, 0xff4060);
+    // 1. 4 Cataclysmic Ground Shockwave Rings (both Shrine foundation geyser & caster perimeter!)
+    this.spawnHeartbeatRing(275, 0.96, 0xff1634);
+    this.spawnHeartbeatRing(230, 0.72, 0xffffff);
+    this.spawnHeartbeatRing(170, 0.56, 0xff3858);
+    this.spawnHeartbeatRing(95, 0.42, 0xffffff);
 
+    // 2. 16 Jagged Black-Crimson Sky Lightning Bolts hammering down from the Blood Vortex onto the arena & Shrine!
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2 + Math.random() * 0.25;
+      const dist = i < 6 ? 18 + Math.random() * 36 : 42 + Math.random() * 145;
+      const basePt = i < 6 ? this.center : anchorPos;
+      this.spawnSkyLightningBolt(
+        new THREE.Vector3(basePt.x + Math.cos(ang) * dist, 0, basePt.z + Math.sin(ang) * dist),
+        i % 3 === 0 ? 0xffffff : 0xff1634
+      );
+    }
+
+    // 3. 12 Colossal Horizon-Spanning 3D Razor Blades (90-160m long!) ripping straight across the sky in front of the player!
     const fwdVec = new THREE.Vector3(fwdX, 0, fwdZ).normalize();
     const rightVec = new THREE.Vector3(-fwdZ, 0, fwdX).normalize();
-    for (let i = 0; i < 60; i++) {
-      // Spawn a massive sweeping tsunami of slashes rushing RIGHT PAST the player's camera toward the Boss!
-      const sideOff = (Math.random() - 0.5) * 70;
-      const fwdOff = -14 + Math.random() * 145;
+    for (let i = 0; i < 12; i++) {
+      const distAhead = 22 + i * 11 + Math.random() * 12;
+      const sideOff = (Math.random() - 0.5) * 44;
+      const height = 8 + Math.random() * 48;
+      const pos = anchorPos
+        .clone()
+        .addScaledVector(fwdVec, distAhead)
+        .addScaledVector(rightVec, sideOff);
+      pos.y = height;
+      this.spawnHorizonBlade(pos, facingYaw, i % 3 === 0);
+    }
+
+    // 4. 85 High-Speed Tsunami Slashes rushing RIGHT PAST the player's camera toward the Boss & 260m horizon!
+    for (let i = 0; i < 85; i++) {
+      const sideOff = (Math.random() - 0.5) * 82;
+      const fwdOff = -18 + Math.random() * 165;
       const spawnPt = anchorPos
         .clone()
         .addScaledVector(fwdVec, fwdOff)
         .addScaledVector(rightVec, sideOff);
-      this.spawnStormSlash(spawnPt, 24, i % 2 === 0, fwdVec.clone().multiplyScalar(115 + Math.random() * 90));
+      this.spawnStormSlash(spawnPt, 26, i % 2 === 0, fwdVec.clone().multiplyScalar(135 + Math.random() * 105));
     }
+  }
+
+  /** Spawns a jagged branching 3D lightning bolt hammering down 195m from the Blood Sky Vortex */
+  private spawnSkyLightningBolt(groundPt: THREE.Vector3, colorHex: number): void {
+    const segs = 14;
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const jitter = s === 0 || s === segs ? 0 : (1 - Math.abs(t - 0.5)) * 12.0;
+      pts.push(
+        new THREE.Vector3(
+          groundPt.x + (Math.random() - 0.5) * jitter,
+          t * 195,
+          groundPt.z + (Math.random() - 0.5) * jitter
+        )
+      );
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 1.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const line = new THREE.Line(geo, mat);
+    this.scene.add(line);
+    this.skyLightningBolts.push({ line, mat, age: 0, life: 0.34 + Math.random() * 0.28 });
+  }
+
+  /** Spawns a colossal 90-160m horizon-spanning razor blade tearing across the player's field of view */
+  private spawnHorizonBlade(pos: THREE.Vector3, facingYaw: number, isWhiteCore: boolean): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: isWhiteCore ? 0xffffff : 0xff1434,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(this.slashGeo, mat);
+    mesh.position.copy(pos);
+    mesh.rotation.set(
+      (Math.random() - 0.5) * 0.45,
+      facingYaw + (Math.random() - 0.5) * 0.4,
+      (Math.random() - 0.5) * Math.PI * 0.88
+    );
+    const sx = 95 + Math.random() * 70;
+    const sy = isWhiteCore ? 1.4 + Math.random() * 1.2 : 2.6 + Math.random() * 2.4;
+    mesh.scale.set(sx, sy, 1);
+    this.scene.add(mesh);
+    this.horizonBlades.push({ mesh, mat, age: 0, life: 0.38 + Math.random() * 0.24, sx, sy });
   }
 
   public isPointInside(pos: THREE.Vector3): boolean {
@@ -1482,19 +1605,68 @@ export class MalevolentShrineVFX {
   public update(dt: number, playerPos: THREE.Vector3, onCollapseStart?: () => void): void {
     this.animTime += dt;
 
-    // Update Eruption Blood-Black Hemisphere Dome sweeping outward past the camera!
+    // Update Dual-Layer Eruption Domes + 12 Towering Radial Blood-Fire Pillars sweeping past the camera!
     if (this.eruptionDomeAge >= 0) {
       this.eruptionDomeAge += dt;
       if (this.eruptionDomeAge >= this.eruptionDomeLife) {
         this.eruptionDomeAge = -1;
         this.eruptionDome.visible = false;
+        this.eruptionInnerDome.visible = false;
+        for (const ep of this.eruptionPillars) ep.mesh.visible = false;
       } else {
         const t = this.eruptionDomeAge / this.eruptionDomeLife;
         const ease = 1 - Math.pow(1 - t, 3.0);
-        this.eruptionDome.scale.setScalar(6.0 + ease * 275.0);
+        this.eruptionDome.scale.setScalar(6.0 + ease * 285.0);
         this.eruptionDomeMat.uniforms.uTime.value = this.animTime;
-        this.eruptionDomeMat.uniforms.uOpacity.value = Math.pow(1 - t, 1.45) * 0.95;
+        this.eruptionDomeMat.uniforms.uOpacity.value = Math.pow(1 - t, 1.35) * 0.98;
+
+        // Inner white-hot pressure dome trails 0.09s behind for a brutal double-slap shockwave!
+        const innerT = Math.max(0, (this.eruptionDomeAge - 0.08) / (this.eruptionDomeLife - 0.08));
+        const innerEase = 1 - Math.pow(1 - innerT, 2.8);
+        this.eruptionInnerDome.scale.setScalar(3.0 + innerEase * 255.0);
+        this.eruptionInnerMat.opacity = innerT > 0 ? Math.pow(1 - innerT, 1.8) * 0.42 : 0;
+
+        // 12 Radial Blood-Fire Pillars roar outward 360° (16m -> 178m!)
+        const pRad = 16.0 + ease * 162.0;
+        const pFade = Math.pow(1 - t, 1.45);
+        const cx = this.eruptionDome.position.x;
+        const cz = this.eruptionDome.position.z;
+        for (const ep of this.eruptionPillars) {
+          ep.mesh.position.set(cx + Math.cos(ep.angle) * pRad, 92.5, cz + Math.sin(ep.angle) * pRad);
+          ep.mesh.scale.set(1.0 + ease * 2.2, 1.0, 1.0 + ease * 2.2);
+          ep.mat.opacity = pFade * 0.78;
+        }
       }
+    }
+
+    // Update 16 Jagged Sky Lightning Bolts
+    for (let i = this.skyLightningBolts.length - 1; i >= 0; i--) {
+      const b = this.skyLightningBolts[i];
+      b.age += dt;
+      if (b.age >= b.life) {
+        this.scene.remove(b.line);
+        b.line.geometry.dispose();
+        b.mat.dispose();
+        this.skyLightningBolts.splice(i, 1);
+        continue;
+      }
+      const flicker = Math.sin(this.animTime * 95 + i * 3.1) > -0.25 ? 1.0 : 0.25;
+      b.mat.opacity = (1 - b.age / b.life) * flicker;
+    }
+
+    // Update 12 Colossal Horizon-Spanning Razor Blades
+    for (let i = this.horizonBlades.length - 1; i >= 0; i--) {
+      const hb = this.horizonBlades[i];
+      hb.age += dt;
+      if (hb.age >= hb.life) {
+        this.scene.remove(hb.mesh);
+        hb.mat.dispose();
+        this.horizonBlades.splice(i, 1);
+        continue;
+      }
+      const t = hb.age / hb.life;
+      hb.mesh.scale.set(hb.sx * (1 + t * 0.55), Math.max(0.06, hb.sy * (1 - t * 0.88)), 1);
+      hb.mat.opacity = Math.pow(1 - t, 1.4);
     }
 
     // Update Blasting Levitating Rubble chunks flying outward after eruption!
@@ -1559,9 +1731,10 @@ export class MalevolentShrineVFX {
     this.elapsed += dt;
     this.pulseGlow = Math.max(0, this.pulseGlow - dt * 2.4);
 
-    // Eruption (0..0.55s) -> Full Reign -> Collapse (last 0.95s)
-    const riseT = Math.min(1, this.elapsed / 0.55);
-    const riseEase = 1 - Math.pow(1 - riseT, 3.2);
+    // Explosive Monumental Rise (0..0.42s with violent overshoot ground-slam!) -> Full Reign -> Collapse (last 0.95s)
+    const riseT = Math.min(1, this.elapsed / 0.42);
+    const riseEase = 1 - Math.pow(1 - riseT, 3.6);
+    const overshoot = riseT < 1 ? Math.sin(riseT * Math.PI) * 5.2 : 0;
     const rem = this.duration - this.elapsed;
 
     let collapseFade = 1.0;
@@ -1581,9 +1754,9 @@ export class MalevolentShrineVFX {
       return;
     }
 
-    // Smooth monumental rise & dramatic crumble-sink at domain end
-    const baseY = (1 - riseEase) * -76.0 - (1 - collapseFade) * 62.0;
-    const rumble = riseT < 1 ? Math.sin(this.animTime * 55) * 0.7 * (1 - riseT) : 0;
+    // Explosive monumental rise + overshoot slam & dramatic crumble-sink at domain end
+    const baseY = (1 - riseEase) * -76.0 + overshoot - (1 - collapseFade) * 62.0;
+    const rumble = riseT < 1 ? Math.sin(this.animTime * 65) * 1.15 * (1 - riseT) : 0;
     this.shrineBuilding.position.set(rumble, baseY, -rumble * 0.6);
 
     // Update shaders & dramatic lighting
@@ -1652,6 +1825,19 @@ export class MalevolentShrineVFX {
     this.rocksBlasting = false;
     this.eruptionDomeAge = -1;
     this.eruptionDome.visible = false;
+    this.eruptionInnerDome.visible = false;
+    for (const ep of this.eruptionPillars) ep.mesh.visible = false;
+    for (const b of this.skyLightningBolts) {
+      this.scene.remove(b.line);
+      b.line.geometry.dispose();
+      b.mat.dispose();
+    }
+    this.skyLightningBolts.length = 0;
+    for (const hb of this.horizonBlades) {
+      this.scene.remove(hb.mesh);
+      hb.mat.dispose();
+    }
+    this.horizonBlades.length = 0;
     for (const r of this.levitatingRocks) r.mesh.visible = false;
     for (const s of this.stormSlashes) {
       this.scene.remove(s.mesh);

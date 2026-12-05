@@ -49,7 +49,7 @@ export class PostProcessor {
   private shrineDomainTint = 0;
   private shrineRitualTint = 0;
   private shrineWaveTimer = 0;
-  private readonly shrineWaveDur = 0.62;
+  private readonly shrineWaveDur = 0.78;
   private elapsedTime = 0;
   private bloomScale: number;
 
@@ -316,28 +316,48 @@ export class PostProcessor {
             uv += warpDir * suck;
           }
 
-          // MALEVOLENT SHRINE ERUPTION SHOCKWAVE: Violent Outward Double-Ring Lens Blast (0.56s -> 1.18s!)
+          // MALEVOLENT SHRINE ERUPTION SHOCKWAVE: Violent Outward Triple-Ring Lens Blast + Radial Zoom Blur!
           float shrineWaveVis = 0.0;
+          float shrineZoomAmt = 0.0;
           if (uShrineWave > 0.001 && uImpactMode == 0) {
             float progW = 1.0 - uShrineWave;
-            float ringR1 = mix(0.04, 1.55, progW);
-            float ringR2 = mix(0.02, 1.18, progW);
-            float band1 = 1.0 - smoothstep(0.0, 0.22, abs(distCenter - ringR1));
-            float band2 = 1.0 - smoothstep(0.0, 0.14, abs(distCenter - ringR2));
-            float rippleW = (sin((distCenter - ringR1) * 38.0) * band1 + sin((distCenter - ringR2) * 48.0) * band2 * 0.65) * uShrineWave;
+            float ringR1 = mix(0.03, 1.65, progW);
+            float ringR2 = mix(0.01, 1.28, progW);
+            float ringR3 = mix(0.00, 0.92, progW);
+            float band1 = 1.0 - smoothstep(0.0, 0.24, abs(distCenter - ringR1));
+            float band2 = 1.0 - smoothstep(0.0, 0.16, abs(distCenter - ringR2));
+            float band3 = 1.0 - smoothstep(0.0, 0.11, abs(distCenter - ringR3));
+            float rippleW = (
+              sin((distCenter - ringR1) * 36.0) * band1 +
+              sin((distCenter - ringR2) * 46.0) * band2 * 0.72 +
+              sin((distCenter - ringR3) * 58.0) * band3 * 0.45
+            ) * uShrineWave;
             vec2 warpDir = fromCenter / max(0.001, distCenter);
-            uv -= warpDir * (rippleW * 0.058 + band1 * uShrineWave * 0.032);
-            float rim1 = 1.0 - smoothstep(0.0, 0.032, abs(distCenter - ringR1));
-            float rim2 = 1.0 - smoothstep(0.0, 0.020, abs(distCenter - ringR2));
-            shrineWaveVis = (rim1 * 0.95 + rim2 * 0.65) * uShrineWave;
+            uv -= warpDir * (rippleW * 0.068 + band1 * uShrineWave * 0.042);
+            float rim1 = 1.0 - smoothstep(0.0, 0.036, abs(distCenter - ringR1));
+            float rim2 = 1.0 - smoothstep(0.0, 0.024, abs(distCenter - ringR2));
+            float rim3 = 1.0 - smoothstep(0.0, 0.016, abs(distCenter - ringR3));
+            shrineWaveVis = (rim1 * 1.15 + rim2 * 0.8 + rim3 * 0.55) * uShrineWave;
+            shrineZoomAmt = uShrineWave * uShrineWave * 0.055;
           }
 
           vec2 dir = normalize(uv - 0.5 + 1e-5);
-          float ca = (uChroma + uSpaceWarp * 0.95 + uBlinkWarp * 2.2 + uShrineWave * 2.8 + uShrineRitual * 1.1) * distCenter * 0.018;
+          float ca = (uChroma + uSpaceWarp * 0.95 + uBlinkWarp * 2.2 + uShrineWave * 3.4 + uShrineRitual * 1.1) * distCenter * 0.018;
           vec3 col;
           col.r = texture2D(tScene, uv + dir * ca).r;
           col.g = texture2D(tScene, uv).g;
           col.b = texture2D(tScene, uv - dir * ca).b;
+
+          // 6-Tap Directional Radial Zoom Blur right after Impact Frame ends (camera blasted backward by 260m Domain!)
+          if (shrineZoomAmt > 0.002 && uImpactMode == 0) {
+            vec3 blurAcc = col * 0.34;
+            for (int k = 1; k <= 5; k++) {
+              float fk = float(k) / 5.0;
+              vec2 suv = clamp(uv - fromCenter * (shrineZoomAmt * fk), vec2(0.001), vec2(0.999));
+              blurAcc += texture2D(tScene, suv).rgb * (0.66 / 5.0);
+            }
+            col = mix(col, blurAcc, clamp(uShrineWave * 0.88, 0.0, 0.88));
+          }
 
           vec3 bloom = texture2D(tBloom, uv).rgb;
           col += bloom * uBloomStrength;
@@ -345,8 +365,8 @@ export class PostProcessor {
             col = mix(col, vec3(0.88, 0.96, 1.0), clamp(warpRingVis * 0.42, 0.0, 0.42));
           }
           if (shrineWaveVis > 0.005) {
-            col += vec3(1.0, 0.12, 0.24) * shrineWaveVis * 0.85;
-            col = mix(col, vec3(1.0, 0.94, 0.96), clamp(shrineWaveVis * 0.48, 0.0, 0.48));
+            col += vec3(1.0, 0.10, 0.22) * shrineWaveVis * 1.05;
+            col = mix(col, vec3(1.0, 0.95, 0.97), clamp(shrineWaveVis * 0.55, 0.0, 0.55));
           }
           // MALEVOLENT SHRINE RITUAL FIRST-SECOND DREAD: Rapid sky darkening + crimson inward speed-lines!
           if (uShrineRitual > 0.005 && uImpactMode == 0) {
@@ -558,49 +578,79 @@ export class PostProcessor {
               col = mix(col, ghostCol, uImpactFade);
             }
             // =======================================================================
-            // MALEVOLENT SHRINE (伏魔御廚子) 5-STAGE SAKUGA DOMAIN EXPANSION IMPACT FRAME
+            // MALEVOLENT SHRINE (伏魔御廚子) 5-STAGE HAND-CRAFTED SAKUGA MANGA IMPACT FRAME
             // =======================================================================
             else if (uImpactMode >= 51) {
+              vec2 texel = 2.4 / max(uResolution, vec2(1.0));
               float darkGeo = sampleDarkGeo(uv);
+              float dL = sampleDarkGeo(uv - vec2(texel.x, 0.0));
+              float dR = sampleDarkGeo(uv + vec2(texel.x, 0.0));
+              float dU = sampleDarkGeo(uv + vec2(0.0, texel.y));
+              float dD = sampleDarkGeo(uv - vec2(0.0, texel.y));
+              // Crisp anime ink-outline edge detector of 3D world geometry!
+              float edgeOutline = clamp((abs(dL - dR) + abs(dU - dD)) * 2.8, 0.0, 1.0);
               float inkSil = smoothstep(0.28, 0.68, darkGeo);
-              float angS = atan(fromCenter.y, fromCenter.x);
-              float radRays = hash12(vec2(floor(angS * 44.0 + uImpactSeed), floor(uImpactSeed * 3.1)));
-              float speedBurst = step(0.58, radRays) * smoothstep(0.16, 0.88, distCenter);
-              // Criss-crossing Cleave & Dismantle slash grid ripping violently across the screen!
-              float slA = abs(fract((uv.x * 8.5 + uv.y * 5.8) + uImpactSeed * 0.21) - 0.5) * 2.0;
-              float slB = abs(fract((uv.x * 6.8 - uv.y * 7.6) - uImpactSeed * 0.37) - 0.5) * 2.0;
-              float cutGrid = max(1.0 - smoothstep(0.012, 0.044, slA), 1.0 - smoothstep(0.012, 0.044, slB));
-              float domainRing = 1.0 - smoothstep(0.006, 0.032, abs(distCenter - 0.44));
-              float innerRingS = 1.0 - smoothstep(0.004, 0.018, abs(distCenter - 0.24));
 
-              // STAGE S1 (51): DEAD-SILENT ABYSSAL ECLIPSE + SINGLE SEARING CRIMSON RING & WHITE CUT!
+              vec2 pAsp = (uv - 0.5) * aspect;
+              float rAsp = length(pAsp);
+              float angS = atan(pAsp.y, pAsp.x);
+
+              // Thick + thin MAPPA radial impact speed-lines!
+              float radThick = hash12(vec2(floor(angS * 22.0 + uImpactSeed), floor(uImpactSeed * 2.3)));
+              float radFine  = hash12(vec2(floor(angS * 72.0 - uImpactSeed * 1.3), floor(uImpactSeed * 5.7)));
+              float speedBurst = max(
+                step(0.68, radThick) * smoothstep(0.14, 0.72, rAsp),
+                step(0.62, radFine)  * smoothstep(0.24, 0.95, rAsp) * 0.75
+              );
+
+              // 3 Colossal Diagonal Cross-Slash Tears ripping right across the viewport!
+              float diag1 = abs(pAsp.y - pAsp.x * 0.68 + 0.06);
+              float diag2 = abs(pAsp.y + pAsp.x * 0.78 - 0.04);
+              float horizEye = abs(pAsp.y) / max(0.12, 1.0 - abs(pAsp.x) * 1.45);
+              float slashTear1 = 1.0 - smoothstep(0.004, 0.022, diag1);
+              float slashTear2 = 1.0 - smoothstep(0.004, 0.020, diag2);
+              float demonSlit  = (1.0 - smoothstep(0.006, 0.028, horizEye)) * (1.0 - smoothstep(0.32, 0.66, abs(pAsp.x)));
+              float bigCross   = max(slashTear1, slashTear2);
+
+              // Dense Shibuya Cleave Spiderweb Lattice + Blood Splatter Sparks
+              float slA = abs(fract((uv.x * 9.2 + uv.y * 6.4) + uImpactSeed * 0.21) - 0.5) * 2.0;
+              float slB = abs(fract((uv.x * 7.4 - uv.y * 8.2) - uImpactSeed * 0.37) - 0.5) * 2.0;
+              float cutGrid = max(1.0 - smoothstep(0.010, 0.036, slA), 1.0 - smoothstep(0.010, 0.036, slB));
+              float eclipseDisk = 1.0 - smoothstep(0.20, 0.23, rAsp);
+              float eclipseHalo = 1.0 - smoothstep(0.006, 0.046, abs(rAsp - 0.23));
+              float outerRingS  = 1.0 - smoothstep(0.005, 0.026, abs(rAsp - 0.52));
+              float splatter = step(0.84, hash12(floor(uv * 110.0) + uImpactSeed)) * smoothstep(0.12, 0.85, rAsp);
+
+              // STAGE S1 (51): DEAD-SILENT ABYSSAL SNAP — Pitch-Black Void + Piercing Demon Slit & Glowing Silhouette Edges!
               if (uImpactMode == 51) {
-                col = vec3(0.006, 0.001, 0.005);
-                col += vec3(1.0, 0.05, 0.14) * clamp(domainRing * 1.4 + innerRingS * 0.9 + speedBurst * 0.45, 0.0, 1.5);
-                col = mix(col, vec3(1.0), clamp(pow(domainRing, 2.0) * 0.92 + pow(cutGrid, 2.4) * 0.55, 0.0, 1.0));
+                col = vec3(0.004, 0.001, 0.004);
+                col += vec3(1.0, 0.04, 0.14) * clamp(edgeOutline * 0.9 + eclipseHalo * 1.2 + demonSlit * 1.5, 0.0, 1.5);
+                col = mix(col, vec3(1.0), clamp(demonSlit * 0.95 + pow(eclipseHalo, 2.0) * 0.85, 0.0, 1.0));
               }
-              // STAGE S2 (52): STARK PURE-WHITE MANGA NEGATIVE INVERSION + BLACK INK SPEEDLINES & SLASHES!
+              // STAGE S2 (52): STARK PURE-WHITE MANGA FLASH — Blinding White Paper + Brutal Black Ink Tears & Speed-Lines!
               else if (uImpactMode == 52) {
-                vec3 paper = mix(vec3(1.0), vec3(0.96, 0.04, 0.14), clamp(domainRing * 0.95, 0.0, 1.0));
-                float blackInk = clamp(inkSil * 0.88 + cutGrid * 0.95 + speedBurst * 0.72, 0.0, 1.0);
-                col = mix(paper, vec3(0.008, 0.002, 0.006), blackInk);
+                vec3 paper = mix(vec3(1.0), vec3(0.98, 0.05, 0.16), clamp(outerRingS * 0.9 + bigCross * 0.45, 0.0, 1.0));
+                float blackInk = clamp(inkSil * 0.92 + speedBurst * 0.95 + bigCross * 0.95 + splatter * 0.7, 0.0, 1.0);
+                col = mix(paper, vec3(0.006, 0.001, 0.005), blackInk);
+                col = mix(col, vec3(1.0, 0.08, 0.18), clamp(eclipseHalo * 0.95, 0.0, 1.0));
               }
-              // STAGE S3 (53): SHIBUYA BLOOD-CRIMSON WOODBLOCK PANEL + PITCH-BLACK SILHOUETTES + WHITE RAZOR X!
+              // STAGE S3 (53): SHIBUYA BLOOD-MOON WOODBLOCK PANEL — Black Eclipse Sun + Blood Sky + White Cleave Web!
               else if (uImpactMode == 53) {
-                vec3 bloodSky = mix(vec3(0.95, 0.04, 0.12), vec3(0.28, 0.008, 0.04), smoothstep(0.16, 0.95, distCenter));
-                col = mix(bloodSky, vec3(0.008, 0.002, 0.006), inkSil * 0.96);
-                col = mix(col, vec3(1.0, 0.94, 0.96), clamp(cutGrid * 0.92 + domainRing * 0.95 + speedBurst * 0.4, 0.0, 1.0));
+                vec3 bloodSky = mix(vec3(1.0, 0.05, 0.14), vec3(0.32, 0.006, 0.035), smoothstep(0.14, 0.96, rAsp));
+                col = mix(bloodSky, vec3(0.006, 0.001, 0.005), clamp(inkSil * 0.95 + eclipseDisk * 0.98 + splatter * 0.65, 0.0, 1.0));
+                col = mix(col, vec3(1.0, 0.95, 0.96), clamp(cutGrid * 0.85 + bigCross * 0.95 + eclipseHalo * 1.0, 0.0, 1.0));
               }
-              // STAGE S4 (54): PITCH-BLACK & BLOOD STROBE STORM!
+              // STAGE S4 (54): INVERTED VOID STROBE — Pitch-Black + Neon Red-White World Edge Outlines + Double Ring!
               else if (uImpactMode == 54) {
-                col = vec3(0.008, 0.002, 0.008);
-                col += vec3(1.0, 0.06, 0.18) * clamp(cutGrid * 1.35 + speedBurst * 0.95 + domainRing * 1.0, 0.0, 1.4);
-                col = mix(col, vec3(1.0), clamp(pow(cutGrid, 2.0) * 0.9, 0.0, 1.0));
+                col = vec3(0.006, 0.001, 0.006);
+                col += vec3(1.0, 0.06, 0.18) * clamp(edgeOutline * 1.45 + cutGrid * 1.2 + speedBurst * 0.85 + outerRingS * 1.3, 0.0, 1.6);
+                col = mix(col, vec3(1.0), clamp(bigCross * 0.95 + pow(edgeOutline, 2.0) * 0.75 + pow(outerRingS, 2.0) * 0.9, 0.0, 1.0));
               }
-              // STAGE S5 (55): SNAP DISSOLVE INTO OPEN-BARRIER BLOOD-ECLIPSE & LENS SHOCKWAVE!
+              // STAGE S5 (55): SHATTER-DISSOLVE INTO TRIPLE-WAVE LENS SHOCKWAVE & RADIAL ZOOM BLUR!
               else {
-                vec3 ghost = mix(vec3(0.82, 0.04, 0.14), vec3(0.012, 0.003, 0.008), inkSil);
-                col = mix(col, ghost, clamp(uImpactFade * 0.88, 0.0, 1.0));
+                vec3 ghost = mix(vec3(0.88, 0.04, 0.14), vec3(0.008, 0.002, 0.006), inkSil);
+                ghost = mix(ghost, vec3(1.0), clamp(bigCross * 0.75 + edgeOutline * 0.5, 0.0, 1.0));
+                col = mix(col, ghost, clamp(uImpactFade * 0.90, 0.0, 1.0));
               }
             }
             // =======================================================================

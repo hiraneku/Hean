@@ -1733,6 +1733,21 @@ export class AudioSystem {
       osc.start(st);
       osc.stop(st + 0.18);
     }
+
+    // 5. Secondary Aftershock Bass-Slap (+0.26s — syncs with the inner pressure dome & 16 sky lightning bolts!)
+    const afterT = t + 0.26;
+    const afterSub = this.ctx.createOscillator();
+    const afterG = this.ctx.createGain();
+    afterSub.type = 'sine';
+    afterSub.frequency.setValueAtTime(98, afterT);
+    afterSub.frequency.exponentialRampToValueAtTime(20, afterT + 0.95);
+    afterG.gain.setValueAtTime(0.001, afterT);
+    afterG.gain.linearRampToValueAtTime(0.78, afterT + 0.018);
+    afterG.gain.exponentialRampToValueAtTime(0.001, afterT + 1.05);
+    afterSub.connect(afterG);
+    afterG.connect(this.masterGain);
+    afterSub.start(afterT);
+    afterSub.stop(afterT + 1.1);
   }
 
   /**

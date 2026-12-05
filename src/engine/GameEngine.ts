@@ -65,6 +65,7 @@ export class GameEngine {
   private shrineMonolithTickTimer = 0;
   private shrineInterceptTimer = 0;
   private shrineSlowMoTimer = 0;
+  private shrineAftershockTimer = 0;
   private projectiles: ProjectileSystem;
   private player: PlayerController;
   private boss: BossAI;
@@ -377,6 +378,7 @@ export class GameEngine {
     this.shrineMonolithTickTimer = 0;
     this.shrineInterceptTimer = 0;
     this.shrineSlowMoTimer = 0;
+    this.shrineAftershockTimer = 0;
     this.blinkFovPunch = 0;
     this.post.setBlinkAimTint(0);
     this.post.setWcsChantTint(0);
@@ -1206,22 +1208,26 @@ export class GameEngine {
       this.shrineVfx.pulseSlashHeartbeat(this.boss.pos);
     }
 
-    // 4. Massive cracked ground crater & stone debris around the erupting 108m Shrine foundation!
-    this.destruction.spawnCrater(shrineFloor, new THREE.Vector3(0, 1, 0), 34.0);
-    this.cleaveVfx.spawnCubeShatter(shrineFloor, new THREE.Vector3(0, 1, 0), true, 38);
+    // 4. Massive cracked ground crater & stone debris around BOTH the 108m Shrine foundation & the player!
+    this.destruction.spawnCrater(shrineFloor, new THREE.Vector3(0, 1, 0), 38.0);
+    this.cleaveVfx.spawnCubeShatter(shrineFloor, new THREE.Vector3(0, 1, 0), true, 42);
+    const casterFloor = new THREE.Vector3(anchorPos.x, 0, anchorPos.z);
+    this.destruction.spawnCrater(casterFloor, new THREE.Vector3(0, 1, 0), 16.0);
+    this.cleaveVfx.spawnCubeShatter(casterFloor, new THREE.Vector3(0, 1, 0), true, 24);
 
-    // 5. 5-Stage Sakuga Malevolent Shrine Impact Frame (0.48s) + 0.19s Freeze Hitstop + Max Shake + FOV Kick!
+    // 5. STAGE-2 SAKUGA CLIMAX: 5-Stage Manga Impact Frame (0.54s) + 0.21s Freeze Hitstop + Max Shake (3.5) + +42° FOV Snap + Secondary Aftershock!
     this.post.setShrineRitualTint(0);
     if (this.sandbox.impactFrames) {
-      this.post.triggerShrineImpact(0.48);
+      this.post.triggerShrineImpact(0.54);
     } else {
       this.post.triggerShrineWavePulse(1.0);
-      this.post.addChromaPunch(2.4);
-      this.post.addFlash(0.55);
+      this.post.addChromaPunch(2.6);
+      this.post.addFlash(0.65);
     }
-    this.triggerHitstop(0.19);
-    this.addCameraShake(3.15);
-    this.blinkFovPunch = Math.max(this.blinkFovPunch, 36);
+    this.triggerHitstop(0.21);
+    this.addCameraShake(3.5);
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, 42);
+    this.shrineAftershockTimer = 0.28; // Secondary double-slap shockwave right as the inner dome passes!
     this.audio.playShrineExpand();
     this.pushEpicNotice('「伏魔御廚子」 MALEVOLENT SHRINE · 260M SHIBUYA DOMAIN!', 'crimson', 2.8);
   }
@@ -1245,6 +1251,17 @@ export class GameEngine {
 
     // Keep Shrine Dust permanently maxed at 5/5 while the Open-Barrier Domain rains slashes!
     this.shrineDustStacks = 5;
+
+    // Secondary Stage-2 Aftershock Slap (fires right as the inner pressure dome & 12 blood pillars roar past!)
+    if (this.shrineAftershockTimer > 0) {
+      this.shrineAftershockTimer -= dt;
+      if (this.shrineAftershockTimer <= 0) {
+        this.addCameraShake(2.25);
+        this.blinkFovPunch = Math.max(this.blinkFovPunch, 22);
+        this.post.addChromaPunch(1.85);
+        this.post.triggerShrineWavePulse(0.85);
+      }
+    }
 
     // Atmosphere Shibuya Blood-Eclipse grading smoothly ramps in & out
     const remRatio = this.shrineVfx.getRemainingRatio();
@@ -1367,7 +1384,7 @@ export class GameEngine {
   }
 
   private addCameraShake(amount: number): void {
-    this.cameraShake = Math.min(3.2, this.cameraShake + amount);
+    this.cameraShake = Math.min(3.5, this.cameraShake + amount);
   }
 
   public pushEpicNotice(text: string, tone: EpicNoticeTone = 'cyan', duration = 1.65): void {
