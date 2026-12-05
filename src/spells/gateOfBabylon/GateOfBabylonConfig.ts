@@ -12,6 +12,66 @@ import type { GraphicsQuality } from '../../types/game';
 /** Physical relic archetypes drawn from the Treasury. */
 export type RoyalWeaponVariant = 'sword' | 'spear' | 'axe' | 'royal';
 
+/**
+ * 「王の財宝 · 全門解放」 GATE OF BABYLON — FULL TREASURY UNSEALING.
+ *
+ * The King does not aim; he opens the treasury and lets it fire on its own.
+ * Real portals (hero gates) launch projectiles, while the mass of the armory is
+ * carried by cheap visual-only echo gates that show hilts waiting to be drawn.
+ *
+ * Escalation follows the source material: a handful, then dozens, then a
+ * surrounding ring. The heavy cost is OPENING the gate — not the weapons — so
+ * mana is charged once, up front.
+ */
+export interface GateOfBabylonUnsealingConfig {
+  /** Seconds the treasury stays unsealed. */
+  duration: number;
+  /** Cooldown in seconds, measured from the END of the unsealing. */
+  cooldown: number;
+  /** Mana charged when the treasury opens (no per-shot cost afterwards). */
+  manaCost: number;
+  /** How long the opening wave takes to unfold all gates. */
+  openTime: number;
+  /** How long the closing recline takes before the last volley. */
+  closeTime: number;
+  /** Damage multiplier on every relic launched by the unsealing. */
+  damageScale: number;
+  /** Strongest wave must not out-damage a boss phase on its own. */
+  maxHeroGates: number;
+  /** Minimum angular gap between two hero gates on a shared ring. */
+  heroSeparation: number;
+
+  /** Escalation curve, sampled 0..1 across `duration`. */
+  ramp: {
+    /** Hero gates alive at the start. */
+    startGates: number;
+    /** Hero gates alive at the climax. */
+    peakGates: number;
+    /** Echo gates at the start. */
+    startEchoes: number;
+    /** Echo gates at the climax (visual only, one draw call). */
+    peakEchoes: number;
+    /** How aggressively the curve accelerates (1 = linear, >1 = late bloom). */
+    curve: number;
+  };
+
+  /** Relic cadence per hero gate, in seconds. */
+  heroFireInterval: number;
+  /** Extra simultaneous shots released in the final volley. */
+  finisherVolley: number;
+  /** Echo gates show weapon hilts rather than empty rings. */
+  echoHiltCount: number;
+  /** Echo field radius band (metres from the caster). */
+  echoRadiusMin: number;
+  echoRadiusVariance: number;
+  echoHeightMin: number;
+  echoHeightVariance: number;
+  /** Broadside arc, in degrees, of the surrounding ring at the climax. */
+  surroundArcDeg: number;
+  /** Speed at which relics curve toward the target (rad/s). */
+  relicTurnRate: number;
+}
+
 export interface RoyalWeaponVariantSpec {
   id: RoyalWeaponVariant;
   /** Short label shown in HUD / codex. */
@@ -287,6 +347,8 @@ export interface GateOfBabylonConfig {
   orbitSpinSpeed: number;
   /** Ring radius breathing amplitude as a fraction of the orbit radius. */
   orbitRadiusBreath: number;
+  /** Full treasury unsealing (heavy slot). */
+  unsealing: GateOfBabylonUnsealingConfig;
   thirdPerson: {
     /** Inner radius of the treasury ring, metres. The camera sits ~21.5 m out. */
     radiusMin: number;
@@ -355,6 +417,33 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   },
   orbitSpinSpeed: 0.34,
   orbitRadiusBreath: 0.045,
+  /** Full treasury unsealing (heavy slot). */
+  unsealing: {
+    duration: 10,
+    cooldown: 14,
+    manaCost: 65,
+    openTime: 0.85,
+    closeTime: 1.5,
+    damageScale: 0.35,
+    maxHeroGates: 12,
+    heroSeparation: (52 * Math.PI) / 180,
+    ramp: {
+      startGates: 2,
+      peakGates: 10,
+      startEchoes: 14,
+      peakEchoes: 140,
+      curve: 1.65,
+    },
+    heroFireInterval: 0.26,
+    finisherVolley: 3,
+    echoHiltCount: 3,
+    echoRadiusMin: 7.5,
+    echoRadiusVariance: 6.5,
+    echoHeightMin: 1.2,
+    echoHeightVariance: 7.0,
+    surroundArcDeg: 260,
+    relicTurnRate: 2.1,
+  },
   thirdPerson: {
     // A real treasury ring: wide enough to frame Gilgamesh, far enough from the
     // third-person camera (21.5 m back) to read as an arena-scale formation

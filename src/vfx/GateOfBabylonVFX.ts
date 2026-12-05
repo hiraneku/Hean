@@ -396,7 +396,11 @@ export class GateOfBabylonVFX {
 
       // Each Gate unfolds on its own beat, holds through its staged relic reveal, then leaves a short afterimage.
       const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
-      const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
+      // Long-lived gates (the unsealing holds gates open for ~10 s) must not
+      // start fading a fraction of a second after they open, so the close ramp
+      // keeps a guaranteed solid window before it begins.
+      const fadeStart = Math.min(0.46, portal.life * 0.55);
+      const close = 1 - THREE.MathUtils.smoothstep(portal.age, fadeStart, portal.life);
       const opacity = open * close * vis;
       const pulse = 1 + Math.sin(portal.age * 48 + portal.seed) * 0.045 * close;
 
@@ -574,7 +578,11 @@ export class GateOfBabylonVFX {
       }
       const energy = portal.rippleMat.uniforms.uLaunchEnergy.value as number;
       const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
-      const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
+      // Long-lived gates (the unsealing holds gates open for ~10 s) must not
+      // start fading a fraction of a second after they open, so the close ramp
+      // keeps a guaranteed solid window before it begins.
+      const fadeStart = Math.min(0.46, portal.life * 0.55);
+      const close = 1 - THREE.MathUtils.smoothstep(portal.age, fadeStart, portal.life);
       const demand = open * close * (0.55 + energy * 1.6 + Math.sin(portal.glint * Math.PI) * 0.9);
       candidates.push({ portal, demand });
     }
@@ -625,7 +633,11 @@ export class GateOfBabylonVFX {
       if (!portal.light) continue;
       const energy = portal.rippleMat.uniforms.uLaunchEnergy.value as number;
       const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
-      const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
+      // Long-lived gates (the unsealing holds gates open for ~10 s) must not
+      // start fading a fraction of a second after they open, so the close ramp
+      // keeps a guaranteed solid window before it begins.
+      const fadeStart = Math.min(0.46, portal.life * 0.55);
+      const close = 1 - THREE.MathUtils.smoothstep(portal.age, fadeStart, portal.life);
       const glint = Math.sin(portal.glint * Math.PI) * 0.5;
       const target = (cfg.baseIntensity + energy * cfg.launchBoost + glint * cfg.baseIntensity * 1.4) * open * close * portal.visibility;
       portal.lightIntensity += (target - portal.lightIntensity) * ease;

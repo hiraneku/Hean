@@ -535,7 +535,19 @@ export class ProjectileSystem {
   private readonly royalTemplateCache = new Map<RoyalWeaponVariant, THREE.Group>();
   /** Pooled golden trails so held FIRE never allocates a shader program mid-fight. */
   private readonly royalTrailPool: RibbonTrail[] = [];
-  private readonly maxRoyalTrails = 28;
+  /**
+   * Trail pool ceiling. The unsealing can have ~40 relics in flight at once
+   * (hero gates × reveal window), so the pool is sized for that instead of only
+   * the single-gate volley cadence; anything above it allocates instead of
+   * dropping the trail.
+   */
+  private readonly maxRoyalTrails = 56;
+  /**
+   * Hard ceiling on live bolts. The full unsealing fires ~240 relics in ten
+   * seconds, so the pool is larger than the old 180 and prefers to cull bolts
+   * that are already in flight.
+   */
+  private readonly maxBolts = 260;
   private royalImpactRaysGeo: THREE.BufferGeometry;
 
   // Pre-compiled SHARED Materials (ZERO runtime shader compiles -> silky 60 FPS on mobile!)
@@ -1567,8 +1579,11 @@ export class ProjectileSystem {
       trail,
     };
 
-    if (this.bolts.length > 180) {
-      this.removeBoltAt(0);
+    if (this.bolts.length > this.maxBolts) {
+      // Drop the oldest bolt, but never one that is still being drawn out of its
+      // gate: the reveal is a cinematic the player is actively watching.
+      const index = this.bolts.findIndex((b) => !b.stagedReveal);
+      this.removeBoltAt(index >= 0 ? index : 0);
     }
     this.bolts.push(bolt);
     return bolt;

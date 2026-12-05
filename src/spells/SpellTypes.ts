@@ -18,7 +18,8 @@ export type SpellId =
   | 'arcane_blink'
   | 'rct_domain_amp'
   | 'cursed_air_step'
-  | 'malevolent_shrine';
+  | 'malevolent_shrine'
+  | 'gate_of_babylon_unseal';
 
 export interface SpellStats {
   power: number; // 0..100

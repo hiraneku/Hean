@@ -1702,6 +1702,8 @@ export class GameEngine {
       isSliding: this.player.isSliding(),
       beamChargeRatio: this.player.getHeavyChargeRatio(),
       gateReadyRatio: this.player.getGateReadyRatio(),
+      unsealingProgress: this.player.unsealingProgress,
+      unsealReadyRatio: this.player.getUnsealReadyRatio(),
       treasuryStacks: this.player.getTreasuryStacks(),
       treasuryMaxStacks: this.player.getTreasuryMaxStacks(),
       playerLaunched: this.player.isLaunched(),

@@ -222,6 +222,8 @@ function updateHud(state: HudState): void {
   const gateEquipped = state.grimoire.slots.primary.spellId === 'gate_of_babylon';
   reticleEl.classList.toggle('gate-equipped', gateEquipped);
   reticleEl.classList.toggle('gate-ready', gateEquipped && state.gateReadyRatio >= 0.999);
+  reticleEl.classList.toggle('unsealing', state.unsealingProgress > 0);
+  reticleEl.style.setProperty('--unseal', String(state.unsealingProgress));
   const gateCirc = 2 * Math.PI * 27;
   reticleGateEl.setAttribute('stroke-dasharray', gateCirc.toFixed(1));
   reticleGateEl.setAttribute(
@@ -309,6 +311,12 @@ function updateHud(state: HudState): void {
   tbtnFireLabel.textContent = gHud.slots.primary.shortLabel;
   tbtnBeam.classList.toggle('sealed', !gHud.slots.heavy.equipped);
   tbtnBeam.classList.toggle('dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');
+  const unsealEquipped = gHud.slots.heavy.spellId === 'gate_of_babylon_unseal';
+  tbtnBeam.classList.toggle('unseal-mode', unsealEquipped);
+  tbtnBeam.classList.toggle('unseal-ready', unsealEquipped && state.unsealReadyRatio >= 0.999 && state.unsealingProgress <= 0);
+  tbtnBeam.classList.toggle('unseal-active', state.unsealingProgress > 0);
+  // Progress ring on the heavy button while the treasury is open.
+  tbtnBeam.style.setProperty('--unseal', String(state.unsealingProgress));
   tbtnBeamLabel.textContent = gHud.slots.heavy.shortLabel;
 
   // Integrated Cooldown Badges in Unified Grimoire Dock + Mobile Touch Buttons

@@ -107,6 +107,9 @@ export interface HudState {
   beamChargeRatio: number; // 0..1
   /** 「王の財宝」 gate readiness 0..1 and live treasury marks. */
   gateReadyRatio: number;
+  /** 「全門解放」 treasury unsealing: 0..1 while casting, and cooldown readiness. */
+  unsealingProgress: number;
+  unsealReadyRatio: number;
   treasuryStacks: number;
   treasuryMaxStacks: number;
   playerLaunched: boolean;

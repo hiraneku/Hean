@@ -632,6 +632,34 @@ body,
   box-shadow: 0 0 28px rgba(255, 62, 108, 0.85);
 }
 
+.tbtn-beam.unseal-mode {
+  border-color: rgba(255, 214, 120, 0.85);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 205, 90, 0.34), rgba(48, 30, 4, 0.75));
+  color: #fff2cc;
+}
+
+.tbtn-beam.unseal-ready {
+  box-shadow: 0 0 26px rgba(255, 198, 72, 0.62);
+  animation: unseal-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes unseal-breathe {
+  0%, 100% { box-shadow: 0 0 22px rgba(255, 198, 72, 0.45); }
+  50% { box-shadow: 0 0 34px rgba(255, 224, 140, 0.85); }
+}
+
+.tbtn-beam.unseal-active {
+  border-color: rgba(255, 240, 190, 1);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 240, 190, 0.9), rgba(156, 100, 14, 0.92));
+  color: #2a1a02;
+  box-shadow: 0 0 40px rgba(255, 210, 96, 0.95);
+}
+
+.reticle.unsealing .gate-ring {
+  stroke: #ffe08a;
+  filter: drop-shadow(0 0 6px rgba(255, 210, 110, 0.9));
+}
+
 .tbtn-fire.gate-ready {
   border-color: rgba(255, 214, 120, 0.92);
   background: radial-gradient(circle at 35% 30%, rgba(255, 205, 90, 0.42), rgba(58, 36, 6, 0.7));

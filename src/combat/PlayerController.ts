@@ -33,6 +33,12 @@ import {
   treasuryBurstDamage,
 } from '../spells/gateOfBabylon/GateOrbitMath';
 import type { FormationShot } from '../spells/gateOfBabylon/GateOrbitMath';
+import {
+  resolveUnsealing,
+  heroRingSlots,
+  shouldGateFire,
+} from '../spells/gateOfBabylon/TreasuryUnsealing';
+import { GoldenRippleField } from '../vfx/GoldenRippleField';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
@@ -184,6 +190,9 @@ interface DeckCooldownState {
   airStepRechargeTimer: number;
   shrineCooldown: number;
   shrineCurrentMaxCd: number;
+  /** Full-treasury unsealing: cooldown counts down only after the cast ends. */
+  unsealCooldown: number;
+  unsealCurrentMaxCd: number;
 }
 
 export class PlayerController {
@@ -235,6 +244,12 @@ export class PlayerController {
   private ringClock = 0;
 
   /**
+   * Live gate handles opened by the unsealing. Kept separate from the volley
+   * ring so a full treasury never blocks (or is blocked by) normal fire.
+   */
+  private unsealGates: { angle: number; phase: number; index: number }[] = [];
+
+  /**
    * Absolute ring bearings of the gates that are currently open.
    *
    * A gate's rendered bearing is `slotAngle + spin × (now - spawnClock)`, so the
@@ -271,6 +286,8 @@ export class PlayerController {
       airStepRechargeTimer: 0,
       shrineCooldown: 0,
       shrineCurrentMaxCd: 16.0,
+      unsealCooldown: 0,
+      unsealCurrentMaxCd: GATE_OF_BABYLON.unsealing.cooldown,
     },
     B: {
       salvoCooldown: 0,
@@ -283,6 +300,8 @@ export class PlayerController {
       airStepRechargeTimer: 0,
       shrineCooldown: 0,
       shrineCurrentMaxCd: 16.0,
+      unsealCooldown: 0,
+      unsealCurrentMaxCd: GATE_OF_BABYLON.unsealing.cooldown,
     },
   };
 
@@ -429,6 +448,10 @@ export class PlayerController {
   private ribbon: RibbonTrail;
   private castSigil: ArcaneSigil;
   private gateOfBabylonVfx: GateOfBabylonVFX;
+  /** Background armory for the full unsealing (one instanced draw call). */
+  private readonly treasuryField: GoldenRippleField;
+  /** Running unsealing, or null when the treasury is sealed. */
+  private unsealing: { age: number; gateAge: number[]; finisherFired: boolean } | null = null;
 
   // First-Person Viewmodel Rig (Dual Floating Arcane Hand-Sigils + Smooth Flight Sway & Recoil!)
   private fpVisualActive = false;
@@ -521,6 +544,7 @@ export class PlayerController {
     this.group.position.copy(this.pos);
     scene.add(this.group);
     this.gateOfBabylonVfx = new GateOfBabylonVFX(scene);
+    this.treasuryField = new GoldenRippleField(scene);
     // A single per-gate ray keeps occluded portals from reading as floating decals.
     this.gateOfBabylonVfx.occlusionTest = (origin, target) => {
       const dir = target.clone().sub(origin);
@@ -621,6 +645,8 @@ export class PlayerController {
       this.deckCd[id].airStepCharges = this.airStepMaxCharges;
       this.deckCd[id].airStepRechargeTimer = 0;
       this.deckCd[id].shrineCooldown = 0;
+      this.deckCd[id].unsealCooldown = 0;
+      this.deckCd[id].unsealCurrentMaxCd = 0;
       this.deckCd[id].shrineCurrentMaxCd = 16.0;
     }
     this.salvoShotsLeft = 0;
@@ -1146,6 +1172,7 @@ export class PlayerController {
       cd.salvoCooldown = Math.max(0, cd.salvoCooldown - dt * cdMult);
       cd.rctCooldown = Math.max(0, cd.rctCooldown - dt * cdMult);
       cd.shrineCooldown = Math.max(0, cd.shrineCooldown - dt * cdMult);
+      cd.unsealCooldown = Math.max(0, cd.unsealCooldown - dt * cdMult);
       if (cd.blinkCharges < this.blinkMaxCharges) {
         cd.blinkRechargeTimer -= dt * cdMult;
         if (cd.blinkRechargeTimer <= 0) {
@@ -2680,6 +2707,40 @@ export class PlayerController {
       this.beamCharge = 0;
     }
 
+    // HEAVY SPELL III: GATE OF BABYLON — 「全門解放」 FULL TREASURY UNSEALING.
+    // Hold the heavy input to confirm, release to open the treasury. The cast
+    // runs on its own for `duration` while the player keeps full control.
+    if (heavySpell === 'gate_of_babylon') {
+      const unsealCfg = GATE_OF_BABYLON.unsealing;
+      const cdState = this.deckCd[this.grimoire.getActiveDeckId()];
+      const wantsUnseal = canCast && input.isBeamChargeHeld() && !this.isUnsealing;
+      if (wantsUnseal && (this.mana >= unsealCfg.manaCost || sandbox.infiniteMana || this.isUnsealCharging)) {
+        if (!this.isUnsealCharging) {
+          this.isUnsealCharging = true;
+          this.unsealCharge = 0;
+          this.audio.playBeamCharge();
+        }
+        this.unsealCharge = Math.min(1, this.unsealCharge + dt / 0.6);
+        this.castSigil.setPalette('gold');
+        this.castSigil.setOpacity(0.98);
+        this.castSigil.setCharge(this.unsealCharge);
+        this.castSigil.mesh.scale.setScalar(0.62 + this.unsealCharge * 1.5);
+      } else if (this.isUnsealCharging) {
+        // Release: open the treasury if the charge is complete and affordable.
+        const ready = this.unsealCharge >= 1;
+        this.isUnsealCharging = false;
+        this.unsealCharge = 0;
+        if (ready && cdState.unsealCooldown <= 0 && (this.mana >= unsealCfg.manaCost || sandbox.infiniteMana)) {
+          if (!sandbox.infiniteMana) this.mana = Math.max(0, this.mana - unsealCfg.manaCost);
+          this.beginUnsealing(forward, right);
+          this.energyStripFlash = 1;
+        }
+      }
+    } else if (this.isUnsealCharging) {
+      this.isUnsealCharging = false;
+      this.unsealCharge = 0;
+    }
+
     // HEAVY SPELL II: DISMANTLE — Hold to aim Spatial Severance Line + Cyan Surge, Release (or Full Overcharge) to Slice World!
     const wantsDismantle = heavySpell === 'dismantle' && canCast && input.isBeamChargeHeld();
     const dismantleManaCost = isInstantOvercharge ? 12 : 28;
@@ -2893,6 +2954,12 @@ export class PlayerController {
 
     this.castSigil.update(dt);
     this.gateOfBabylonVfx.update(dt, camera.position);
+    if (this.unsealing) {
+      this.updateUnsealing(dt, camera, forward, right, aimPoint, sandbox.targetLock);
+    } else if (this.treasuryField.isActive) {
+      // Closing sweep after the cast ends.
+      this.treasuryField.update(dt, this.pos, right, forward, true);
+    }
     // Royal treasury bookkeeping: stacks decay unless refreshed, gate readiness
     // drives the crosshair ring, and stale gate records are pruned for the bonus.
     if (this.treasuryStacks > 0) {
@@ -3048,6 +3115,303 @@ export class PlayerController {
     }
 
     this.audio.updateWind(speedNow);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 「王の財宝 · 全門解放」 FULL TREASURY UNSEALING
+  // ---------------------------------------------------------------------------
+
+  /** True while the treasury is unsealed and firing on its own. */
+  public get isUnsealing(): boolean {
+    return this.unsealing !== null;
+  }
+
+  /** 0..1 progress through the unsealing, for HUD rings. */
+  public get unsealingProgress(): number {
+    if (!this.unsealing) return 0;
+    return Math.min(1, this.unsealing.age / GATE_OF_BABYLON.unsealing.duration);
+  }
+
+  /** Cooldown ratio of the unsealing (1 = ready). */
+  public getUnsealReadyRatio(): number {
+    const cd = this.deckCd[this.grimoire.getActiveDeckId()];
+    return 1 - Math.min(1, cd.unsealCooldown / Math.max(0.1, cd.unsealCurrentMaxCd));
+  }
+
+  /**
+   * Opens the treasury.
+   *
+   * One mana charge up front (matching the source: the cost is opening the
+   * Gate, not the weapons), then the armory fires by itself for `duration`
+   * while the player keeps full control of movement and other spells.
+   */
+  private beginUnsealing(forward: THREE.Vector3, right: THREE.Vector3): void {
+    const cfg = GATE_OF_BABYLON.unsealing;
+    this.unsealing = { age: 0, gateAge: [], finisherFired: false };
+    this.unsealGates = [];
+    const flatRight = new THREE.Vector3(right.x, 0, right.z);
+    if (flatRight.lengthSq() < 1e-4) flatRight.set(1, 0, 0);
+    flatRight.normalize();
+    const flatForward = new THREE.Vector3(forward.x, 0, forward.z);
+    if (flatForward.lengthSq() < 1e-4) flatForward.set(0, 0, 1);
+    flatForward.normalize();
+
+    // Opening cascade: the armory unfolds behind the king in one sweep.
+    if (this.activeCameraRef) this.treasuryField.setCamera(this.activeCameraRef);
+    this.treasuryField.place(cfg.ramp.startEchoes, this.pos, flatRight, flatForward, {
+      radiusMin: cfg.echoRadiusMin,
+      radiusVariance: cfg.echoRadiusVariance,
+      heightMin: cfg.echoHeightMin,
+      heightVariance: cfg.echoHeightVariance,
+      hilts: cfg.echoHiltCount,
+      arcDeg: cfg.surroundArcDeg,
+      rng: () => this.gateRng(),
+    });
+
+    this.hooks.onEpicNotice('「王の財宝」 FULL UNSEALING', 'gold');
+    this.hooks.onCameraShake(0.42 * this.cameraShakeScale);
+    this.hooks.onChroma(0.5);
+    this.audio.playGateOfBabylonOpen(0);
+    this.energyStripFlash = 1;
+  }
+
+  private isUnsealCharging = false;
+  private unsealCharge = 0;
+
+  /** Camera handle used for billboarding echoes (set by update). */
+  private activeCameraRef: THREE.Camera | null = null;
+
+  /**
+   * Advances the unsealing: unfolds gates, fires relics on each gate's own
+   * beat, and swallows everything back into the vault at the end.
+   */
+  private updateUnsealing(
+    dt: number,
+    camera: THREE.PerspectiveCamera,
+    forward: THREE.Vector3,
+    right: THREE.Vector3,
+    aimPoint: THREE.Vector3,
+    targetLock: boolean
+  ): void {
+    this.activeCameraRef = camera;
+    const cfg = GATE_OF_BABYLON.unsealing;
+    const state = this.unsealing;
+    if (!state) return;
+
+    state.age += dt;
+    const resolved = resolveUnsealing(state.age, cfg);
+
+    const flatRight = new THREE.Vector3(right.x, 0, right.z);
+    if (flatRight.lengthSq() < 1e-4) flatRight.set(1, 0, 0);
+    flatRight.normalize();
+    const flatForward = new THREE.Vector3(forward.x, 0, forward.z);
+    if (flatForward.lengthSq() < 1e-4) flatForward.set(0, 0, 1);
+    flatForward.normalize();
+
+    // Echo armory: keep the wall behind the king, and grow it with the ramp.
+    const targetEchoes = resolved.echoGates;
+    if (this.treasuryField.isActive && targetEchoes > 0) {
+      // Re-seed only when the volume actually grows; avoids churn every frame.
+      if (Math.abs(this.echoTarget - targetEchoes) > 8) {
+        this.echoTarget = targetEchoes;
+        this.treasuryField.place(targetEchoes, this.pos, flatRight, flatForward, {
+          radiusMin: cfg.echoRadiusMin,
+          radiusVariance: cfg.echoRadiusVariance,
+          heightMin: cfg.echoHeightMin,
+          heightVariance: cfg.echoHeightVariance,
+          hilts: cfg.echoHiltCount,
+          arcDeg: cfg.surroundArcDeg,
+          rng: () => this.gateRng(),
+        });
+      }
+    }
+    this.treasuryField.update(dt, this.pos, flatRight, flatForward, resolved.phase === 'climax');
+
+    // Hero gates: the number of live firing portals follows the ramp.
+    const wantGates = Math.min(cfg.maxHeroGates, resolved.heroGates);
+    while (this.unsealGates.length < wantGates) {
+      this.openUnsealGate(this.unsealGates.length, wantGates, flatRight, flatForward);
+    }
+
+    // Firing: each gate keeps its own cadence so the volley reads as an armory.
+    const liveCount = Math.ceil(wantGates);
+    while (state.gateAge.length < liveCount) state.gateAge.push(0);
+    state.gateAge.length = liveCount;
+
+    for (let i = 0; i < this.unsealGates.length; i++) {
+      const age = (state.gateAge[i] = (state.gateAge[i] ?? 0) + dt);
+      if (!shouldGateFire(age, i, cfg.heroFireInterval, dt)) continue;
+      this.fireUnsealRelic(i, aimPoint, targetLock, 1);
+    }
+
+    // Climax: every live gate looses a simultaneous extra volley once.
+    if (resolved.finisher && !state.finisherFired) {
+      state.finisherFired = true;
+      this.hooks.onEpicNotice('全門解放 · TREASURY COLLAPSE', 'gold');
+      this.hooks.onFlash(0.32);
+      this.hooks.onChroma(0.8);
+      this.hooks.onCameraShake(0.9 * this.cameraShakeScale);
+      for (let i = 0; i < this.unsealGates.length; i++) {
+        for (let v = 0; v < cfg.finisherVolley; v++) {
+          this.fireUnsealRelic(i, aimPoint, targetLock, 1.15);
+        }
+      }
+    }
+
+    if (resolved.phase === 'done') {
+      this.endUnsealing();
+    }
+  }
+
+  /** Echo target volume, tracked so the instanced field is not rebuilt per frame. */
+  private echoTarget = 0;
+
+  /**
+   * Opens one hero gate on the surrounding arc.
+   *
+   * Gates live for the whole cast (their relics stream out of them), so they are
+   * registered with the treasury field's ring bookkeeping rather than the normal
+   * volley ring, which churns every 0.24 s.
+   */
+  private openUnsealGate(
+    slotIndex: number,
+    total: number,
+    flatRight: THREE.Vector3,
+    flatForward: THREE.Vector3
+  ): void {
+    const cfg = GATE_OF_BABYLON.unsealing;
+    const tpCfg = GATE_OF_BABYLON.thirdPerson;
+    const slots = heroRingSlots(total, cfg);
+    const bearing = slots[Math.min(slotIndex, slots.length - 1)];
+    const radius = tpCfg.radiusMin + this.gateRng() * tpCfg.radiusVariance;
+    const height = tpCfg.heightMin + this.gateRng() * tpCfg.heightVariance;
+    const origin = this.pos
+      .clone()
+      .addScaledVector(flatRight, Math.cos(bearing) * radius)
+      .addScaledVector(flatForward, Math.sin(bearing) * radius)
+      .add(new THREE.Vector3(0, height, 0));
+
+    const handle = this.gateOfBabylonVfx.openPortal(
+      origin,
+      flatForward.clone(),
+      this.fpVisualActive,
+      slotIndex,
+      {
+        scale: tpCfg.scale * 1.05,
+        delay: 0,
+        // Gates must outlive the whole treasury, not one relic.
+        life: cfg.duration + 0.4,
+        orbit: {
+          center: this.pos.clone(),
+          angle: bearing,
+          radius,
+          height,
+          spin: GATE_OF_BABYLON.orbitSpinSpeed,
+          spinPhase: this.ringClock,
+          right: flatRight.clone(),
+          forward: flatForward.clone(),
+        },
+      }
+    );
+    this.unsealGates.push({ angle: bearing, phase: this.ringClock, index: handle.index });
+    this.audio.playGateOfBabylonOpen(slotIndex);
+  }
+
+  /**
+   * Fires one relic from hero gate `index`.
+   *
+   * Direction comes from the gate's live position (not the spawn snapshot), so
+   * the stream stays attached to the aperture as the ring revolves, and is
+   * steered toward the aim point instead of firing dead straight.
+   */
+  private fireUnsealRelic(
+    index: number,
+    aimPoint: THREE.Vector3,
+    targetLock: boolean,
+    damageMul: number
+  ): void {
+    const cfg = GATE_OF_BABYLON.unsealing;
+    const gate = this.unsealGates[index];
+    if (!gate) return;
+    const slot = this.liveGateSlotFor(index);
+    const origin = slot ? slot.clone() : this.pos.clone();
+    const variant = this.drawRoyalVariant();
+    const spec = gateVariantSpec(variant);
+
+    const toAim = aimPoint.clone().sub(origin);
+    if (toAim.lengthSq() < 1e-4) toAim.set(0, 0, 1);
+    toAim.normalize();
+    // Relics leave the gate and bend toward the target: the treasury aims, the
+    // gate does not. Slight spread keeps the wall of steel from being a laser.
+    const spread = new THREE.Vector3(
+      (this.gateRng() - 0.5) * 0.16,
+      (this.gateRng() - 0.5) * 0.1,
+      (this.gateRng() - 0.5) * 0.16
+    );
+    const launchDir = toAim.clone().add(spread).normalize();
+
+    const pulse = () => this.gateOfBabylonVfx.pulsePortal({ index: gate.index, generation: 0 });
+
+    this.projectiles.spawnBolt({
+      team: 'player',
+      style: 'royal_weapon',
+      weaponVariant: variant,
+      origin,
+      direction: launchDir,
+      speed: spec.speed * 1.02,
+      damage: spec.damage * cfg.damageScale * damageMul,
+      knockbackForce: spec.knockbackForce * 0.72,
+      radius: spec.radius,
+      visualScale: 0.95 * spec.modelScale,
+      homingStrength: targetLock ? 0.62 * spec.homingScale : 0.2,
+      // A slight outward arc as the relic leaves the gate, then it curves in —
+      // the treasury aims the weapon, the weapon does not fire dead straight.
+      curveStrength: 0.18,
+      curveAxis: new THREE.Vector3(0, 1, 0),
+      explosiveScale: spec.explosiveScale * 0.8,
+      maxAge: spec.maxAge,
+      withTrail: true,
+      trailAge: spec.trailAge * 0.85,
+      trailWidth: spec.trailWidth * spec.modelScale * 0.9,
+      colorGlow: variant === 'royal' ? 0xffe08a : 0xffc344,
+      royalReveal: {
+        // Inside the unsealing the draw is compressed: the treasury is already
+        // open, so relics snap out instead of performing the full solo ritual.
+        revealDelay: 0,
+        drawIn: spec.drawIn * 0.5,
+        peekHold: 0.02,
+        windUp: 0.03,
+        launchSharpness: 0.04,
+        peekDistance: spec.peekDistance,
+        windUpPullback: spec.windUpPullback * 0.6,
+        hoverAmplitude: spec.hoverAmplitude,
+        peekTilt: spec.peekTilt,
+        revealDistance: spec.revealDistance,
+        launchOffset: spec.launchOffset * spec.modelScale,
+        anchor: () => this.gateOfBabylonVfx.portalPosition({ index: gate.index, generation: 0 }),
+        onLaunch: pulse,
+      },
+    });
+  }
+
+  /** Live world position of an unsealing gate, read from the VFX pool. */
+  private liveGateSlotFor(index: number): THREE.Vector3 | null {
+    const gate = this.unsealGates[index];
+    if (!gate) return null;
+    return this.gateOfBabylonVfx.portalPosition({ index: gate.index, generation: 0 });
+  }
+
+  /** Seals the treasury and starts the cooldown. */
+  private endUnsealing(): void {
+    const cfg = GATE_OF_BABYLON.unsealing;
+    this.unsealing = null;
+    this.unsealGates = [];
+    this.echoTarget = 0;
+    this.treasuryField.dismiss();
+    const cd = this.deckCd[this.grimoire.getActiveDeckId()];
+    cd.unsealCooldown = cfg.cooldown;
+    cd.unsealCurrentMaxCd = cfg.cooldown;
+    this.hooks.onEpicNotice('「王の財宝」 収納 · RETURNED', 'gold');
   }
 
   /**
