@@ -37,10 +37,12 @@ export class PostProcessor {
   private blinkWarpTimer = 0;
   private readonly blinkWarpDur = 0.34;
   private blinkAimActive = 0;
-  // World-Cutting Slash Real Screen-Space World Split (UV Reality Shear + Void Seam!)
+  // World-Cutting Slash Real Screen-Space World Split (UV Reality Shear + Void Seam + Villain Eclipse Aftermath!)
   private worldSplitTimer = 0;
-  private readonly worldSplitDur = 0.62;
+  private readonly worldSplitDur = 0.90;
   private wcsChantActive = 0;
+  private wcsAftermathTimer = 0;
+  private readonly wcsAftermathDur = 3.8;
   private elapsedTime = 0;
   private bloomScale: number;
 
@@ -153,6 +155,7 @@ export class PostProcessor {
         uBlinkAim: { value: 0 },
         uWorldSplit: { value: 0 },
         uWcsChant: { value: 0 },
+        uWcsAftermath: { value: 0 },
         uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=World-Cutting Slash!
         uImpactFade: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
@@ -175,6 +178,7 @@ export class PostProcessor {
         uniform float uBlinkAim;
         uniform float uWorldSplit;
         uniform float uWcsChant;
+        uniform float uWcsAftermath;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform vec2 uImpactCenter;
@@ -233,7 +237,7 @@ export class PostProcessor {
           vec2 fromCenter = (uv - 0.5) * aspect;
           float distCenter = length(fromCenter);
 
-          // WORLD-CUTTING SLASH: REAL SCREEN-SPACE REALITY SPLIT (both halves of the screen shear & separate!)
+          // WORLD-CUTTING SLASH: REAL SCREEN-SPACE REALITY SPLIT (both halves of the screen shear & separate violently!)
           float wcsSeamMask = 0.0;
           float wcsSeamRim = 0.0;
           float wcsSeamVein = 0.0;
@@ -242,21 +246,21 @@ export class PostProcessor {
             float snW = sin(uSlashAngle);
             vec2 rotW = vec2(fromCenter.x * csW + fromCenter.y * snW, -fromCenter.x * snW + fromCenter.y * csW);
             float splitSide = rotW.y >= 0.0 ? 1.0 : -1.0;
-            float jagW = (noise1D(rotW.x * 38.0 + uImpactSeed * 3.1) - 0.5) * 0.0085 * uWorldSplit
-                       + (noise1D(rotW.x * 110.0 - uImpactSeed * 7.4) - 0.5) * 0.003 * uWorldSplit;
+            float jagW = (noise1D(rotW.x * 36.0 + uImpactSeed * 3.1) - 0.5) * 0.0095 * uWorldSplit
+                       + (noise1D(rotW.x * 114.0 - uImpactSeed * 7.4) - 0.5) * 0.0035 * uWorldSplit;
             float seamDist = abs(rotW.y + jagW);
-            float splitAmt = pow(uWorldSplit, 0.68);
-            // Tangential reality slide along the cut line + perpendicular void gap!
+            float splitAmt = pow(uWorldSplit, 0.62);
+            // Violent tangential reality shear + perpendicular abyssal opening!
             vec2 cutTangent = vec2(csW, snW) / aspect;
             vec2 cutNormal  = vec2(-snW, csW) / aspect;
-            uv += cutTangent * splitSide * (0.068 * splitAmt);
-            uv -= cutNormal  * splitSide * (0.015 * splitAmt);
+            uv += cutTangent * splitSide * (0.092 * splitAmt);
+            uv -= cutNormal  * splitSide * (0.020 * splitAmt);
             uv = clamp(uv, vec2(0.001), vec2(0.999));
 
-            float halfGap = 0.0035 + 0.022 * splitAmt;
-            wcsSeamMask = 1.0 - smoothstep(halfGap * 0.52, halfGap * 1.02, seamDist);
-            wcsSeamRim  = (1.0 - smoothstep(halfGap * 0.82, halfGap * 2.35, seamDist)) * (1.0 - wcsSeamMask * 0.85);
-            wcsSeamVein = smoothstep(0.66, 0.92, noise1D(rotW.x * 84.0 + uTime * 16.0)) * wcsSeamMask;
+            float halfGap = 0.0035 + 0.026 * splitAmt;
+            wcsSeamMask = 1.0 - smoothstep(halfGap * 0.50, halfGap * 1.02, seamDist);
+            wcsSeamRim  = (1.0 - smoothstep(halfGap * 0.80, halfGap * 2.45, seamDist)) * (1.0 - wcsSeamMask * 0.85);
+            wcsSeamVein = smoothstep(0.62, 0.90, noise1D(rotW.x * 86.0 + uTime * 18.0)) * wcsSeamMask;
           }
 
           // Dismantle Post-Cut Space-Warp Bubble Refraction Wave (exact reference4 f160-f161 & f336-f337!)
@@ -305,19 +309,27 @@ export class PostProcessor {
             float vig = smoothstep(0.28, 0.96, distCenter) * uBlinkAim;
             col = mix(col, col * vec3(0.72, 0.68, 1.18) + vec3(0.16, 0.05, 0.30), vig * 0.62);
           }
-          // World-Cutting Slash 3-Stage Chant Tension: cold high-contrast vignette + eerie silence desaturation!
-          if (uWcsChant > 0.01 && uImpactMode == 0) {
-            float vigW = smoothstep(0.22, 1.02, distCenter) * uWcsChant;
+          // KING OF CURSES — Villain Eclipse Pressure during 3-Stage Chant & Post-Bisection Aftermath!
+          float dreadLvl = max(uWcsChant, uWcsAftermath * 0.68);
+          if (dreadLvl > 0.01 && uImpactMode == 0) {
+            float vigW = smoothstep(0.16, 1.05, distCenter) * dreadLvl;
             float lumaW = dot(col, vec3(0.299, 0.587, 0.114));
-            col = mix(col, vec3(lumaW) * vec3(0.88, 0.82, 0.95), uWcsChant * 0.42);
-            col = mix(col, vec3(0.05, 0.015, 0.04), vigW * 0.72);
+            // Strip cheerful daylight saturation -> cold obsidian-crimson villain atmosphere!
+            vec3 coldDark = mix(col, vec3(lumaW) * vec3(0.76, 0.58, 0.64), dreadLvl * 0.68);
+            // Darken bright sky heavily during chant so the world feels eclipsed by cursed pressure!
+            float skyCrush = smoothstep(0.45, 0.95, lumaW) * uWcsChant * 0.56;
+            coldDark *= (1.0 - skyCrush);
+            // Pulsing dark-blood cursed aura creeping in from screen borders
+            float edgePulse = 0.82 + 0.18 * sin(uTime * 14.0 + distCenter * 9.0);
+            vec3 borderDread = mix(vec3(0.02, 0.004, 0.012), vec3(0.24, 0.012, 0.045), edgePulse * 0.45);
+            col = mix(coldDark, borderDread, clamp(vigW * 0.86, 0.0, 0.88));
           }
           // World-Cutting Slash Post-Impact Lingering Void Seam across the split screen!
           if (uWorldSplit > 0.005 && uImpactMode == 0) {
-            vec3 rimCol = mix(vec3(1.0, 0.12, 0.30), vec3(1.0, 0.98, 1.0), smoothstep(0.22, 0.85, uWorldSplit));
-            col = mix(col, rimCol * 1.55, clamp(wcsSeamRim * uWorldSplit * 1.25, 0.0, 1.0));
-            vec3 abyssVoid = vec3(0.012, 0.006, 0.026) + vec3(1.0, 0.16, 0.34) * wcsSeamVein * 0.95;
-            col = mix(col, abyssVoid, clamp(wcsSeamMask * smoothstep(0.04, 0.30, uWorldSplit), 0.0, 1.0));
+            vec3 rimCol = mix(vec3(1.0, 0.06, 0.20), vec3(1.0, 0.98, 0.99), smoothstep(0.20, 0.82, uWorldSplit));
+            col = mix(col, rimCol * 1.65, clamp(wcsSeamRim * uWorldSplit * 1.35, 0.0, 1.0));
+            vec3 abyssVoid = vec3(0.006, 0.003, 0.014) + vec3(1.0, 0.08, 0.22) * wcsSeamVein * 1.15;
+            col = mix(col, abyssVoid, clamp(wcsSeamMask * smoothstep(0.03, 0.26, uWorldSplit), 0.0, 1.0));
           }
           // 2-Frame Anime Dimensional Snap: brief high-contrast Void-Violet Inversion + Prism Ripple!
           if (uBlinkWarp > 0.01 && uImpactMode == 0) {
@@ -490,58 +502,58 @@ export class PostProcessor {
               col = mix(col, ghostCol, uImpactFade);
             }
             // =======================================================================
-            // WORLD-CUTTING SLASH 4-STAGE REALITY-SPLIT IMPACT FRAME (SHINJUKU SHOWDOWN!)
+            // KING OF CURSES — WORLD-CUTTING SLASH 4-STAGE VILLAIN MANGA IMPACT FRAME
             // =======================================================================
             else if (uImpactMode >= 21) {
               float cs = cos(uSlashAngle);
               float sn = sin(uSlashAngle);
               vec2 rotP = vec2(fromCenter.x * cs + fromCenter.y * sn, -fromCenter.x * sn + fromCenter.y * cs);
-              float jagLine = (noise1D(rotP.x * 42.0 + uImpactSeed * 5.3) - 0.5) * 0.012;
+              float jagLine = (noise1D(rotP.x * 46.0 + uImpactSeed * 5.3) - 0.5) * 0.011;
               float lineDist = abs(rotP.y + jagLine);
-              float parallelWave = abs(sin(rotP.x * 36.0 + uImpactSeed * 4.1));
-              float perpStreaks = step(0.76, hash12(vec2(floor(rotP.x * 95.0), uImpactSeed))) *
-                                  (1.0 - smoothstep(0.03, 0.42 + rayHashMed * 0.28, lineDist));
+              float parallelWave = abs(sin(rotP.x * 42.0 + uImpactSeed * 4.1));
+              float perpStreaks = step(0.74, hash12(vec2(floor(rotP.x * 110.0), uImpactSeed))) *
+                                  (1.0 - smoothstep(0.025, 0.46 + rayHashMed * 0.30, lineDist));
 
-              // STAGE W1 (21): REALITY SNAP — High-Contrast Split Manga B&W + Twin Meteor Stars + Blazing Razor Seam!
+              // STAGE W1 (21): DEAD-SILENCE ABYSS — 100% PITCH-BLACK SCREEN + ONE RAZOR-THIN ABSOLUTE WHITE CUT LINE!
               if (uImpactMode == 21) {
-                float lum = dot(rawScene, vec3(0.299, 0.587, 0.114));
-                vec3 bw = lum < 0.46 ? vec3(0.03, 0.02, 0.05) : vec3(0.96, 0.96, 0.98);
-                float razorWhite = 1.0 - smoothstep(0.004, 0.016, lineDist);
-                float crimGlow = 1.0 - smoothstep(0.012, 0.055, lineDist);
-                // Twin Meteor twin starbursts flanking the cut!
-                float mA = 1.0 - smoothstep(0.02, 0.12, length(rotP - vec2(-0.26, 0.09)));
-                float mB = 1.0 - smoothstep(0.02, 0.12, length(rotP - vec2(0.26, -0.09)));
-                col = mix(bw, vec3(1.0, 0.12, 0.30), crimGlow * 0.72);
-                col = mix(col, vec3(1.0), clamp(razorWhite + mA + mB, 0.0, 1.0));
+                float razorLine = 1.0 - smoothstep(0.0018, 0.0068, abs(rotP.y));
+                float centerFlare = (1.0 - smoothstep(0.0, 0.016, abs(rotP.y))) *
+                                    (1.0 - smoothstep(0.06, 0.42, abs(rotP.x)));
+                float faintRedEdge = (1.0 - smoothstep(0.005, 0.022, abs(rotP.y))) * 0.55;
+                col = vec3(0.005, 0.002, 0.008);
+                col += vec3(0.95, 0.04, 0.14) * faintRedEdge;
+                col = mix(col, vec3(1.0), clamp(razorLine + centerFlare * 0.9, 0.0, 1.0));
               }
-              // STAGE W2 (22): ABYSSAL VOID SPLIT — Pitch-Black Space + Inverted White/Crimson Silhouettes + Wide Void Rift!
+              // STAGE W2 (22): KING OF CURSES BLOOD-CRIMSON & INK SPLIT — Menacing Villain Red-Black Manga Panel!
               else if (uImpactMode == 22) {
                 float darkGeo = sampleDarkGeo(uv);
-                float rimInv = smoothstep(0.35, 0.78, darkGeo);
-                vec3 abyss = mix(vec3(0.015, 0.008, 0.032), vec3(0.98, 0.94, 0.98), rimInv * 0.92);
-                // Open pitch-black rift tear right along the center cut with jagged crimson-white lightning borders!
-                float voidTear = 1.0 - smoothstep(0.010, 0.024, lineDist);
-                float tearEdge = (1.0 - smoothstep(0.020, 0.044, lineDist)) * (1.0 - voidTear);
-                float lightning = step(0.68, parallelWave) * (1.0 - smoothstep(0.025, 0.16, lineDist));
-                col = mix(abyss, vec3(1.0, 0.14, 0.32), clamp(lightning * 0.75 + perpStreaks * 0.5, 0.0, 1.0));
-                col = mix(col, vec3(1.0), clamp(tearEdge * 1.35, 0.0, 1.0));
+                float inkSil = smoothstep(0.32, 0.72, darkGeo);
+                // Blood-crimson sky with pitch-black towering monolith ink silhouettes!
+                vec3 bloodSky = mix(vec3(0.74, 0.03, 0.10), vec3(1.0, 0.14, 0.22), smoothstep(0.15, 0.9, r));
+                vec3 mangaPanel = mix(bloodSky, vec3(0.012, 0.005, 0.015), inkSil * 0.96);
+                // Wide pitch-black severed rift with razor-white & lightning borders
+                float voidTear = 1.0 - smoothstep(0.014, 0.030, lineDist);
+                float tearEdge = (1.0 - smoothstep(0.024, 0.048, lineDist)) * (1.0 - voidTear);
+                float blackBolt = step(0.66, parallelWave) * (1.0 - smoothstep(0.028, 0.18, lineDist));
+                col = mix(mangaPanel, vec3(0.01, 0.004, 0.01), clamp(blackBolt * 0.85 + perpStreaks * 0.65, 0.0, 1.0));
+                col = mix(col, vec3(1.0), clamp(tearEdge * 1.45, 0.0, 1.0));
                 col = mix(col, vec3(0.0), voidTear);
               }
-              // STAGE W3 (23): SEVERED WORLD MANGA FLASH — Blinding White Paper + Pitch-Black Jagged Bisection Tear!
+              // STAGE W3 (23): BLINDING WHITE MANGA DOUBLE-SPREAD + ONE BRUTAL BLACK INK-BRUSH TEAR!
               else if (uImpactMode == 23) {
-                float inkCut = 1.0 - smoothstep(0.008, 0.026, lineDist);
-                float crimsonCrack = (1.0 - smoothstep(0.022, 0.048, lineDist)) * (1.0 - inkCut);
-                float splatter = perpStreaks * step(0.42, pxHash);
-                vec3 paper = mix(vec3(1.0), vec3(0.98, 0.12, 0.28), crimsonCrack * 0.85);
-                col = mix(paper, vec3(0.02, 0.01, 0.03), clamp(inkCut + splatter * 0.9, 0.0, 1.0));
+                float inkCut = 1.0 - smoothstep(0.010, 0.032, lineDist);
+                float bloodSplatter = (1.0 - smoothstep(0.026, 0.062, lineDist)) * (1.0 - inkCut);
+                float inkSpray = perpStreaks * step(0.38, pxHash);
+                vec3 paper = mix(vec3(1.0), vec3(0.96, 0.05, 0.16), bloodSplatter * 0.92);
+                col = mix(paper, vec3(0.012, 0.005, 0.016), clamp(inkCut + inkSpray * 0.95, 0.0, 1.0));
               }
-              // STAGE W4 (24): REALITY STITCH DISSOLVE — Snap back to Daylight while screen halves remain sheared!
+              // STAGE W4 (24): REALITY STITCH DISSOLVE — Snap back into Villain Eclipse Aftermath while screen stays sheared!
               else {
-                float seamDark = (1.0 - smoothstep(0.005, 0.018, lineDist)) * uImpactFade;
-                float seamWhite = (1.0 - smoothstep(0.014, 0.032, lineDist)) * (1.0 - seamDark) * uImpactFade;
-                vec3 ghost = mix(vec3(1.0), vec3(0.02, 0.01, 0.04), seamDark);
-                ghost = mix(ghost, vec3(1.0, 0.18, 0.34), seamWhite * 0.7);
-                col = mix(col, ghost, clamp(uImpactFade * 0.82, 0.0, 1.0));
+                float seamDark = (1.0 - smoothstep(0.006, 0.022, lineDist)) * uImpactFade;
+                float seamRed = (1.0 - smoothstep(0.016, 0.042, lineDist)) * (1.0 - seamDark) * uImpactFade;
+                vec3 ghost = mix(vec3(0.95, 0.92, 0.94), vec3(0.01, 0.004, 0.015), seamDark);
+                ghost = mix(ghost, vec3(1.0, 0.08, 0.20), seamRed * 0.85);
+                col = mix(col, ghost, clamp(uImpactFade * 0.84, 0.0, 1.0));
               }
             }
             // =======================================================================
@@ -690,15 +702,16 @@ export class PostProcessor {
     this.flashStrength = Math.max(this.flashStrength, 0.34);
   }
 
-  public triggerWorldCuttingSlashImpact(slashAngleRad = 0, duration = 0.29): void {
+  public triggerWorldCuttingSlashImpact(slashAngleRad = 0, duration = 0.34): void {
     this.impactStyle = 'wcs';
-    this.impactDuration = Math.max(0.22, duration);
+    this.impactDuration = Math.max(0.28, duration);
     this.impactTimer = this.impactDuration;
     this.impactSeed = Math.random() * 100;
     this.impactCenter.set(0.5, 0.5);
     this.slashAngle = slashAngleRad;
-    // Screen halves stay visibly sheared & split through impact + 0.62s stitch-back!
+    // Screen halves stay visibly sheared & split through impact + 0.90s stitch-back!
     this.worldSplitTimer = this.worldSplitDur + this.impactDuration * 0.85;
+    this.wcsAftermathTimer = this.wcsAftermathDur;
     this.spaceWarpTimer = this.spaceWarpDur + this.impactDuration * 0.9;
     this.chromaStrength = Math.max(this.chromaStrength, 2.0);
   }
@@ -746,6 +759,9 @@ export class PostProcessor {
     }
     if (this.worldSplitTimer > 0) {
       this.worldSplitTimer = Math.max(0, this.worldSplitTimer - dt);
+    }
+    if (this.wcsAftermathTimer > 0) {
+      this.wcsAftermathTimer = Math.max(0, this.wcsAftermathTimer - dt);
     }
     if (this.impactTimer > 0) {
       this.impactTimer = Math.max(0, this.impactTimer - dt);
@@ -824,6 +840,10 @@ export class PostProcessor {
         ? THREE.MathUtils.clamp(this.worldSplitTimer / this.worldSplitDur, 0, 1)
         : 0;
     u.uWcsChant.value = this.wcsChantActive;
+    u.uWcsAftermath.value =
+      this.wcsAftermathTimer > 0
+        ? THREE.MathUtils.clamp(this.wcsAftermathTimer / this.wcsAftermathDur, 0, 1)
+        : 0;
     u.uImpactCenter.value.copy(this.impactCenter);
 
     // Exact 4-stage hard-cut anime sakuga Impact Frame choreography!

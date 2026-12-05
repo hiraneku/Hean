@@ -1112,130 +1112,152 @@ export class AudioSystem {
   }
 
   /**
-   * WORLD-CUTTING SLASH 3-Stage Shinjuku Chant Audio:
-   * Stage 1 ("Dragon Scales"): Deep ominous shrine gong + low cursed energy hum
-   * Stage 2 ("Recoil"): Rising harmonic spatial lock + crisp metallic blade tension
-   * Stage 3 ("Twin Meteors"): Twin dissonant bell chime + vacuum inhale right before reality snaps!
+   * KING OF CURSES — WORLD-CUTTING SLASH 3-Stage Villain Chant Audio:
+   * Dark minor cursed shrine gong + oppressive 34Hz sub-bass dread drone + Black-Flash crackle!
    */
   public playWcsChant(stage: 1 | 2 | 3): void {
     if (!this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
 
-    const baseFreq = stage === 1 ? 82 : stage === 2 ? 118 : 164;
-    const bellFreq = stage === 1 ? 520 : stage === 2 ? 780 : 1180;
+    // 1. Oppressive Abyssal Sub-Bass Dread Drone (feels like villain cursed pressure crushing the air!)
+    const drone = this.ctx.createOscillator();
+    const droneG = this.ctx.createGain();
+    drone.type = 'sawtooth';
+    const droneLp = this.ctx.createBiquadFilter();
+    droneLp.type = 'lowpass';
+    droneLp.frequency.setValueAtTime(110 + stage * 35, t);
+    const subFreq = stage === 1 ? 38 : stage === 2 ? 44 : 52;
+    drone.frequency.setValueAtTime(subFreq, t);
+    drone.frequency.exponentialRampToValueAtTime(subFreq * 0.78, t + 0.52);
+    droneG.gain.setValueAtTime(0.001, t);
+    droneG.gain.linearRampToValueAtTime(0.32 + stage * 0.06, t + 0.04);
+    droneG.gain.exponentialRampToValueAtTime(0.001, t + 0.56);
+    drone.connect(droneLp);
+    droneLp.connect(droneG);
+    droneG.connect(this.masterGain);
+    drone.start(t);
+    drone.stop(t + 0.58);
 
-    // 1. Ominous Shrine Sub-Gong
-    const gong = this.ctx.createOscillator();
-    const gongG = this.ctx.createGain();
-    gong.type = 'triangle';
-    gong.frequency.setValueAtTime(baseFreq * 1.15, t);
-    gong.frequency.exponentialRampToValueAtTime(baseFreq * 0.72, t + 0.34);
-    gongG.gain.setValueAtTime(0.001, t);
-    gongG.gain.linearRampToValueAtTime(0.28 + stage * 0.05, t + 0.025);
-    gongG.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
-    gong.connect(gongG);
-    gongG.connect(this.masterGain);
-    gong.start(t);
-    gong.stop(t + 0.38);
-
-    // 2. Cursed Harmonic Ringing Overtones (Twin detuned oscillators on Stage 3!)
-    const partials = stage === 3 ? [bellFreq, bellFreq * 1.498] : [bellFreq];
+    // 2. Sinister Minor-Interval Shrine Toll (eerie dissonant tritone on Stage 3 Twin Meteors!)
+    const bellRoot = stage === 1 ? 392 : stage === 2 ? 466 : 554;
+    const partials = stage === 3 ? [bellRoot, bellRoot * 1.414, bellRoot * 0.5] : [bellRoot, bellRoot * 1.189];
     for (const freq of partials) {
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.type = 'sine';
+      osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * (stage === 3 ? 1.25 : 0.94), t + 0.28);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.92, t + 0.44);
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.14 + stage * 0.03, t + 0.014);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+      g.gain.linearRampToValueAtTime(0.14 + stage * 0.025, t + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
       osc.connect(g);
       g.connect(this.masterGain);
       osc.start(t);
-      osc.stop(t + 0.34);
+      osc.stop(t + 0.5);
     }
 
-    // 3. Cursed Lightning Crackle / Vacuum Pull
+    // 3. Sharp Black-Flash Cursed Lightning Snap
     if (this.noiseBuffer) {
       const n = this.ctx.createBufferSource();
       n.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(1400 * stage, t);
-      bp.Q.value = 3.2;
+      bp.frequency.setValueAtTime(1600 * stage, t);
+      bp.Q.value = 3.8;
       const nG = this.ctx.createGain();
       nG.gain.setValueAtTime(0.001, t);
-      nG.gain.linearRampToValueAtTime(0.12 + stage * 0.04, t + 0.02);
-      nG.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      nG.gain.linearRampToValueAtTime(0.16 + stage * 0.05, t + 0.015);
+      nG.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
       n.connect(bp);
       bp.connect(nG);
       nG.connect(this.masterGain);
       n.start(t);
-      n.stop(t + 0.24);
+      n.stop(t + 0.3);
     }
   }
 
   /**
-   * WORLD-CUTTING SLASH Detonation:
-   * - Instant 45ms Vacuum Silence Snap -> Ultra-Sharp Reality Glass/Steel Tear
-   * -> Colossal 24Hz Tectonic Sub-Bass Void Drop + Dimensional Rift Reverberation!
+   * KING OF CURSES — WORLD-CUTTING SLASH Detonation:
+   * - 70ms DEAD SILENCE (during pitch-black single white razor frame!)
+   * -> Twin Ultra-Sharp Glass/Dimension Severing Rip
+   * -> Colossal 20Hz Tectonic Sub-Bass Abyss Drop (2.2s rumbling dread!)
    */
   public playWcsRelease(slicedCount: number): void {
     if (!this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
-    const scaleBoost = 1 + Math.min(0.45, slicedCount * 0.1);
+    const scaleBoost = 1 + Math.min(0.42, slicedCount * 0.09);
 
-    // 1. Razor-Sharp Spatial Bisection Zing (ultra-high crystalline rip at t + 0.025s)
-    const rip = this.ctx.createOscillator();
-    const ripG = this.ctx.createGain();
-    rip.type = 'sawtooth';
-    rip.frequency.setValueAtTime(3400, t + 0.025);
-    rip.frequency.exponentialRampToValueAtTime(180, t + 0.44);
-    const hp = this.ctx.createBiquadFilter();
-    hp.type = 'bandpass';
-    hp.frequency.setValueAtTime(2600, t + 0.025);
-    hp.frequency.exponentialRampToValueAtTime(420, t + 0.44);
-    hp.Q.value = 2.4;
-    ripG.gain.setValueAtTime(0.001, t);
-    ripG.gain.linearRampToValueAtTime(0.42 * scaleBoost, t + 0.032);
-    ripG.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
-    rip.connect(hp);
-    hp.connect(ripG);
-    ripG.connect(this.masterGain);
-    rip.start(t + 0.02);
-    rip.stop(t + 0.5);
+    // 0. Instant crisp blade-unsheathe click right on frame 0 (0.00s) before the 70ms vacuum drop!
+    const snap = this.ctx.createOscillator();
+    const snapG = this.ctx.createGain();
+    snap.type = 'sine';
+    snap.frequency.setValueAtTime(2800, t);
+    snap.frequency.exponentialRampToValueAtTime(420, t + 0.045);
+    snapG.gain.setValueAtTime(0.28, t);
+    snapG.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    snap.connect(snapG);
+    snapG.connect(this.masterGain);
+    snap.start(t);
+    snap.stop(t + 0.055);
 
-    // 2. Tectonic Abyssal Sub-Bass Drop (space itself splitting apart!)
+    const dropAt = t + 0.072; // 72ms Dead Silence tension beat!
+
+    // 1. Twin Dissonant Dimensional Glass/Steel Rip (melengking dingin membelah ruang!)
+    for (const startHz of [3800, 2680]) {
+      const rip = this.ctx.createOscillator();
+      const ripG = this.ctx.createGain();
+      rip.type = 'sawtooth';
+      rip.frequency.setValueAtTime(startHz, dropAt);
+      rip.frequency.exponentialRampToValueAtTime(115, dropAt + 0.62);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(startHz * 0.75, dropAt);
+      bp.frequency.exponentialRampToValueAtTime(320, dropAt + 0.62);
+      bp.Q.value = 2.6;
+      ripG.gain.setValueAtTime(0.001, t);
+      ripG.gain.setValueAtTime(0.001, dropAt - 0.005);
+      ripG.gain.linearRampToValueAtTime(0.34 * scaleBoost, dropAt + 0.012);
+      ripG.gain.exponentialRampToValueAtTime(0.001, dropAt + 0.68);
+      rip.connect(bp);
+      bp.connect(ripG);
+      ripG.connect(this.masterGain);
+      rip.start(dropAt);
+      rip.stop(dropAt + 0.7);
+    }
+
+    // 2. MONSTER 20Hz Tectonic Sub-Bass Abyss Drop (2.1s deep villain tremor!)
     const sub = this.ctx.createOscillator();
     const subG = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(140, t + 0.03);
-    sub.frequency.exponentialRampToValueAtTime(22, t + 1.15);
+    sub.frequency.setValueAtTime(135, dropAt);
+    sub.frequency.exponentialRampToValueAtTime(20, dropAt + 1.85);
     subG.gain.setValueAtTime(0.001, t);
-    subG.gain.linearRampToValueAtTime(Math.min(0.92, 0.78 * scaleBoost), t + 0.055);
-    subG.gain.exponentialRampToValueAtTime(0.001, t + 1.28);
+    subG.gain.setValueAtTime(0.001, dropAt - 0.005);
+    subG.gain.linearRampToValueAtTime(Math.min(0.95, 0.86 * scaleBoost), dropAt + 0.025);
+    subG.gain.exponentialRampToValueAtTime(0.001, dropAt + 2.15);
     sub.connect(subG);
     subG.connect(this.masterGain);
-    sub.start(t + 0.025);
-    sub.stop(t + 1.32);
+    sub.start(dropAt);
+    sub.stop(dropAt + 2.2);
 
-    // 3. Dimensional Void Tear Whoosh + Crackle Tail
+    // 3. Dimensional Void Roar & Shattering Reality Debris Tail
     if (this.noiseBuffer) {
       const tear = this.ctx.createBufferSource();
       tear.buffer = this.noiseBuffer;
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(4800, t + 0.025);
-      lp.frequency.exponentialRampToValueAtTime(240, t + 1.1);
+      lp.frequency.setValueAtTime(5600, dropAt);
+      lp.frequency.exponentialRampToValueAtTime(160, dropAt + 1.75);
       const tG = this.ctx.createGain();
       tG.gain.setValueAtTime(0.001, t);
-      tG.gain.linearRampToValueAtTime(Math.min(0.72, 0.58 * scaleBoost), t + 0.045);
-      tG.gain.exponentialRampToValueAtTime(0.001, t + 1.22);
+      tG.gain.setValueAtTime(0.001, dropAt - 0.005);
+      tG.gain.linearRampToValueAtTime(Math.min(0.78, 0.65 * scaleBoost), dropAt + 0.022);
+      tG.gain.exponentialRampToValueAtTime(0.001, dropAt + 1.85);
       tear.connect(lp);
       lp.connect(tG);
       tG.connect(this.masterGain);
-      tear.start(t + 0.02);
-      tear.stop(t + 1.25);
+      tear.start(dropAt);
+      tear.stop(dropAt + 1.9);
     }
   }
 

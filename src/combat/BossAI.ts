@@ -1920,29 +1920,36 @@ export class BossAI {
   }
 
   /**
-   * Handles Sukuna's WORLD-CUTTING SLASH (世界を断つ斬撃):
+   * Handles Sukuna's WORLD-CUTTING SLASH (世界を断つ斬撃 — ABSOLUTE OP BISECTION):
    * - True Defense / Infinity Bypass: cuts the space the Boss occupies directly!
-   * - Massive True Damage (base + 6% Max HP) + Instant Stagger Break + Violent Spatial Knockback!
+   * - Devastating Villain Output (520 + 18% Max HP, +25% Overcharge) + INSTANT EXECUTE if Boss <= 22% HP!
    */
   public takeWorldCuttingSlashHit(
     baseDamage: number,
     slashDir: THREE.Vector3,
     isOvercharge: boolean
-  ): { hit: boolean; finalDamage: number } {
-    if (this.hp <= 0) return { hit: false, finalDamage: 0 };
+  ): { hit: boolean; finalDamage: number; executed: boolean } {
+    if (this.hp <= 0) return { hit: false, finalDamage: 0, executed: false };
 
-    const maxHpBonus = Math.round(this.maxHp * 0.06);
-    const overMult = isOvercharge ? 1.2 : 1.0;
-    const finalDamage = Math.round((baseDamage + maxHpBonus) * overMult);
+    const maxHpBonus = Math.round(this.maxHp * 0.18);
+    const overMult = isOvercharge ? 1.25 : 1.0;
+    let finalDamage = Math.round((baseDamage + maxHpBonus) * overMult);
+    let executed = false;
+
+    // Villain Execution Threshold: if Boss is <= 22% HP (or slash drops below 10%), BISECT INSTANTLY!
+    if (this.hp <= this.maxHp * 0.22 || this.hp - finalDamage <= this.maxHp * 0.10) {
+      finalDamage = Math.max(finalDamage, this.hp);
+      executed = true;
+    }
 
     this.applyDamage(finalDamage, true);
-    this.explosions.spawn(this.pos, 16.5, 1.15, 'energy_clash');
+    this.explosions.spawn(this.pos, 21.0, 1.35, 'energy_clash');
     this.staggerMeter = 0;
     if (this.hp > 0) {
-      const knock = slashDir.clone().normalize().multiplyScalar(210);
-      knock.y += 28;
-      this.launchBoss(knock, 1.75, true);
+      const knock = slashDir.clone().normalize().multiplyScalar(245);
+      knock.y += 38;
+      this.launchBoss(knock, 2.1, true);
     }
-    return { hit: true, finalDamage };
+    return { hit: true, finalDamage, executed };
   }
 }

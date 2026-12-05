@@ -773,36 +773,40 @@ export class GameEngine {
   }
 
   /**
-   * Executes Sukuna's WORLD-CUTTING SLASH (世界を断つ斬撃 — Shinjuku Showdown):
-   * - Targets SPACE ITSELF across a colossal 720m x 290m bisection corridor!
-   * - Severs EVERY monolith/colossal boulder in path, erases enemy projectiles, and deals True Bypass Damage to Boss!
-   * - Triggers REAL Screen-Space World Split (UV Reality Shear) + 4-Stage Abyssal Void Impact Frame + Lingering 540m Spatial Rift!
+   * Executes KING OF CURSES — WORLD-CUTTING SLASH (世界を断つ斬撃 · v3):
+   * - ONE ABSOLUTE BISECTION PLANE tearing across an 860m x 360m corridor!
+   * - Severs EVERY monolith/colossal boulder simultaneously, erases ALL enemy projectiles in path,
+   *   and inflicts devastating OP True Bypass Damage (+ Execution Bisect <= 22% HP)!
+   * - Triggers Dead-Silence Pitch-Black Razor Frame -> Blood-Crimson Manga Split -> 0.90s Reality Shear
+   *   + ONE Colossal Sky-Bisecting Rift (no 3 stacked lines!) + Villain Eclipse Aftermath!
    */
   private executeWorldCuttingSlash(payload: WorldCuttingSlashPayload): void {
     const { origin, direction, planeNormal, tiltRad, isOvercharge } = payload;
 
-    // 1. REAL 3D WORLD BISECTION — sever every monolith tower & rock pillar across 720m x 290m!
+    // 1. REAL 3D WORLD BISECTION — sever every monolith tower & rock pillar across 860m x 360m!
     const sliceRes = this.monolithSlicer.sliceObstaclesAlongBlade(
       this.world.obstacles,
       origin,
       direction,
       planeNormal,
-      720,
-      isOvercharge ? 165 : 145
+      860,
+      isOvercharge ? 210 : 180
     );
 
-    // 2. Obliterate ALL enemy projectiles along the severed spatial corridor!
+    // 2. Obliterate ALL enemy projectiles along the entire severed arena corridor!
     this.projectiles.severEnemyProjectilesAlongPlane(
       origin,
       direction,
       planeNormal,
-      640,
-      isOvercharge ? 128 : 110
+      800,
+      isOvercharge ? 190 : 160
     );
 
-    // 3. TRUE DEFENSE / INFINITY BYPASS against the Archmage Boss!
+    // 3. TRUE DEFENSE / INFINITY BYPASS — ABSOLUTE OP DAMAGE & EXECUTION BISECT!
     let hitBoss = false;
     let finalBossDmg = 0;
+    let executedBoss = false;
+    let bossHitPos: THREE.Vector3 | null = null;
     const rightAxis = new THREE.Vector3().crossVectors(direction, planeNormal).normalize();
     if (!this.boss.isDefeated()) {
       const toBoss = this.boss.pos.clone().sub(origin);
@@ -811,62 +815,67 @@ export class GameEngine {
       const distToPlane = Math.abs(toBoss.dot(planeNormal));
       if (
         fwd > 0 &&
-        fwd < 680 &&
-        lat <= (isOvercharge ? 132 : 118) &&
-        distToPlane <= this.boss.radius + 14.5
+        fwd < 820 &&
+        lat <= (isOvercharge ? 195 : 165) &&
+        distToPlane <= this.boss.radius + 22.0
       ) {
-        const res = this.boss.takeWorldCuttingSlashHit(340, direction, isOvercharge);
+        bossHitPos = this.boss.pos.clone();
+        const res = this.boss.takeWorldCuttingSlashHit(520, direction, isOvercharge);
         hitBoss = res.hit;
         finalBossDmg = res.finalDamage;
+        executedBoss = res.executed;
         if (hitBoss) {
-          this.dismantleVfx.spawnSeveranceFlash(this.boss.pos, rightAxis, planeNormal, 2.65);
-          this.cleaveVfx.spawnCubeShatter(this.boss.pos, planeNormal, true, 24);
+          this.dismantleVfx.spawnSeveranceFlash(this.boss.pos, rightAxis, planeNormal, 3.4);
+          this.cleaveVfx.spawnCubeShatter(this.boss.pos, planeNormal, true, 36);
         }
       }
     }
 
-    // 4. Supersonic 210m Void Crescent + 540m Lingering Spatial Rift + Ground Canyon Scar!
+    // 4. ONE Colossal 420m Abyssal Crescent + ONE Monumental Horizon Rift + ONE Ground Scar!
     this.worldCuttingSlashVfx.spawnWorldCuttingSlash(
       origin,
       direction,
       planeNormal,
-      sliceRes.slicePoints
+      sliceRes.slicePoints,
+      bossHitPos
     );
 
-    // 5. Build Shrine Dust Synergy (+3 stacks!) + Screen-Space World Split (strictly matched angle = -tiltRad!)
-    this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 3);
+    // 5. Villain Sakuga Choreography: Dead-Silence Pitch-Black Razor -> Blood-Crimson Split -> 0.90s World Shear!
+    this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 4);
     if (this.sandbox.impactFrames) {
-      this.post.triggerWorldCuttingSlashImpact(-tiltRad, 0.30);
+      this.post.triggerWorldCuttingSlashImpact(-tiltRad, 0.34);
     } else {
       this.post.addChromaPunch(2.0);
-      this.post.addFlash(0.42);
+      this.post.addFlash(0.45);
     }
-    this.triggerHitstop(0.145);
-    this.addCameraShake(2.45);
-    this.blinkFovPunch = Math.max(this.blinkFovPunch, 20);
-    this.audio.playWcsRelease(sliceRes.slicedCount + (hitBoss ? 2 : 0));
+    this.triggerHitstop(0.18);
+    this.addCameraShake(2.6);
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, 24);
+    this.audio.playWcsRelease(sliceRes.slicedCount + (hitBoss ? 3 : 0));
 
-    // 6. Iconic Shinjuku Epic Notice!
-    if (hitBoss && sliceRes.slicedCount > 0) {
+    // 6. Iconic King-of-Curses Epic Notice!
+    if (executedBoss) {
+      this.pushEpicNotice('「世界を断つ斬撃」 ABSOLUTE BISECTION · EXECUTED!', 'crimson', 2.8);
+    } else if (hitBoss && sliceRes.slicedCount > 0) {
       this.pushEpicNotice(
-        `「世界を断つ斬撃」 BOSS -${finalBossDmg} & ${sliceRes.slicedCount} MONOLITHS BISECTED!`,
+        `「世界を断つ斬撃」 BOSS -${finalBossDmg} & ${sliceRes.slicedCount} MONOLITHS SEVERED!`,
         'crimson',
-        2.35
+        2.5
       );
     } else if (hitBoss) {
       this.pushEpicNotice(
-        `「世界を断つ斬撃」 SPACE SEVERED · -${finalBossDmg}!`,
+        `「世界を断つ斬撃」 INFINITY SEVERED · -${finalBossDmg}!`,
         'crimson',
-        2.2
+        2.4
       );
     } else if (sliceRes.slicedCount >= 2) {
       this.pushEpicNotice(
         `「世界を断つ斬撃」 ${sliceRes.slicedCount} MONOLITHS BISECTED!`,
         'crimson',
-        2.15
+        2.25
       );
     } else {
-      this.pushEpicNotice('「世界を断つ斬撃」 WORLD-CUTTING SLASH!', 'crimson', 1.95);
+      this.pushEpicNotice('「世界を断つ斬撃」 WORLD-CUTTING SLASH!', 'crimson', 2.0);
     }
   }
 
@@ -956,7 +965,9 @@ export class GameEngine {
     } else if (this.player.isBlinkAiming()) {
       simDt = rawDt * 0.22;
     } else if (this.player.getWcsChantStage() === 3) {
-      // Dramatic Shinjuku Twin Meteors breath-before-bisection time dilation!
+      // King of Curses Twin Meteors near-time-freeze pressure right before the world splits!
+      simDt = rawDt * 0.30;
+    } else if (this.player.getWcsChantStage() === 2) {
       simDt = rawDt * 0.56;
     } else if (this.sandbox.slowMo) {
       simDt = rawDt * 0.34;

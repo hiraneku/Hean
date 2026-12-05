@@ -285,14 +285,14 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       impact: 100,
     },
     summary:
-      '「龍鱗 · 反発 · 番の流星」 — Tebasan yang menargetkan RUANG & DUNIA itu sendiri! Merapal 3 bait mantra keramat (Dragon Scales · Recoil · Twin Meteors), lalu membelah layar, dimensi, seluruh monolit dalam koridor 720m, dan menembus pertahanan Boss secara mutlak!',
+      '「龍鱗 · 反発 · 番の流星」 — Jurus pamungkas Raja Kutukan yang membelah RUANG & DUNIA itu sendiri! Menggelapkan langit dalam tekanan kutukan & memperlambat waktu, lalu melepas SATU tebasan mutlak yang membelah layar, langit, seluruh monolit 860m, dan mengeksekusi Boss!',
     guide: {
-      pc: 'Tekan E (atau 3) untuk memulai 3 bait mantra Shinjuku (0.96s) sambil membidik — tekan E lagi setelah Twin Meteors untuk quick-release, atau biarkan terlepas otomatis membelah dunia!',
-      mobile: 'Tap tombol WCS untuk memulai ritual mantra 3-bait — arahkan crosshair pada Boss & deretan monolit, lalu saksikan ruang dan layar terbelah dua!',
+      pc: 'Tekan E (atau 3) untuk memulai 3 bait mantra Shinjuku (0.96s) — langit menggelap & waktu melambat saat membidik, lalu SATU tebasan mutlak membelah dunia!',
+      mobile: 'Tap tombol WCS untuk mengaktifkan tekanan kutukan & mantra 3-bait — arahkan crosshair pada Boss & deretan monolit, lalu saksikan seluruh dunia terbelah dua!',
       mechanics: [
-        '3-STAGE SHINJUKU CHANT: Dragon Scales (segel kutukan terbuka) → Recoil (garis target ruang merentang 460m + slow-mo fokus) → Twin Meteors (2 bintang kembar menyatu) → jeda vakum hening → TEBASAN PEMBELAH DUNIA!',
-        'REAL SCREEN-SPACE WORLD SPLIT & 4-STAGE VOID IMPACT: Layar benar-benar terbelah & bergeser berlawanan arah sepanjang garis potong, disertai celah dimensi hitam-crimson yang melayang di udara selama 3.4 detik!',
-        'ABSOLUTE BISECTION & INFINITY BYPASS: Membelah SEMUA monolit kolosal di jalur selebar 290m x 720m sekaligus, melenyapkan proyektil Boss, dan menghantam Boss dengan damage mutlak + Instant Stagger Break!',
+        'VILLAIN ECLIPSE CHANT (TIME FREEZE): Dragon Scales → Recoil (waktu melambat 0.56x) → Twin Meteors (dunia hampir membeku 0.30x di bawah langit gelap kutukan) → jeda hening hitam-putih → DUNIA TERBELAH!',
+        'ONE ABSOLUTE BISECTION + BLOOD-CRIMSON MANGA SPLIT: SATU robekan langit raksasa melintang 640m disertai petir merah-hitam, 68 pecahan kaca void, pergeseran layar ekstrem 0.90s, dan 4-stage Villain Impact Frame!',
+        'OVERPOWERED INFINITY BYPASS & EXECUTION: Membelah semua monolit dalam koridor 860m × 360m, menembus pertahanan Boss dengan damage mutlak (520 + 18% Max HP), dan LANGSUNG MENGEKSEKUSI Boss jika HP ≤ 22%!',
       ],
       proTip:
         'Sejajarkan Boss di depan deretan Monolith Titanic lalu tekan E (WCS) — satu tebasan akan membelah Boss sekaligus meruntuhkan seluruh barisan menara batu di belakangnya!',

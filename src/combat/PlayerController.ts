@@ -1561,7 +1561,7 @@ export class PlayerController {
           .multiplyScalar(Math.cos(tilt))
           .addScaledVector(right, Math.sin(tilt))
           .normalize();
-        this.wcsChantTimer += dt;
+        this.wcsChantTimer += rawDt;
         const prog = THREE.MathUtils.clamp(this.wcsChantTimer / this.wcsChantDuration, 0, 1);
 
         // Stage 2: RECOIL (0.31s)
@@ -1591,7 +1591,7 @@ export class PlayerController {
               .addScaledVector(forward, 3.6)
               .add(new THREE.Vector3(0, 0.75, 0));
 
-        this.hooks.onWcsChant(true, chantAnchor, forward, wcsPlaneNormal, prog, this.fpVisualActive, dt);
+        this.hooks.onWcsChant(true, chantAnchor, forward, wcsPlaneNormal, prog, this.fpVisualActive, rawDt);
 
         // Auto-unleash at full 3-chant completion (0.96s) — or quick-release right after Twin Meteors (>=0.68s)!
         const quickRelease = input.wasSalvoPressed() && this.wcsChantTimer >= 0.68;
