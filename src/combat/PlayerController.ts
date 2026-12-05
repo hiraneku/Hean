@@ -185,6 +185,12 @@ export class PlayerController {
   private gateVolleyShotTimer = 0;
   private gateVolleyShotIndex = 0;
   private gateVolleySequence = 0;
+  private readonly gateVolleyPortalOrigins = [
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+  ];
+  private readonly gateVolleyPortalHandles = [0, 0, 0];
 
   // Per-Deck Independent Cooldowns & Charges (Deck A & Deck B NEVER block each other's cooldowns!)
   private readonly blinkMaxCharges = 2;
@@ -2446,15 +2452,47 @@ export class PlayerController {
     ) {
       // Hold-to-fire Royal Volley: three different treasury relics leave successive spatial gates.
       this.gateVolleyShotsRemaining = 3;
-      this.gateVolleyShotTimer = 0;
+      this.gateVolleyShotTimer = 0.078; // Let the three spatial gates snap open before the first relic leaves.
       this.gateVolleyShotIndex = 0;
       this.gateVolleySequence++;
       this.boltFireTimer = 0.42;
+
+      // Open the entire three-gate formation together, then fire the relics through it in quick succession.
+      const sidePattern = [-1, 0, 1] as const;
+      const heightPattern = [0.2, 0.94, 0.48] as const;
+      const depthPattern = [0.08, -0.38, 0.34] as const;
+      const orbit = this.gateVolleySequence * 0.34;
+      for (let i = 0; i < 3; i++) {
+        const side = sidePattern[i];
+        const depth = depthPattern[i];
+        const lateralOffset = side * Math.cos(orbit) + depth * Math.sin(orbit);
+        const forwardOffset = depth * Math.cos(orbit) - side * Math.sin(orbit);
+        const portalPos = this.fpVisualActive
+          ? eyePos
+              .clone()
+              .addScaledVector(forward, 2.58 + forwardOffset * 0.18)
+              .addScaledVector(right, lateralOffset * 1.32)
+              .addScaledVector(upDir, 0.52 + heightPattern[i])
+          : this.pos
+              .clone()
+              .addScaledVector(right, lateralOffset * 2.35)
+              .addScaledVector(forward, forwardOffset * 1.35)
+              .addScaledVector(upDir, 1.5 + heightPattern[i]);
+        this.gateVolleyPortalOrigins[i].copy(portalPos);
+        const portalAim = aimPoint.clone().sub(portalPos).normalize();
+        this.gateVolleyPortalHandles[i] = this.gateOfBabylonVfx.openPortal(
+          portalPos,
+          portalAim,
+          this.fpVisualActive,
+          this.gateVolleySequence * 3 + i
+        );
+      }
       this.energyStripFlash = 0.58;
       this.fpRightRecoil = Math.min(1.2, this.fpRightRecoil + 0.42);
       this.fpPitchKick = Math.min(0.052, this.fpPitchKick + 0.006);
       this.audio.playGateOfBabylonOpen();
       this.hooks.onCameraShake(0.055);
+      this.hooks.onFlash(0.055);
       this.castSigil.setPalette('gold');
       this.castSigil.setOpacity(0.78);
       this.castSigil.setCharge(0.48);
@@ -2497,35 +2535,12 @@ export class PlayerController {
       this.gateVolleyShotTimer -= dt;
       if (this.gateVolleyShotTimer <= 0) {
         const shotIndex = this.gateVolleyShotIndex;
-        const sidePattern = [-1, 0, 1] as const;
-        const heightPattern = [0.2, 0.94, 0.48] as const;
-        const depthPattern = [0.08, -0.38, 0.34] as const;
-        const orbit = this.gateVolleySequence * 0.34;
-        const side = sidePattern[shotIndex] ?? 0;
-        const depth = depthPattern[shotIndex] ?? 0;
-        const lateralOffset = side * Math.cos(orbit) + depth * Math.sin(orbit);
-        const forwardOffset = depth * Math.cos(orbit) - side * Math.sin(orbit);
-        const portalPos = this.fpVisualActive
-          ? eyePos
-              .clone()
-              .addScaledVector(forward, 2.58 + forwardOffset * 0.18)
-              .addScaledVector(right, lateralOffset * 1.32)
-              .addScaledVector(upDir, 0.52 + (heightPattern[shotIndex] ?? 0.4))
-          : this.pos
-              .clone()
-              .addScaledVector(right, lateralOffset * 2.35)
-              .addScaledVector(forward, forwardOffset * 1.35)
-              .addScaledVector(upDir, 1.5 + (heightPattern[shotIndex] ?? 0.4));
+        const portalPos = this.gateVolleyPortalOrigins[shotIndex];
         const launchDir = aimPoint.clone().sub(portalPos).normalize();
+        this.gateOfBabylonVfx.pulsePortal(this.gateVolleyPortalHandles[shotIndex]);
         const weaponTypes = ['sword', 'spear', 'axe'] as const;
         const weaponVariant = weaponTypes[(this.gateVolleySequence - 1 + shotIndex) % weaponTypes.length];
 
-        this.gateOfBabylonVfx.openPortal(
-          portalPos,
-          launchDir,
-          this.fpVisualActive,
-          this.gateVolleySequence * 3 + shotIndex
-        );
         this.projectiles.spawnBolt({
           team: 'player',
           style: 'royal_weapon',
@@ -2536,12 +2551,13 @@ export class PlayerController {
           damage: 8.2,
           knockbackForce: 30,
           radius: 0.48,
+          visualScale: 1.22,
           homingStrength: sandbox.targetLock ? 0.65 : 0,
           explosiveScale: 1.25,
           maxAge: 7.5,
           withTrail: true,
-          trailAge: 0.34,
-          trailWidth: 0.38,
+          trailAge: 0.42,
+          trailWidth: 0.52,
           colorGlow: 0xffc344,
         });
         this.audio.playGateOfBabylonLaunch(weaponVariant);

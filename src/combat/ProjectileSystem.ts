@@ -105,6 +105,7 @@ export interface BoltSpawnOptions {
   style?: BoltStyle;
   weaponVariant?: RoyalWeaponVariant;
   maxAge?: number;
+  visualScale?: number;
   origin: THREE.Vector3;
   direction: THREE.Vector3;
   speed?: number;
@@ -377,6 +378,8 @@ export class ProjectileSystem {
   private flareGeo: THREE.SphereGeometry;
   private muzzleRingGeo: THREE.RingGeometry;
   private royalBladeGeo: THREE.BufferGeometry;
+  private royalBladeEdgeGeo: THREE.EdgesGeometry;
+  private royalBladeRidgeGeo: THREE.BufferGeometry;
   private royalSpearTipGeo: THREE.BufferGeometry;
   private royalShaftGeo: THREE.BufferGeometry;
   private royalSwordTipGeo: THREE.BufferGeometry;
@@ -489,6 +492,8 @@ export class ProjectileSystem {
     // King Gilgamesh's 3D treasury relic silhouettes, shared across every primary projectile.
     this.royalBladeGeo = new THREE.CylinderGeometry(0.075, 0.235, 2.45, 8, 1, false);
     this.royalBladeGeo.rotateX(Math.PI / 2);
+    this.royalBladeEdgeGeo = new THREE.EdgesGeometry(this.royalBladeGeo, 22);
+    this.royalBladeRidgeGeo = new THREE.BoxGeometry(0.055, 0.052, 2.08);
     this.royalSwordTipGeo = new THREE.ConeGeometry(0.205, 0.7, 6, 1);
     this.royalSwordTipGeo.rotateX(Math.PI / 2);
     this.royalSpearTipGeo = new THREE.ConeGeometry(0.275, 0.82, 8, 1);
@@ -592,11 +597,11 @@ export class ProjectileSystem {
     });
 
     this.matRoyalGold = new THREE.MeshStandardMaterial({
-      color: 0xd8a238,
-      metalness: 0.82,
-      roughness: 0.24,
-      emissive: 0x472400,
-      emissiveIntensity: 0.75,
+      color: 0xe9b745,
+      metalness: 0.72,
+      roughness: 0.2,
+      emissive: 0x5b2b04,
+      emissiveIntensity: 0.9,
     });
     this.matRoyalEdge = new THREE.MeshBasicMaterial({ color: 0xffefb0 });
     this.matRoyalGlow = new THREE.MeshBasicMaterial({
@@ -771,6 +776,10 @@ export class ProjectileSystem {
       const bladeAura = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGlow);
       bladeAura.position.copy(blade.position);
       bladeAura.scale.set(1.2, 1.34, 1.05);
+      const bladeEdge = new THREE.LineSegments(this.royalBladeEdgeGeo, this.matRoyalEdge);
+      bladeEdge.position.copy(blade.position);
+      const bladeRidge = new THREE.Mesh(this.royalBladeRidgeGeo, this.matRoyalEdge);
+      bladeRidge.position.set(0, 0, 0.56);
 
       const point = new THREE.Mesh(this.royalSwordTipGeo, this.matRoyalEdge);
       point.position.z = 1.83;
@@ -786,7 +795,7 @@ export class ProjectileSystem {
       pommel.position.z = -1.72;
       pommel.scale.setScalar(0.52);
 
-      weapon.add(bladeAura, blade, point, guard, grip, ruby, pommel);
+      weapon.add(bladeAura, blade, bladeEdge, bladeRidge, point, guard, grip, ruby, pommel);
     } else if (variant === 'spear') {
       const shaft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
       const shaftAura = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGlow);
@@ -1028,7 +1037,7 @@ export class ProjectileSystem {
     }
 
     group.position.copy(opts.origin);
-    group.scale.setScalar(heavyOrb ? radius : radius / 0.62);
+    group.scale.setScalar(opts.visualScale ?? (heavyOrb ? radius : radius / 0.62));
     group.lookAt(opts.origin.clone().add(dir));
     this.scene.add(group);
 
@@ -1651,7 +1660,11 @@ export class ProjectileSystem {
       } else if (b.style === 'royal_weapon') {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
         const weapon = b.mesh.children[0];
-        if (weapon) weapon.rotation.z += dt * (b.weaponVariant === 'axe' ? 3.0 : 4.6);
+        if (weapon) {
+          weapon.rotation.z += dt * (b.weaponVariant === 'axe' ? 3.3 : b.weaponVariant === 'spear' ? 2.1 : 4.6);
+          weapon.rotation.x = Math.sin(b.age * 12.0) * (b.weaponVariant === 'spear' ? 0.025 : 0.055);
+          weapon.rotation.y = Math.cos(b.age * 9.0) * (b.weaponVariant === 'axe' ? 0.07 : 0.04);
+        }
       } else if (!b.heavyOrb) {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
       } else {

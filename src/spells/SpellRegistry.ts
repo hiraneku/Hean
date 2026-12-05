@@ -109,12 +109,12 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       impact: 72,
     },
     summary:
-      '「王の財宝」 Riak-riak emas Gate of Babylon terbuka mengitari sang Raja Pahlawan, lalu melontarkan tiga harta karun senjata 3D—pedang berpermata, tombak kerajaan, dan kapak sabit—dalam rentetan presisi. Bukan laser: setiap relik benar-benar melesat, berputar, berjejak emas, lalu menabrak Boss, perisai, atau monolit.',
+      '「王の財宝」 Tiga riak ruang emas terbuka serentak di sekeliling sang Raja Pahlawan. Setelah aperture mengembang, pedang berpermata, tombak kerajaan, dan kapak sabit keluar satu per satu dalam rentetan presisi—senjata 3D sungguhan, bukan laser—dengan jejak emas dan benturan yang terasa berat.',
     guide: {
-      pc: 'TAHAN KLIK KIRI untuk menembakkan rentetan tiga senjata. Bidik dengan crosshair; aktifkan TARGET LOCK agar lintasan mendapat koreksi ringan ke Boss.',
-      mobile: 'TAHAN tombol FIRE sambil menggeser jempol untuk membidik. Tiga portal emas akan bergantian terbuka dan melepas senjata ke arah crosshair.',
+      pc: 'TAHAN KLIK KIRI untuk memanggil tiga portal serentak, lalu menembakkan senjatanya berurutan. Bidik dengan crosshair; TARGET LOCK memberi koreksi ringan ke Boss.',
+      mobile: 'TAHAN tombol FIRE sambil menggeser jempol. Tiga portal emas terbuka bersama, lalu melepas senjata satu per satu ke arah bidikan.',
       mechanics: [
-        'ROYAL VOLLEY: Setiap rentetan membuka tiga portal emas berbeda di sisi dan atas Gilgamesh, lalu melepas pedang, tombak, dan kapak secara berurutan dalam jeda singkat.',
+        'THREE-GATE FORMATION: Tiga portal emas terbuka bersamaan di sisi dan atas Gilgamesh, mengembang dengan riak berlapis, lalu menembakkan pedang, tombak, dan kapak satu per satu dalam jeda cepat.',
         'HARTA KARUN 3D: Senjata memiliki siluet logam, permata merah, putaran, dan jejak keemasan; proyektil mengikuti bidikan dengan sedikit bantuan lock-on—bukan homing otomatis yang agresif.',
         'KONTAK FISIK: Relik bisa dicegat barrier Boss, menabrak monolit, atau menghantam tanah dan memercikkan kilatan emas; tiap hit memberi damage dan stagger ringan.',
         'PRIMARY BERKELANJUTAN: Tidak memakai Mana. Menahan FIRE mengulang rentetan dengan ritme terukur, menjaga serangan tetap kuat tetapi tidak menyaingi Royal Barrage atau Ea.',

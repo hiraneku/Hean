@@ -1715,6 +1715,8 @@ export class BossAI {
           this.projectiles.spawnRoyalImpact(b.pos, hitDir.clone().negate(), 0.88);
           this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword');
           this.explosions.spawn(b.pos, 1.65, 0.34);
+          this.hooks.onCameraShake(0.11);
+          this.hooks.onFlash(0.075);
         } else {
           this.explosions.spawn(b.pos, 2.4, 0.42);
           this.audio.playExplosion(0.45);
