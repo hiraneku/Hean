@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tools/gateOrbitMath.test.ts tools/gateOrbitPlacement.test.ts tools/treasuryUnsealing.test.ts"
+    "test": "node --experimental-strip-types --test tools/gateOrbitMath.test.ts tools/gateOrbitPlacement.test.ts tools/treasuryUnsealing.test.ts tools/unsealInput.test.ts"
   },
   "dependencies": {
     "three": "^0.172.0"

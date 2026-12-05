@@ -44,6 +44,8 @@ import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
+/** Seconds of hold needed before the treasury will open on release. */
+const UNSEAL_WINDUP = 0.55;
 
 export interface DismantleCastPayload {
   origin: THREE.Vector3;
@@ -2708,29 +2710,38 @@ export class PlayerController {
     }
 
     // HEAVY SPELL III: GATE OF BABYLON — 「全門解放」 FULL TREASURY UNSEALING.
-    // Hold the heavy input to confirm, release to open the treasury. The cast
-    // runs on its own for `duration` while the player keeps full control.
-    if (heavySpell === 'gate_of_babylon') {
+    // Hold the heavy input to wind the treasury open, release to fire. The
+    // "release" edge is detected from the PREVIOUS held state, because on the
+    // frame the button comes up the input is already false.
+    if (heavySpell === 'gate_of_babylon_unseal') {
       const unsealCfg = GATE_OF_BABYLON.unsealing;
       const cdState = this.deckCd[this.grimoire.getActiveDeckId()];
-      const wantsUnseal = canCast && input.isBeamChargeHeld() && !this.isUnsealing;
-      if (wantsUnseal && (this.mana >= unsealCfg.manaCost || sandbox.infiniteMana || this.isUnsealCharging)) {
+      const held = input.isBeamChargeHeld();
+      const canOpen =
+        cdState.unsealCooldown <= 0 &&
+        (this.mana >= unsealCfg.manaCost || sandbox.infiniteMana);
+
+      if (held && canCast && canOpen && !this.isUnsealing) {
         if (!this.isUnsealCharging) {
           this.isUnsealCharging = true;
           this.unsealCharge = 0;
           this.audio.playBeamCharge();
         }
-        this.unsealCharge = Math.min(1, this.unsealCharge + dt / 0.6);
+        this.unsealCharge = Math.min(1, this.unsealCharge + dt / UNSEAL_WINDUP);
         this.castSigil.setPalette('gold');
         this.castSigil.setOpacity(0.98);
         this.castSigil.setCharge(this.unsealCharge);
         this.castSigil.mesh.scale.setScalar(0.62 + this.unsealCharge * 1.5);
-      } else if (this.isUnsealCharging) {
-        // Release: open the treasury if the charge is complete and affordable.
-        const ready = this.unsealCharge >= 1;
+      }
+
+      // Release edge (or a charge that can no longer continue, e.g. the player
+      // was hit): open the treasury only if the wind-up actually completed.
+      if (this.isUnsealCharging && (!held || !canCast)) {
+        const ready = this.unsealCharge >= 0.999;
         this.isUnsealCharging = false;
         this.unsealCharge = 0;
-        if (ready && cdState.unsealCooldown <= 0 && (this.mana >= unsealCfg.manaCost || sandbox.infiniteMana)) {
+        // A cancel (interrupt) must never charge mana.
+        if (ready && canOpen && canCast) {
           if (!sandbox.infiniteMana) this.mana = Math.max(0, this.mana - unsealCfg.manaCost);
           this.beginUnsealing(forward, right);
           this.energyStripFlash = 1;
