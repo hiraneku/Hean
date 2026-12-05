@@ -140,6 +140,7 @@ export class GameEngine {
       ragdollCamera: true,
       showTouchControls: this.isMobile,
       effectIntensity: { cameraShake: 1, screenFlash: 1, fovPunch: 1 },
+      showGateDebug: false,
     };
 
     const width = container.clientWidth || window.innerWidth;
@@ -448,6 +449,12 @@ export class GameEngine {
     this.effectFlashScale = f;
     this.effectFovScale = p;
     this.player.setAccessibilityIntensity(s, f, p);
+  }
+
+  /** Sandbox debug overlay for the Gate of Babylon orbit ring. */
+  public setGateDebugVisible(visible: boolean): void {
+    this.sandbox.showGateDebug = visible;
+    this.player.setGateDebugVisible(visible);
   }
 
   public setGraphicsQuality(quality: GraphicsQuality): void {

@@ -39,11 +39,17 @@ interface GoldenGatePortal {
   life: number;
   launchAge: number;
   shockwaveAge: number;
+  /** 0..1 half-drawn glint: blooms the aperture the moment the relic peeks out. */
+  glint: number;
   scale: number;
   seed: number;
   generation: number;
   /** Base aim direction the gate faces. */
   facing: THREE.Vector3;
+  /** Optional orbit anchor: the gate revolves with the ring while it is open. */
+  orbit: { center: THREE.Vector3; angle: number; radius: number; height: number; spin: number } | null;
+  /** 0..1 recoil kick applied to the portal when its relic launches. */
+  recoil: number;
   active: boolean;
 }
 
@@ -127,6 +133,17 @@ export class GateOfBabylonVFX {
   private occlusionCursor = 0;
   private occlNext = 0;
 
+  /** Debug overlay: shows the treasury orbit ring and live slot markers. */
+  private debugRing: THREE.Mesh | null = null;
+  private debugSlots: THREE.InstancedMesh | null = null;
+  private debugVisible = false;
+
+  public setDebugVisible(visible: boolean): void {
+    this.debugVisible = visible;
+    if (this.debugRing) this.debugRing.visible = visible;
+    if (this.debugSlots) this.debugSlots.visible = visible;
+  }
+
   /** Optional environment raycast used to dim gates hidden behind monoliths. */
   public occlusionTest: ((origin: THREE.Vector3, target: THREE.Vector3) => boolean) | null = null;
 
@@ -163,7 +180,12 @@ export class GateOfBabylonVFX {
     direction: THREE.Vector3,
     firstPerson: boolean,
     seed: number,
-    options: { scale?: number; delay?: number; facing?: THREE.Vector3 } = {}
+    options: {
+      scale?: number;
+      delay?: number;
+      facing?: THREE.Vector3;
+      orbit?: { center: THREE.Vector3; angle: number; radius: number; height: number; spin: number };
+    } = {}
   ): GoldenGateHandle {
     const portalIndex = this.nextPortal;
     const portal = this.portals[portalIndex];
@@ -181,10 +203,21 @@ export class GateOfBabylonVFX {
     portal.life = GATE_OF_BABYLON.portalLife;
     portal.launchAge = -1;
     portal.shockwaveAge = 0;
+    portal.glint = 0;
     portal.scale = options.scale ?? (firstPerson ? 0.92 : 1.16);
     portal.seed = (seed % 97) * 0.173;
     portal.active = true;
     portal.facing.copy(facing);
+    portal.orbit = options.orbit
+      ? {
+          center: options.orbit.center.clone(),
+          angle: options.orbit.angle,
+          radius: options.orbit.radius,
+          height: options.orbit.height,
+          spin: options.orbit.spin,
+        }
+      : null;
+    portal.recoil = 0;
     portal.visibility = 1;
     portal.generation += 1;
     portal.lightPos.copy(position);
@@ -226,12 +259,24 @@ export class GateOfBabylonVFX {
     portal.group.quaternion.setFromUnitVectors(this.portalNormal, target);
   }
 
+  /**
+   * Half-drawn glint: the relic has just peeked out of the aperture and catches
+   * the treasury light. Kept as its own curve so the peek reads separately from
+   * the launch burst.
+   */
+  public glintPortal(handle: GoldenGateHandle): void {
+    const portal = this.portals[handle.index];
+    if (!portal || !portal.active || portal.generation !== handle.generation) return;
+    portal.glint = 1;
+  }
+
   /** Send a bright radial ripple across the aperture as its relic leaves. */
   public pulsePortal(handle: GoldenGateHandle): void {
     const portal = this.portals[handle.index];
     if (!portal || !portal.active || portal.generation !== handle.generation) return;
     portal.launchAge = 0;
     portal.shockwaveAge = 0;
+    portal.recoil = 1;
     portal.rippleMat.uniforms.uLaunchProgress.value = 0;
     portal.shockwaveRing.scale.setScalar(0.22);
   }
@@ -248,6 +293,7 @@ export class GateOfBabylonVFX {
   public update(dt: number, cameraPos?: THREE.Vector3): void {
     this.time += dt;
     this.refreshOcclusion(cameraPos);
+    this.updateDebugOverlay();
     for (const portal of this.portals) {
       if (!portal.active) continue;
 
@@ -261,6 +307,20 @@ export class GateOfBabylonVFX {
         continue;
       }
 
+      // Revolve with the treasury ring so the gates feel deployed, not pasted.
+      if (portal.orbit) {
+        const orbitTime = this.time * portal.orbit.spin;
+        const angle = portal.orbit.angle + orbitTime;
+        const radius = portal.orbit.radius * (1 + Math.sin(this.time * 1.7) * 0.03);
+        portal.group.position.set(
+          portal.orbit.center.x + Math.cos(angle) * radius,
+          portal.orbit.center.y + portal.orbit.height,
+          portal.orbit.center.z + Math.sin(angle) * radius
+        );
+        portal.lightPos.copy(portal.group.position);
+      }
+      portal.recoil = Math.max(0, portal.recoil - dt * 7.5);
+
       const vis = portal.visibility;
 
       // Each Gate unfolds on its own beat, holds through its staged relic reveal, then leaves a short afterimage.
@@ -269,14 +329,17 @@ export class GateOfBabylonVFX {
       const opacity = open * close * vis;
       const pulse = 1 + Math.sin(portal.age * 48 + portal.seed) * 0.045 * close;
 
+      const recoilKick = 1 + Math.sin(portal.recoil * Math.PI) * 0.12;
       portal.group.scale.set(
-        portal.scale * open * pulse,
-        portal.scale * 1.2 * open * pulse,
-        portal.scale * 0.3 * open
+        portal.scale * open * pulse * recoilKick,
+        portal.scale * 1.2 * open * pulse * recoilKick,
+        portal.scale * 0.3 * open * (1 + Math.sin(portal.recoil * Math.PI) * 0.5)
       );
-      portal.apertureMat.opacity = opacity * 0.62;
+      portal.glint = Math.max(0, portal.glint - dt * 5.5);
+      const glintGlow = Math.sin(portal.glint * Math.PI) * 0.45;
+      portal.apertureMat.opacity = Math.min(1, opacity * 0.62 + glintGlow * 0.4);
       portal.rippleMat.uniforms.uTime.value = portal.age;
-      portal.rippleMat.uniforms.uOpacity.value = opacity * 1.05;
+      portal.rippleMat.uniforms.uOpacity.value = Math.min(1.25, opacity * 1.05 + glintGlow);
       if (portal.launchAge >= 0) {
         portal.launchAge += dt;
         const launchDuration = 0.24;
@@ -322,6 +385,72 @@ export class GateOfBabylonVFX {
   }
 
   /**
+   * Debug visualisation of the orbit ring: one translucent ring at the spawn
+   * radius plus a dot per live gate. Only built when first enabled.
+   */
+  private updateDebugOverlay(): void {
+    if (!this.debugVisible) {
+      if (this.debugRing) this.debugRing.visible = false;
+      if (this.debugSlots) this.debugSlots.visible = false;
+      return;
+    }
+
+    const anchor = this.portals.find((p) => p.active && p.orbit)?.orbit;
+    if (!anchor) {
+      if (this.debugRing) this.debugRing.visible = false;
+      if (this.debugSlots) this.debugSlots.visible = false;
+      return;
+    }
+
+    if (!this.debugRing) {
+      const geo = new THREE.RingGeometry(0.985, 1.0, 96);
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color().setRGB(1.2, 0.9, 0.35),
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      this.debugRing = new THREE.Mesh(geo, mat);
+      this.debugRing.rotation.x = -Math.PI / 2;
+      this.debugRing.renderOrder = 30;
+      this.scene.add(this.debugRing);
+
+      const slotGeo = new THREE.SphereGeometry(0.09, 8, 6);
+      const slotMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color().setRGB(1.8, 1.3, 0.4),
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      this.debugSlots = new THREE.InstancedMesh(slotGeo, slotMat, this.portals.length);
+      this.debugSlots.renderOrder = 31;
+      this.scene.add(this.debugSlots);
+    }
+
+    this.debugRing.visible = true;
+    this.debugRing.position.set(anchor.center.x, anchor.center.y + anchor.height, anchor.center.z);
+    this.debugRing.scale.setScalar(anchor.radius);
+
+    if (this.debugSlots) {
+      this.debugSlots.visible = true;
+      const dummy = new THREE.Object3D();
+      let count = 0;
+      for (const portal of this.portals) {
+        if (!portal.active || !portal.orbit || portal.age < 0) continue;
+        dummy.position.copy(portal.group.position);
+        dummy.scale.setScalar(1 + Math.sin(this.time * 8 + portal.seed) * 0.25);
+        dummy.updateMatrix();
+        this.debugSlots.setMatrixAt(count++, dummy.matrix);
+      }
+      this.debugSlots.count = count;
+      this.debugSlots.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  /**
    * Cheap occlusion pass: tests ONE live portal every ~0.1 s instead of every
    * gate every frame, so hidden apertures dim without a raycast storm.
    */
@@ -360,7 +489,7 @@ export class GateOfBabylonVFX {
       const energy = portal.rippleMat.uniforms.uLaunchEnergy.value as number;
       const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
       const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
-      const demand = open * close * (0.55 + energy * 1.6);
+      const demand = open * close * (0.55 + energy * 1.6 + Math.sin(portal.glint * Math.PI) * 0.9);
       candidates.push({ portal, demand });
     }
     candidates.sort((a, b) => b.demand - a.demand);
@@ -411,7 +540,8 @@ export class GateOfBabylonVFX {
       const energy = portal.rippleMat.uniforms.uLaunchEnergy.value as number;
       const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
       const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
-      const target = (cfg.baseIntensity + energy * cfg.launchBoost) * open * close * portal.visibility;
+      const glint = Math.sin(portal.glint * Math.PI) * 0.5;
+      const target = (cfg.baseIntensity + energy * cfg.launchBoost + glint * cfg.baseIntensity * 1.4) * open * close * portal.visibility;
       portal.lightIntensity += (target - portal.lightIntensity) * ease;
       portal.light.position.lerp(portal.group.position, Math.min(1, dt * 30));
       const flicker = 1 + Math.sin(portal.age * 51 + portal.seed) * 0.05;
@@ -443,6 +573,9 @@ export class GateOfBabylonVFX {
       portal.age = 0;
       portal.launchAge = -1;
       portal.shockwaveAge = -1;
+      portal.glint = 0;
+      portal.recoil = 0;
+      portal.orbit = null;
       portal.group.visible = false;
       portal.light = null;
       portal.lightIntensity = 0;
@@ -474,6 +607,18 @@ export class GateOfBabylonVFX {
       portal.crownMat.dispose();
       portal.glyphMat.dispose();
       portal.jewelMat.dispose();
+    }
+    if (this.debugRing) {
+      this.scene.remove(this.debugRing);
+      this.debugRing.geometry.dispose();
+      (this.debugRing.material as THREE.Material).dispose();
+      this.debugRing = null;
+    }
+    if (this.debugSlots) {
+      this.scene.remove(this.debugSlots);
+      this.debugSlots.geometry.dispose();
+      (this.debugSlots.material as THREE.Material).dispose();
+      this.debugSlots = null;
     }
     for (const light of this.lights) {
       this.scene.remove(light);
@@ -656,6 +801,9 @@ export class GateOfBabylonVFX {
       life: GATE_OF_BABYLON.portalLife,
       launchAge: -1,
       shockwaveAge: -1,
+      glint: 0,
+      recoil: 0,
+      orbit: null,
       scale: 1,
       seed: 0,
       generation: 0,

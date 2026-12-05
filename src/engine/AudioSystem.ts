@@ -9,6 +9,7 @@ export class AudioSystem {
   private muted = false;
   private deflectPitchIndex = 0;
   private lastGateOpenTime = 0;
+  private lastGateGlintTime = 0;
   private lastGateAnchorTime = 0;
   private lastDeflectTime = 0;
   private lastBoltTime = 0;
@@ -269,6 +270,31 @@ export class AudioSystem {
     shimmer.start(t);
     osc.stop(t + 0.4);
     shimmer.stop(t + 0.4);
+  }
+
+  /**
+   * Tiny crystalline glint for the half-drawn relic: a short, high, quiet tick
+   * that marks "the sword has peeked out" without competing with the launch.
+   */
+  public playGateOfBabylonGlint(variant: 'sword' | 'spear' | 'axe' | 'royal'): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    if (t - this.lastGateGlintTime < 0.05) return;
+    this.lastGateGlintTime = t;
+
+    const base = variant === 'spear' ? 2480 : variant === 'axe' ? 1520 : variant === 'royal' ? 3120 : 1980;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(base, t);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.72, t + 0.11);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.045, t + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.14);
   }
 
   /** Individually pitched steel launch for each sword, spear, and crescent axe leaving the Gate. */

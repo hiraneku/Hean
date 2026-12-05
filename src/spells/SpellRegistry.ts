@@ -114,11 +114,11 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       pc: 'Klik kiri untuk satu Gate; tahan untuk volley 0,24s. Setiap 8 trigger formasi otomatis terbuka — CASCADE menyapu satu titik bidik, FAN menyudut supaya boss tak bisa menyelip. Relik yang mengenai boss menumpuk TREASURY MARK (maks 6); mark ke-6 langsung meledak sebagai burst emas yang tidak tertahan Hex Guard.',
       mobile: 'Tap FIRE untuk satu Gate, tahan untuk volley sambil menggeser jempol membidik (auto-aim lembut aktif saat FIRE ditahan). Formasi ROYAL CASCADE / FAN terbuka otomatis setiap 8 trigger. Isi 6 Treasury Mark — mark terakhir langsung meledak sebagai detonasi emas yang menembus Hex Guard boss.',
       mechanics: [
-        'ROYAL DRAW: Varian relik diundi dari shuffle bag berbobot — sword seimbang, spear cepat & menembus, axe berat dengan knockback besar, dan ROYAL TREASURE (10%) menghantam 19.5 DMG dengan cincin emas ganda serta ledakan 3.1×.',
+        'ROYAL DRAW & DRAW-IN: Tiap relik diundi dari shuffle bag berbobot, lalu menjalani koreografi 5 beat — DRAWN (keluar setengah dari aperture), PEEK (melayang + glint emas), WIND-UP (menarik balik), SNAP (melesat). Sword seimbang, spear cepat & menembus, axe berat dengan knockback besar, ROYAL TREASURE (10%) 19.5 DMG + cincin emas ganda + ledakan 3.1×.',
         'ROYAL FAN / CASCADE: Tiap 8 trigger FIRE menjadi ROYAL FAN (3 Gate menyebar 20° mengepung boss); tiap 16 trigger menjadi ROYAL CASCADE (4 Gate beruntun 0.055s, semua konvergen ke crosshair).',
         'SURROUND BONUS: Semakin banyak Gate hidup saat tembakan dilepas (0 → +13.5%), semakin dalam damage relik. Volley yang dibiarkan menumpuk adalah sumber DPS sejati.',
         'TREASURY MARK: Setiap relik yang menghantam boss menambah 1 mark (maks 6, kedaluwarsa 4s tanpa hit). Saat mark ke-6 terisi, langsung meledak sebagai TREASURY DETONATION (+34 true DMG, stagger 26, halftone impact frame) lalu Treasury kosong lagi.',
-        'FULL ORBIT SPAWNS: Gate tersebar 360° dengan tilt ke kamera supaya tidak pernah jadi garis tipis; zona bidik 13° di sekitar crosshair dicadangkan agar target tidak tertutup portal.',
+        'CINEMATIC ORBIT: Gate lahir pada ring orbit yang berputar pelan mengelilingi Gilgamesh (jarak sudut minimal 52°, golden-angle), ring bernafas radiusnya, dan portal ikut berevolusi selama terbuka. Tilt 24° ke kamera + zona bidik 13° agar target tak tertutup portal.',
         'HOLD TO REPEAT, NO BACKLOG: FIRE ditahan membuka satu Gate tiap 0.24s. Tap saat cooldown dibuang, bukan diantrikan. Formasi tetap satu aksi, bukan antrean.',
       ],
       proTip:

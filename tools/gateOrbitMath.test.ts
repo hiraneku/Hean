@@ -19,6 +19,13 @@ import {
   surroundBonus,
   tiltGateNormal,
   treasuryBurstDamage,
+  applyEase,
+  buildOrbitRing,
+  buildRevealTimeline,
+  placeGateOnRing,
+  resolveRevealStage,
+  sampleRevealPose,
+  stageProgress,
 } from '../src/spells/gateOfBabylon/GateOrbitMath.ts';
 import { ROYAL_VARIANT_ORDER, ROYAL_VARIANT_SPECS } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
 
@@ -135,4 +142,115 @@ test('treasury only detonates at the cap', () => {
 test('occlusion dims blocked portals only', () => {
   assert.equal(occlusionOpacity(true, 0.34), 0.34);
   assert.equal(occlusionOpacity(false, 0.34), 1);
+});
+
+// ---------------------------------------------------------------------------
+// Cinematic choreography
+// ---------------------------------------------------------------------------
+
+const TIMELINE = buildRevealTimeline({ start: 0.1, drawIn: 0.2, peekHold: 0.13, windUp: 0.09, snap: 0.05 });
+const POSE_CFG = {
+  revealDistance: 0.58,
+  peekDistance: 0.12,
+  windUpPullback: 0.11,
+  hoverAmplitude: 0.03,
+  peekTilt: 0.1,
+  releaseDistance: 0.16,
+};
+
+test('reveal timeline advances monotonically and ends after the snap', () => {
+  assert.ok(TIMELINE.start <= TIMELINE.drawnStart);
+  assert.ok(TIMELINE.drawnStart < TIMELINE.peekStart);
+  assert.ok(TIMELINE.peekStart < TIMELINE.windupStart);
+  assert.ok(TIMELINE.windupStart < TIMELINE.snapStart);
+  assert.ok(TIMELINE.snapStart < TIMELINE.launchAt);
+  // 0.1 start + 0.2 draw + 0.13 peek + 0.09 windup + 0.05 snap = 0.57
+  assert.ok(Math.abs(TIMELINE.launchAt - 0.57) < 1e-9);
+});
+
+test('reveal stages resolve in the cinematic order', () => {
+  assert.equal(resolveRevealStage(0.05, TIMELINE), 'hidden');
+  assert.equal(resolveRevealStage(0.15, TIMELINE), 'drawn');
+  assert.equal(resolveRevealStage(0.4, TIMELINE), 'peek');
+  assert.equal(resolveRevealStage(0.47, TIMELINE), 'windup');
+  assert.equal(resolveRevealStage(0.54, TIMELINE), 'snap');
+  assert.equal(resolveRevealStage(0.6, TIMELINE), 'flight');
+});
+
+test('the relic starts hidden, peeks half-out, then launches forward', () => {
+  const hidden = sampleRevealPose(0.05, TIMELINE, POSE_CFG);
+  assert.equal(hidden.visible, false);
+  assert.ok(hidden.distance < 0);
+
+  const drawn = sampleRevealPose(0.3, TIMELINE, POSE_CFG);
+  assert.equal(drawn.visible, true);
+  assert.ok(drawn.distance > 0 && drawn.distance < POSE_CFG.peekDistance + 0.01);
+
+  // Peek hovers close to the gate; wind-up pulls back; snap punches forward.
+  let minPeek = Infinity;
+  let maxPeek = -Infinity;
+  for (let t = 0.31; t < 0.43; t += 0.01) {
+    const d = sampleRevealPose(t, TIMELINE, POSE_CFG).distance;
+    minPeek = Math.min(minPeek, d);
+    maxPeek = Math.max(maxPeek, d);
+  }
+  assert.ok(minPeek > 0.05 && maxPeek < 0.3, 'peek stays near the aperture');
+
+  const windupEnd = sampleRevealPose(TIMELINE.snapStart - 0.001, TIMELINE, POSE_CFG);
+  assert.ok(windupEnd.distance < minPeek + 0.02, 'wind-up retreats');
+
+  const snap = sampleRevealPose(TIMELINE.launchAt - 0.001, TIMELINE, POSE_CFG);
+  // The last animation frame lands within a centimetre of the physics release
+  // point, so the hand-off to flight is visually seamless.
+  assert.ok(Math.abs(snap.distance - POSE_CFG.releaseDistance) < 0.02, 'hands off near releaseDistance');
+  assert.ok(snap.distance > windupEnd.distance, 'snap accelerates forward');
+});
+
+test('easing helpers stay bounded and monotonic where expected', () => {
+  for (const ease of ['linear', 'easeOutCubic', 'easeInCubic', 'easeInOutSine'] as const) {
+    const a = applyEase(ease, 0.25);
+    const b = applyEase(ease, 0.75);
+    assert.ok(a >= 0 && a <= 1);
+    assert.ok(b >= 0 && b <= 1);
+    assert.ok(b > a, `${ease} should increase`);
+  }
+  // Back overshoots on purpose but is clamped at the endpoints.
+  assert.ok(Math.abs(applyEase('easeOutBack', 0)) < 1e-9);
+  assert.ok(Math.abs(applyEase('easeOutBack', 1) - 1) < 1e-9);
+  assert.equal(stageProgress(0.5, 0.2, 0.6), 0.75);
+  assert.equal(stageProgress(0.1, 0.2, 0.6), 0);
+  assert.equal(stageProgress(0.9, 0.2, 0.6), 1);
+});
+
+test('placeGateOnRing keeps gates apart and never in the crosshair cone', () => {
+  const rng = createRng(4242);
+  const live: number[] = [];
+  const cone = (13 * Math.PI) / 180;
+  const sep = (52 * Math.PI) / 180;
+  for (let i = 0; i < 40; i++) {
+    const { angle } = placeGateOnRing({
+      liveAngles: live,
+      minSeparation: sep,
+      crosshairAngle: 0,
+      crosshairCone: cone,
+      roll: rng,
+    });
+    assert.ok(Math.abs(shortestAngleDelta(0, angle)) > cone, 'outside aim cone');
+    for (const other of live) {
+      assert.ok(Math.abs(shortestAngleDelta(angle, other)) >= sep - 1e-9, 'respects separation');
+    }
+    live.push(angle);
+    if (live.length > 5) live.shift();
+  }
+});
+
+test('orbit ring wraps a full circle with staggered radii', () => {
+  const ring = buildOrbitRing(4, 0, 3, 0.5);
+  assert.equal(ring.length, 4);
+  // Neighbouring slots are evenly spaced by a quarter turn (angles wrap).
+  for (let i = 1; i < 4; i++) {
+    const step = Math.abs(shortestAngleDelta(ring[i - 1].angle, ring[i].angle));
+    assert.ok(Math.abs(step - Math.PI / 2) < 1e-9, `slot ${i} spacing`);
+  }
+  assert.ok(ring[0].radius > ring[1].radius, 'alternating radius breathes');
 });

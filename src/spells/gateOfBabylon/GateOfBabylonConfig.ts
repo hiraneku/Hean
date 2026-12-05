@@ -36,10 +36,27 @@ export interface RoyalWeaponVariantSpec {
   /** Visual weapon model scale multiplier. */
   modelScale: number;
 
-  // --- Royal reveal staging ----------------------------------------------
+  // --- Royal reveal staging (cinematic draw choreography) -----------------
+  /** How far behind the aperture plane the relic starts (hidden inside). */
   revealDistance: number;
+  /** Where the projectile physics takes over, in front of the aperture. */
   launchOffset: number;
-  slideDuration: number;
+  /** Seconds of the eased draw from hidden to the half-out "peek" pose. */
+  drawIn: number;
+  /** Seconds the relic hovers half-drawn, glinting, before the wind-up. */
+  peekHold: number;
+  /** Seconds of reverse tension: the relic pulls back a few centimetres. */
+  windUp: number;
+  /** Seconds of the explosive snap out of the gate. */
+  launch: number;
+  /** How far in front of the gate plane the relic halts during the peek. */
+  peekDistance: number;
+  /** How far the relic retreats during the wind-up beat. */
+  windUpPullback: number;
+  /** Hover bob amplitude during the peek, world units. */
+  hoverAmplitude: number;
+  /** Pitch-up tilt during the peek, radians. */
+  peekTilt: number;
 
   // --- Trail --------------------------------------------------------------
   trailWidth: number;
@@ -75,7 +92,14 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     modelScale: 1.0,
     revealDistance: 0.58,
     launchOffset: 0.16,
-    slideDuration: 0.21,
+    drawIn: 0.2,
+    peekHold: 0.13,
+    windUp: 0.09,
+    launch: 0.05,
+    peekDistance: 0.12,
+    windUpPullback: 0.11,
+    hoverAmplitude: 0.028,
+    peekTilt: 0.1,
     trailWidth: 0.42,
     trailAge: 0.5,
     impactScale: 1.0,
@@ -101,7 +125,14 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     modelScale: 1.02,
     revealDistance: 0.68,
     launchOffset: 0.2,
-    slideDuration: 0.17,
+    drawIn: 0.17,
+    peekHold: 0.1,
+    windUp: 0.07,
+    launch: 0.045,
+    peekDistance: 0.22,
+    windUpPullback: 0.13,
+    hoverAmplitude: 0.022,
+    peekTilt: 0.14,
     trailWidth: 0.3,
     trailAge: 0.38,
     impactScale: 0.82,
@@ -127,7 +158,14 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     modelScale: 1.05,
     revealDistance: 0.5,
     launchOffset: 0.12,
-    slideDuration: 0.26,
+    drawIn: 0.26,
+    peekHold: 0.16,
+    windUp: 0.11,
+    launch: 0.055,
+    peekDistance: 0.09,
+    windUpPullback: 0.09,
+    hoverAmplitude: 0.036,
+    peekTilt: 0.17,
     trailWidth: 0.52,
     trailAge: 0.62,
     impactScale: 1.22,
@@ -153,7 +191,14 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     modelScale: 1.42,
     revealDistance: 0.72,
     launchOffset: 0.22,
-    slideDuration: 0.3,
+    drawIn: 0.3,
+    peekHold: 0.2,
+    windUp: 0.13,
+    launch: 0.06,
+    peekDistance: 0.18,
+    windUpPullback: 0.15,
+    hoverAmplitude: 0.05,
+    peekTilt: 0.13,
     trailWidth: 0.66,
     trailAge: 0.72,
     impactScale: 1.55,
@@ -188,6 +233,10 @@ export interface GateOfBabylonConfig {
   cameraTilt: number;
   /** Crosshair exclusion cone, radians (third person). */
   crosshairExclusion: number;
+  /** Minimum angle between two consecutive gates, radians (ring spacing). */
+  orbitMinSeparation: number;
+  /** Chance a new gate is placed adjacent to the previous one (combat rhythm). */
+  orbitChainChance: number;
   /** Occluded portals (behind a monolith) dim to this opacity. */
   occludedOpacity: number;
   /** Base damage multiplier granted while 3+ gates are live. */
@@ -224,6 +273,10 @@ export interface GateOfBabylonConfig {
     minScale: number;
     maxScale: number;
   };
+  /** Ring spin while a volley is live (radians/second). */
+  orbitSpinSpeed: number;
+  /** Ring radius breathing amplitude as a fraction of the orbit radius. */
+  orbitRadiusBreath: number;
   thirdPerson: {
     radiusMin: number;
     radiusVariance: number;
@@ -246,6 +299,8 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   formationEvery: 8,
   cameraTilt: 0.24,
   crosshairExclusion: (13 * Math.PI) / 180,
+  orbitMinSeparation: (52 * Math.PI) / 180,
+  orbitChainChance: 0.55,
   occludedOpacity: 0.34,
   surroundBonusPerGate: 0.045,
   surroundBonusMax: 0.18,
@@ -273,6 +328,8 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
     minScale: 0.32,
     maxScale: 0.72,
   },
+  orbitSpinSpeed: 0.34,
+  orbitRadiusBreath: 0.045,
   thirdPerson: {
     radiusMin: 2.5,
     radiusVariance: 1.05,

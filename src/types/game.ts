@@ -65,6 +65,8 @@ export interface SandboxConfig {
   showTouchControls: boolean;
   /** Accessibility: soften or amplify camera shake / flash / FOV kick. */
   effectIntensity: EffectIntensityConfig;
+  /** Debug: draw the Gate of Babylon orbit ring + slot markers. */
+  showGateDebug: boolean;
 }
 
 export type EpicNoticeTone = 'cyan' | 'gold' | 'crimson' | 'violet';

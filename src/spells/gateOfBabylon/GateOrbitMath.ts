@@ -222,3 +222,319 @@ export function treasuryBurstDamage(
   if (stacks < maxStacks) return null;
   return burstDamage;
 }
+
+// ============================================================================
+// Cinematic relic choreography
+// ============================================================================
+
+/** The four beats of a royal relic leaving its Gate. */
+export type RevealStage = 'hidden' | 'drawn' | 'peek' | 'windup' | 'snap' | 'flight';
+
+export interface RevealTimeline {
+  /** Offsets in seconds from the moment the bolt is spawned. */
+  start: number;
+  drawnStart: number;
+  peekStart: number;
+  windupStart: number;
+  snapStart: number;
+  launchAt: number;
+}
+
+/**
+ * Builds the staged choreography used by the Gate of Babylon.
+ *
+ * Narrative beats (all relative to `start`):
+ *  1. drawn  — the relic eases out of the aperture until ~55% of it is visible
+ *  2. peek   — it hovers half-drawn, bobbing and glinting (the anime "sword in the gate" hold)
+ *  3. windup — it pulls back a few centimetres, loading the throw
+ *  4. snap   — it explodes forward; physics takes over at `launchAt`
+ */
+export function buildRevealTimeline(opts: {
+  start: number;
+  drawIn: number;
+  peekHold: number;
+  windUp: number;
+  snap: number;
+}): RevealTimeline {
+  const start = Math.max(0, opts.start);
+  const drawnStart = start;
+  const peekStart = drawnStart + Math.max(0.01, opts.drawIn);
+  const windupStart = peekStart + Math.max(0, opts.peekHold);
+  const snapStart = windupStart + Math.max(0, opts.windUp);
+  const launchAt = snapStart + Math.max(0.02, opts.snap);
+  return { start, drawnStart, peekStart, windupStart, snapStart, launchAt };
+}
+
+/** Total on-screen time before the relic is released. */
+export function revealDuration(t: RevealTimeline): number {
+  return t.launchAt;
+}
+
+export function resolveRevealStage(age: number, t: RevealTimeline): RevealStage {
+  if (age < t.start) return 'hidden';
+  if (age < t.peekStart) return 'drawn';
+  if (age < t.windupStart) return 'peek';
+  if (age < t.snapStart) return 'windup';
+  if (age < t.launchAt) return 'snap';
+  return 'flight';
+}
+
+/** Monotonic 0..1 progress between two timeline beats. */
+export function stageProgress(age: number, from: number, to: number): number {
+  if (to <= from) return age >= to ? 1 : 0;
+  return Math.min(1, Math.max(0, (age - from) / (to - from)));
+}
+
+export type Ease = 'linear' | 'easeOutCubic' | 'easeInCubic' | 'easeOutBack' | 'easeInOutSine';
+
+export function applyEase(kind: Ease, x: number): number {
+  const t = Math.min(1, Math.max(0, x));
+  switch (kind) {
+    case 'linear':
+      return t;
+    case 'easeOutCubic': {
+      const u = 1 - t;
+      return 1 - u * u * u;
+    }
+    case 'easeInCubic':
+      return t * t * t;
+    case 'easeOutBack': {
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      const u = t - 1;
+      return 1 + c3 * u * u * u + c1 * u * u;
+    }
+    case 'easeInOutSine':
+    default:
+      return -(Math.cos(Math.PI * t) - 1) * 0.5;
+  }
+}
+
+export interface RevealPose {
+  /** World-space animation offset along the launch direction (always positive = forward). */
+  distance: number;
+  /** Extra pitch tilt around the launch axis (radians, negative = nose up). */
+  pitch: number;
+  /** Uniform scale multiplier applied on top of the base relic scale. */
+  scale: number;
+  /** Whether the relic mesh should be visible at all. */
+  visible: boolean;
+  /** Current beat, for audio + VFX cueing. */
+  stage: RevealStage;
+}
+
+/**
+ * Samples the full choreography at a given age.
+ *
+ * Tuned so the silhouette reads: the relic glides out, hovers with a slow bob
+ * and a nose-up glint, dips back on the wind-up, then punches forward.
+ */
+export function sampleRevealPose(
+  age: number,
+  t: RevealTimeline,
+  cfg: {
+    revealDistance: number;
+    peekDistance: number;
+    windUpPullback: number;
+    hoverAmplitude: number;
+    peekTilt: number;
+    /** Distance from the aperture where physics takes over (must match the bolt's release point). */
+    releaseDistance: number;
+  }
+): RevealPose {
+  const stage = resolveRevealStage(age, t);
+
+  if (stage === 'hidden') {
+    return { distance: -cfg.revealDistance, pitch: 0, scale: 0.86, visible: false, stage };
+  }
+
+  if (stage === 'drawn') {
+    const p = applyEase('easeOutCubic', stageProgress(age, t.drawnStart, t.peekStart));
+    return {
+      // Starts hidden behind the plane, ends just in front of it (half-out).
+      distance: -cfg.revealDistance + (cfg.revealDistance + cfg.peekDistance) * p,
+      pitch: -cfg.peekTilt * 0.35 * p,
+      scale: 0.86 + 0.14 * p,
+      visible: true,
+      stage,
+    };
+  }
+
+  if (stage === 'peek') {
+    const local = age - t.peekStart;
+    const bob = Math.sin(local * 16.0) * cfg.hoverAmplitude;
+    const breathe = Math.sin(local * 9.0) * 0.012;
+    return {
+      distance: cfg.peekDistance + bob,
+      pitch: -cfg.peekTilt + Math.sin(local * 11.0) * 0.018,
+      scale: 1 + breathe,
+      visible: true,
+      stage,
+    };
+  }
+
+  if (stage === 'windup') {
+    const p = applyEase('easeInOutSine', stageProgress(age, t.windupStart, t.snapStart));
+    return {
+      // Slow pull back = tension before the throw.
+      distance: cfg.peekDistance - cfg.windUpPullback * p,
+      pitch: -cfg.peekTilt * (1 + p * 0.6),
+      scale: 1 + p * 0.035,
+      visible: true,
+      stage,
+    };
+  }
+
+  if (stage === 'snap') {
+    const p = applyEase('easeInCubic', stageProgress(age, t.snapStart, t.launchAt));
+    // Ease out of the wind-up and land exactly on the physics release point so
+    // the hand-off to flight is seamless (no one-frame teleport).
+    const from = cfg.peekDistance - cfg.windUpPullback;
+    // Land exactly on the release point so the hand-off is seamless; if the
+    // release sits behind the wind-up (tall relics), keep a minimum throw.
+    const to = cfg.releaseDistance;
+    return {
+      distance: from + (to - from) * p,
+      pitch: -cfg.peekTilt * (1 - p) * 0.4,
+      scale: 1 + p * 0.08,
+      visible: true,
+      stage,
+    };
+  }
+
+  return { distance: cfg.peekDistance, pitch: 0, scale: 1, visible: true, stage };
+}
+
+
+// ============================================================================
+// Orbit scheduling (cinematic gate placement)
+// ============================================================================
+
+export interface OrbitSlot {
+  angle: number;
+  radius: number;
+}
+
+/**
+ * Keeps consecutive gates evenly spaced around the player instead of letting the
+ * RNG stack them on top of each other. A jittered golden-angle ladder gives the
+ * "ring of gates" silhouette without ever looking like a fixed conveyor belt.
+ */
+export function scheduleOrbitAngle(previousAngle: number | null, roll: number, jitter = 0.55): number {
+  if (previousAngle === null) {
+    return sampleOrbitAngle({ baseAngle: 0, arcHalf: Math.PI, rollAngle: roll });
+  }
+  // Golden-angle step (~137.5°) keeps successive gates far apart.
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const side = roll < 0.5 ? -1 : 1;
+  const step = golden * (0.82 + Math.abs(roll - 0.5) * 2 * jitter);
+  let angle = previousAngle + side * step;
+  while (angle > Math.PI) angle -= Math.PI * 2;
+  while (angle < -Math.PI) angle += Math.PI * 2;
+  return angle;
+}
+
+/**
+ * Builds an entire ring of gate slots for a cascade, evenly distributed and
+ * tilted so alternating gates sit higher/lower for a corkscrew read.
+ */
+export function buildOrbitRing(
+  shots: number,
+  baseAngle: number,
+  radius: number,
+  spin: number
+): OrbitSlot[] {
+  const slots: OrbitSlot[] = [];
+  for (let i = 0; i < shots; i++) {
+    const angle = baseAngle + spin + (i / Math.max(1, shots)) * Math.PI * 2;
+    slots.push({
+      angle: normalizeAngle(angle),
+      radius: radius * (i % 2 === 0 ? 1 : 0.88),
+    });
+  }
+  return slots;
+}
+
+export function normalizeAngle(angle: number): number {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+
+/**
+ * Places a new gate on the ring while respecting a minimum separation from the
+ * gates already alive. `avoid` lets the crosshair cone win over even spacing.
+ * Returns the chosen angle and the index of the nearest existing gate (used by
+ * the player controller to chain the new gate into a real ring).
+ */
+export function placeGateOnRing(opts: {
+  liveAngles: number[];
+  minSeparation: number;
+  crosshairAngle: number;
+  crosshairCone: number;
+  roll: () => number;
+  attempts?: number;
+}): { angle: number; newRing: boolean } {
+  const { liveAngles, minSeparation, crosshairAngle, crosshairCone, roll } = opts;
+  const attempts = opts.attempts ?? 10;
+
+  const candidateOk = (angle: number): boolean => {
+    if (Math.abs(shortestAngleDelta(angle, crosshairAngle)) <= crosshairCone) return false;
+    for (const live of liveAngles) {
+      if (Math.abs(shortestAngleDelta(angle, live)) < minSeparation) return false;
+    }
+    return true;
+  };
+
+  if (liveAngles.length === 0) {
+    for (let i = 0; i < attempts; i++) {
+      const angle = sampleOrbitAngle({ baseAngle: 0, arcHalf: Math.PI, rollAngle: roll() });
+      if (candidateOk(angle)) return { angle, newRing: true };
+    }
+    return { angle: 0, newRing: true };
+  }
+
+  // Preferred: grow the existing ring by a golden-angle step from a live gate.
+  for (let i = 0; i < attempts; i++) {
+    const anchor = liveAngles[Math.floor(roll() * liveAngles.length) % liveAngles.length];
+    const angle = scheduleOrbitAngle(anchor, roll());
+    if (candidateOk(angle)) return { angle, newRing: false };
+  }
+
+  // Fallback: any free slot on the full circle.
+  for (let i = 0; i < attempts; i++) {
+    const angle = sampleOrbitAngle({ baseAngle: 0, arcHalf: Math.PI, rollAngle: roll() });
+    if (candidateOk(angle)) return { angle, newRing: true };
+  }
+
+  // Fully crowded: search densely for a slot that still respects both the
+  // separation and the aim cone; fall back to the slot farthest from the crosshair.
+  let best = 0;
+  let bestScore = -Infinity;
+  for (let i = 0; i < 720; i++) {
+    const angle = -Math.PI + (i / 720) * Math.PI * 2;
+    const crossGap = Math.abs(shortestAngleDelta(angle, crosshairAngle));
+    if (crossGap <= crosshairCone) continue;
+    let nearest = Math.PI;
+    for (const live of liveAngles) nearest = Math.min(nearest, Math.abs(shortestAngleDelta(angle, live)));
+    // Prefer real separation first, then keep the gate near the player's front arc.
+    const score = (nearest >= minSeparation ? 1e6 : 0) + nearest * 1e3 - crossGap;
+    if (score > bestScore) {
+      bestScore = score;
+      best = angle;
+    }
+  }
+  return { angle: best, newRing: true };
+}
+
+/** Gentle ring rotation so a held volley feels like a deployed treasury. */
+export function ringSpin(time: number, speed: number): number {
+  return time * speed;
+}
+
+/** Breathing orbit radius: the ring inhales and exhales around the player. */
+export function ringRadius(radius: number, time: number, breath: number): number {
+  return radius * (1 + Math.sin(time * 1.7) * breath);
+}

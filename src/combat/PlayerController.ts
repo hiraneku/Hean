@@ -21,11 +21,13 @@ import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonCo
 import {
   avoidCrosshairCone,
   buildCascadeFormation,
+  placeGateOnRing,
   buildFanFormation,
   createRng,
   createShuffleBag,
-  sampleOrbitAngle,
   sampleOrbitRadius,
+  ringRadius,
+  ringSpin,
   surroundBonus,
   tiltGateNormal,
   treasuryBurstDamage,
@@ -220,6 +222,11 @@ export class PlayerController {
   /** 「王の財宝」 treasury marks: stack until the next volley detonates them. */
   private treasuryStacks = 0;
   private treasuryTimer = 0;
+  /** Angles of gates still alive on the ring (for even placement). */
+  private liveGateAngles: number[] = [];
+  private liveGateAnglesAge = 0;
+  /** Ring clock so held volleys can slowly rotate the treasury. */
+  private ringClock = 0;
   /** 0..1 gate readiness for the crosshair ring. */
   private gateReadyRatio = 1;
   /** Accessibility scalars written by GameEngine from the sandbox settings. */
@@ -578,6 +585,9 @@ export class PlayerController {
     this.gateFireTimer = 0;
     this.gateShotSequence = 0;
     this.royalFormationTrigger = 0;
+    this.liveGateAngles = [];
+    this.liveGateAnglesAge = 0;
+    this.ringClock = 0;
     this.treasuryStacks = 0;
     this.treasuryTimer = 0;
     this.gateReadyRatio = 1;
@@ -881,6 +891,11 @@ export class PlayerController {
 
   public getFirstPersonCameraOffsetY(): number {
     return this.fpCameraOffsetY;
+  }
+
+  /** Sandbox debug toggle: draws the Gate of Babylon orbit ring. */
+  public setGateDebugVisible(visible: boolean): void {
+    this.gateOfBabylonVfx.setDebugVisible(visible);
   }
 
   /** Graphics presets shrink the treasury's light budget without rebuilding portals. */
@@ -2872,6 +2887,15 @@ export class PlayerController {
       0,
       1
     );
+    this.ringClock += dt;
+    // Gate lifetimes are short; drop stale angles so the ring never "remembers"
+    // apertures that already closed.
+    this.liveGateAnglesAge += dt;
+    if (this.liveGateAnglesAge > 0.24 && this.liveGateAngles.length > 0) {
+      const open = this.gateOfBabylonVfx.countActivePortals();
+      while (this.liveGateAngles.length > open) this.liveGateAngles.shift();
+      this.liveGateAnglesAge = 0;
+    }
     // 3D Grimoire Quick-Swap Resonance Ring animation (works in both 3RD & 1ST Person!)
     if (this.grimoireSwapTimer > 0) {
       this.grimoireSwapTimer = Math.max(0, this.grimoireSwapTimer - dt);
@@ -3134,20 +3158,21 @@ export class PlayerController {
       flatForward.normalize();
       const flatRight = new THREE.Vector3(-flatForward.z, 0, flatForward.x);
 
-      let angle = sampleOrbitAngle({
-        baseAngle: 0,
-        arcHalf: Math.PI,
-        rollAngle: this.gateRng(),
+      // Place the gate on the living ring: evenly spaced from its neighbours,
+      // never inside the crosshair cone, and rotating with the ring clock.
+      const placement = placeGateOnRing({
+        liveAngles: this.liveGateAngles,
+        minSeparation: GATE_OF_BABYLON.orbitMinSeparation,
+        crosshairAngle: 0,
+        crosshairCone: GATE_OF_BABYLON.crosshairExclusion,
+        roll: this.gateRng,
       });
+      let angle = placement.angle + ringSpin(this.ringClock, GATE_OF_BABYLON.orbitSpinSpeed);
       if (formationShot) angle += formationShot.angleOffset;
-      // Keep the target visible: gates never spawn inside the crosshair cone.
-      angle = avoidCrosshairCone(
-        angle,
-        Math.PI,
-        0,
-        GATE_OF_BABYLON.crosshairExclusion,
-        this.gateRng
-      );
+      // Final guard: formation offsets can still drift into the aim cone.
+      angle = avoidCrosshairCone(angle, Math.PI, 0, GATE_OF_BABYLON.crosshairExclusion, this.gateRng);
+      this.liveGateAngles.push(angle);
+      if (this.liveGateAngles.length > 12) this.liveGateAngles.shift();
 
       const radiusScale =
         (portraitView ? tpCfg.portraitRadiusScale : 1) * (formationShot?.radiusScale ?? 1);
@@ -3163,11 +3188,12 @@ export class PlayerController {
         rollAngle: 0,
         rollHeight: this.gateRng(),
       });
+      const breathingRadius = ringRadius(orbitRadius, this.ringClock, GATE_OF_BABYLON.orbitRadiusBreath);
       const heightOffset = tpCfg.heightMin + this.gateRng() * tpCfg.heightVariance;
       gateOrigin = this.pos
         .clone()
-        .addScaledVector(flatForward, Math.cos(angle) * orbitRadius)
-        .addScaledVector(flatRight, Math.sin(angle) * orbitRadius)
+        .addScaledVector(flatForward, Math.cos(angle) * breathingRadius)
+        .addScaledVector(flatRight, Math.sin(angle) * breathingRadius)
         .add(new THREE.Vector3(0, heightOffset, 0));
 
       const baseScale = portraitView ? tpCfg.portraitScale : tpCfg.scale;
@@ -3206,6 +3232,17 @@ export class PlayerController {
     const facingVec = new THREE.Vector3(facing.x, facing.y, facing.z);
 
     const gateDelay = formationShot?.delay ?? 0;
+    // Third-person gates join the revolving treasury ring; first-person gates
+    // stay screen-anchored so they never swing out of view.
+    const orbitAnchor = this.fpVisualActive
+      ? undefined
+      : {
+          center: this.pos.clone(),
+          angle: Math.atan2(gateOrigin.z - this.pos.z, gateOrigin.x - this.pos.x),
+          radius: Math.hypot(gateOrigin.x - this.pos.x, gateOrigin.z - this.pos.z),
+          height: gateOrigin.y - this.pos.y,
+          spin: GATE_OF_BABYLON.orbitSpinSpeed,
+        };
     const handle = this.gateOfBabylonVfx.openPortal(
       gateOrigin,
       launchDir,
@@ -3215,6 +3252,7 @@ export class PlayerController {
         scale: portalScale,
         delay: gateDelay,
         facing: facingVec,
+        orbit: orbitAnchor,
       }
     );
 
@@ -3249,10 +3287,23 @@ export class PlayerController {
       royalReveal: {
         // Cascade gates emerge one after another, matching their portal stagger.
         revealDelay: gateDelay + 0.1,
-        slideDuration: spec.slideDuration,
-        holdDuration: 0.1,
+        drawIn: spec.drawIn,
+        peekHold: spec.peekHold,
+        windUp: spec.windUp,
+        launchSharpness: spec.launch,
+        peekDistance: spec.peekDistance,
+        windUpPullback: spec.windUpPullback,
+        hoverAmplitude: spec.hoverAmplitude,
+        peekTilt: spec.peekTilt,
         revealDistance: spec.revealDistance,
         launchOffset: spec.launchOffset * spec.modelScale,
+        onPeek: () => {
+          // Half-drawn glint: the aperture swells and catches the treasury light.
+          this.gateOfBabylonVfx.glintPortal(handle);
+          this.hooks.onCameraShake(0.03 * this.cameraShakeScale, 'spam');
+          this.hooks.onChroma(0.06);
+          this.audio.playGateOfBabylonGlint(variant);
+        },
         onLaunch: () => {
           this.gateOfBabylonVfx.pulsePortal(handle);
           this.energyStripFlash = Math.max(this.energyStripFlash, variant === 'royal' ? 1.0 : 0.95);

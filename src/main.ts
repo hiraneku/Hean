@@ -135,6 +135,7 @@ const optAutoDef = document.getElementById('opt-autodef') as HTMLInputElement;
 const optInfMana = document.getElementById('opt-infmana') as HTMLInputElement;
 const optGodMode = document.getElementById('opt-godmode') as HTMLInputElement;
 const optBoss = document.getElementById('opt-boss') as HTMLInputElement;
+const optGateDebug = document.getElementById('opt-gatedebug') as HTMLInputElement;
 const optImpact = document.getElementById('opt-impact') as HTMLInputElement;
 const optMute = document.getElementById('opt-mute') as HTMLInputElement;
 
@@ -619,6 +620,9 @@ optGodMode.addEventListener('change', () => {
 });
 optBoss.addEventListener('change', () => {
   engine.sandbox.bossActive = optBoss.checked;
+});
+optGateDebug.addEventListener('change', () => {
+  engine.setGateDebugVisible(optGateDebug.checked);
 });
 optImpact.addEventListener('change', () => {
   engine.sandbox.impactFrames = optImpact.checked;

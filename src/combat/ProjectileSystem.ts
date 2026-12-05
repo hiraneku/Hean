@@ -7,6 +7,12 @@ import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
+import {
+  buildRevealTimeline,
+  resolveRevealStage,
+  sampleRevealPose,
+} from '../spells/gateOfBabylon/GateOrbitMath';
+import type { RevealTimeline } from '../spells/gateOfBabylon/GateOrbitMath';
 
 export type { RoyalWeaponVariant };
 
@@ -22,28 +28,51 @@ export type BoltStyle =
 export interface RoyalWeaponRevealOptions {
   /** Delay after the Gate opens before the relic begins to emerge. */
   revealDelay?: number;
-  /** Time spent sliding the half-revealed weapon into its launch pose. */
-  slideDuration?: number;
-  /** Short held beat before the weapon launches. */
-  holdDuration?: number;
+  /** Time spent drawing the relic from hidden to the half-out "peek" pose. */
+  drawIn?: number;
+  /** Seconds the relic hovers half-drawn, glinting, before the wind-up. */
+  peekHold?: number;
+  /** Reverse-tension beat where the relic pulls back before the throw. */
+  windUp?: number;
+  /** Explosive snap out of the gate; physics starts at the end of this beat. */
+  launchSharpness?: number;
   /** How far the weapon begins behind the Gate plane. */
   revealDistance?: number;
   /** How far in front of the Gate plane the weapon releases. */
   launchOffset?: number;
+  /** Where the relic halts while it hovers half-drawn. */
+  peekDistance?: number;
+  /** How far the relic retreats during the wind-up. */
+  windUpPullback?: number;
+  /** Hover bob amplitude while peeking. */
+  hoverAmplitude?: number;
+  /** Nose-up tilt while peeking (radians). */
+  peekTilt?: number;
   /** Cinematic callback fired on the exact launch beat. */
   onLaunch?: () => void;
+  /** Fired once when the relic reaches its half-drawn pose (glint + cue). */
+  onPeek?: () => void;
 }
 
 interface StagedRoyalWeaponReveal {
   age: number;
-  revealDelay: number;
-  slideDuration: number;
-  holdDuration: number;
+  timeline: RevealTimeline;
   startPosition: THREE.Vector3;
   releasePosition: THREE.Vector3;
   direction: THREE.Vector3;
   baseScale: THREE.Vector3;
+  /** Choreography constants sampled per frame. */
+  revealDistance: number;
+  peekDistance: number;
+  windUpPullback: number;
+  hoverAmplitude: number;
+  peekTilt: number;
+  /** Distance from the aperture where physics takes over. */
+  releaseDistance: number;
+  /** Set once the peek beat fires its glint callback. */
+  peekFired: boolean;
   onLaunch?: () => void;
+  onPeek?: () => void;
 }
 
 export interface MagicBolt {
@@ -1239,38 +1268,61 @@ export class ProjectileSystem {
     }
   }
 
+  /**
+   * Sample-by-sample playback of the cinematic relic choreography.
+   *
+   * Beat order: hidden -> drawn (half-out) -> peek (hover + glint) -> wind-up
+   * (pull back) -> snap (explode forward) -> flight. Physics and collision stay
+   * frozen until the snap completes, so no phantom hits land while the sword is
+   * still hanging in its gate.
+   */
   private updateRoyalWeaponReveal(bolt: MagicBolt, dt: number): boolean {
     const reveal = bolt.stagedReveal;
     if (!reveal) return true;
 
     reveal.age += dt;
-    if (reveal.age < reveal.revealDelay) {
+    const stage = resolveRevealStage(reveal.age, reveal.timeline);
+
+    if (stage === 'hidden') {
       bolt.mesh.visible = false;
       return false;
     }
 
     bolt.mesh.visible = true;
-    const slideAge = reveal.age - reveal.revealDelay;
-    const slideProgress = THREE.MathUtils.clamp(slideAge / reveal.slideDuration, 0, 1);
-    const ease = THREE.MathUtils.smoothstep(slideProgress, 0, 1);
-    bolt.pos.lerpVectors(reveal.startPosition, reveal.releasePosition, ease);
-    bolt.mesh.position.copy(bolt.pos);
-    bolt.mesh.lookAt(bolt.pos.clone().add(reveal.direction));
+    const pose = sampleRevealPose(reveal.age, reveal.timeline, {
+      revealDistance: reveal.revealDistance,
+      peekDistance: reveal.peekDistance,
+      windUpPullback: reveal.windUpPullback,
+      hoverAmplitude: reveal.hoverAmplitude,
+      peekTilt: reveal.peekTilt,
+      releaseDistance: reveal.releaseDistance,
+    });
 
+    // Forward motion along the launch line, so the relic reads as emerging from
+    // the aperture instead of sliding sideways through it.
+    bolt.pos.copy(reveal.startPosition).addScaledVector(reveal.direction, pose.distance);
+    bolt.mesh.position.copy(bolt.pos);
+
+    // Aim the relic down its launch line, then add the staged pitch tilt.
+    bolt.mesh.lookAt(bolt.pos.clone().add(reveal.direction));
     const variant = bolt.weaponVariant ?? 'sword';
     const axialRollRate = variant === 'spear' ? 0.4 : variant === 'axe' ? 2.4 : variant === 'royal' ? 3.1 : 1.6;
     const weapon = bolt.mesh.children[0];
     if (weapon) {
-      // Weapon tips are modeled along local +Z; axial roll adds life without tipping the point off its launch line.
-      const revealRoll = reveal.age * axialRollRate * 0.35 + Math.sin(reveal.age * 10.0) * 0.035;
-      weapon.rotation.set(0, 0, revealRoll);
+      const spin = reveal.age * axialRollRate * 0.35 + Math.sin(reveal.age * 10.0) * 0.02;
+      weapon.rotation.set(pose.pitch, 0, spin);
     }
-    const scalePulse = 1 + Math.sin(reveal.age * 26.0) * 0.012;
-    bolt.mesh.scale.copy(reveal.baseScale).multiplyScalar((0.82 + ease * 0.18) * scalePulse);
+    bolt.mesh.scale.copy(reveal.baseScale).multiplyScalar(pose.scale);
 
-    const launchAt = reveal.revealDelay + reveal.slideDuration + reveal.holdDuration;
-    if (reveal.age < launchAt) return false;
+    if (stage === 'peek' && !reveal.peekFired) {
+      reveal.peekFired = true;
+      // Glint cue: the gate pulses and the relic catches the light.
+      reveal.onPeek?.();
+    }
 
+    if (reveal.age < reveal.timeline.launchAt) return false;
+
+    // --- Release ---------------------------------------------------------
     bolt.stagedReveal = null;
     bolt.pos.copy(reveal.releasePosition);
     bolt.vel.copy(reveal.direction).multiplyScalar(bolt.speed);
@@ -1295,9 +1347,18 @@ export class ProjectileSystem {
     const royalReveal = style === 'royal_weapon' ? opts.royalReveal : undefined;
     const revealDistance = Math.max(0, royalReveal?.revealDistance ?? 0.58);
     const launchOffset = Math.max(0, royalReveal?.launchOffset ?? 0.16);
-    const initialPosition = royalReveal
-      ? opts.origin.clone().addScaledVector(dir, -revealDistance)
-      : opts.origin;
+    const revealTimeline = royalReveal
+      ? buildRevealTimeline({
+          start: Math.max(0, royalReveal.revealDelay ?? 0.1),
+          drawIn: royalReveal.drawIn ?? 0.2,
+          peekHold: royalReveal.peekHold ?? 0.13,
+          windUp: royalReveal.windUp ?? 0.09,
+          snap: royalReveal.launchSharpness ?? 0.05,
+        })
+      : null;
+    // The mesh lives at the aperture plane; the reveal timeline animates it out
+    // from inside the gate and back in, so the bolt must start at the origin.
+    const initialPosition = opts.origin;
     const releasePosition = royalReveal
       ? opts.origin.clone().addScaledVector(dir, launchOffset)
       : opts.origin;
@@ -1441,19 +1502,26 @@ export class ProjectileSystem {
       team: opts.team,
       style,
       weaponVariant: style === 'royal_weapon' ? opts.weaponVariant ?? 'sword' : undefined,
-      stagedReveal: royalReveal
-        ? {
-            age: 0,
-            revealDelay: Math.max(0, royalReveal.revealDelay ?? 0.1),
-            slideDuration: Math.max(0.01, royalReveal.slideDuration ?? 0.21),
-            holdDuration: Math.max(0, royalReveal.holdDuration ?? 0.1),
-            startPosition: initialPosition.clone(),
-            releasePosition: releasePosition.clone(),
-            direction: dir.clone(),
-            baseScale: group.scale.clone(),
-            onLaunch: royalReveal.onLaunch,
-          }
-        : null,
+      stagedReveal:
+        royalReveal && revealTimeline
+          ? {
+              age: 0,
+              timeline: revealTimeline,
+              startPosition: initialPosition.clone(),
+              releasePosition: releasePosition.clone(),
+              direction: dir.clone(),
+              baseScale: group.scale.clone(),
+              revealDistance,
+              peekDistance: Math.max(0, royalReveal.peekDistance ?? 0.12),
+              windUpPullback: Math.max(0, royalReveal.windUpPullback ?? 0.1),
+              hoverAmplitude: Math.max(0, royalReveal.hoverAmplitude ?? 0.03),
+              peekTilt: Math.max(0, royalReveal.peekTilt ?? 0.1),
+              releaseDistance: launchOffset,
+              peekFired: false,
+              onLaunch: royalReveal.onLaunch,
+              onPeek: royalReveal.onPeek,
+            }
+          : null,
       pos: initialPosition.clone(),
       vel: royalReveal ? new THREE.Vector3() : dir.clone().multiplyScalar(speed),
       speed,
