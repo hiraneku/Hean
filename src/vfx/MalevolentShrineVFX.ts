@@ -462,6 +462,52 @@ interface PulseRing {
   maxScale: number;
 }
 
+interface LevitatingRock {
+  mesh: THREE.Mesh;
+  baseOffset: THREE.Vector3;
+  baseScale: THREE.Vector3;
+  rotSpeed: THREE.Vector3;
+  blastVel: THREE.Vector3;
+}
+
+const ERUPTION_DOME_VERT = /* glsl */ `
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+  void main() {
+    vLocalPos = position;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vNormal = normalize(mat3(modelMatrix) * normal);
+    vViewDir = normalize(cameraPosition - wp.xyz);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const ERUPTION_DOME_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+
+  void main() {
+    float ndv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+    float rim = pow(1.0 - ndv, 2.2);
+    float ang = atan(vLocalPos.z, vLocalPos.x);
+    float slashes = abs(sin(ang * 24.0 + vLocalPos.y * 14.0 - uTime * 18.0));
+    float lattice = 1.0 - smoothstep(0.02, 0.14, slashes);
+
+    vec3 darkAbyss = vec3(0.08, 0.004, 0.014);
+    vec3 bloodCrimson = vec3(1.0, 0.08, 0.18);
+    vec3 razorWhite = vec3(1.0, 0.94, 0.96);
+
+    vec3 col = mix(darkAbyss, bloodCrimson, clamp(rim * 1.45 + 0.25, 0.0, 1.0));
+    col = mix(col, razorWhite, clamp(lattice * 0.85 + pow(rim, 3.2) * 0.75, 0.0, 1.0));
+    float alpha = clamp((rim * 0.92 + lattice * 0.55 + 0.14) * uOpacity, 0.0, 0.95);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
 export class MalevolentShrineVFX {
   private readonly scene: THREE.Scene;
   private readonly rootGroup: THREE.Group;
@@ -482,6 +528,25 @@ export class MalevolentShrineVFX {
   private readonly slashGeo: THREE.PlaneGeometry;
   private readonly crossSlashGeo: THREE.BufferGeometry;
   private readonly ringGeo: THREE.RingGeometry;
+
+  // FIRST-SECOND RITUAL VISUALS (0.00s - 0.56s: Enmaten Singularity, Seal Rings, Vacuum Streaks, Levitating Debris!)
+  private readonly ritualGroup: THREE.Group;
+  private readonly ritualCoreMesh: THREE.Mesh;
+  private readonly ritualOuterShell: THREE.Mesh;
+  private readonly ritualRings: THREE.Mesh[] = [];
+  private readonly ritualFloorRing: THREE.Mesh;
+  private readonly ritualSkyBeacon: THREE.Mesh;
+  private readonly ritualLight: THREE.PointLight;
+  private readonly vacuumStreaks: { mesh: THREE.Mesh; dir: THREE.Vector3; phase: number; speed: number }[] = [];
+  private readonly levitatingRocks: LevitatingRock[] = [];
+  private rocksBlasting = false;
+  private rocksBlastAge = 0;
+
+  // ERUPTION IMPACT DOME SHELL (0.56s -> 1.10s: 280m Blood-Black Hemisphere sweeping past the camera!)
+  private readonly eruptionDome: THREE.Mesh;
+  private readonly eruptionDomeMat: THREE.ShaderMaterial;
+  private eruptionDomeAge = -1;
+  private readonly eruptionDomeLife = 0.56;
 
   public active = false;
   public readonly center = new THREE.Vector3();
@@ -625,6 +690,147 @@ export class MalevolentShrineVFX {
     this.crossSlashGeo = this.buildXCrossSlashGeometry();
     this.ringGeo = new THREE.RingGeometry(0.86, 1.0, 48);
     this.ringGeo.rotateX(-Math.PI / 2);
+
+    // 9. FIRST-SECOND RITUAL VISUAL SUITE (0.00s - 0.56s: Instant Sakuga Vacuum Implosion & Levitating Rubble!)
+    this.ritualGroup = new THREE.Group();
+    this.ritualGroup.visible = false;
+    this.scene.add(this.ritualGroup);
+
+    this.ritualCoreMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 20, 20),
+      new THREE.MeshBasicMaterial({ color: 0x050004 })
+    );
+    this.ritualOuterShell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.76, 20, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0xff1434,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        wireframe: true,
+      })
+    );
+    this.ritualGroup.add(this.ritualCoreMesh, this.ritualOuterShell);
+
+    const ringRadii = [1.5, 2.35, 3.4];
+    for (let i = 0; i < 3; i++) {
+      const rMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(ringRadii[i], 0.045 + i * 0.015, 8, 48),
+        new THREE.MeshBasicMaterial({
+          color: i === 1 ? 0xffffff : 0xff1838,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      this.ritualRings.push(rMesh);
+      this.ritualGroup.add(rMesh);
+    }
+
+    this.ritualLight = new THREE.PointLight(0xff1434, 0, 75, 1.4);
+    this.ritualGroup.add(this.ritualLight);
+
+    // 48 High-Speed Inward Vacuum Energy Streaks rushing into the Singularity!
+    const streakGeo = new THREE.BoxGeometry(0.08, 0.08, 3.8);
+    for (let i = 0; i < 48; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0xff1632 : 0x160208,
+        transparent: true,
+        opacity: 0.9,
+        blending: i % 3 === 2 ? THREE.NormalBlending : THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sm = new THREE.Mesh(streakGeo, mat);
+      const dir = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 0.85, Math.random() - 0.5).normalize();
+      this.ritualGroup.add(sm);
+      this.vacuumStreaks.push({
+        mesh: sm,
+        dir,
+        phase: Math.random(),
+        speed: 2.2 + Math.random() * 2.4,
+      });
+    }
+
+    // Ground Pre-Fissure Seal + Vertical Blood-Beacon Pillar under the player during the 0.56s ritual!
+    this.ritualFloorRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.72, 1.0, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0xff1634,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.ritualFloorRing.rotation.x = -Math.PI / 2;
+    this.ritualFloorRing.visible = false;
+    this.scene.add(this.ritualFloorRing);
+
+    this.ritualSkyBeacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.2, 6.8, 260, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xff1430,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.ritualSkyBeacon.visible = false;
+    this.scene.add(this.ritualSkyBeacon);
+
+    // 28 Anti-Gravity Levitating Arena Rubble Chunks that rise during ritual & EXPLODE outward on eruption!
+    const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: 0x26141a,
+      emissive: 0x520612,
+      emissiveIntensity: 0.55,
+      roughness: 0.78,
+    });
+    for (let i = 0; i < 28; i++) {
+      const ang = (i / 28) * Math.PI * 2 + Math.random() * 0.2;
+      const dist = 7 + Math.random() * 22;
+      const rm = new THREE.Mesh(rockGeo, rockMat);
+      const bs = new THREE.Vector3(
+        0.55 + Math.random() * 1.1,
+        0.45 + Math.random() * 0.9,
+        0.55 + Math.random() * 1.1
+      );
+      rm.scale.copy(bs);
+      rm.visible = false;
+      this.scene.add(rm);
+      this.levitatingRocks.push({
+        mesh: rm,
+        baseOffset: new THREE.Vector3(Math.cos(ang) * dist, 0.6 + Math.random() * 1.5, Math.sin(ang) * dist),
+        baseScale: bs,
+        rotSpeed: new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6),
+        blastVel: new THREE.Vector3(),
+      });
+    }
+
+    // 10. ERUPTION IMPACT DOME SHELL (280m Blood-Black Hemisphere sweeping past the camera on T = 0.56s!)
+    this.eruptionDomeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+      },
+      vertexShader: ERUPTION_DOME_VERT,
+      fragmentShader: ERUPTION_DOME_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    this.eruptionDome = new THREE.Mesh(
+      new THREE.SphereGeometry(1.0, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      this.eruptionDomeMat
+    );
+    this.eruptionDome.visible = false;
+    this.scene.add(this.eruptionDome);
   }
 
   /** Builds a sharp tapered X-Cross 3D slash blade geometry for violent Shibuya Cleave bursts */
@@ -1020,7 +1226,98 @@ export class MalevolentShrineVFX {
   }
 
   /**
+   * FIRST-SECOND VISUALS (0.00s - 0.56s):
+   * - Instant Enmaten Black-Crimson Singularity right in front of the player/camera!
+   * - 3 Spinning Seal Rings compressing tighter + 48 Vacuum Energy Streaks sucking inward!
+   * - 28 Anti-Gravity Levitating Arena Rubble chunks rising & trembling!
+   * - Blood-Red Sky Pillar & Pre-Fissure Ground Seal tearing open beneath you!
+   */
+  public setRitualState(
+    active: boolean,
+    anchorPos: THREE.Vector3,
+    forward: THREE.Vector3,
+    progress: number,
+    isFp: boolean,
+    dt: number
+  ): void {
+    if (!active) {
+      this.ritualGroup.visible = false;
+      this.ritualFloorRing.visible = false;
+      this.ritualSkyBeacon.visible = false;
+      this.ritualLight.intensity = 0;
+      if (!this.rocksBlasting) {
+        for (const r of this.levitatingRocks) r.mesh.visible = false;
+      }
+      return;
+    }
+
+    this.rocksBlasting = false;
+    this.ritualGroup.visible = true;
+    this.ritualFloorRing.visible = true;
+    this.ritualSkyBeacon.visible = true;
+
+    const p = THREE.MathUtils.clamp(progress, 0, 1);
+    // Position Singularity right in front of hands/camera so the FIRST FRAME is unmistakably dramatic!
+    const distInFront = isFp ? 3.2 : 4.2;
+    const corePos = anchorPos.clone().addScaledVector(forward, distInFront);
+    corePos.y += isFp ? -0.35 : 1.1;
+    this.ritualGroup.position.copy(corePos);
+
+    // Vacuum compression: starts wide & furious, collapses into a hyper-dense white-hot point right at p -> 1.0!
+    const compress = 1.0 - p * 0.62;
+    const pulse = 1.0 + Math.sin(this.animTime * 42) * 0.12;
+    this.ritualCoreMesh.scale.setScalar((0.55 + p * 0.75) * compress * pulse);
+    this.ritualOuterShell.scale.setScalar((1.15 + p * 1.45) * compress);
+    this.ritualOuterShell.rotation.y += dt * 11;
+    this.ritualOuterShell.rotation.x -= dt * 8;
+    this.ritualLight.intensity = 16 + p * 38;
+
+    // 3 Spinning Seal Rings tightening rapidly around the Singularity
+    for (let i = 0; i < this.ritualRings.length; i++) {
+      const ring = this.ritualRings[i];
+      ring.rotation.x = this.animTime * (6 + i * 3.5) + i * 1.1;
+      ring.rotation.y = this.animTime * (5 + i * 2.8) * (i % 2 === 0 ? 1 : -1);
+      ring.scale.setScalar((1.65 - p * 1.15) * (0.9 + i * 0.14));
+    }
+
+    // 48 Vacuum Energy Streaks shooting INWARD toward the Singularity
+    for (const st of this.vacuumStreaks) {
+      st.phase = (st.phase + dt * st.speed * (1.0 + p * 1.6)) % 1.0;
+      const dist = (1.0 - st.phase) * (16.0 - p * 6.0);
+      st.mesh.position.copy(st.dir).multiplyScalar(dist);
+      st.mesh.lookAt(corePos);
+      st.mesh.scale.set(1.0 + p * 0.8, 1.0 + p * 0.8, 0.7 + st.phase * 1.8);
+    }
+
+    // Pre-Fissure Ground Seal expanding under caster + Blood Sky Pillar
+    this.ritualFloorRing.position.set(anchorPos.x, 0.18, anchorPos.z);
+    this.ritualFloorRing.scale.setScalar(8 + p * 46);
+    this.ritualFloorRing.rotation.z = this.animTime * 4.5;
+
+    this.ritualSkyBeacon.position.set(anchorPos.x, 130, anchorPos.z);
+    const beaconW = 1.6 - p * 1.05; // Tightens into a laser beam right before exploding!
+    this.ritualSkyBeacon.scale.set(beaconW, 1, beaconW);
+
+    // Anti-Gravity Levitating Arena Rubble rising & shaking violently around the player!
+    for (let i = 0; i < this.levitatingRocks.length; i++) {
+      const r = this.levitatingRocks[i];
+      r.mesh.visible = true;
+      r.mesh.scale.copy(r.baseScale);
+      const lift = Math.pow(p, 1.35) * (7.5 + (i % 5) * 2.6);
+      const jitter = Math.sin(this.animTime * 48 + i) * 0.28 * p;
+      r.mesh.position.set(
+        anchorPos.x + r.baseOffset.x * (1.0 - p * 0.14) + jitter,
+        Math.max(0.5, r.baseOffset.y + lift),
+        anchorPos.z + r.baseOffset.z * (1.0 - p * 0.14) - jitter
+      );
+      r.mesh.rotation.x += r.rotSpeed.x * dt * (1 + p * 2);
+      r.mesh.rotation.y += r.rotSpeed.y * dt * (1 + p * 2);
+    }
+  }
+
+  /**
    * Unfolds Malevolent Shrine at ground level (y = 0) behind the caster, facing forward!
+   * Launches the 280m Eruption Dome Shell + 60-Blade Slash Tsunami sweeping straight past the camera!
    */
   public activate(anchorPos: THREE.Vector3, facingYaw: number, duration = 14.0): void {
     const fwdX = -Math.sin(facingYaw);
@@ -1031,20 +1328,53 @@ export class MalevolentShrineVFX {
     this.shrineBuilding.rotation.y = facingYaw + Math.PI;
     this.shrineBuilding.position.y = -76.0; // Erupts violently out of the shattered earth!
 
+    // End ritual visuals & BLAST all 28 levitating rocks outward violently!
+    this.ritualGroup.visible = false;
+    this.ritualFloorRing.visible = false;
+    this.ritualSkyBeacon.visible = false;
+    this.ritualLight.intensity = 0;
+    this.rocksBlasting = true;
+    this.rocksBlastAge = 0;
+    for (const r of this.levitatingRocks) {
+      r.mesh.visible = true;
+      const out = r.mesh.position.clone().sub(anchorPos);
+      if (out.lengthSq() < 0.1) out.set(Math.random() - 0.5, 0.5, Math.random() - 0.5);
+      out.normalize();
+      r.blastVel.copy(out).multiplyScalar(75 + Math.random() * 55);
+      r.blastVel.y += 18 + Math.random() * 24;
+    }
+
+    // Launch the 280m Eruption Blood-Black Dome Shell centered at the player so it VISCERALLY engulfs the camera!
+    this.eruptionDomeAge = 0;
+    this.eruptionDome.visible = true;
+    this.eruptionDome.position.set(anchorPos.x, 0.0, anchorPos.z);
+    this.eruptionDome.scale.setScalar(6.0);
+
     this.active = true;
     this.elapsed = 0;
     this.duration = duration;
     this.animTime = 0;
-    this.pulseGlow = 1.65;
+    this.pulseGlow = 2.0;
     this.stormSpawnAccum = 0;
     this.collapseSoundFired = false;
     this.rootGroup.visible = true;
 
-    // Immediate cataclysmic shockwave rings + 28 initial slashes across the domain!
-    this.spawnHeartbeatRing(260, 0.88, 0xff1c36);
-    this.spawnHeartbeatRing(190, 0.65, 0xffffff);
-    for (let i = 0; i < 28; i++) {
-      this.spawnStormSlash(this.center, 140, i % 3 === 0);
+    // Immediate cataclysmic shockwave rings (both around caster & Shrine!) + 60-Blade Slash Tsunami sweeping forward!
+    this.spawnHeartbeatRing(265, 0.92, 0xff1c36);
+    this.spawnHeartbeatRing(210, 0.68, 0xffffff);
+    this.spawnHeartbeatRing(155, 0.52, 0xff4060);
+
+    const fwdVec = new THREE.Vector3(fwdX, 0, fwdZ).normalize();
+    const rightVec = new THREE.Vector3(-fwdZ, 0, fwdX).normalize();
+    for (let i = 0; i < 60; i++) {
+      // Spawn a massive sweeping tsunami of slashes rushing RIGHT PAST the player's camera toward the Boss!
+      const sideOff = (Math.random() - 0.5) * 70;
+      const fwdOff = -14 + Math.random() * 145;
+      const spawnPt = anchorPos
+        .clone()
+        .addScaledVector(fwdVec, fwdOff)
+        .addScaledVector(rightVec, sideOff);
+      this.spawnStormSlash(spawnPt, 24, i % 2 === 0, fwdVec.clone().multiplyScalar(115 + Math.random() * 90));
     }
   }
 
@@ -1096,15 +1426,20 @@ export class MalevolentShrineVFX {
   }
 
   /** Spawns a razor-sharp 3D Shibuya storm slash (white-black Cleave arc or giant crimson X-Cross!) */
-  public spawnStormSlash(aroundPos: THREE.Vector3, spreadRadius = 75, forceCross = false): void {
-    if (this.stormSlashes.length > 260) return;
-    const isCross = forceCross || Math.random() < 0.34;
-    const isWhiteCore = Math.random() < 0.42;
+  public spawnStormSlash(
+    aroundPos: THREE.Vector3,
+    spreadRadius = 75,
+    forceCross = false,
+    extraVel?: THREE.Vector3
+  ): void {
+    if (this.stormSlashes.length > 280) return;
+    const isCross = forceCross || Math.random() < 0.36;
+    const isWhiteCore = Math.random() < 0.45;
 
     const mat = new THREE.MeshBasicMaterial({
       color: isWhiteCore ? 0xffffff : Math.random() < 0.72 ? 0xff1632 : 0x0a0206,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.98,
       blending: isWhiteCore || !isCross ? THREE.AdditiveBlending : THREE.NormalBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -1121,30 +1456,68 @@ export class MalevolentShrineVFX {
       (Math.random() - 0.5) * Math.PI
     );
 
-    const sx = isCross ? 14 + Math.random() * 24 : 18 + Math.random() * 44;
-    const sy = isCross ? sx : 0.36 + Math.random() * 0.95;
+    const sx = isCross ? 16 + Math.random() * 28 : 20 + Math.random() * 48;
+    const sy = isCross ? sx : 0.42 + Math.random() * 1.1;
     mesh.scale.set(sx, sy, 1);
     this.scene.add(mesh);
 
     const vel = new THREE.Vector3(
-      (Math.random() - 0.5) * 42,
-      (Math.random() - 0.5) * 26,
-      (Math.random() - 0.5) * 42
+      (Math.random() - 0.5) * 44,
+      (Math.random() - 0.5) * 28,
+      (Math.random() - 0.5) * 44
     );
+    if (extraVel) vel.add(extraVel);
     this.stormSlashes.push({
       mesh,
       mat,
       age: 0,
-      life: isCross ? 0.19 + Math.random() * 0.14 : 0.12 + Math.random() * 0.12,
+      life: extraVel ? 0.34 + Math.random() * 0.2 : isCross ? 0.21 + Math.random() * 0.14 : 0.13 + Math.random() * 0.12,
       startScaleX: sx,
       startScaleY: sy,
       vel,
-      spinZ: (Math.random() - 0.5) * 3.8,
+      spinZ: (Math.random() - 0.5) * 4.2,
     });
   }
 
   public update(dt: number, playerPos: THREE.Vector3, onCollapseStart?: () => void): void {
     this.animTime += dt;
+
+    // Update Eruption Blood-Black Hemisphere Dome sweeping outward past the camera!
+    if (this.eruptionDomeAge >= 0) {
+      this.eruptionDomeAge += dt;
+      if (this.eruptionDomeAge >= this.eruptionDomeLife) {
+        this.eruptionDomeAge = -1;
+        this.eruptionDome.visible = false;
+      } else {
+        const t = this.eruptionDomeAge / this.eruptionDomeLife;
+        const ease = 1 - Math.pow(1 - t, 3.0);
+        this.eruptionDome.scale.setScalar(6.0 + ease * 275.0);
+        this.eruptionDomeMat.uniforms.uTime.value = this.animTime;
+        this.eruptionDomeMat.uniforms.uOpacity.value = Math.pow(1 - t, 1.45) * 0.95;
+      }
+    }
+
+    // Update Blasting Levitating Rubble chunks flying outward after eruption!
+    if (this.rocksBlasting) {
+      this.rocksBlastAge += dt;
+      if (this.rocksBlastAge >= 1.15) {
+        this.rocksBlasting = false;
+        for (const r of this.levitatingRocks) r.mesh.visible = false;
+      } else {
+        const fade = Math.max(0.05, 1 - this.rocksBlastAge / 1.15);
+        for (const r of this.levitatingRocks) {
+          r.blastVel.y -= 42 * dt;
+          r.mesh.position.addScaledVector(r.blastVel, dt);
+          if (r.mesh.position.y < 0.4) {
+            r.mesh.position.y = 0.4;
+            r.blastVel.y *= -0.35;
+          }
+          r.mesh.rotation.x += r.rotSpeed.x * dt * 3;
+          r.mesh.rotation.y += r.rotSpeed.y * dt * 3;
+          r.mesh.scale.copy(r.baseScale).multiplyScalar(fade);
+        }
+      }
+    }
 
     // Update active storm slashes (independent of active flag so trailing blades finish cleanly!)
     for (let i = this.stormSlashes.length - 1; i >= 0; i--) {
@@ -1272,6 +1645,14 @@ export class MalevolentShrineVFX {
     this.rootGroup.visible = false;
     this.shrineLight.intensity = 0;
     this.rimLight.intensity = 0;
+    this.ritualGroup.visible = false;
+    this.ritualFloorRing.visible = false;
+    this.ritualSkyBeacon.visible = false;
+    this.ritualLight.intensity = 0;
+    this.rocksBlasting = false;
+    this.eruptionDomeAge = -1;
+    this.eruptionDome.visible = false;
+    for (const r of this.levitatingRocks) r.mesh.visible = false;
     for (const s of this.stormSlashes) {
       this.scene.remove(s.mesh);
       s.mat.dispose();

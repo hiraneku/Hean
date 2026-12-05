@@ -134,6 +134,14 @@ export interface PlayerCombatHooks {
   onChainsawMonolithGraze: (hitPos: THREE.Vector3, hitNormal: THREE.Vector3) => void;
   onChainsawBossDriveBy: (hitPos: THREE.Vector3, slashDir: THREE.Vector3) => void;
   onShrineRitualStart: () => void;
+  onShrineRitualState: (
+    active: boolean,
+    anchorPos: THREE.Vector3,
+    forward: THREE.Vector3,
+    progress: number,
+    isFp: boolean,
+    rawDt: number
+  ) => void;
   onExecuteMalevolentShrine: (anchorPos: THREE.Vector3, facingYaw: number) => void;
 }
 
@@ -787,6 +795,12 @@ export class PlayerController {
 
   public isExpandingShrineNow(): boolean {
     return this.isExpandingShrine;
+  }
+
+  public getShrineRitualProgress(): number {
+    return this.isExpandingShrine
+      ? Math.max(0, Math.min(1, this.shrineRitualTimer / Math.max(0.01, this.shrineRitualDur)))
+      : 0;
   }
 
   public setInShrineDomain(inside: boolean): void {
@@ -1543,17 +1557,28 @@ export class PlayerController {
         this.shrineRitualTimer = 0;
       } else {
         this.shrineRitualTimer += rawDt;
+        const rProg = Math.min(1, this.shrineRitualTimer / this.shrineRitualDur);
+        this.hooks.onCameraShake(0.14 + rProg * 0.58);
+        this.hooks.onChroma(0.28 + rProg * 0.85);
         if (this.shrineRitualTimer >= this.shrineRitualDur) {
           this.isExpandingShrine = false;
           this.shrineRitualTimer = 0;
           cd.shrineCurrentMaxCd = 18.0;
           cd.shrineCooldown = 18.0;
-          this.fpRightRecoil = 1.95;
-          this.fpPitchKick = Math.min(0.095, this.fpPitchKick + 0.06);
+          this.fpRightRecoil = 2.4;
+          this.fpPitchKick = Math.min(0.12, this.fpPitchKick + 0.085);
           this.hooks.onExecuteMalevolentShrine(this.pos.clone(), this.yaw);
         }
       }
     }
+    this.hooks.onShrineRitualState(
+      this.isExpandingShrine,
+      this.pos,
+      forward,
+      this.getShrineRitualProgress(),
+      this.fpVisualActive,
+      rawDt
+    );
 
     // 2. Movement Physics: BEAM CLASH STABILIZE / KNOCKBACK LAUNCH / SILKY ARCING ANIME FLIGHT
     if (inBeamClash) {

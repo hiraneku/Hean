@@ -43,10 +43,13 @@ export class PostProcessor {
   private wcsChantActive = 0;
   private wcsAftermathTimer = 0;
   private readonly wcsAftermathDur = 3.8;
-  // Black Flash Zone State (120%) & Domain Amplification rim tint + Malevolent Shrine Domain Eclipse
+  // Black Flash Zone State (120%) & Domain Amplification rim tint + Malevolent Shrine Ritual/Wave/Domain Eclipse
   private zoneAuraTint = 0;
   private domainAmpTint = 0;
   private shrineDomainTint = 0;
+  private shrineRitualTint = 0;
+  private shrineWaveTimer = 0;
+  private readonly shrineWaveDur = 0.62;
   private elapsedTime = 0;
   private bloomScale: number;
 
@@ -163,7 +166,9 @@ export class PostProcessor {
         uZoneAura: { value: 0 },
         uDomainAmpTint: { value: 0 },
         uShrineDomain: { value: 0 },
-        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash, 51-54=Shrine!
+        uShrineRitual: { value: 0 },
+        uShrineWave: { value: 0 },
+        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash, 51-55=Shrine!
         uImpactFade: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
         uImpactSeed: { value: 0 },
@@ -189,6 +194,8 @@ export class PostProcessor {
         uniform float uZoneAura;
         uniform float uDomainAmpTint;
         uniform float uShrineDomain;
+        uniform float uShrineRitual;
+        uniform float uShrineWave;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform vec2 uImpactCenter;
@@ -302,8 +309,31 @@ export class PostProcessor {
             blinkRingVis = (1.0 - smoothstep(0.0, 0.024, abs(distCenter - ringR))) * uBlinkWarp;
           }
 
+          // MALEVOLENT SHRINE FIRST-SECOND RITUAL: Inward Vacuum Lens Pull (0.00s -> 0.56s!)
+          if (uShrineRitual > 0.005 && uImpactMode == 0) {
+            vec2 warpDir = fromCenter / max(0.001, distCenter);
+            float suck = uShrineRitual * uShrineRitual * 0.068 * smoothstep(0.05, 0.92, distCenter);
+            uv += warpDir * suck;
+          }
+
+          // MALEVOLENT SHRINE ERUPTION SHOCKWAVE: Violent Outward Double-Ring Lens Blast (0.56s -> 1.18s!)
+          float shrineWaveVis = 0.0;
+          if (uShrineWave > 0.001 && uImpactMode == 0) {
+            float progW = 1.0 - uShrineWave;
+            float ringR1 = mix(0.04, 1.55, progW);
+            float ringR2 = mix(0.02, 1.18, progW);
+            float band1 = 1.0 - smoothstep(0.0, 0.22, abs(distCenter - ringR1));
+            float band2 = 1.0 - smoothstep(0.0, 0.14, abs(distCenter - ringR2));
+            float rippleW = (sin((distCenter - ringR1) * 38.0) * band1 + sin((distCenter - ringR2) * 48.0) * band2 * 0.65) * uShrineWave;
+            vec2 warpDir = fromCenter / max(0.001, distCenter);
+            uv -= warpDir * (rippleW * 0.058 + band1 * uShrineWave * 0.032);
+            float rim1 = 1.0 - smoothstep(0.0, 0.032, abs(distCenter - ringR1));
+            float rim2 = 1.0 - smoothstep(0.0, 0.020, abs(distCenter - ringR2));
+            shrineWaveVis = (rim1 * 0.95 + rim2 * 0.65) * uShrineWave;
+          }
+
           vec2 dir = normalize(uv - 0.5 + 1e-5);
-          float ca = (uChroma + uSpaceWarp * 0.95 + uBlinkWarp * 2.2) * distCenter * 0.018;
+          float ca = (uChroma + uSpaceWarp * 0.95 + uBlinkWarp * 2.2 + uShrineWave * 2.8 + uShrineRitual * 1.1) * distCenter * 0.018;
           vec3 col;
           col.r = texture2D(tScene, uv + dir * ca).r;
           col.g = texture2D(tScene, uv).g;
@@ -313,6 +343,22 @@ export class PostProcessor {
           col += bloom * uBloomStrength;
           if (warpRingVis > 0.005) {
             col = mix(col, vec3(0.88, 0.96, 1.0), clamp(warpRingVis * 0.42, 0.0, 0.42));
+          }
+          if (shrineWaveVis > 0.005) {
+            col += vec3(1.0, 0.12, 0.24) * shrineWaveVis * 0.85;
+            col = mix(col, vec3(1.0, 0.94, 0.96), clamp(shrineWaveVis * 0.48, 0.0, 0.48));
+          }
+          // MALEVOLENT SHRINE RITUAL FIRST-SECOND DREAD: Rapid sky darkening + crimson inward speed-lines!
+          if (uShrineRitual > 0.005 && uImpactMode == 0) {
+            float vigR = smoothstep(0.18, 1.05, distCenter) * uShrineRitual;
+            float angR = atan(fromCenter.y, fromCenter.x);
+            float raysR = hash12(vec2(floor(angR * 36.0), floor(uTime * 28.0)));
+            float suckLines = smoothstep(0.66, 0.98, raysR) * smoothstep(0.18, 0.90, distCenter) * uShrineRitual;
+            float lumR = dot(col, vec3(0.299, 0.587, 0.114));
+            col = mix(col, vec3(lumR * 0.45, lumR * 0.12, lumR * 0.15), uShrineRitual * 0.62);
+            col = mix(col, vec3(0.02, 0.002, 0.006), vigR * 0.78);
+            col += vec3(1.0, 0.10, 0.22) * (suckLines * 0.75 + vigR * 0.22);
+            col += vec3(1.0, 0.92, 0.95) * (suckLines * 0.35 * uShrineRitual);
           }
           // Subtle violet-indigo spatial focus vignette while holding Slow-Mo Blink Beacon!
           if (uBlinkAim > 0.01 && uImpactMode == 0) {
@@ -512,38 +558,49 @@ export class PostProcessor {
               col = mix(col, ghostCol, uImpactFade);
             }
             // =======================================================================
-            // MALEVOLENT SHRINE (伏魔御廚子) 4-STAGE DOMAIN EXPANSION MANGA IMPACT FRAME
+            // MALEVOLENT SHRINE (伏魔御廚子) 5-STAGE SAKUGA DOMAIN EXPANSION IMPACT FRAME
             // =======================================================================
             else if (uImpactMode >= 51) {
               float darkGeo = sampleDarkGeo(uv);
-              float inkSil = smoothstep(0.32, 0.72, darkGeo);
-              // Criss-crossing Cleave & Dismantle slash grid ripping across the screen!
-              float slA = abs(fract((uv.x * 7.5 + uv.y * 5.2) + uImpactSeed * 0.21) - 0.5) * 2.0;
-              float slB = abs(fract((uv.x * 6.2 - uv.y * 6.8) - uImpactSeed * 0.37) - 0.5) * 2.0;
-              float cutGrid = max(1.0 - smoothstep(0.014, 0.045, slA), 1.0 - smoothstep(0.014, 0.045, slB));
-              float domainRing = 1.0 - smoothstep(0.008, 0.030, abs(distCenter - 0.42));
+              float inkSil = smoothstep(0.28, 0.68, darkGeo);
+              float angS = atan(fromCenter.y, fromCenter.x);
+              float radRays = hash12(vec2(floor(angS * 44.0 + uImpactSeed), floor(uImpactSeed * 3.1)));
+              float speedBurst = step(0.58, radRays) * smoothstep(0.16, 0.88, distCenter);
+              // Criss-crossing Cleave & Dismantle slash grid ripping violently across the screen!
+              float slA = abs(fract((uv.x * 8.5 + uv.y * 5.8) + uImpactSeed * 0.21) - 0.5) * 2.0;
+              float slB = abs(fract((uv.x * 6.8 - uv.y * 7.6) - uImpactSeed * 0.37) - 0.5) * 2.0;
+              float cutGrid = max(1.0 - smoothstep(0.012, 0.044, slA), 1.0 - smoothstep(0.012, 0.044, slB));
+              float domainRing = 1.0 - smoothstep(0.006, 0.032, abs(distCenter - 0.44));
+              float innerRingS = 1.0 - smoothstep(0.004, 0.018, abs(distCenter - 0.24));
 
-              // STAGE S1 (51): BLOOD-CRIMSON WOODBLOCK PANEL + PITCH-BLACK SILHOUETTES!
+              // STAGE S1 (51): DEAD-SILENT ABYSSAL ECLIPSE + SINGLE SEARING CRIMSON RING & WHITE CUT!
               if (uImpactMode == 51) {
-                vec3 bloodSky = mix(vec3(0.86, 0.04, 0.12), vec3(0.26, 0.01, 0.05), smoothstep(0.18, 0.95, distCenter));
-                col = mix(bloodSky, vec3(0.012, 0.004, 0.010), inkSil * 0.95);
-                col = mix(col, vec3(1.0, 0.92, 0.94), clamp(domainRing * 0.95 + cutGrid * 0.35, 0.0, 1.0));
+                col = vec3(0.006, 0.001, 0.005);
+                col += vec3(1.0, 0.05, 0.14) * clamp(domainRing * 1.4 + innerRingS * 0.9 + speedBurst * 0.45, 0.0, 1.5);
+                col = mix(col, vec3(1.0), clamp(pow(domainRing, 2.0) * 0.92 + pow(cutGrid, 2.4) * 0.55, 0.0, 1.0));
               }
-              // STAGE S2 (52): PITCH-BLACK DOMAIN ECLIPSE + RAZOR WHITE & CRIMSON SLASH STORM!
+              // STAGE S2 (52): STARK PURE-WHITE MANGA NEGATIVE INVERSION + BLACK INK SPEEDLINES & SLASHES!
               else if (uImpactMode == 52) {
-                col = vec3(0.008, 0.002, 0.008);
-                col += vec3(1.0, 0.06, 0.16) * clamp(cutGrid * 1.1 + domainRing * 0.9, 0.0, 1.2);
-                col = mix(col, vec3(1.0), clamp(pow(cutGrid, 2.2) * 0.85, 0.0, 1.0));
+                vec3 paper = mix(vec3(1.0), vec3(0.96, 0.04, 0.14), clamp(domainRing * 0.95, 0.0, 1.0));
+                float blackInk = clamp(inkSil * 0.88 + cutGrid * 0.95 + speedBurst * 0.72, 0.0, 1.0);
+                col = mix(paper, vec3(0.008, 0.002, 0.006), blackInk);
               }
-              // STAGE S3 (53): STARK MANGA WHITE FLASH + BLACK INK SLASH LATTICE!
+              // STAGE S3 (53): SHIBUYA BLOOD-CRIMSON WOODBLOCK PANEL + PITCH-BLACK SILHOUETTES + WHITE RAZOR X!
               else if (uImpactMode == 53) {
-                vec3 paper = mix(vec3(1.0), vec3(0.95, 0.05, 0.16), clamp(domainRing * 0.9, 0.0, 1.0));
-                col = mix(paper, vec3(0.012, 0.004, 0.010), clamp(inkSil * 0.78 + cutGrid * 0.92, 0.0, 1.0));
+                vec3 bloodSky = mix(vec3(0.95, 0.04, 0.12), vec3(0.28, 0.008, 0.04), smoothstep(0.16, 0.95, distCenter));
+                col = mix(bloodSky, vec3(0.008, 0.002, 0.006), inkSil * 0.96);
+                col = mix(col, vec3(1.0, 0.94, 0.96), clamp(cutGrid * 0.92 + domainRing * 0.95 + speedBurst * 0.4, 0.0, 1.0));
               }
-              // STAGE S4 (54): SNAP DISSOLVE INTO OPEN-BARRIER BLOOD-ECLIPSE DOMAIN!
+              // STAGE S4 (54): PITCH-BLACK & BLOOD STROBE STORM!
+              else if (uImpactMode == 54) {
+                col = vec3(0.008, 0.002, 0.008);
+                col += vec3(1.0, 0.06, 0.18) * clamp(cutGrid * 1.35 + speedBurst * 0.95 + domainRing * 1.0, 0.0, 1.4);
+                col = mix(col, vec3(1.0), clamp(pow(cutGrid, 2.0) * 0.9, 0.0, 1.0));
+              }
+              // STAGE S5 (55): SNAP DISSOLVE INTO OPEN-BARRIER BLOOD-ECLIPSE & LENS SHOCKWAVE!
               else {
-                vec3 ghost = mix(vec3(0.75, 0.04, 0.12), vec3(0.015, 0.004, 0.010), inkSil);
-                col = mix(col, ghost, clamp(uImpactFade * 0.84, 0.0, 1.0));
+                vec3 ghost = mix(vec3(0.82, 0.04, 0.14), vec3(0.012, 0.003, 0.008), inkSil);
+                col = mix(col, ghost, clamp(uImpactFade * 0.88, 0.0, 1.0));
               }
             }
             // =======================================================================
@@ -880,8 +937,17 @@ export class PostProcessor {
     this.impactSeed = Math.random() * 100;
     this.impactCenter.set(0.5, 0.5);
     this.spaceWarpTimer = this.spaceWarpDur + this.impactDuration * 0.85;
+    this.shrineWaveTimer = this.shrineWaveDur + this.impactDuration * 0.75;
     this.chromaStrength = Math.max(this.chromaStrength, 2.0);
-    this.flashStrength = Math.max(this.flashStrength, 0.36);
+    this.flashStrength = Math.max(this.flashStrength, 0.55);
+  }
+
+  public setShrineRitualTint(amount: number): void {
+    this.shrineRitualTint = THREE.MathUtils.clamp(amount, 0, 1);
+  }
+
+  public triggerShrineWavePulse(strength = 0.75): void {
+    this.shrineWaveTimer = Math.max(this.shrineWaveTimer, this.shrineWaveDur * strength);
   }
 
   public setShrineDomainTint(amount: number): void {
@@ -930,6 +996,9 @@ export class PostProcessor {
     }
     if (this.wcsAftermathTimer > 0) {
       this.wcsAftermathTimer = Math.max(0, this.wcsAftermathTimer - dt);
+    }
+    if (this.shrineWaveTimer > 0) {
+      this.shrineWaveTimer = Math.max(0, this.shrineWaveTimer - dt);
     }
     if (this.impactTimer > 0) {
       this.impactTimer = Math.max(0, this.impactTimer - dt);
@@ -1015,6 +1084,12 @@ export class PostProcessor {
     u.uZoneAura.value = this.zoneAuraTint;
     u.uDomainAmpTint.value = this.domainAmpTint;
     u.uShrineDomain.value = this.shrineDomainTint;
+    u.uShrineRitual.value = this.shrineRitualTint;
+    const waveAct =
+      this.impactTimer <= 0 && this.shrineWaveTimer > 0
+        ? THREE.MathUtils.clamp(this.shrineWaveTimer / this.shrineWaveDur, 0, 1)
+        : 0;
+    u.uShrineWave.value = waveAct;
     u.uImpactCenter.value.copy(this.impactCenter);
 
     // Exact 4-stage hard-cut anime sakuga Impact Frame choreography!
@@ -1026,19 +1101,22 @@ export class PostProcessor {
       const progress = 1 - this.impactTimer / Math.max(0.001, this.impactDuration);
 
       if (this.impactStyle === 'shrine') {
-        // Malevolent Shrine 4-Stage Domain Expansion Impact Frame:
-        // Blood-Crimson Woodblock (51) -> Pitch-Black Slash Storm (52) -> White Ink Lattice (53) -> Dissolve (54)!
-        if (progress < 0.24) {
+        // Malevolent Shrine 5-Stage Sakuga Impact Frame:
+        // Dead-Silent Eclipse (51) -> White Manga Inversion (52) -> Blood Woodblock (53) -> Black-Red Strobe (54) -> Dissolve (55)!
+        if (progress < 0.18) {
           mode = 51;
-        } else if (progress < 0.56) {
+        } else if (progress < 0.42) {
           mode = 52;
-          frameSeed += progress > 0.40 ? 9.4 : 4.1;
-        } else if (progress < 0.80) {
+          frameSeed += 4.3;
+        } else if (progress < 0.66) {
           mode = 53;
-          frameSeed += 13.7;
-        } else {
+          frameSeed += 9.1;
+        } else if (progress < 0.84) {
           mode = 54;
-          fade = 1.0 - (progress - 0.80) / 0.20;
+          frameSeed += 14.8;
+        } else {
+          mode = 55;
+          fade = 1.0 - (progress - 0.84) / 0.16;
         }
       } else if (this.impactStyle === 'black_flash') {
         // Iconic JJK BLACK FLASH (黒閃) 4-Stage Choreography:

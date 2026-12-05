@@ -310,6 +310,10 @@ export class GameEngine {
         onShrineRitualStart: () => {
           this.shrineSlowMoTimer = 0.56;
         },
+        onShrineRitualState: (active, anchorPos, fwd, prog, isFp, rawDt) => {
+          this.shrineVfx.setRitualState(active, anchorPos, fwd, prog, isFp, rawDt);
+          this.post.setShrineRitualTint(active ? prog : 0);
+        },
         onExecuteMalevolentShrine: (anchorPos, facingYaw) => {
           this.executeMalevolentShrine(anchorPos, facingYaw);
         },
@@ -379,6 +383,7 @@ export class GameEngine {
     this.post.setZoneAuraTint(0);
     this.post.setDomainAmpTint(0);
     this.post.setShrineDomainTint(0);
+    this.post.setShrineRitualTint(0);
     this.world.resetBreakables();
     this.destruction.reset();
     this.hexShields.reset();
@@ -1205,16 +1210,18 @@ export class GameEngine {
     this.destruction.spawnCrater(shrineFloor, new THREE.Vector3(0, 1, 0), 34.0);
     this.cleaveVfx.spawnCubeShatter(shrineFloor, new THREE.Vector3(0, 1, 0), true, 38);
 
-    // 5. 4-stage Malevolent Shrine Manga Impact Frame + Freeze Hitstop + Heavy Bonshō Audio!
+    // 5. 5-Stage Sakuga Malevolent Shrine Impact Frame (0.48s) + 0.19s Freeze Hitstop + Max Shake + FOV Kick!
+    this.post.setShrineRitualTint(0);
     if (this.sandbox.impactFrames) {
-      this.post.triggerShrineImpact(0.36);
+      this.post.triggerShrineImpact(0.48);
     } else {
-      this.post.addChromaPunch(2.1);
-      this.post.addFlash(0.38);
+      this.post.triggerShrineWavePulse(1.0);
+      this.post.addChromaPunch(2.4);
+      this.post.addFlash(0.55);
     }
-    this.triggerHitstop(0.155);
-    this.addCameraShake(2.45);
-    this.blinkFovPunch = Math.max(this.blinkFovPunch, 26);
+    this.triggerHitstop(0.19);
+    this.addCameraShake(3.15);
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, 36);
     this.audio.playShrineExpand();
     this.pushEpicNotice('「伏魔御廚子」 MALEVOLENT SHRINE · 260M SHIBUYA DOMAIN!', 'crimson', 2.8);
   }
@@ -1292,7 +1299,8 @@ export class GameEngine {
             this.audio.playShrineSlashPulse(true);
             this.addCameraShake(res.staggered ? 1.15 : 0.44);
             if (res.staggered) {
-              this.post.addChromaPunch(1.1);
+              this.post.addChromaPunch(1.25);
+              this.post.triggerShrineWavePulse(0.62);
               this.pushEpicNotice('「伏魔御廚子」 SURE-HIT STAGGER BREAK!', 'crimson', 1.45);
             }
           }
@@ -1359,7 +1367,7 @@ export class GameEngine {
   }
 
   private addCameraShake(amount: number): void {
-    this.cameraShake = Math.min(2.6, this.cameraShake + amount);
+    this.cameraShake = Math.min(3.2, this.cameraShake + amount);
   }
 
   public pushEpicNotice(text: string, tone: EpicNoticeTone = 'cyan', duration = 1.65): void {
@@ -1672,8 +1680,9 @@ export class GameEngine {
       : THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18);
     const fugaZoomPull = -this.player.getFugaDrawProgress() * 8.5;
     const wcsZoomPull = -this.player.getWcsChantProgress() * 11.5;
-    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick + this.blinkFovPunch + fugaZoomPull + wcsZoomPull;
-    const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-9.0 * dt));
+    const shrineZoomPull = -this.player.getShrineRitualProgress() * 17.5;
+    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick + this.blinkFovPunch + fugaZoomPull + wcsZoomPull + shrineZoomPull;
+    const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-12.0 * dt));
     if (Math.abs(nextFov - this.currentFov) > 0.01) {
       this.currentFov = nextFov;
       this.camera.fov = this.currentFov;
