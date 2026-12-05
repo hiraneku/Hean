@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GATE_OF_BABYLON } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
+import { SPELL_CATALOG, SPELL_LIST } from '../src/spells/SpellRegistry.ts';
 import {
   escalationCurve,
   heroRingSlots,
@@ -122,4 +123,36 @@ test('the cooldown only starts after the cast, and is longer than the cast', () 
   assert.ok(cfg.cooldown > cfg.duration * 0.5, 'cooldown must not be trivial next to a 10s cast');
   assert.equal(cfg.duration, 10, 'duration is a design decision: 10 seconds');
   assert.equal(cfg.cooldown, 14, 'cooldown was set to 14s so the spell cannot be half of the rotation');
+});
+
+test('the unsealing is reachable from the Grimoire', () => {
+  // Regression: the spell existed in the catalogue but was missing from
+  // SPELL_LIST, so the Grimoire (which renders from that list) never offered it
+  // as a heavy choice. Anything in the catalogue must be equippable.
+  const def = SPELL_CATALOG.gate_of_babylon_unseal;
+  assert.ok(def, 'the unsealing must stay in the spell catalogue');
+  assert.equal(def.slot, 'heavy');
+  assert.ok(
+    SPELL_LIST.some((spell) => spell.id === 'gate_of_babylon_unseal'),
+    'the unsealing must be listed in SPELL_LIST or it cannot be picked in the UI'
+  );
+
+  // And every catalogued spell must be listed, so this cannot regress again.
+  const listed = new Set(SPELL_LIST.map((spell) => spell.id));
+  for (const id of Object.keys(SPELL_CATALOG)) {
+    assert.ok(listed.has(id as never), `${id} is missing from SPELL_LIST`);
+  }
+
+  // No duplicates, and every entry carries the identity the UI needs to render.
+  assert.equal(listed.size, SPELL_LIST.length, 'SPELL_LIST must not contain duplicates');
+  for (const spell of SPELL_LIST) {
+    assert.ok(spell.shortLabel && spell.name && spell.arcaneTitle, `${spell.id} is missing display copy`);
+  }
+});
+
+test('the heavy slot really offers three distinct spells', () => {
+  const heavies = SPELL_LIST.filter((spell) => spell.slot === 'heavy').map((spell) => spell.id);
+  for (const id of ['giant_zoltraak_beam', 'dismantle', 'gate_of_babylon_unseal']) {
+    assert.ok(heavies.includes(id as never), `${id} must be selectable as a heavy spell`);
+  }
 });

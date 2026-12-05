@@ -523,6 +523,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.cleave,
   SPELL_CATALOG.giant_zoltraak_beam,
   SPELL_CATALOG.dismantle,
+  SPELL_CATALOG.gate_of_babylon_unseal,
   SPELL_CATALOG.homing_zoltraak_barrage,
   SPELL_CATALOG.fuga,
   SPELL_CATALOG.world_cutting_slash,
