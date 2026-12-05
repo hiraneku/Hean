@@ -25,6 +25,7 @@ export class InputManager {
   public virtualMoveY = 0; // -1 back .. +1 forward
   public virtualAltY = 0; // -1 down .. +1 up
   public virtualFire = false;
+  private virtualFireQueued = false;
   public virtualBeam = false;
   public virtualBlinkHeld = false;
   private virtualDashQueued = false;
@@ -131,6 +132,7 @@ export class InputManager {
     this.virtualMoveY = 0;
     this.virtualAltY = 0;
     this.virtualFire = false;
+    this.virtualFireQueued = false;
     this.virtualBeam = false;
     this.virtualBlinkHeld = false;
     this.virtualDashQueued = false;
@@ -158,6 +160,12 @@ export class InputManager {
   public triggerVirtualJump(): void {
     if (!this.isPlayActive) return;
     this.virtualJumpQueued = true;
+  }
+
+  public triggerVirtualFire(): void {
+    if (!this.isPlayActive) return;
+    this.virtualFire = true;
+    this.virtualFireQueued = true;
   }
 
   public triggerVirtualSalvo(): void {
@@ -199,6 +207,10 @@ export class InputManager {
   // Unified action helpers (PC + Mobile)
   public isFireHeld(): boolean {
     return this.mouseButtons.has(0) || this.virtualFire;
+  }
+
+  public wasFirePressed(): boolean {
+    return this.justPressedButtons.has(0) || this.virtualFireQueued;
   }
 
   public isBeamChargeHeld(): boolean {
@@ -311,6 +323,7 @@ export class InputManager {
   public endFrame(): void {
     this.justPressedKeys.clear();
     this.justPressedButtons.clear();
+    this.virtualFireQueued = false;
     this.virtualDashQueued = false;
     this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;

@@ -79,8 +79,8 @@ const GATE_PORTAL_FRAG = /* glsl */ `
 `;
 
 /**
- * Gilgamesh's golden spatial apertures. A reusable pool stages the five-gate royal fan without
- * allocating geometry, materials, or shader programs during a primary-fire volley.
+ * Gilgamesh's golden spatial apertures. A reusable pool lets per-tap Gates overlap during a fast
+ * royal barrage without allocating geometry, materials, or shader programs while firing.
  */
 export class GateOfBabylonVFX {
   private readonly scene: THREE.Scene;
@@ -103,7 +103,7 @@ export class GateOfBabylonVFX {
     }
   }
 
-  /** Open a spaced aperture in the royal fan and return its pool handle for the launch pulse. */
+  /** Open one royal aperture and return its pool handle for the later weapon-launch pulse. */
   public openPortal(
     position: THREE.Vector3,
     direction: THREE.Vector3,
@@ -175,7 +175,7 @@ export class GateOfBabylonVFX {
         continue;
       }
 
-      // Gates unfold in a readable beat, hold during the volley, then leave a short incandescent afterimage.
+      // Gates unfold together, hold through the staged relic reveal, then leave a short incandescent afterimage.
       const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
       const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
       const opacity = open * close;

@@ -757,7 +757,7 @@ function setupMobileTouchControls(): void {
   touchLookZone.addEventListener('pointerup', endLook);
   touchLookZone.addEventListener('pointercancel', endLook);
 
-  // 3. FIRE Button (Hold to Shoot + Drag Thumb Simultaneously to Aim!)
+  // 3. FIRE Button (continuous spells hold; Gate of Babylon casts one staged relic per tap)
   let firePointerId: number | null = null;
   let fireLastX = 0;
   let fireLastY = 0;
@@ -770,7 +770,7 @@ function setupMobileTouchControls(): void {
     firePointerId = e.pointerId;
     fireLastX = e.clientX;
     fireLastY = e.clientY;
-    engine.input.virtualFire = true;
+    engine.input.triggerVirtualFire();
     engine.input.triggerVirtualClashTap();
     tbtnFire.classList.add('pressed');
   });

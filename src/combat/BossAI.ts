@@ -1684,7 +1684,7 @@ export class BossAI {
     // 1. Player Bolts
     for (let i = this.projectiles.bolts.length - 1; i >= 0; i--) {
       const b = this.projectiles.bolts[i];
-      if (!b.active || b.team !== 'player' || b.dispersed) continue;
+      if (!b.active || b.team !== 'player' || b.dispersed || b.stagedReveal) continue;
 
       const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
 

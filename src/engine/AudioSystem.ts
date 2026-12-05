@@ -164,7 +164,7 @@ export class AudioSystem {
     osc2.stop(t + 0.16);
   }
 
-  /** A royal chord, low spatial thump, and rising vacuum sweep announce the opening formation. */
+  /** A royal chord, low spatial thump, and rising vacuum sweep announce one five-Gate ring opening. */
   public playGateOfBabylonOpen(): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const t = this.ctx.currentTime;
@@ -284,7 +284,7 @@ export class AudioSystem {
     rush.stop(t + 0.16);
   }
 
-  /** Gold-metal clang with a low body hit, lightly rate-limited for the five-relic cascade. */
+  /** Gold-metal clang with a low body hit, lightly rate-limited for rapid royal tap-spam. */
   public playGateOfBabylonImpact(variant: 'sword' | 'spear' | 'axe'): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const t = this.ctx.currentTime;

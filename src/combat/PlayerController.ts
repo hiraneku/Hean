@@ -15,6 +15,9 @@ import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
+const ROYAL_RING_WEAPON_COUNT = 5;
+const ROYAL_FORMATION_ORBIT_STEP = 2.399963229728653;
+
 export interface DismantleCastPayload {
   origin: THREE.Vector3;
   direction: THREE.Vector3;
@@ -182,18 +185,8 @@ export class PlayerController {
   private readonly dashMaxCooldown = 0.72;
   private dashBurstTimer = 0;
   private boltFireTimer = 0;
-  private gateVolleyShotsRemaining = 0;
-  private gateVolleyShotTimer = 0;
-  private gateVolleyShotIndex = 0;
-  private gateVolleySequence = 0;
-  private readonly gateVolleyPortalOrigins = [
-    new THREE.Vector3(),
-    new THREE.Vector3(),
-    new THREE.Vector3(),
-    new THREE.Vector3(),
-    new THREE.Vector3(),
-  ];
-  private readonly gateVolleyPortalHandles = [0, 0, 0, 0, 0];
+  private gateFormationSequence = 0;
+  private gateTapQueue = 0;
 
   // Per-Deck Independent Cooldowns & Charges (Deck A & Deck B NEVER block each other's cooldowns!)
   private readonly blinkMaxCharges = 2;
@@ -534,10 +527,8 @@ export class PlayerController {
     this.dashCooldown = 0;
     this.dashBurstTimer = 0;
     this.boltFireTimer = 0;
-    this.gateVolleyShotsRemaining = 0;
-    this.gateVolleyShotTimer = 0;
-    this.gateVolleyShotIndex = 0;
-    this.gateVolleySequence = 0;
+    this.gateFormationSequence = 0;
+    this.gateTapQueue = 0;
     this.gateOfBabylonVfx.reset();
     for (const id of ['A', 'B'] as const) {
       this.deckCd[id].salvoCooldown = 0;
@@ -2417,6 +2408,18 @@ export class PlayerController {
       }
     }
 
+    if (primarySpell !== 'gate_of_babylon') {
+      this.gateTapQueue = 0;
+    } else if (
+      canCast &&
+      !this.isChargingBeam &&
+      !this.isChargingDismantle &&
+      input.wasFirePressed()
+    ) {
+      // Preserve quick repeated taps across the short anti-overlap interval, capped to avoid a long deferred queue.
+      this.gateTapQueue = Math.min(8, this.gateTapQueue + 1);
+    }
+
     // Rapid Zoltraak Bolts OR Hybrid Adaptive CLEAVE (LMB / Mobile FIRE) — data-driven via Grimoire Primary slot!
     if (
       primarySpell === 'cleave' &&
@@ -2447,82 +2450,15 @@ export class PlayerController {
     } else if (
       primarySpell === 'gate_of_babylon' &&
       canCast &&
-      input.isFireHeld() &&
+      this.gateTapQueue > 0 &&
       !this.isChargingBeam &&
       !this.isChargingDismantle &&
-      this.boltFireTimer <= 0 &&
-      this.gateVolleyShotsRemaining <= 0
+      this.boltFireTimer <= 0
     ) {
-      // A five-relic royal fan: gates unfold across a wide arc, then weapons leave in a deliberate cascade.
-      this.gateVolleyShotsRemaining = 5;
-      this.gateVolleyShotTimer = 0.22; // Hold the wind-up long enough for the whole gate formation to bloom.
-      this.gateVolleyShotIndex = 0;
-      this.gateVolleySequence++;
-      this.boltFireTimer = 0.82;
+      this.gateTapQueue--;
+      this.boltFireTimer = 0.24;
 
-      const portraitView = camera.aspect < 0.95;
-      const fpDepth = 3.8;
-      const halfFovTangent = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-      const visibleHalfWidth = halfFovTangent * camera.aspect * fpDepth;
-      const visibleHalfHeight = halfFovTangent * fpDepth;
-      const sideSpan = !this.fpVisualActive
-        ? (portraitView ? 5.8 : 6.2)
-        : portraitView
-          ? THREE.MathUtils.clamp(visibleHalfWidth - 0.85, 0.72, 1.8)
-          : THREE.MathUtils.clamp(visibleHalfWidth - 1.35, 1.1, 4.4);
-      const screenFit = THREE.MathUtils.clamp(visibleHalfHeight / 3.2, 0.72, 1);
-      const gateSizeFit = this.fpVisualActive
-        ? (portraitView ? screenFit : THREE.MathUtils.clamp(sideSpan / 4.4, 0.42, 1))
-        : 1;
-      const sidePattern = [-sideSpan, -sideSpan * 0.5, 0, sideSpan * 0.5, sideSpan] as const;
-      const heightPattern = this.fpVisualActive
-        ? portraitView
-          ? ([-1.75, -0.45, 1.55, 0.05, -1.55] as const)
-          : ([-0.48, 0.82, 1.9, 0.72, -0.58] as const)
-        : ([2.55, 3.95, 4.55, 3.95, 2.5] as const);
-      const depthPattern = this.fpVisualActive
-        ? ([-0.04, 0.08, 0.25, 0.08, -0.04] as const)
-        : ([-0.55, 0.1, 0.65, 0.1, -0.55] as const);
-      const scalePattern = this.fpVisualActive
-        ? portraitView
-          ? ([0.49, 0.52, 0.56, 0.52, 0.49] as const)
-          : ([0.82, 0.86, 0.9, 0.86, 0.82] as const)
-        : ([1.0, 1.02, 1.05, 1.02, 1.0] as const);
-
-      for (let i = 0; i < 5; i++) {
-        const portalPos = this.fpVisualActive
-          ? eyePos
-              .clone()
-              .addScaledVector(forward, fpDepth + depthPattern[i])
-              .addScaledVector(right, sidePattern[i])
-              .addScaledVector(upDir, heightPattern[i] * (this.fpVisualActive ? screenFit : 1))
-          : this.pos
-              .clone()
-              .addScaledVector(right, sidePattern[i])
-              .addScaledVector(forward, depthPattern[i])
-              .addScaledVector(upDir, heightPattern[i]);
-        this.gateVolleyPortalOrigins[i].copy(portalPos);
-        const portalAim = aimPoint.clone().sub(portalPos).normalize();
-        this.gateVolleyPortalHandles[i] = this.gateOfBabylonVfx.openPortal(
-          portalPos,
-          portalAim,
-          this.fpVisualActive,
-          this.gateVolleySequence * 5 + i,
-          { scale: scalePattern[i] * gateSizeFit, delay: i * 0.03 }
-        );
-      }
-      this.energyStripFlash = 0.82;
-      this.fpRightRecoil = Math.min(1.35, this.fpRightRecoil + 0.58);
-      this.fpPitchKick = Math.min(0.065, this.fpPitchKick + 0.013);
-      this.audio.playGateOfBabylonOpen();
-      this.hooks.onCameraShake(0.13);
-      this.hooks.onFlash(0.12);
-      this.hooks.onFovPunch(6.5);
-      this.hooks.onChroma(0.24);
-      this.castSigil.setPalette('gold');
-      this.castSigil.setOpacity(0.78);
-      this.castSigil.setCharge(0.48);
-      this.castSigil.mesh.scale.setScalar(0.72);
+      this.spawnRoyalRingFormation(camera, eyePos, forward, right, upDir, aimPoint, sandbox.targetLock);
     } else if (
       primarySpell === 'zoltraak_rapid' &&
       canCast &&
@@ -2554,49 +2490,6 @@ export class PlayerController {
       this.castSigil.setOpacity(0.84);
       this.castSigil.setCharge(0.35);
       this.castSigil.mesh.scale.setScalar(0.56);
-    }
-
-    // Each golden aperture flashes once; weapon meshes use real projectile collision/damage, not just decorative streaks.
-    if (this.gateVolleyShotsRemaining > 0 && canCast) {
-      this.gateVolleyShotTimer -= dt;
-      if (this.gateVolleyShotTimer <= 0) {
-        const shotIndex = this.gateVolleyShotIndex;
-        const portalPos = this.gateVolleyPortalOrigins[shotIndex];
-        const launchDir = aimPoint.clone().sub(portalPos).normalize();
-        this.gateOfBabylonVfx.pulsePortal(this.gateVolleyPortalHandles[shotIndex]);
-        const weaponTypes = ['sword', 'spear', 'axe'] as const;
-        const weaponVariant = weaponTypes[(this.gateVolleySequence - 1 + shotIndex) % weaponTypes.length];
-
-        this.projectiles.spawnBolt({
-          team: 'player',
-          style: 'royal_weapon',
-          weaponVariant,
-          origin: portalPos.clone().addScaledVector(launchDir, 0.82),
-          direction: launchDir,
-          speed: 200,
-          damage: 7.5,
-          knockbackForce: 34,
-          radius: 0.42,
-          visualScale: 0.9,
-          homingStrength: sandbox.targetLock ? 0.55 : 0,
-          explosiveScale: 1.55,
-          maxAge: 7.5,
-          withTrail: true,
-          trailAge: 0.5,
-          trailWidth: 0.42,
-          colorGlow: 0xffc344,
-        });
-        this.audio.playGateOfBabylonLaunch(weaponVariant);
-        this.gateVolleyShotsRemaining--;
-        this.gateVolleyShotIndex++;
-        this.gateVolleyShotTimer = 0.08;
-        this.energyStripFlash = Math.max(this.energyStripFlash, 0.46);
-        this.fpRightRecoil = Math.min(1.4, this.fpRightRecoil + 0.23);
-        this.fpPitchKick = Math.min(0.07, this.fpPitchKick + 0.006);
-        this.hooks.onCameraShake(0.055);
-        this.hooks.onFlash(0.045);
-        this.hooks.onFovPunch(2.2);
-      }
     }
 
     // Charged Giant Piercing Beam (F / Q / Mobile BEAM) — data-driven via Grimoire Heavy slot!
@@ -2999,6 +2892,124 @@ export class PlayerController {
     }
 
     this.audio.updateWind(speedNow);
+  }
+
+  private spawnRoyalRingFormation(
+    camera: THREE.PerspectiveCamera,
+    eyePos: THREE.Vector3,
+    forward: THREE.Vector3,
+    right: THREE.Vector3,
+    upDir: THREE.Vector3,
+    aimPoint: THREE.Vector3,
+    targetLock: boolean
+  ): void {
+    // Rotate and gently orbit successive formations so repeated taps layer visibly without breaking the ring.
+    const portraitView = camera.aspect < 0.95;
+    const formationIndex = this.gateFormationSequence++;
+    const orbitPhase = formationIndex * ROYAL_FORMATION_ORBIT_STEP;
+    const ringPhase = formationIndex * 0.31 - Math.PI / 2;
+    const formationCenter = this.fpVisualActive
+      ? eyePos.clone().addScaledVector(forward, 3.6)
+      : this.pos.clone().addScaledVector(forward, 2.2).addScaledVector(upDir, 3.1);
+    const centerOrbitRadius = this.fpVisualActive
+      ? (portraitView ? 0.08 : 0.18)
+      : (portraitView ? 0.24 : 0.38);
+    formationCenter
+      .addScaledVector(right, Math.cos(orbitPhase) * centerOrbitRadius)
+      .addScaledVector(upDir, Math.sin(orbitPhase) * centerOrbitRadius * 0.58)
+      .addScaledVector(forward, Math.sin(orbitPhase * 0.73) * 0.12);
+
+    const viewHalfHeight =
+      Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) *
+      Math.max(1, camera.position.distanceTo(formationCenter));
+    const narrowViewHalfExtent = Math.min(viewHalfHeight, viewHalfHeight * camera.aspect);
+    const firstPersonPortalScale = THREE.MathUtils.clamp(narrowViewHalfExtent * 0.24, 0.38, 0.72);
+    const firstPersonRingRadius = Math.min(
+      THREE.MathUtils.clamp(narrowViewHalfExtent * 0.58, 0.55, 1.42),
+      Math.max(0.25, narrowViewHalfExtent * 0.88 - firstPersonPortalScale * 1.28 - centerOrbitRadius)
+    );
+    const ringRadius = this.fpVisualActive
+      ? firstPersonRingRadius
+      : (portraitView ? 1.68 : 2.05);
+    const portalScale = this.fpVisualActive
+      ? firstPersonPortalScale
+      : (portraitView ? 0.82 : 0.98);
+    const weaponTypes = ['sword', 'spear', 'axe'] as const;
+
+    for (let i = 0; i < ROYAL_RING_WEAPON_COUNT; i++) {
+      const angle = ringPhase + (i / ROYAL_RING_WEAPON_COUNT) * Math.PI * 2;
+      const gateOrigin = formationCenter
+        .clone()
+        .addScaledVector(right, Math.cos(angle) * ringRadius)
+        .addScaledVector(upDir, Math.sin(angle) * ringRadius);
+      const launchDir = aimPoint.clone().sub(gateOrigin);
+      if (launchDir.lengthSq() < 1e-5) launchDir.copy(forward);
+      else launchDir.normalize();
+
+      const portalHandle = this.gateOfBabylonVfx.openPortal(
+        gateOrigin,
+        launchDir,
+        this.fpVisualActive,
+        formationIndex * ROYAL_RING_WEAPON_COUNT + i,
+        { scale: portalScale }
+      );
+      const weaponVariant = weaponTypes[(formationIndex + i) % weaponTypes.length];
+
+      this.projectiles.spawnBolt({
+        team: 'player',
+        style: 'royal_weapon',
+        weaponVariant,
+        origin: gateOrigin,
+        direction: launchDir,
+        speed: 200,
+        damage: 7.5,
+        knockbackForce: 34,
+        radius: 0.42,
+        visualScale: 0.9,
+        homingStrength: targetLock ? 0.55 : 0,
+        explosiveScale: 1.55,
+        maxAge: 7.5,
+        withTrail: true,
+        trailAge: 0.5,
+        trailWidth: 0.42,
+        colorGlow: 0xffc344,
+        royalReveal: {
+          revealDelay: 0.1 + i * 0.034,
+          slideDuration: 0.21,
+          holdDuration: 0.1,
+          revealDistance: 0.58,
+          launchOffset: 0.16,
+          onLaunch: () => {
+            this.gateOfBabylonVfx.pulsePortal(portalHandle);
+            this.energyStripFlash = Math.max(this.energyStripFlash, 0.95);
+            this.fpRightRecoil = Math.min(1.4, this.fpRightRecoil + (i === 0 ? 0.28 : 0.07));
+            this.fpPitchKick = Math.min(0.07, this.fpPitchKick + (i === 0 ? 0.008 : 0.0015));
+            if (i === 0) {
+              this.hooks.onCameraShake(0.13);
+              this.hooks.onFlash(0.12);
+              this.hooks.onFovPunch(3.8);
+              this.hooks.onChroma(0.18);
+            } else {
+              this.hooks.onCameraShake(0.018);
+              this.hooks.onFlash(0.014);
+            }
+          },
+        },
+      });
+    }
+
+    this.audio.playGateOfBabylonOpen();
+    this.energyStripFlash = 0.66;
+    this.fpRightRecoil = Math.min(1.35, this.fpRightRecoil + 0.22);
+    this.fpPitchKick = Math.min(0.065, this.fpPitchKick + 0.005);
+    this.hooks.onCameraShake(0.045);
+    this.hooks.onFlash(0.04);
+    this.hooks.onFovPunch(1.3);
+    this.hooks.onChroma(0.09);
+    this.castSigil.setPalette('gold');
+    this.castSigil.setOpacity(0.78);
+    this.castSigil.setCharge(0.48);
+    this.castSigil.mesh.scale.setScalar(0.72);
   }
 
   private computeAimPoint(

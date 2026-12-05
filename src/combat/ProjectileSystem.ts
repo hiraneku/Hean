@@ -18,12 +18,40 @@ export type BoltStyle =
   | 'sky_meteor'
   | 'royal_weapon';
 
+export interface RoyalWeaponRevealOptions {
+  /** Delay after the Gate opens before the relic begins to emerge. */
+  revealDelay?: number;
+  /** Time spent sliding the half-revealed weapon into its launch pose. */
+  slideDuration?: number;
+  /** Short held beat before the weapon launches. */
+  holdDuration?: number;
+  /** How far the weapon begins behind the Gate plane. */
+  revealDistance?: number;
+  /** How far in front of the Gate plane the weapon releases. */
+  launchOffset?: number;
+  /** Cinematic callback fired on the exact launch beat. */
+  onLaunch?: () => void;
+}
+
+interface StagedRoyalWeaponReveal {
+  age: number;
+  revealDelay: number;
+  slideDuration: number;
+  holdDuration: number;
+  startPosition: THREE.Vector3;
+  releasePosition: THREE.Vector3;
+  direction: THREE.Vector3;
+  baseScale: THREE.Vector3;
+  onLaunch?: () => void;
+}
+
 export interface MagicBolt {
   active: boolean;
   id: number;
   team: Team;
   style: BoltStyle;
   weaponVariant?: RoyalWeaponVariant;
+  stagedReveal: StagedRoyalWeaponReveal | null;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   speed: number;
@@ -104,6 +132,7 @@ export interface BoltSpawnOptions {
   team: Team;
   style?: BoltStyle;
   weaponVariant?: RoyalWeaponVariant;
+  royalReveal?: RoyalWeaponRevealOptions;
   maxAge?: number;
   visualScale?: number;
   origin: THREE.Vector3;
@@ -380,6 +409,8 @@ export class ProjectileSystem {
   private royalBladeGeo: THREE.BufferGeometry;
   private royalBladeEdgeGeo: THREE.EdgesGeometry;
   private royalBladeRidgeGeo: THREE.BufferGeometry;
+  private royalSpearHeadGeo: THREE.BufferGeometry;
+  private royalSpearHeadEdgeGeo: THREE.EdgesGeometry;
   private royalShaftGeo: THREE.BufferGeometry;
   private royalGuardGeo: THREE.BufferGeometry;
   private royalRubyGeo: THREE.BufferGeometry;
@@ -491,9 +522,11 @@ export class ProjectileSystem {
     this.royalBladeGeo = this.buildRoyalBladeGeometry();
     this.royalBladeEdgeGeo = new THREE.EdgesGeometry(this.royalBladeGeo, 16);
     this.royalBladeRidgeGeo = new THREE.BoxGeometry(0.042, 0.028, 1.72);
+    this.royalSpearHeadGeo = this.buildRoyalSpearHeadGeometry();
+    this.royalSpearHeadEdgeGeo = new THREE.EdgesGeometry(this.royalSpearHeadGeo, 14);
     this.royalShaftGeo = new THREE.CylinderGeometry(0.075, 0.095, 2.7, 10, 1, false);
     this.royalShaftGeo.rotateX(Math.PI / 2);
-    this.royalGuardGeo = new THREE.BoxGeometry(1.02, 0.14, 0.2);
+    this.royalGuardGeo = this.buildRoyalGuardGeometry();
     this.royalRubyGeo = new THREE.OctahedronGeometry(0.145, 1);
 
     const axeShape = new THREE.Shape();
@@ -777,6 +810,61 @@ export class ProjectileSystem {
     return blade;
   }
 
+  private buildRoyalSpearHeadGeometry(): THREE.BufferGeometry {
+    const headShape = new THREE.Shape();
+    headShape.moveTo(0, 1.48);
+    headShape.quadraticCurveTo(0.11, 1.16, 0.2, 0.7);
+    headShape.lineTo(0.12, 0.3);
+    headShape.lineTo(0.3, 0.02);
+    headShape.lineTo(0.14, -0.18);
+    headShape.lineTo(0, -0.06);
+    headShape.lineTo(-0.14, -0.18);
+    headShape.lineTo(-0.3, 0.02);
+    headShape.lineTo(-0.12, 0.3);
+    headShape.quadraticCurveTo(-0.11, 1.16, 0, 1.48);
+    headShape.closePath();
+
+    const head = new THREE.ExtrudeGeometry(headShape, {
+      depth: 0.1,
+      bevelEnabled: true,
+      bevelSegments: 2,
+      steps: 1,
+      bevelSize: 0.03,
+      bevelThickness: 0.035,
+    });
+    head.rotateX(Math.PI / 2);
+    head.translate(0, 0.05, 0);
+    head.computeVertexNormals();
+    return head;
+  }
+
+  private buildRoyalGuardGeometry(): THREE.BufferGeometry {
+    const guardShape = new THREE.Shape();
+    guardShape.moveTo(-0.68, 0.1);
+    guardShape.quadraticCurveTo(-0.58, -0.04, -0.38, 0.02);
+    guardShape.lineTo(-0.16, 0.13);
+    guardShape.quadraticCurveTo(0, 0.04, 0.16, 0.13);
+    guardShape.lineTo(0.38, 0.02);
+    guardShape.quadraticCurveTo(0.58, -0.04, 0.68, 0.1);
+    guardShape.lineTo(0.54, 0.29);
+    guardShape.quadraticCurveTo(0.34, 0.23, 0.17, 0.32);
+    guardShape.quadraticCurveTo(0, 0.39, -0.17, 0.32);
+    guardShape.quadraticCurveTo(-0.34, 0.23, -0.54, 0.29);
+    guardShape.closePath();
+
+    const guard = new THREE.ExtrudeGeometry(guardShape, {
+      depth: 0.16,
+      bevelEnabled: true,
+      bevelSegments: 2,
+      steps: 1,
+      bevelSize: 0.025,
+      bevelThickness: 0.025,
+    });
+    guard.translate(0, 0, -0.08);
+    guard.computeVertexNormals();
+    return guard;
+  }
+
   private createRoyalWeaponModel(variant: RoyalWeaponVariant): THREE.Group {
     const weapon = new THREE.Group();
 
@@ -813,15 +901,18 @@ export class ProjectileSystem {
       shaft.scale.set(0.78, 0.78, 1.58);
       const shaftAura = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGlow);
       shaftAura.scale.set(1.22, 1.22, 1.6);
-      const tip = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGold);
-      tip.position.z = 1.32;
-      tip.scale.set(0.72, 0.78, 0.56);
-      const tipAura = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGlow);
+      const tip = new THREE.Mesh(this.royalSpearHeadGeo, this.matRoyalGold);
+      tip.position.z = 1.34;
+      tip.scale.set(0.96, 0.92, 0.9);
+      const tipAura = new THREE.Mesh(this.royalSpearHeadGeo, this.matRoyalGlow);
       tipAura.position.copy(tip.position);
-      tipAura.scale.set(0.84, 0.92, 0.59);
-      const tipEdge = new THREE.LineSegments(this.royalBladeEdgeGeo, this.matRoyalEdge);
+      tipAura.scale.set(1.08, 1.04, 0.98);
+      const tipEdge = new THREE.LineSegments(this.royalSpearHeadEdgeGeo, this.matRoyalEdge);
       tipEdge.position.copy(tip.position);
       tipEdge.scale.copy(tip.scale);
+      const spearFuller = new THREE.Mesh(this.royalBladeRidgeGeo, this.matRoyalEdge);
+      spearFuller.position.set(0, 0.065, 1.95);
+      spearFuller.scale.set(0.52, 0.58, 0.66);
       const guard = new THREE.Mesh(this.royalGuardGeo, this.matRoyalGold);
       guard.position.z = 1.27;
       guard.scale.set(0.68, 0.8, 0.72);
@@ -832,7 +923,7 @@ export class ProjectileSystem {
       buttCap.position.z = -2.04;
       buttCap.scale.set(0.5, 0.5, 0.78);
 
-      weapon.add(shaftAura, shaft, tipAura, tip, tipEdge, guard, ruby, buttCap);
+      weapon.add(shaftAura, shaft, tipAura, tip, tipEdge, spearFuller, guard, ruby, buttCap);
     } else {
       const haft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalDark);
       haft.scale.set(0.82, 0.82, 1.5);
@@ -854,8 +945,11 @@ export class ProjectileSystem {
       const collar = new THREE.Mesh(this.collarRingGeo, this.matRoyalGlow);
       collar.position.z = -1.1;
       collar.scale.setScalar(0.32);
+      const pommel = new THREE.Mesh(this.royalRubyGeo, this.matRoyalGold);
+      pommel.position.z = -1.96;
+      pommel.scale.set(0.62, 0.62, 0.78);
 
-      weapon.add(haft, haftInlay, bladeAura, blade, bladeEdge, ruby, collar);
+      weapon.add(haft, haftInlay, bladeAura, blade, bladeEdge, ruby, collar, pommel);
     }
 
     // Two incandescent rings give every physical relic a short-lived golden launch wake.
@@ -954,6 +1048,54 @@ export class ProjectileSystem {
     }
   }
 
+  private updateRoyalWeaponReveal(bolt: MagicBolt, dt: number): boolean {
+    const reveal = bolt.stagedReveal;
+    if (!reveal) return true;
+
+    reveal.age += dt;
+    if (reveal.age < reveal.revealDelay) {
+      bolt.mesh.visible = false;
+      return false;
+    }
+
+    bolt.mesh.visible = true;
+    const slideAge = reveal.age - reveal.revealDelay;
+    const slideProgress = THREE.MathUtils.clamp(slideAge / reveal.slideDuration, 0, 1);
+    const ease = THREE.MathUtils.smoothstep(slideProgress, 0, 1);
+    bolt.pos.lerpVectors(reveal.startPosition, reveal.releasePosition, ease);
+    bolt.mesh.position.copy(bolt.pos);
+    bolt.mesh.lookAt(bolt.pos.clone().add(reveal.direction));
+
+    const variant = bolt.weaponVariant ?? 'sword';
+    const tumbleBias = variant === 'spear' ? 0.32 : variant === 'axe' ? 0.26 : 0.43;
+    const weapon = bolt.mesh.children[0];
+    if (weapon) {
+      const revealSway = Math.sin(reveal.age * 13.5) * 0.035;
+      weapon.rotation.set(
+        tumbleBias + revealSway,
+        Math.sin(reveal.age * 7.0) * 0.035,
+        Math.sin(reveal.age * 10.0) * 0.065
+      );
+    }
+    const scalePulse = 1 + Math.sin(reveal.age * 26.0) * 0.012;
+    bolt.mesh.scale.copy(reveal.baseScale).multiplyScalar((0.82 + ease * 0.18) * scalePulse);
+
+    const launchAt = reveal.revealDelay + reveal.slideDuration + reveal.holdDuration;
+    if (reveal.age < launchAt) return false;
+
+    bolt.stagedReveal = null;
+    bolt.pos.copy(reveal.releasePosition);
+    bolt.vel.copy(reveal.direction).multiplyScalar(bolt.speed);
+    bolt.age = 0;
+    bolt.mesh.position.copy(bolt.pos);
+    bolt.mesh.scale.copy(reveal.baseScale);
+    if (weapon) weapon.rotation.set(tumbleBias, 0, 0);
+    bolt.trail?.addPoint(bolt.pos);
+    this.audio.playGateOfBabylonLaunch(variant);
+    reveal.onLaunch?.();
+    return true;
+  }
+
   public spawnBolt(opts: BoltSpawnOptions): MagicBolt {
     const dir = opts.direction.clone().normalize();
     const speed = opts.speed ?? 100;
@@ -962,6 +1104,15 @@ export class ProjectileSystem {
     const style: BoltStyle =
       opts.style ??
       (heavyOrb ? 'cataclysm_orb' : opts.team === 'player' ? 'arcane_lance' : 'fireball');
+    const royalReveal = style === 'royal_weapon' ? opts.royalReveal : undefined;
+    const revealDistance = Math.max(0, royalReveal?.revealDistance ?? 0.58);
+    const launchOffset = Math.max(0, royalReveal?.launchOffset ?? 0.16);
+    const initialPosition = royalReveal
+      ? opts.origin.clone().addScaledVector(dir, -revealDistance)
+      : opts.origin;
+    const releasePosition = royalReveal
+      ? opts.origin.clone().addScaledVector(dir, launchOffset)
+      : opts.origin;
 
     const group = new THREE.Group();
     let trailColor = opts.colorGlow ?? (opts.team === 'player' ? 0x35d6ff : 0xff7b22);
@@ -1000,7 +1151,7 @@ export class ProjectileSystem {
       trailAge = 0.72;
       trailPoints = 48;
     } else if (style === 'royal_weapon') {
-      // Physical jewel-set sword, royal spear, or double-crescent axe emitted from a golden Gate.
+      // Jewel-set royal sword, leaf-pointed spear, or crescent axe emitted from a golden Gate.
       group.add(this.createRoyalWeaponModel(opts.weaponVariant ?? 'sword'));
       trailColor = 0xffc344;
       trailWidth = radius * 0.82;
@@ -1058,9 +1209,10 @@ export class ProjectileSystem {
       trailAge = 0.36;
     }
 
-    group.position.copy(opts.origin);
+    group.position.copy(initialPosition);
     group.scale.setScalar(opts.visualScale ?? (heavyOrb ? radius : radius / 0.62));
-    group.lookAt(opts.origin.clone().add(dir));
+    group.lookAt(initialPosition.clone().add(dir));
+    group.visible = !royalReveal;
     this.scene.add(group);
 
     if (opts.trailWidth !== undefined) trailWidth = opts.trailWidth;
@@ -1078,7 +1230,7 @@ export class ProjectileSystem {
         color: trailColor,
         minSpacing: heavyOrb ? 0.85 : 0.6,
       });
-      trail.addPoint(opts.origin);
+      if (!royalReveal) trail.addPoint(opts.origin);
     }
 
     // Perpendicular swirl axis for sweeping curved anime missile arcs (reference.mp4 f19!)
@@ -1097,8 +1249,21 @@ export class ProjectileSystem {
       team: opts.team,
       style,
       weaponVariant: style === 'royal_weapon' ? opts.weaponVariant ?? 'sword' : undefined,
-      pos: opts.origin.clone(),
-      vel: dir.multiplyScalar(speed),
+      stagedReveal: royalReveal
+        ? {
+            age: 0,
+            revealDelay: Math.max(0, royalReveal.revealDelay ?? 0.1),
+            slideDuration: Math.max(0.01, royalReveal.slideDuration ?? 0.21),
+            holdDuration: Math.max(0, royalReveal.holdDuration ?? 0.1),
+            startPosition: initialPosition.clone(),
+            releasePosition: releasePosition.clone(),
+            direction: dir.clone(),
+            baseScale: group.scale.clone(),
+            onLaunch: royalReveal.onLaunch,
+          }
+        : null,
+      pos: initialPosition.clone(),
+      vel: royalReveal ? new THREE.Vector3() : dir.clone().multiplyScalar(speed),
       speed,
       damage: opts.damage ?? (heavyOrb ? 26 : 9),
       knockbackForce: opts.knockbackForce ?? (heavyOrb ? 195 : 118),
@@ -1579,6 +1744,8 @@ export class ProjectileSystem {
         }
         continue;
       }
+
+      if (b.stagedReveal && !this.updateRoyalWeaponReveal(b, dt)) continue;
 
       b.age += dt;
       if (b.age >= b.maxAge || b.pos.lengthSq() > 1400 * 1400) {
