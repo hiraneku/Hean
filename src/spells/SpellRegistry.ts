@@ -264,6 +264,41 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     },
   },
 
+  world_cutting_slash: {
+    id: 'world_cutting_slash',
+    name: 'World-Cutting Slash',
+    arcaneTitle: '世界を断つ斬撃 · DRAGON SCALES · RECOIL · TWIN METEORS',
+    shortLabel: 'WCS',
+    slot: 'signature',
+    element: 'Spatial Void',
+    castType: '3-CHANT RITUAL → WORLD BISECT',
+    manaCostLabel: '38 MANA (18 OVERCHARGE)',
+    cooldownLabel: '8.5s CD',
+    colorHex: '#ff1e42',
+    accentHex: '#ffffff',
+    sigilPalette: 'crimson',
+    sigilVariant: 'wcs',
+    stats: {
+      power: 100,
+      speed: 98,
+      control: 84,
+      impact: 100,
+    },
+    summary:
+      '「龍鱗 · 反発 · 番の流星」 — Tebasan yang menargetkan RUANG & DUNIA itu sendiri! Merapal 3 bait mantra keramat (Dragon Scales · Recoil · Twin Meteors), lalu membelah layar, dimensi, seluruh monolit dalam koridor 720m, dan menembus pertahanan Boss secara mutlak!',
+    guide: {
+      pc: 'Tekan E (atau 3) untuk memulai 3 bait mantra Shinjuku (0.96s) sambil membidik — tekan E lagi setelah Twin Meteors untuk quick-release, atau biarkan terlepas otomatis membelah dunia!',
+      mobile: 'Tap tombol WCS untuk memulai ritual mantra 3-bait — arahkan crosshair pada Boss & deretan monolit, lalu saksikan ruang dan layar terbelah dua!',
+      mechanics: [
+        '3-STAGE SHINJUKU CHANT: Dragon Scales (segel kutukan terbuka) → Recoil (garis target ruang merentang 460m + slow-mo fokus) → Twin Meteors (2 bintang kembar menyatu) → jeda vakum hening → TEBASAN PEMBELAH DUNIA!',
+        'REAL SCREEN-SPACE WORLD SPLIT & 4-STAGE VOID IMPACT: Layar benar-benar terbelah & bergeser berlawanan arah sepanjang garis potong, disertai celah dimensi hitam-crimson yang melayang di udara selama 3.4 detik!',
+        'ABSOLUTE BISECTION & INFINITY BYPASS: Membelah SEMUA monolit kolosal di jalur selebar 290m x 720m sekaligus, melenyapkan proyektil Boss, dan menghantam Boss dengan damage mutlak + Instant Stagger Break!',
+      ],
+      proTip:
+        'Sejajarkan Boss di depan deretan Monolith Titanic lalu tekan E (WCS) — satu tebasan akan membelah Boss sekaligus meruntuhkan seluruh barisan menara batu di belakangnya!',
+    },
+  },
+
   arcane_blink: {
     id: 'arcane_blink',
     name: 'Arcane Blink',
@@ -307,6 +342,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.dismantle,
   SPELL_CATALOG.homing_zoltraak_barrage,
   SPELL_CATALOG.fuga,
+  SPELL_CATALOG.world_cutting_slash,
   SPELL_CATALOG.arcane_blink,
 ];
 
@@ -328,13 +364,13 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
     B: {
       id: 'B',
       name: 'DECK B · SHRINE',
-      subtitle: 'Cleave + Dismantle + Fuga Divine Flame Loadout',
+      subtitle: 'Cleave + Dismantle + World-Cutting Slash (Fuga di Grimoire)',
       accentHex: '#ff5248',
       sigilPalette: 'violet',
       slots: {
         primary: 'cleave',
         heavy: 'dismantle',
-        signature: 'fuga',
+        signature: 'world_cutting_slash',
         utility: 'arcane_blink',
       },
     },
@@ -443,6 +479,23 @@ export function renderSpellSigilSvg(
       <line x1="20" y1="50" x2="86" y2="50" stroke="#ffffff" stroke-width="2.6"/>
       <polygon points="92,50 74,41 78,50 74,59" fill="${colorHex}"/>
       <circle cx="55" cy="50" r="5" fill="${accentHex}" opacity="0.9"/>
+    </svg>`;
+  }
+
+  if (variant === 'wcs') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <!-- Severed upper half of the world circle (shifted up-left) -->
+      <path d="M 12 64 A 42 42 0 0 1 78 14" fill="none" stroke="${colorHex}" stroke-width="2.1"/>
+      <path d="M 22 58 A 28 28 0 0 1 68 22" fill="none" stroke="${accentHex}" stroke-width="1.2" opacity="0.8"/>
+      <!-- Severed lower half of the world circle (shifted down-right) -->
+      <path d="M 88 36 A 42 42 0 0 1 22 86" fill="none" stroke="${colorHex}" stroke-width="2.1"/>
+      <path d="M 78 42 A 28 28 0 0 1 32 78" fill="none" stroke="${accentHex}" stroke-width="1.2" opacity="0.8"/>
+      <!-- Twin Meteors flanking the spatial tear -->
+      <circle cx="32" cy="28" r="4.5" fill="#09050e" stroke="${accentHex}" stroke-width="1.8"/>
+      <circle cx="68" cy="72" r="4.5" fill="#09050e" stroke="${colorHex}" stroke-width="1.8"/>
+      <!-- Pitch-black Void Seam + Blazing Razor World-Cutting Slash -->
+      <polygon points="4,76 48,43 96,14 96,24 52,57 4,86" fill="#07030a" stroke="${colorHex}" stroke-width="1.4"/>
+      <line x1="2" y1="81" x2="98" y2="19" stroke="#ffffff" stroke-width="2.6"/>
     </svg>`;
   }
 

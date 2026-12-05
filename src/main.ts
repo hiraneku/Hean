@@ -258,19 +258,23 @@ function updateHud(state: HudState): void {
   // Integrated Cooldown Badges in Unified Grimoire Dock + Mobile Touch Buttons
   const sigEquipped = gHud.slots.signature.equipped;
   const isFugaSig = gHud.slots.signature.spellId === 'fuga';
+  const isWcsSig = gHud.slots.signature.spellId === 'world_cutting_slash';
   tbtnSalvo.classList.toggle('sealed', !sigEquipped);
   tbtnSalvo.classList.toggle('fuga-mode', isFugaSig);
+  tbtnSalvo.classList.toggle('wcs-mode', isWcsSig);
   if (!sigEquipped) {
     gdockStatSalvo.textContent = '--';
     gdockStatSalvo.className = 'gdock-badge on-cd';
     tbtnSalvo.classList.remove('cooldown', 'active-salvo');
     tbtnSalvoLabel.textContent = 'SEALED';
   } else if (state.salvoActive) {
-    gdockStatSalvo.textContent = isFugaSig ? 'OPEN' : 'FIRE';
+    const wcsBadge =
+      state.wcsChantStage === 3 ? 'METEOR' : state.wcsChantStage === 2 ? 'RECOIL' : 'SCALES';
+    gdockStatSalvo.textContent = isWcsSig ? wcsBadge : isFugaSig ? 'OPEN' : 'FIRE';
     gdockStatSalvo.className = 'gdock-badge active-hot';
     tbtnSalvo.classList.remove('cooldown');
     tbtnSalvo.classList.add('active-salvo');
-    tbtnSalvoLabel.textContent = isFugaSig ? 'OPEN!' : 'FIRE!';
+    tbtnSalvoLabel.textContent = isWcsSig ? `${wcsBadge}!` : isFugaSig ? 'OPEN!' : 'FIRE!';
   } else if (state.salvoCooldownRatio <= 0.01) {
     gdockStatSalvo.textContent = 'RDY';
     gdockStatSalvo.className = 'gdock-badge';

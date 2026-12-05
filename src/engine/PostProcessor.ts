@@ -37,6 +37,10 @@ export class PostProcessor {
   private blinkWarpTimer = 0;
   private readonly blinkWarpDur = 0.34;
   private blinkAimActive = 0;
+  // World-Cutting Slash Real Screen-Space World Split (UV Reality Shear + Void Seam!)
+  private worldSplitTimer = 0;
+  private readonly worldSplitDur = 0.62;
+  private wcsChantActive = 0;
   private elapsedTime = 0;
   private bloomScale: number;
 
@@ -147,7 +151,9 @@ export class PostProcessor {
         uSlashAngle: { value: 0 },
         uBlinkWarp: { value: 0 },
         uBlinkAim: { value: 0 },
-        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle 4-Stage (BlueLightning -> WhiteSlash -> BlackStarburst -> Dissolve)
+        uWorldSplit: { value: 0 },
+        uWcsChant: { value: 0 },
+        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=World-Cutting Slash!
         uImpactFade: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
         uImpactSeed: { value: 0 },
@@ -167,6 +173,8 @@ export class PostProcessor {
         uniform float uSlashAngle;
         uniform float uBlinkWarp;
         uniform float uBlinkAim;
+        uniform float uWorldSplit;
+        uniform float uWcsChant;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform vec2 uImpactCenter;
@@ -225,6 +233,29 @@ export class PostProcessor {
           vec2 fromCenter = (uv - 0.5) * aspect;
           float distCenter = length(fromCenter);
 
+          // WORLD-CUTTING SLASH: REAL SCREEN-SPACE REALITY SPLIT (both halves of the screen shear & separate!)
+          float wcsSeamMask = 0.0;
+          float wcsSeamRim = 0.0;
+          if (uWorldSplit > 0.001) {
+            float csW = cos(uSlashAngle);
+            float snW = sin(uSlashAngle);
+            vec2 rotW = vec2(fromCenter.x * csW + fromCenter.y * snW, -fromCenter.x * snW + fromCenter.y * csW);
+            float splitSide = rotW.y >= 0.0 ? 1.0 : -1.0;
+            float jagW = (noise1D(rotW.x * 38.0 + uImpactSeed * 3.1) - 0.5) * 0.0075 * uWorldSplit;
+            float seamDist = abs(rotW.y + jagW);
+            float splitAmt = pow(uWorldSplit, 0.72);
+            // Tangential slide along the cut line + perpendicular opening gap!
+            vec2 cutTangent = vec2(csW, snW) / aspect;
+            vec2 cutNormal  = vec2(-snW, csW) / aspect;
+            uv += cutTangent * splitSide * (0.048 * splitAmt);
+            uv -= cutNormal  * splitSide * (0.011 * splitAmt);
+            uv = clamp(uv, vec2(0.001), vec2(0.999));
+
+            float halfGap = 0.003 + 0.018 * splitAmt;
+            wcsSeamMask = 1.0 - smoothstep(halfGap * 0.55, halfGap * 1.05, seamDist);
+            wcsSeamRim  = (1.0 - smoothstep(halfGap * 0.85, halfGap * 2.15, seamDist)) * (1.0 - wcsSeamMask * 0.85);
+          }
+
           // Dismantle Post-Cut Space-Warp Bubble Refraction Wave (exact reference4 f160-f161 & f336-f337!)
           float warpRingVis = 0.0;
           if (uSpaceWarp > 0.001 && uImpactMode == 0) {
@@ -270,6 +301,19 @@ export class PostProcessor {
           if (uBlinkAim > 0.01 && uImpactMode == 0) {
             float vig = smoothstep(0.28, 0.96, distCenter) * uBlinkAim;
             col = mix(col, col * vec3(0.72, 0.68, 1.18) + vec3(0.16, 0.05, 0.30), vig * 0.62);
+          }
+          // World-Cutting Slash 3-Stage Chant Tension: cold high-contrast vignette + eerie silence desaturation!
+          if (uWcsChant > 0.01 && uImpactMode == 0) {
+            float vigW = smoothstep(0.22, 1.02, distCenter) * uWcsChant;
+            float lumaW = dot(col, vec3(0.299, 0.587, 0.114));
+            col = mix(col, vec3(lumaW) * vec3(0.88, 0.82, 0.95), uWcsChant * 0.42);
+            col = mix(col, vec3(0.05, 0.015, 0.04), vigW * 0.72);
+          }
+          // World-Cutting Slash Post-Impact Lingering Void Seam across the split screen!
+          if (uWorldSplit > 0.005 && uImpactMode == 0) {
+            vec3 rimCol = mix(vec3(1.0, 0.14, 0.32), vec3(1.0, 0.98, 1.0), smoothstep(0.25, 0.85, uWorldSplit));
+            col = mix(col, rimCol * 1.45, clamp(wcsSeamRim * uWorldSplit * 1.1, 0.0, 1.0));
+            col = mix(col, vec3(0.015, 0.01, 0.03), clamp(wcsSeamMask * smoothstep(0.05, 0.35, uWorldSplit), 0.0, 1.0));
           }
           // 2-Frame Anime Dimensional Snap: brief high-contrast Void-Violet Inversion + Prism Ripple!
           if (uBlinkWarp > 0.01 && uImpactMode == 0) {
@@ -442,6 +486,61 @@ export class PostProcessor {
               col = mix(col, ghostCol, uImpactFade);
             }
             // =======================================================================
+            // WORLD-CUTTING SLASH 4-STAGE REALITY-SPLIT IMPACT FRAME (SHINJUKU SHOWDOWN!)
+            // =======================================================================
+            else if (uImpactMode >= 21) {
+              float cs = cos(uSlashAngle);
+              float sn = sin(uSlashAngle);
+              vec2 rotP = vec2(fromCenter.x * cs + fromCenter.y * sn, -fromCenter.x * sn + fromCenter.y * cs);
+              float jagLine = (noise1D(rotP.x * 42.0 + uImpactSeed * 5.3) - 0.5) * 0.012;
+              float lineDist = abs(rotP.y + jagLine);
+              float parallelWave = abs(sin(rotP.x * 36.0 + uImpactSeed * 4.1));
+              float perpStreaks = step(0.76, hash12(vec2(floor(rotP.x * 95.0), uImpactSeed))) *
+                                  (1.0 - smoothstep(0.03, 0.42 + rayHashMed * 0.28, lineDist));
+
+              // STAGE W1 (21): REALITY SNAP — High-Contrast Split Manga B&W + Twin Meteor Stars + Blazing Razor Seam!
+              if (uImpactMode == 21) {
+                float lum = dot(rawScene, vec3(0.299, 0.587, 0.114));
+                vec3 bw = lum < 0.46 ? vec3(0.03, 0.02, 0.05) : vec3(0.96, 0.96, 0.98);
+                float razorWhite = 1.0 - smoothstep(0.004, 0.016, lineDist);
+                float crimGlow = 1.0 - smoothstep(0.012, 0.055, lineDist);
+                // Twin Meteor twin starbursts flanking the cut!
+                float mA = 1.0 - smoothstep(0.02, 0.12, length(rotP - vec2(-0.26, 0.09)));
+                float mB = 1.0 - smoothstep(0.02, 0.12, length(rotP - vec2(0.26, -0.09)));
+                col = mix(bw, vec3(1.0, 0.12, 0.30), crimGlow * 0.72);
+                col = mix(col, vec3(1.0), clamp(razorWhite + mA + mB, 0.0, 1.0));
+              }
+              // STAGE W2 (22): ABYSSAL VOID SPLIT — Pitch-Black Space + Inverted White/Crimson Silhouettes + Wide Void Rift!
+              else if (uImpactMode == 22) {
+                float darkGeo = sampleDarkGeo(uv);
+                float rimInv = smoothstep(0.35, 0.78, darkGeo);
+                vec3 abyss = mix(vec3(0.015, 0.008, 0.032), vec3(0.98, 0.94, 0.98), rimInv * 0.92);
+                // Open pitch-black rift tear right along the center cut with jagged crimson-white lightning borders!
+                float voidTear = 1.0 - smoothstep(0.010, 0.024, lineDist);
+                float tearEdge = (1.0 - smoothstep(0.020, 0.044, lineDist)) * (1.0 - voidTear);
+                float lightning = step(0.68, parallelWave) * (1.0 - smoothstep(0.025, 0.16, lineDist));
+                col = mix(abyss, vec3(1.0, 0.14, 0.32), clamp(lightning * 0.75 + perpStreaks * 0.5, 0.0, 1.0));
+                col = mix(col, vec3(1.0), clamp(tearEdge * 1.35, 0.0, 1.0));
+                col = mix(col, vec3(0.0), voidTear);
+              }
+              // STAGE W3 (23): SEVERED WORLD MANGA FLASH — Blinding White Paper + Pitch-Black Jagged Bisection Tear!
+              else if (uImpactMode == 23) {
+                float inkCut = 1.0 - smoothstep(0.008, 0.026, lineDist);
+                float crimsonCrack = (1.0 - smoothstep(0.022, 0.048, lineDist)) * (1.0 - inkCut);
+                float splatter = perpStreaks * step(0.42, pxHash);
+                vec3 paper = mix(vec3(1.0), vec3(0.98, 0.12, 0.28), crimsonCrack * 0.85);
+                col = mix(paper, vec3(0.02, 0.01, 0.03), clamp(inkCut + splatter * 0.9, 0.0, 1.0));
+              }
+              // STAGE W4 (24): REALITY STITCH DISSOLVE — Snap back to Daylight while screen halves remain sheared!
+              else {
+                float seamDark = (1.0 - smoothstep(0.005, 0.018, lineDist)) * uImpactFade;
+                float seamWhite = (1.0 - smoothstep(0.014, 0.032, lineDist)) * (1.0 - seamDark) * uImpactFade;
+                vec3 ghost = mix(vec3(1.0), vec3(0.02, 0.01, 0.04), seamDark);
+                ghost = mix(ghost, vec3(1.0, 0.18, 0.34), seamWhite * 0.7);
+                col = mix(col, ghost, clamp(uImpactFade * 0.82, 0.0, 1.0));
+              }
+            }
+            // =======================================================================
             // DISMANTLE 4-STAGE SAKUGA IMPACT FRAME (reference4_Dismantle.mp4 f149-f157 & f324-f333!)
             // =======================================================================
             else if (uImpactMode >= 11) {
@@ -587,6 +686,23 @@ export class PostProcessor {
     this.flashStrength = Math.max(this.flashStrength, 0.34);
   }
 
+  public triggerWorldCuttingSlashImpact(slashAngleRad = 0, duration = 0.29): void {
+    this.impactStyle = 'wcs';
+    this.impactDuration = Math.max(0.22, duration);
+    this.impactTimer = this.impactDuration;
+    this.impactSeed = Math.random() * 100;
+    this.impactCenter.set(0.5, 0.5);
+    this.slashAngle = slashAngleRad;
+    // Screen halves stay visibly sheared & split through impact + 0.62s stitch-back!
+    this.worldSplitTimer = this.worldSplitDur + this.impactDuration * 0.85;
+    this.spaceWarpTimer = this.spaceWarpDur + this.impactDuration * 0.9;
+    this.chromaStrength = Math.max(this.chromaStrength, 2.0);
+  }
+
+  public setWcsChantTint(amount: number): void {
+    this.wcsChantActive = THREE.MathUtils.clamp(amount, 0, 1);
+  }
+
   public triggerBlinkWarp(): void {
     this.blinkWarpTimer = this.blinkWarpDur;
     this.chromaStrength = Math.max(this.chromaStrength, 1.35);
@@ -623,6 +739,9 @@ export class PostProcessor {
     }
     if (this.blinkWarpTimer > 0) {
       this.blinkWarpTimer = Math.max(0, this.blinkWarpTimer - dt);
+    }
+    if (this.worldSplitTimer > 0) {
+      this.worldSplitTimer = Math.max(0, this.worldSplitTimer - dt);
     }
     if (this.impactTimer > 0) {
       this.impactTimer = Math.max(0, this.impactTimer - dt);
@@ -696,6 +815,11 @@ export class PostProcessor {
     u.uSlashAngle.value = this.slashAngle;
     u.uBlinkWarp.value = this.blinkWarpTimer > 0 ? THREE.MathUtils.clamp(this.blinkWarpTimer / this.blinkWarpDur, 0, 1) : 0;
     u.uBlinkAim.value = this.blinkAimActive;
+    u.uWorldSplit.value =
+      this.worldSplitTimer > 0
+        ? THREE.MathUtils.clamp(this.worldSplitTimer / this.worldSplitDur, 0, 1)
+        : 0;
+    u.uWcsChant.value = this.wcsChantActive;
     u.uImpactCenter.value.copy(this.impactCenter);
 
     // Exact 4-stage hard-cut anime sakuga Impact Frame choreography!
@@ -706,7 +830,22 @@ export class PostProcessor {
     if (this.impactTimer > 0 && this.impactStyle !== 'none') {
       const progress = 1 - this.impactTimer / Math.max(0.001, this.impactDuration);
 
-      if (this.impactStyle === 'dismantle') {
+      if (this.impactStyle === 'wcs') {
+        // World-Cutting Slash 4-Stage Reality Split:
+        // Reality Snap (21) -> Abyssal Void Split (22) -> Severed World Manga Flash (23) -> Stitch Dissolve (24)!
+        if (progress < 0.24) {
+          mode = 21;
+        } else if (progress < 0.56) {
+          mode = 22;
+          frameSeed += progress > 0.40 ? 9.7 : 3.4;
+        } else if (progress < 0.80) {
+          mode = 23;
+          frameSeed += 14.2;
+        } else {
+          mode = 24;
+          fade = 1.0 - (progress - 0.80) / 0.20;
+        }
+      } else if (this.impactStyle === 'dismantle') {
         // Exact reference4_Dismantle.mp4 4-Stage Choreography:
         // Blue-Cyan Lightning (f149-150) -> White Slash (f151-152) -> Pitch-Black Starburst (f153-155) -> Dissolve (f156-157)!
         if (progress < 0.25) {

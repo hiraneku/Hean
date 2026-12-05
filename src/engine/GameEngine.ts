@@ -20,6 +20,7 @@ import { SonicBoomSystem } from '../vfx/SonicBoom';
 import { DismantleSlashVFX } from '../vfx/DismantleSlashVFX';
 import { CleaveVFX } from '../vfx/CleaveVFX';
 import { FugaVFX } from '../vfx/FugaVFX';
+import { WorldCuttingSlashVFX } from '../vfx/WorldCuttingSlashVFX';
 import { ArcaneBlinkVFX } from '../vfx/ArcaneBlinkVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import {
@@ -27,6 +28,7 @@ import {
   type CleaveCastPayload,
   type DismantleCastPayload,
   type FugaCastPayload,
+  type WorldCuttingSlashPayload,
 } from '../combat/PlayerController';
 import { BossAI } from '../combat/BossAI';
 import { GrimoireManager } from '../spells/GrimoireManager';
@@ -50,6 +52,7 @@ export class GameEngine {
   private dismantleVfx: DismantleSlashVFX;
   private cleaveVfx: CleaveVFX;
   private fugaVfx: FugaVFX;
+  private worldCuttingSlashVfx: WorldCuttingSlashVFX;
   private blinkVfx: ArcaneBlinkVFX;
   private shrineDustStacks = 0;
   private projectiles: ProjectileSystem;
@@ -163,6 +166,7 @@ export class GameEngine {
     this.dismantleVfx = new DismantleSlashVFX(this.scene);
     this.cleaveVfx = new CleaveVFX(this.scene, this.isMobile);
     this.fugaVfx = new FugaVFX(this.scene, this.isMobile);
+    this.worldCuttingSlashVfx = new WorldCuttingSlashVFX(this.scene, this.isMobile);
     this.blinkVfx = new ArcaneBlinkVFX(this.scene);
 
     this.projectiles = new ProjectileSystem(
@@ -212,6 +216,10 @@ export class GameEngine {
           this.fugaVfx.setBowDraw(vis, pos, fwd, prog, fp, dt);
         },
         onExecuteFuga: (payload) => this.executeFuga(payload),
+        onWcsChant: (vis, pos, fwd, norm, prog, fp, dt) => {
+          this.worldCuttingSlashVfx.setChantState(vis, pos, fwd, norm, prog, fp, dt);
+        },
+        onExecuteWorldCuttingSlash: (payload) => this.executeWorldCuttingSlash(payload),
         onBlinkPreview: (vis, origin, target, mode) => {
           this.blinkVfx.setBeaconPreview(vis, origin, target, mode, this.camera.position);
         },
@@ -272,10 +280,12 @@ export class GameEngine {
     this.dismantleVfx.reset();
     this.cleaveVfx.reset();
     this.fugaVfx.reset();
+    this.worldCuttingSlashVfx.reset();
     this.blinkVfx.reset();
     this.shrineDustStacks = 0;
     this.blinkFovPunch = 0;
     this.post.setBlinkAimTint(0);
+    this.post.setWcsChantTint(0);
     this.world.resetBreakables();
     this.destruction.reset();
     this.hexShields.reset();
@@ -762,6 +772,104 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Executes Sukuna's WORLD-CUTTING SLASH (世界を断つ斬撃 — Shinjuku Showdown):
+   * - Targets SPACE ITSELF across a colossal 720m x 290m bisection corridor!
+   * - Severs EVERY monolith/colossal boulder in path, erases enemy projectiles, and deals True Bypass Damage to Boss!
+   * - Triggers REAL Screen-Space World Split (UV Reality Shear) + 4-Stage Abyssal Void Impact Frame + Lingering 540m Spatial Rift!
+   */
+  private executeWorldCuttingSlash(payload: WorldCuttingSlashPayload): void {
+    const { origin, direction, planeNormal, tiltRad, isOvercharge } = payload;
+
+    // 1. REAL 3D WORLD BISECTION — sever every monolith tower & rock pillar across 720m x 290m!
+    const sliceRes = this.monolithSlicer.sliceObstaclesAlongBlade(
+      this.world.obstacles,
+      origin,
+      direction,
+      planeNormal,
+      720,
+      isOvercharge ? 165 : 145
+    );
+
+    // 2. Obliterate ALL enemy projectiles along the severed spatial corridor!
+    this.projectiles.severEnemyProjectilesAlongPlane(
+      origin,
+      direction,
+      planeNormal,
+      640,
+      isOvercharge ? 128 : 110
+    );
+
+    // 3. TRUE DEFENSE / INFINITY BYPASS against the Archmage Boss!
+    let hitBoss = false;
+    let finalBossDmg = 0;
+    const rightAxis = new THREE.Vector3().crossVectors(direction, planeNormal).normalize();
+    if (!this.boss.isDefeated()) {
+      const toBoss = this.boss.pos.clone().sub(origin);
+      const fwd = toBoss.dot(direction);
+      const lat = Math.abs(toBoss.dot(rightAxis));
+      const distToPlane = Math.abs(toBoss.dot(planeNormal));
+      if (
+        fwd > 0 &&
+        fwd < 680 &&
+        lat <= (isOvercharge ? 132 : 118) &&
+        distToPlane <= this.boss.radius + 14.5
+      ) {
+        const res = this.boss.takeWorldCuttingSlashHit(340, direction, isOvercharge);
+        hitBoss = res.hit;
+        finalBossDmg = res.finalDamage;
+        if (hitBoss) {
+          this.dismantleVfx.spawnSeveranceFlash(this.boss.pos, rightAxis, planeNormal, 2.65);
+          this.cleaveVfx.spawnCubeShatter(this.boss.pos, planeNormal, true, 24);
+        }
+      }
+    }
+
+    // 4. Supersonic 210m Void Crescent + 540m Lingering Spatial Rift + Ground Canyon Scar!
+    this.worldCuttingSlashVfx.spawnWorldCuttingSlash(
+      origin,
+      direction,
+      planeNormal,
+      sliceRes.slicePoints
+    );
+
+    // 5. Build Shrine Dust Synergy (+3 stacks!) + Screen-Space World Split + 4-Stage Void Impact Frame!
+    this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 3);
+    if (this.sandbox.impactFrames) {
+      this.post.triggerWorldCuttingSlashImpact(tiltRad, 0.29);
+    } else {
+      this.post.addChromaPunch(2.0);
+      this.post.addFlash(0.42);
+    }
+    this.triggerHitstop(0.145);
+    this.addCameraShake(2.45);
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, 20);
+    this.audio.playWcsRelease(sliceRes.slicedCount + (hitBoss ? 2 : 0));
+
+    // 6. Iconic Shinjuku Epic Notice!
+    if (hitBoss && sliceRes.slicedCount > 0) {
+      this.pushEpicNotice(
+        `「世界を断つ斬撃」 BOSS -${finalBossDmg} & ${sliceRes.slicedCount} MONOLITHS BISECTED!`,
+        'crimson',
+        2.35
+      );
+    } else if (hitBoss) {
+      this.pushEpicNotice(
+        `「世界を断つ斬撃」 SPACE SEVERED · -${finalBossDmg}!`,
+        'crimson',
+        2.2
+      );
+    } else if (sliceRes.slicedCount >= 2) {
+      this.pushEpicNotice(
+        `「世界を断つ斬撃」 ${sliceRes.slicedCount} MONOLITHS BISECTED!`,
+        'crimson',
+        2.15
+      );
+    } else {
+      this.pushEpicNotice('「世界を断つ斬撃」 WORLD-CUTTING SLASH!', 'crimson', 1.95);
+    }
+  }
+
   private triggerHitstop(duration: number): void {
     this.hitstopTimer = Math.max(this.hitstopTimer, duration);
   }
@@ -847,10 +955,14 @@ export class GameEngine {
       simDt = rawDt * 0.28;
     } else if (this.player.isBlinkAiming()) {
       simDt = rawDt * 0.22;
+    } else if (this.player.getWcsChantStage() === 3) {
+      // Dramatic Shinjuku Twin Meteors breath-before-bisection time dilation!
+      simDt = rawDt * 0.56;
     } else if (this.sandbox.slowMo) {
       simDt = rawDt * 0.34;
     }
     this.post.setBlinkAimTint(this.player.isBlinkAiming() ? 1.0 : 0.0);
+    this.post.setWcsChantTint(this.player.getWcsChantProgress());
     this.blinkFovPunch = Math.max(0, this.blinkFovPunch - rawDt * 72);
 
     if (simDt > 0) {
@@ -942,6 +1054,7 @@ export class GameEngine {
         this.dismantleVfx.update(simDt);
         this.cleaveVfx.update(simDt, this.camera.position);
         this.fugaVfx.update(simDt);
+        this.worldCuttingSlashVfx.update(simDt);
         this.blinkVfx.update(rawDt, this.camera.position);
       }
 
@@ -959,6 +1072,7 @@ export class GameEngine {
       this.dismantleVfx.update(rawDt);
       this.cleaveVfx.update(rawDt, this.camera.position);
       this.fugaVfx.update(rawDt);
+      this.worldCuttingSlashVfx.update(rawDt);
       this.blinkVfx.update(rawDt, this.camera.position);
       this.audio.updateWind(0);
 
@@ -986,6 +1100,7 @@ export class GameEngine {
       dashCooldownRatio: this.player.getDashCooldownRatio(),
       salvoCooldownRatio: this.player.getSalvoCooldownRatio(),
       salvoActive: this.player.isSalvoActive(),
+      wcsChantStage: this.player.getWcsChantStage(),
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),
       blinkCharges: this.player.getBlinkCharges(),
       blinkMaxCharges: this.player.getBlinkMaxCharges(),
@@ -1044,7 +1159,8 @@ export class GameEngine {
       ? THREE.MathUtils.clamp((speed - 22) * 0.26, 0, 22)
       : THREE.MathUtils.clamp((speed - 28) * 0.3, 0, 18);
     const fugaZoomPull = -this.player.getFugaDrawProgress() * 8.5;
-    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick + this.blinkFovPunch + fugaZoomPull;
+    const wcsZoomPull = -this.player.getWcsChantProgress() * 11.5;
+    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick + this.blinkFovPunch + fugaZoomPull + wcsZoomPull;
     const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-9.0 * dt));
     if (Math.abs(nextFov - this.currentFov) > 0.01) {
       this.currentFov = nextFov;

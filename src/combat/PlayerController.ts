@@ -36,6 +36,14 @@ export interface FugaCastPayload {
   aimPoint: THREE.Vector3;
 }
 
+export interface WorldCuttingSlashPayload {
+  origin: THREE.Vector3;
+  direction: THREE.Vector3;
+  planeNormal: THREE.Vector3;
+  tiltRad: number;
+  isOvercharge: boolean;
+}
+
 export interface PlayerCombatHooks {
   onCameraShake: (amount: number) => void;
   onImpactFrame: (style: 'halftone' | 'silhouette', duration: number, worldPos: THREE.Vector3) => void;
@@ -64,6 +72,16 @@ export interface PlayerCombatHooks {
     dt: number
   ) => void;
   onExecuteFuga: (payload: FugaCastPayload) => void;
+  onWcsChant: (
+    visible: boolean,
+    anchorPos: THREE.Vector3,
+    forwardDir: THREE.Vector3,
+    planeNormal: THREE.Vector3,
+    progress: number,
+    isFirstPerson: boolean,
+    dt: number
+  ) => void;
+  onExecuteWorldCuttingSlash: (payload: WorldCuttingSlashPayload) => void;
   onBlinkPreview: (
     visible: boolean,
     originPos: THREE.Vector3,
@@ -146,6 +164,12 @@ export class PlayerController {
   private isDrawingFuga = false;
   private fugaDrawTimer = 0;
   private readonly fugaDrawDuration = 0.62;
+  private isChantingWcs = false;
+  private wcsChantTimer = 0;
+  private wcsChantStage: 0 | 1 | 2 | 3 = 0;
+  private wcsSlashIndex = 0;
+  private wcsTiltRad = 0.24;
+  private readonly wcsChantDuration = 0.96;
   private readonly salvoSigilOffsets: Array<{ x: number; y: number; z: number; fanX: number; fanY: number }> = [
     { x: -5.2, y: 2.6, z: -1.8, fanX: -0.95, fanY: 0.52 },
     { x: 5.2, y: 2.6, z: -1.8, fanX: 0.95, fanY: 0.52 },
@@ -376,6 +400,9 @@ export class PlayerController {
     this.salvoVisTimer = 0;
     this.isDrawingFuga = false;
     this.fugaDrawTimer = 0;
+    this.isChantingWcs = false;
+    this.wcsChantTimer = 0;
+    this.wcsChantStage = 0;
     for (let i = 0; i < this.salvoSigils.length; i++) {
       this.salvoSigils[i].setOpacity(0);
       this.salvoSigils[i].mesh.visible = false;
@@ -573,12 +600,21 @@ export class PlayerController {
   }
 
   public isSalvoActive(): boolean {
-    return this.salvoShotsLeft > 0 || this.isDrawingFuga;
+    return this.salvoShotsLeft > 0 || this.isDrawingFuga || this.isChantingWcs;
   }
 
   public getFugaDrawProgress(): number {
     if (!this.isDrawingFuga) return 0;
     return THREE.MathUtils.clamp(this.fugaDrawTimer / this.fugaDrawDuration, 0, 1);
+  }
+
+  public getWcsChantProgress(): number {
+    if (!this.isChantingWcs) return 0;
+    return THREE.MathUtils.clamp(this.wcsChantTimer / this.wcsChantDuration, 0, 1);
+  }
+
+  public getWcsChantStage(): 0 | 1 | 2 | 3 {
+    return this.isChantingWcs ? this.wcsChantStage : 0;
   }
 
   /**
@@ -1493,6 +1529,114 @@ export class PlayerController {
       this.isDrawingFuga = false;
       this.fugaDrawTimer = 0;
       this.hooks.onFugaBowDraw(false, this.pos, forward, 0, this.fpVisualActive, dt);
+    }
+
+    // 2A-WCS: SUKUNA'S WORLD-CUTTING SLASH (世界を断つ斬撃) — 3-Stage Shinjuku Chant -> Reality Bisect!
+    const wcsManaCost = this.perfectDodgeTimer > 0 ? 18 : 38;
+    const wcsTiltPattern = [0.24, -0.26, 0.08, -0.14];
+    if (signatureSpell === 'world_cutting_slash') {
+      const tilt = this.wcsTiltRad;
+      const wcsPlaneNormal = upDir
+        .clone()
+        .multiplyScalar(Math.cos(tilt))
+        .addScaledVector(right, Math.sin(tilt))
+        .normalize();
+
+      if (
+        canCast &&
+        input.wasSalvoPressed() &&
+        this.salvoCooldown <= 0 &&
+        !this.isChantingWcs &&
+        (this.mana >= wcsManaCost || sandbox.infiniteMana)
+      ) {
+        this.isChantingWcs = true;
+        this.wcsChantTimer = 0;
+        this.wcsChantStage = 1;
+        this.wcsTiltRad = wcsTiltPattern[this.wcsSlashIndex % wcsTiltPattern.length];
+        this.wcsSlashIndex++;
+        if (!sandbox.infiniteMana) {
+          this.mana = Math.max(0, this.mana - wcsManaCost);
+        }
+        this.energyStripFlash = 1.0;
+        this.audio.playWcsChant(1);
+        this.hooks.onCameraShake(0.22);
+        this.hooks.onEpicNotice('「龍鱗」 DRAGON SCALES', 'crimson');
+      } else if (this.isChantingWcs) {
+        this.wcsChantTimer += dt;
+        const prog = THREE.MathUtils.clamp(this.wcsChantTimer / this.wcsChantDuration, 0, 1);
+
+        // Stage 2: RECOIL (0.31s)
+        if (this.wcsChantStage === 1 && this.wcsChantTimer >= 0.31) {
+          this.wcsChantStage = 2;
+          this.audio.playWcsChant(2);
+          this.hooks.onCameraShake(0.32);
+          this.hooks.onChroma(0.45);
+          this.hooks.onEpicNotice('「反発」 RECOIL', 'crimson');
+        }
+        // Stage 3: TWIN METEORS (0.62s)
+        if (this.wcsChantStage === 2 && this.wcsChantTimer >= 0.62) {
+          this.wcsChantStage = 3;
+          this.audio.playWcsChant(3);
+          this.hooks.onCameraShake(0.42);
+          this.hooks.onChroma(0.75);
+          this.hooks.onEpicNotice('「番の流星」 TWIN METEORS', 'violet');
+        }
+
+        const chantAnchor = this.fpVisualActive
+          ? eyePos
+              .clone()
+              .addScaledVector(forward, 3.15)
+              .addScaledVector(upDir, -0.14)
+          : this.pos
+              .clone()
+              .addScaledVector(forward, 3.6)
+              .add(new THREE.Vector3(0, 0.75, 0));
+
+        this.hooks.onWcsChant(true, chantAnchor, forward, wcsPlaneNormal, prog, this.fpVisualActive, dt);
+
+        // Auto-unleash at full 3-chant completion (0.96s) — or quick-release right after Twin Meteors (>=0.68s)!
+        const quickRelease = input.wasSalvoPressed() && this.wcsChantTimer >= 0.68;
+        if (this.wcsChantTimer >= this.wcsChantDuration || quickRelease) {
+          const isOvercharge = this.perfectDodgeTimer > 0;
+          this.isChantingWcs = false;
+          this.wcsChantTimer = 0;
+          this.wcsChantStage = 0;
+          this.salvoCurrentMaxCd = 8.5;
+          this.salvoCooldown = 8.5;
+          this.hooks.onWcsChant(false, chantAnchor, forward, wcsPlaneNormal, 0, this.fpVisualActive, dt);
+
+          const slashOrigin = this.fpVisualActive
+            ? eyePos.clone().addScaledVector(forward, 2.2)
+            : this.pos.clone().addScaledVector(forward, 2.6).add(new THREE.Vector3(0, 0.6, 0));
+          const slashDir = aimPoint.clone().sub(slashOrigin).normalize();
+          // Re-orthogonalize cutting plane normal against exact aim slashDir
+          const exactRight = new THREE.Vector3().crossVectors(slashDir, wcsPlaneNormal);
+          if (exactRight.lengthSq() > 1e-4) {
+            exactRight.normalize();
+          } else {
+            exactRight.copy(right);
+          }
+          const exactNormal = new THREE.Vector3().crossVectors(exactRight, slashDir).normalize();
+
+          this.fpRightRecoil = 1.9;
+          this.fpPitchKick = Math.min(0.095, this.fpPitchKick + 0.062);
+          this.vel.addScaledVector(slashDir, -24);
+          this.hooks.onExecuteWorldCuttingSlash({
+            origin: slashOrigin,
+            direction: slashDir,
+            planeNormal: exactNormal,
+            tiltRad: this.wcsTiltRad,
+            isOvercharge,
+          });
+        }
+      } else {
+        this.hooks.onWcsChant(false, this.pos, forward, upDir, 0, this.fpVisualActive, dt);
+      }
+    } else if (this.isChantingWcs) {
+      this.isChantingWcs = false;
+      this.wcsChantTimer = 0;
+      this.wcsChantStage = 0;
+      this.hooks.onWcsChant(false, this.pos, forward, upDir, 0, this.fpVisualActive, dt);
     }
 
     const salvoManaCost = this.perfectDodgeTimer > 0 ? 12 : 24;

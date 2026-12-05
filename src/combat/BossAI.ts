@@ -1918,4 +1918,31 @@ export class BossAI {
     }
     return true;
   }
+
+  /**
+   * Handles Sukuna's WORLD-CUTTING SLASH (世界を断つ斬撃):
+   * - True Defense / Infinity Bypass: cuts the space the Boss occupies directly!
+   * - Massive True Damage (base + 6% Max HP) + Instant Stagger Break + Violent Spatial Knockback!
+   */
+  public takeWorldCuttingSlashHit(
+    baseDamage: number,
+    slashDir: THREE.Vector3,
+    isOvercharge: boolean
+  ): { hit: boolean; finalDamage: number } {
+    if (this.hp <= 0) return { hit: false, finalDamage: 0 };
+
+    const maxHpBonus = Math.round(this.maxHp * 0.06);
+    const overMult = isOvercharge ? 1.2 : 1.0;
+    const finalDamage = Math.round((baseDamage + maxHpBonus) * overMult);
+
+    this.applyDamage(finalDamage, true);
+    this.explosions.spawn(this.pos, 16.5, 1.15, 'energy_clash');
+    this.staggerMeter = 0;
+    if (this.hp > 0) {
+      const knock = slashDir.clone().normalize().multiplyScalar(210);
+      knock.y += 28;
+      this.launchBoss(knock, 1.75, true);
+    }
+    return { hit: true, finalDamage };
+  }
 }

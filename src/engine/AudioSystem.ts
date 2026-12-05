@@ -1112,6 +1112,134 @@ export class AudioSystem {
   }
 
   /**
+   * WORLD-CUTTING SLASH 3-Stage Shinjuku Chant Audio:
+   * Stage 1 ("Dragon Scales"): Deep ominous shrine gong + low cursed energy hum
+   * Stage 2 ("Recoil"): Rising harmonic spatial lock + crisp metallic blade tension
+   * Stage 3 ("Twin Meteors"): Twin dissonant bell chime + vacuum inhale right before reality snaps!
+   */
+  public playWcsChant(stage: 1 | 2 | 3): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    const baseFreq = stage === 1 ? 82 : stage === 2 ? 118 : 164;
+    const bellFreq = stage === 1 ? 520 : stage === 2 ? 780 : 1180;
+
+    // 1. Ominous Shrine Sub-Gong
+    const gong = this.ctx.createOscillator();
+    const gongG = this.ctx.createGain();
+    gong.type = 'triangle';
+    gong.frequency.setValueAtTime(baseFreq * 1.15, t);
+    gong.frequency.exponentialRampToValueAtTime(baseFreq * 0.72, t + 0.34);
+    gongG.gain.setValueAtTime(0.001, t);
+    gongG.gain.linearRampToValueAtTime(0.28 + stage * 0.05, t + 0.025);
+    gongG.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    gong.connect(gongG);
+    gongG.connect(this.masterGain);
+    gong.start(t);
+    gong.stop(t + 0.38);
+
+    // 2. Cursed Harmonic Ringing Overtones (Twin detuned oscillators on Stage 3!)
+    const partials = stage === 3 ? [bellFreq, bellFreq * 1.498] : [bellFreq];
+    for (const freq of partials) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * (stage === 3 ? 1.25 : 0.94), t + 0.28);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.14 + stage * 0.03, t + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.34);
+    }
+
+    // 3. Cursed Lightning Crackle / Vacuum Pull
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1400 * stage, t);
+      bp.Q.value = 3.2;
+      const nG = this.ctx.createGain();
+      nG.gain.setValueAtTime(0.001, t);
+      nG.gain.linearRampToValueAtTime(0.12 + stage * 0.04, t + 0.02);
+      nG.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      n.connect(bp);
+      bp.connect(nG);
+      nG.connect(this.masterGain);
+      n.start(t);
+      n.stop(t + 0.24);
+    }
+  }
+
+  /**
+   * WORLD-CUTTING SLASH Detonation:
+   * - Instant 45ms Vacuum Silence Snap -> Ultra-Sharp Reality Glass/Steel Tear
+   * -> Colossal 24Hz Tectonic Sub-Bass Void Drop + Dimensional Rift Reverberation!
+   */
+  public playWcsRelease(slicedCount: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const scaleBoost = 1 + Math.min(0.45, slicedCount * 0.1);
+
+    // 1. Razor-Sharp Spatial Bisection Zing (ultra-high crystalline rip at t + 0.025s)
+    const rip = this.ctx.createOscillator();
+    const ripG = this.ctx.createGain();
+    rip.type = 'sawtooth';
+    rip.frequency.setValueAtTime(3400, t + 0.025);
+    rip.frequency.exponentialRampToValueAtTime(180, t + 0.44);
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(2600, t + 0.025);
+    hp.frequency.exponentialRampToValueAtTime(420, t + 0.44);
+    hp.Q.value = 2.4;
+    ripG.gain.setValueAtTime(0.001, t);
+    ripG.gain.linearRampToValueAtTime(0.42 * scaleBoost, t + 0.032);
+    ripG.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
+    rip.connect(hp);
+    hp.connect(ripG);
+    ripG.connect(this.masterGain);
+    rip.start(t + 0.02);
+    rip.stop(t + 0.5);
+
+    // 2. Tectonic Abyssal Sub-Bass Drop (space itself splitting apart!)
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, t + 0.03);
+    sub.frequency.exponentialRampToValueAtTime(22, t + 1.15);
+    subG.gain.setValueAtTime(0.001, t);
+    subG.gain.linearRampToValueAtTime(Math.min(0.92, 0.78 * scaleBoost), t + 0.055);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + 1.28);
+    sub.connect(subG);
+    subG.connect(this.masterGain);
+    sub.start(t + 0.025);
+    sub.stop(t + 1.32);
+
+    // 3. Dimensional Void Tear Whoosh + Crackle Tail
+    if (this.noiseBuffer) {
+      const tear = this.ctx.createBufferSource();
+      tear.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(4800, t + 0.025);
+      lp.frequency.exponentialRampToValueAtTime(240, t + 1.1);
+      const tG = this.ctx.createGain();
+      tG.gain.setValueAtTime(0.001, t);
+      tG.gain.linearRampToValueAtTime(Math.min(0.72, 0.58 * scaleBoost), t + 0.045);
+      tG.gain.exponentialRampToValueAtTime(0.001, t + 1.22);
+      tear.connect(lp);
+      lp.connect(tG);
+      tG.connect(this.masterGain);
+      tear.start(t + 0.02);
+      tear.stop(t + 1.25);
+    }
+  }
+
+  /**
    * Heavy rumble when a sliced upper monolith half slams onto the arena floor!
    */
   public playBuildingCollapse(intensity = 0.75): void {
