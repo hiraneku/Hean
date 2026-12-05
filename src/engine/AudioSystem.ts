@@ -8,6 +8,8 @@ export class AudioSystem {
 
   private muted = false;
   private deflectPitchIndex = 0;
+  private lastGateOpenTime = 0;
+  private lastGateAnchorTime = 0;
   private lastDeflectTime = 0;
   private lastBoltTime = 0;
   private lastGateLaunchTime = 0;
@@ -164,20 +166,28 @@ export class AudioSystem {
     osc2.stop(t + 0.16);
   }
 
-  /** A royal chord, low spatial thump, and rising vacuum sweep announce one Gate opening. */
-  public playGateOfBabylonOpen(): void {
+  /**
+   * A royal chord, low spatial thump, and rising vacuum sweep announce one Gate
+   * opening. A short budget keeps held FIRE from stacking four identical chords
+   * per second, and a per-gate pitch offset stops the loop from reading as a
+   * machine-gun sample.
+   */
+  public playGateOfBabylonOpen(seed = 0): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const t = this.ctx.currentTime;
+    if (t - this.lastGateOpenTime < 0.11) return;
+    this.lastGateOpenTime = t;
+    const pitch = 1 + (((seed % 7) - 3) / 3) * 0.055;
 
     const bell = this.ctx.createOscillator();
     const bell2 = this.ctx.createOscillator();
     const bellGain = this.ctx.createGain();
     bell.type = 'triangle';
-    bell.frequency.setValueAtTime(1180, t);
-    bell.frequency.exponentialRampToValueAtTime(740, t + 0.22);
+    bell.frequency.setValueAtTime(1180 * pitch, t);
+    bell.frequency.exponentialRampToValueAtTime(740 * pitch, t + 0.22);
     bell2.type = 'sine';
-    bell2.frequency.setValueAtTime(1760, t + 0.012);
-    bell2.frequency.exponentialRampToValueAtTime(1090, t + 0.24);
+    bell2.frequency.setValueAtTime(1760 * pitch, t + 0.012);
+    bell2.frequency.exponentialRampToValueAtTime(1090 * pitch, t + 0.24);
     bellGain.gain.setValueAtTime(0.001, t);
     bellGain.gain.linearRampToValueAtTime(0.16, t + 0.018);
     bellGain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
@@ -221,14 +231,54 @@ export class AudioSystem {
     air.stop(t + 0.2);
   }
 
+  /**
+   * Positional shimmer for the current loudest Gate, panned by where it sits in
+   * the player's field of view. Gives the 360° orbit a spatial identity.
+   */
+  public playGateOfBabylonAnchor(pan: number, intensity: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    if (t - this.lastGateAnchorTime < 0.19) return;
+    this.lastGateAnchorTime = t;
+    const clampedPan = Math.max(-1, Math.min(1, pan));
+    const gainLevel = this.masterGain.gain.value;
+    if (gainLevel <= 0.0001) return;
+
+    const osc = this.ctx.createOscillator();
+    const shimmer = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    const panner = this.ctx.createStereoPanner();
+    osc.type = 'sine';
+    shimmer.type = 'triangle';
+    osc.frequency.setValueAtTime(392, t);
+    shimmer.frequency.setValueAtTime(587, t);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2400, t);
+    filter.frequency.exponentialRampToValueAtTime(760, t + 0.34);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.055 * Math.max(0.2, intensity), t + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+    panner.pan.setValueAtTime(clampedPan, t);
+    osc.connect(filter);
+    shimmer.connect(filter);
+    filter.connect(gain);
+    gain.connect(panner);
+    panner.connect(this.masterGain);
+    osc.start(t);
+    shimmer.start(t);
+    osc.stop(t + 0.4);
+    shimmer.stop(t + 0.4);
+  }
+
   /** Individually pitched steel launch for each sword, spear, and crescent axe leaving the Gate. */
-  public playGateOfBabylonLaunch(variant: 'sword' | 'spear' | 'axe'): void {
+  public playGateOfBabylonLaunch(variant: 'sword' | 'spear' | 'axe' | 'royal'): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const t = this.ctx.currentTime;
     if (t - this.lastGateLaunchTime < 0.032) return;
     this.lastGateLaunchTime = t;
 
-    const base = variant === 'spear' ? 1320 : variant === 'axe' ? 760 : 1010;
+    const base = variant === 'spear' ? 1320 : variant === 'axe' ? 760 : variant === 'royal' ? 1480 : 1010;
     const metal = this.ctx.createOscillator();
     const overtone = this.ctx.createOscillator();
     const metalGain = this.ctx.createGain();
@@ -285,14 +335,15 @@ export class AudioSystem {
   }
 
   /** Gold-metal clang with a low body hit, lightly rate-limited for rapid royal tap-spam. */
-  public playGateOfBabylonImpact(variant: 'sword' | 'spear' | 'axe'): void {
+  public playGateOfBabylonImpact(variant: 'sword' | 'spear' | 'axe' | 'royal'): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const t = this.ctx.currentTime;
     if (t - this.lastGateImpactTime < 0.028) return;
     this.lastGateImpactTime = t;
 
-    const base = variant === 'spear' ? 1480 : variant === 'axe' ? 680 : 1040;
+    const base = variant === 'spear' ? 1480 : variant === 'axe' ? 680 : variant === 'royal' ? 1260 : 1040;
     const clang = this.ctx.createOscillator();
+    const royalBell = variant === 'royal' ? this.ctx.createOscillator() : null;
     const shimmer = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     clang.type = 'triangle';
@@ -311,6 +362,20 @@ export class AudioSystem {
     shimmer.start(t);
     clang.stop(t + 0.29);
     shimmer.stop(t + 0.29);
+    if (royalBell) {
+      // Jackpot relic: a second octave above the clang marks the royal treasure hit.
+      const bellGain = this.ctx.createGain();
+      royalBell.type = 'sine';
+      royalBell.frequency.setValueAtTime(base * 2.02, t);
+      royalBell.frequency.exponentialRampToValueAtTime(base * 1.21, t + 0.42);
+      bellGain.gain.setValueAtTime(0.001, t);
+      bellGain.gain.linearRampToValueAtTime(0.085, t + 0.01);
+      bellGain.gain.exponentialRampToValueAtTime(0.001, t + 0.46);
+      royalBell.connect(bellGain);
+      bellGain.connect(this.masterGain);
+      royalBell.start(t);
+      royalBell.stop(t + 0.48);
+    }
 
     const impactBody = this.ctx.createOscillator();
     const bodyGain = this.ctx.createGain();

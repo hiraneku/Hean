@@ -24,6 +24,17 @@ const clashBarWrapEl = document.getElementById('clash-bar-wrap')!;
 const clashFillPlayerEl = document.getElementById('clash-fill-player')!;
 
 const reticleChargeEl = document.getElementById('reticle-charge')!;
+const reticleEl = document.getElementById('reticle')!;
+const reticleGateEl = document.getElementById('reticle-gate')!;
+const treasuryHudEl = document.getElementById('treasury-hud') as HTMLElement | null;
+const treasuryPipsEl = document.getElementById('treasury-pips');
+
+const sliderShake = document.getElementById('slider-shake') as HTMLInputElement;
+const valShake = document.getElementById('val-shake')!;
+const sliderFlash = document.getElementById('slider-flash') as HTMLInputElement;
+const valFlash = document.getElementById('val-flash')!;
+const sliderFovPunch = document.getElementById('slider-fovpunch') as HTMLInputElement;
+const valFovPunch = document.getElementById('val-fovpunch')!;
 
 const playerHpFill = document.getElementById('player-hp-fill')!;
 const playerHpText = document.getElementById('player-hp-text')!;
@@ -206,6 +217,36 @@ function updateHud(state: HudState): void {
   const dashOff = RETICLE_CIRCUMFERENCE * (1 - state.beamChargeRatio);
   reticleChargeEl.setAttribute('stroke-dashoffset', dashOff.toFixed(1));
 
+  // 「王の財宝」 gate readiness ring + treasury marks
+  const gateEquipped = state.grimoire.slots.primary.spellId === 'gate_of_babylon';
+  reticleEl.classList.toggle('gate-equipped', gateEquipped);
+  reticleEl.classList.toggle('gate-ready', gateEquipped && state.gateReadyRatio >= 0.999);
+  const gateCirc = 2 * Math.PI * 27;
+  reticleGateEl.setAttribute('stroke-dasharray', gateCirc.toFixed(1));
+  reticleGateEl.setAttribute(
+    'stroke-dashoffset',
+    (gateCirc * (1 - Math.min(1, Math.max(0, state.gateReadyRatio)))).toFixed(1)
+  );
+  if (treasuryHudEl && treasuryPipsEl) {
+    const showTreasury = gateEquipped && state.treasuryMaxStacks > 0;
+    treasuryHudEl.classList.toggle('hidden', !showTreasury);
+    if (showTreasury) {
+      if (treasuryPipsEl.childElementCount !== state.treasuryMaxStacks) {
+        treasuryPipsEl.innerHTML = '';
+        for (let i = 0; i < state.treasuryMaxStacks; i++) {
+          const pip = document.createElement('span');
+          pip.className = 'treasury-pip';
+          treasuryPipsEl.appendChild(pip);
+        }
+      }
+      const pips = treasuryPipsEl.children;
+      for (let i = 0; i < pips.length; i++) {
+        pips[i].classList.toggle('filled', i < state.treasuryStacks);
+      }
+      treasuryHudEl.classList.toggle('full', state.treasuryStacks >= state.treasuryMaxStacks);
+    }
+  }
+
   // Minimal Status Pills (Mode + Auto-Hex only)
   if (state.isFlying) {
     pillMode.textContent = 'FLIGHT';
@@ -263,6 +304,7 @@ function updateHud(state: HudState): void {
 
   tbtnFire.classList.toggle('sealed', !gHud.slots.primary.equipped);
   tbtnFire.classList.toggle('cleave-mode', gHud.slots.primary.spellId === 'cleave');
+  tbtnFire.classList.toggle('gate-ready', gHud.slots.primary.spellId === 'gate_of_babylon' && state.gateReadyRatio >= 0.999);
   tbtnFireLabel.textContent = gHud.slots.primary.shortLabel;
   tbtnBeam.classList.toggle('sealed', !gHud.slots.heavy.equipped);
   tbtnBeam.classList.toggle('dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');
@@ -645,6 +687,25 @@ sliderFov.addEventListener('input', () => {
   engine.setBaseFov(deg);
   valFov.textContent = `${deg}°`;
 });
+
+// Accessibility: camera shake / screen flash / FOV punch intensity sliders
+const syncEffectIntensity = () => {
+  const shake = parseFloat(sliderShake.value) / 100;
+  const flash = parseFloat(sliderFlash.value) / 100;
+  const fov = parseFloat(sliderFovPunch.value) / 100;
+  engine.sandbox.effectIntensity.cameraShake = shake;
+  engine.sandbox.effectIntensity.screenFlash = flash;
+  engine.sandbox.effectIntensity.fovPunch = fov;
+  engine.setEffectIntensity(shake, flash, fov);
+  valShake.textContent = `${sliderShake.value}%`;
+  valFlash.textContent = `${sliderFlash.value}%`;
+  valFovPunch.textContent = `${sliderFovPunch.value}%`;
+};
+sliderShake.addEventListener('input', syncEffectIntensity);
+sliderFlash.addEventListener('input', syncEffectIntensity);
+sliderFovPunch.addEventListener('input', syncEffectIntensity);
+// Apply persisted defaults once the engine exists.
+syncEffectIntensity();
 
 // ==================== MOBILE MULTI-TOUCH CONTROLLER ====================
 function safeCapture(el: Element, pointerId: number): void {

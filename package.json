@@ -3,12 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "High-speed 3D anime aerial magic combat prototype inspired by Zoltraak & hexagonal defensive barriers",
+  "description": "High-speed 3D anime aerial magic combat prototype with Gilgamesh Gate of Babylon treasury volleys",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tools/gateOrbitMath.test.ts"
   },
   "dependencies": {
     "three": "^0.172.0"

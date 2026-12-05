@@ -1,6 +1,16 @@
 import * as THREE from 'three';
+import { GATE_OF_BABYLON } from '../spells/gateOfBabylon/GateOfBabylonConfig';
+import { occlusionOpacity } from '../spells/gateOfBabylon/GateOrbitMath';
+
+export interface GoldenGateHandle {
+  /** Pool slot index (0..poolSize-1). */
+  index: number;
+  /** Monotonic generation counter so a recycled slot never resumes an old launch pulse. */
+  generation: number;
+}
 
 interface GoldenGatePortal {
+  index: number;
   group: THREE.Group;
   apertureMat: THREE.MeshBasicMaterial;
   rippleMat: THREE.ShaderMaterial;
@@ -18,12 +28,22 @@ interface GoldenGatePortal {
   glyphMat: THREE.LineBasicMaterial;
   jewelOrbit: THREE.Group;
   jewelMat: THREE.MeshBasicMaterial;
+  /** Shared world-space light lent to this gate while it is the brightest live portal. */
+  light: THREE.PointLight | null;
+  lightIntensity: number;
+  /** 0..1 camera visibility dim (single ray test per frame). */
+  visibility: number;
+  /** Last world position used for the light (avoids recomputing after close). */
+  lightPos: THREE.Vector3;
   age: number;
   life: number;
   launchAge: number;
   shockwaveAge: number;
   scale: number;
   seed: number;
+  generation: number;
+  /** Base aim direction the gate faces. */
+  facing: THREE.Vector3;
   active: boolean;
 }
 
@@ -79,8 +99,12 @@ const GATE_PORTAL_FRAG = /* glsl */ `
 `;
 
 /**
- * Gilgamesh's golden spatial apertures. A reusable pool lets Gates from held or rapidly repeated FIRE
- * inputs overlap without allocating geometry, materials, or shader programs while firing.
+ * Gilgamesh's golden spatial apertures.
+ *
+ * A reusable pool means gates from held or rapidly repeated FIRE inputs overlap
+ * without allocating geometry, materials, or shader programs. The pool also owns
+ * a small set of shared PointLights so the treasury visibly spills light onto the
+ * arena instead of reading as a flat decal.
  */
 export class GateOfBabylonVFX {
   private readonly scene: THREE.Scene;
@@ -93,40 +117,77 @@ export class GateOfBabylonVFX {
   private readonly shockwaveGeo = new THREE.TorusGeometry(1.04, 0.026, 5, 48);
   private readonly innerRingGeo = new THREE.TorusGeometry(0.66, 0.019, 6, 40);
   private readonly crownRingGeo = new THREE.TorusGeometry(0.4, 0.013, 5, 32);
-  private readonly glyphGeo = this.createGlyphGeometry();
+  private readonly glyphGeo: THREE.BufferGeometry;
+  private readonly lights: THREE.PointLight[] = [];
+  private readonly lightLease = new Map<number, number>();
+  private lightBudget = GATE_OF_BABYLON.lights.high;
   private nextPortal = 0;
+  private time = 0;
+  /** Round-robin visible portal, refreshed every few frames (cheap occlusion). */
+  private occlusionCursor = 0;
+  private occlNext = 0;
 
-  constructor(scene: THREE.Scene, poolSize = 15) {
+  /** Optional environment raycast used to dim gates hidden behind monoliths. */
+  public occlusionTest: ((origin: THREE.Vector3, target: THREE.Vector3) => boolean) | null = null;
+
+  constructor(scene: THREE.Scene, poolSize = GATE_OF_BABYLON.portalPool) {
     this.scene = scene;
+    this.glyphGeo = this.createGlyphGeometry();
     for (let i = 0; i < poolSize; i++) {
-      this.portals.push(this.createPortal());
+      this.portals.push(this.createPortal(i));
+    }
+    this.allocateLights(GATE_OF_BABYLON.lights.high);
+  }
+
+  /** Raised by the graphics preset; lights are created once and then leased out. */
+  public setLightBudget(count: number): void {
+    this.lightBudget = Math.max(0, Math.min(this.lights.length, Math.floor(count)));
+    // Drop leases that no longer fit the new budget.
+    const leased = [...this.lightLease.entries()].sort((a, b) => a[0] - b[0]);
+    for (let i = this.lightBudget; i < leased.length; i++) {
+      const [lightIndex, portalIndex] = leased[i];
+      const light = this.lights[lightIndex];
+      if (light) light.intensity = 0;
+      this.lightLease.delete(lightIndex);
+      const portal = this.portals[portalIndex];
+      if (portal) portal.light = null;
     }
   }
 
-  /** Open one royal aperture and return its pool handle for the later weapon-launch pulse. */
+  /**
+   * Open one royal aperture and return its pool handle (used later for the
+   * launch pulse and for stage-managed formations).
+   */
   public openPortal(
     position: THREE.Vector3,
     direction: THREE.Vector3,
     firstPerson: boolean,
     seed: number,
-    options: { scale?: number; delay?: number } = {}
-  ): number {
+    options: { scale?: number; delay?: number; facing?: THREE.Vector3 } = {}
+  ): GoldenGateHandle {
     const portalIndex = this.nextPortal;
     const portal = this.portals[portalIndex];
     this.nextPortal = (this.nextPortal + 1) % this.portals.length;
 
-    const normal = direction.lengthSq() > 1e-5 ? direction.clone().normalize() : this.portalNormal;
+    const normal = direction.lengthSq() > 1e-5 ? direction.clone().normalize() : this.portalNormal.clone();
+    const facing = options.facing?.lengthSq() ? options.facing.clone().normalize() : normal.clone();
+
     portal.group.position.copy(position);
-    portal.group.quaternion.setFromUnitVectors(this.portalNormal, normal);
+    // The gate roughly faces what it shoots; `facing` carries the readability tilt.
+    portal.group.quaternion.setFromUnitVectors(this.portalNormal, facing);
     portal.group.visible = true;
     portal.group.scale.setScalar(0);
     portal.age = -Math.max(0, options.delay ?? 0);
-    portal.life = 0.7;
+    portal.life = GATE_OF_BABYLON.portalLife;
     portal.launchAge = -1;
     portal.shockwaveAge = 0;
     portal.scale = options.scale ?? (firstPerson ? 0.92 : 1.16);
     portal.seed = (seed % 97) * 0.173;
     portal.active = true;
+    portal.facing.copy(facing);
+    portal.visibility = 1;
+    portal.generation += 1;
+    portal.lightPos.copy(position);
     portal.apertureMat.opacity = 0;
     portal.rippleMat.uniforms.uTime.value = 0;
     portal.rippleMat.uniforms.uOpacity.value = 0;
@@ -149,20 +210,44 @@ export class GateOfBabylonVFX {
     portal.crownRing.rotation.z = portal.seed * 0.8;
     portal.glyphs.rotation.z = -portal.seed * 0.45;
     portal.jewelOrbit.rotation.z = portal.seed * 0.95;
-    return portalIndex;
+    return { index: portalIndex, generation: portal.generation };
+  }
+
+  /**
+   * Re-aim a live gate (used by the boss-facing telegraph so the treasury
+   * visibly tracks the player before the relic launches).
+   */
+  public aimPortal(handle: GoldenGateHandle, direction: THREE.Vector3, facing?: THREE.Vector3): void {
+    const portal = this.portals[handle.index];
+    if (!portal || !portal.active || portal.generation !== handle.generation) return;
+    if (direction.lengthSq() < 1e-5) return;
+    const target = (facing ?? direction).clone().normalize();
+    portal.facing.copy(target);
+    portal.group.quaternion.setFromUnitVectors(this.portalNormal, target);
   }
 
   /** Send a bright radial ripple across the aperture as its relic leaves. */
-  public pulsePortal(portalIndex: number): void {
-    const portal = this.portals[portalIndex];
-    if (!portal?.active) return;
+  public pulsePortal(handle: GoldenGateHandle): void {
+    const portal = this.portals[handle.index];
+    if (!portal || !portal.active || portal.generation !== handle.generation) return;
     portal.launchAge = 0;
     portal.shockwaveAge = 0;
     portal.rippleMat.uniforms.uLaunchProgress.value = 0;
     portal.shockwaveRing.scale.setScalar(0.22);
   }
 
-  public update(dt: number): void {
+  /** Number of apertures currently open (surround-bonus input). */
+  public countActivePortals(): number {
+    let count = 0;
+    for (const portal of this.portals) {
+      if (portal.active && portal.age >= 0) count++;
+    }
+    return count;
+  }
+
+  public update(dt: number, cameraPos?: THREE.Vector3): void {
+    this.time += dt;
+    this.refreshOcclusion(cameraPos);
     for (const portal of this.portals) {
       if (!portal.active) continue;
 
@@ -172,13 +257,16 @@ export class GateOfBabylonVFX {
         portal.active = false;
         portal.group.visible = false;
         portal.shockwaveMat.opacity = 0;
+        this.releaseLight(portal.index);
         continue;
       }
+
+      const vis = portal.visibility;
 
       // Each Gate unfolds on its own beat, holds through its staged relic reveal, then leaves a short afterimage.
       const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
       const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
-      const opacity = open * close;
+      const opacity = open * close * vis;
       const pulse = 1 + Math.sin(portal.age * 48 + portal.seed) * 0.045 * close;
 
       portal.group.scale.set(
@@ -197,8 +285,10 @@ export class GateOfBabylonVFX {
           0,
           1
         );
-        portal.rippleMat.uniforms.uLaunchEnergy.value =
-          1 - THREE.MathUtils.smoothstep(portal.launchAge, 0, launchDuration);
+        // HDR energy spike: the aperture itself is the brightest point source in
+        // the scene for a few frames, so bloom carries the leak into the world.
+        const burst = 1 - THREE.MathUtils.smoothstep(portal.launchAge, 0, launchDuration);
+        portal.rippleMat.uniforms.uLaunchEnergy.value = burst * 1.55;
         if (portal.launchAge >= launchDuration) portal.launchAge = -1;
       } else {
         portal.rippleMat.uniforms.uLaunchEnergy.value = 0;
@@ -227,16 +317,136 @@ export class GateOfBabylonVFX {
       portal.glyphs.rotation.z -= dt * 2.0;
       portal.jewelOrbit.rotation.z += dt * 3.0;
     }
+
+    this.updateLights(dt);
+  }
+
+  /**
+   * Cheap occlusion pass: tests ONE live portal every ~0.1 s instead of every
+   * gate every frame, so hidden apertures dim without a raycast storm.
+   */
+  private refreshOcclusion(cameraPos?: THREE.Vector3): void {
+    if (!cameraPos || !this.occlusionTest) {
+      for (const portal of this.portals) {
+        if (portal.active) portal.visibility = 1;
+      }
+      return;
+    }
+    if (this.time < this.occlNext) return;
+    this.occlNext = this.time + 0.1;
+
+    for (let step = 0; step < this.portals.length; step++) {
+      const index = (this.occlusionCursor + step) % this.portals.length;
+      const portal = this.portals[index];
+      if (!portal.active || portal.age < 0) continue;
+      const blocked = this.occlusionTest(cameraPos, portal.group.position);
+      portal.visibility = occlusionOpacity(blocked, GATE_OF_BABYLON.occludedOpacity);
+      this.occlusionCursor = (index + 1) % this.portals.length;
+      return;
+    }
+  }
+
+  /** Leases the shared point lights to the most intense live gates. */
+  private updateLights(dt: number): void {
+    if (this.lights.length === 0) return;
+
+    // Rank live gates by how bright they should be (launch burst dominates).
+    const candidates: { portal: GoldenGatePortal; demand: number }[] = [];
+    for (const portal of this.portals) {
+      if (!portal.active || portal.age < 0) {
+        this.releaseLight(portal.index);
+        continue;
+      }
+      const energy = portal.rippleMat.uniforms.uLaunchEnergy.value as number;
+      const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
+      const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
+      const demand = open * close * (0.55 + energy * 1.6);
+      candidates.push({ portal, demand });
+    }
+    candidates.sort((a, b) => b.demand - a.demand);
+
+    const wanted = new Set<number>();
+    for (let i = 0; i < Math.min(this.lightBudget, candidates.length); i++) {
+      wanted.add(candidates[i].portal.index);
+    }
+
+    // Drop leases for portals that fell out of the top N (and dim their light so
+    // no stale glow is left floating at the old position).
+    for (const [lightIndex, portalIndex] of [...this.lightLease.entries()]) {
+      if (!wanted.has(portalIndex)) {
+        this.lightLease.delete(lightIndex);
+        const portal = this.portals[portalIndex];
+        if (portal) {
+          portal.light = null;
+          portal.lightIntensity = 0;
+        }
+        const light = this.lights[lightIndex];
+        if (light) light.intensity = 0;
+      }
+    }
+
+    // Assign free lights to the brightest portals that are still leased-eligible.
+    for (const { portal } of candidates) {
+      if (portal.light) continue;
+      let free = -1;
+      for (let i = 0; i < this.lightBudget; i++) {
+        if (!this.lightLease.has(i)) {
+          free = i;
+          break;
+        }
+      }
+      if (free < 0) break;
+      this.lightLease.set(free, portal.index);
+      portal.light = this.lights[free];
+      portal.light.position.copy(portal.group.position);
+      portal.lightIntensity = 0;
+      portal.light.intensity = 0;
+    }
+
+    // Smoothly drive each leased light; also drift it toward the gate on re-lease.
+    const cfg = GATE_OF_BABYLON.lights;
+    const ease = 1 - Math.exp(-18 * dt);
+    for (const portal of this.portals) {
+      if (!portal.light) continue;
+      const energy = portal.rippleMat.uniforms.uLaunchEnergy.value as number;
+      const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
+      const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
+      const target = (cfg.baseIntensity + energy * cfg.launchBoost) * open * close * portal.visibility;
+      portal.lightIntensity += (target - portal.lightIntensity) * ease;
+      portal.light.position.lerp(portal.group.position, Math.min(1, dt * 30));
+      const flicker = 1 + Math.sin(portal.age * 51 + portal.seed) * 0.05;
+      portal.light.intensity = portal.lightIntensity * flicker;
+    }
+  }
+
+  private releaseLight(portalIndex: number): void {
+    for (const [lightIndex, ownedBy] of this.lightLease.entries()) {
+      if (ownedBy !== portalIndex) continue;
+      this.lightLease.delete(lightIndex);
+      const light = this.lights[lightIndex];
+      if (light) light.intensity = 0;
+      const portal = this.portals[portalIndex];
+      if (portal && portal.light === light) {
+        portal.light = null;
+        portal.lightIntensity = 0;
+      }
+    }
   }
 
   public reset(): void {
     this.nextPortal = 0;
+    this.lightLease.clear();
+    this.occlusionCursor = 0;
+    this.occlNext = 0;
     for (const portal of this.portals) {
       portal.active = false;
       portal.age = 0;
       portal.launchAge = -1;
       portal.shockwaveAge = -1;
       portal.group.visible = false;
+      portal.light = null;
+      portal.lightIntensity = 0;
+      portal.visibility = 1;
       portal.apertureMat.opacity = 0;
       portal.rippleMat.uniforms.uOpacity.value = 0;
       portal.rippleMat.uniforms.uLaunchProgress.value = 0;
@@ -249,6 +459,7 @@ export class GateOfBabylonVFX {
       portal.glyphMat.opacity = 0;
       portal.jewelMat.opacity = 0;
     }
+    for (const light of this.lights) light.intensity = 0;
   }
 
   public dispose(): void {
@@ -264,6 +475,12 @@ export class GateOfBabylonVFX {
       portal.glyphMat.dispose();
       portal.jewelMat.dispose();
     }
+    for (const light of this.lights) {
+      this.scene.remove(light);
+      light.dispose();
+    }
+    this.lights.length = 0;
+    this.lightLease.clear();
     this.apertureGeo.dispose();
     this.outerRingGeo.dispose();
     this.haloRingGeo.dispose();
@@ -274,7 +491,18 @@ export class GateOfBabylonVFX {
     this.jewelGeo.dispose();
   }
 
-  private createPortal(): GoldenGatePortal {
+  private allocateLights(count: number): void {
+    const cfg = GATE_OF_BABYLON.lights;
+    for (let i = 0; i < count; i++) {
+      const light = new THREE.PointLight(cfg.color, 0, cfg.distance, cfg.decay);
+      light.castShadow = false;
+      light.visible = true;
+      this.scene.add(light);
+      this.lights.push(light);
+    }
+  }
+
+  private createPortal(index: number): GoldenGatePortal {
     const group = new THREE.Group();
     group.visible = false;
     group.renderOrder = 10;
@@ -402,6 +630,7 @@ export class GateOfBabylonVFX {
     this.scene.add(group);
 
     return {
+      index,
       group,
       apertureMat,
       rippleMat,
@@ -419,12 +648,18 @@ export class GateOfBabylonVFX {
       glyphMat,
       jewelOrbit,
       jewelMat,
+      light: null,
+      lightIntensity: 0,
+      visibility: 1,
+      lightPos: new THREE.Vector3(),
       age: 0,
-      life: 0.7,
+      life: GATE_OF_BABYLON.portalLife,
       launchAge: -1,
       shockwaveAge: -1,
       scale: 1,
       seed: 0,
+      generation: 0,
+      facing: new THREE.Vector3(0, 0, 1),
       active: false,
     };
   }
@@ -457,5 +692,10 @@ export class GateOfBabylonVFX {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
     return geometry;
+  }
+
+  /** Current time accumulator, exposed for shaders that need phase alignment. */
+  public get elapsed(): number {
+    return this.time;
   }
 }

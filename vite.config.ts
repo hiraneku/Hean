@@ -12,6 +12,8 @@ export default defineConfig({
     port: 4173,
     allowedHosts: true,
   },
+  // Gate of Babylon math ships as a clean pure module; expose its tests through
+  // `npm test` without pulling a test framework into the runtime bundle.
   build: {
     outDir: 'dist',
     sourcemap: false,

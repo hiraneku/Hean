@@ -6,8 +6,9 @@ import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
+import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 
-export type RoyalWeaponVariant = 'sword' | 'spear' | 'axe';
+export type { RoyalWeaponVariant };
 
 export type BoltStyle =
   | 'fireball'
@@ -79,12 +80,14 @@ interface RoyalImpactEffect {
   ring: THREE.Mesh;
   flash: THREE.Mesh;
   rays: THREE.LineSegments;
+  extraRing: THREE.Mesh | null;
   ringMat: THREE.MeshBasicMaterial;
   flashMat: THREE.MeshBasicMaterial;
   rayMat: THREE.LineBasicMaterial;
   age: number;
   life: number;
   scale: number;
+  variant: RoyalWeaponVariant;
 }
 
 export interface MagicBeam {
@@ -377,6 +380,70 @@ const CLASH_AURA_FRAG = /* glsl */ `
   }
 `;
 
+interface RoyalImpactPalette {
+  ring: [number, number, number];
+  flash: [number, number, number];
+  ray: [number, number, number];
+  life: number;
+  ringGrow: number;
+  ringSpin: number;
+  flashSize: number;
+  rayGrow: number;
+  raySpin: number;
+}
+
+/**
+ * Per-relic impact signatures so a spear wound does not look like an axe crater.
+ * Colours are HDR (values > 1 feed the bloom bright-pass), matching the rest of
+ * the royal VFX language.
+ */
+const ROYAL_IMPACT_PALETTE: Record<RoyalWeaponVariant, RoyalImpactPalette> = {
+  sword: {
+    ring: [3.0, 1.48, 0.12],
+    flash: [3.2, 2.5, 1.05],
+    ray: [2.75, 1.85, 0.52],
+    life: 0.28,
+    ringGrow: 1.65,
+    ringSpin: 9.0,
+    flashSize: 0.42,
+    rayGrow: 1.8,
+    raySpin: 3.8,
+  },
+  spear: {
+    ring: [2.35, 2.0, 1.15],
+    flash: [3.35, 2.9, 1.6],
+    ray: [2.9, 2.5, 1.35],
+    life: 0.22,
+    ringGrow: 1.15,
+    ringSpin: 14.0,
+    flashSize: 0.26,
+    rayGrow: 2.6,
+    raySpin: 1.2,
+  },
+  axe: {
+    ring: [2.9, 0.95, 0.05],
+    flash: [2.6, 1.55, 0.35],
+    ray: [2.4, 1.15, 0.22],
+    life: 0.38,
+    ringGrow: 2.15,
+    ringSpin: 4.6,
+    flashSize: 0.62,
+    rayGrow: 1.45,
+    raySpin: 2.1,
+  },
+  royal: {
+    ring: [3.6, 2.15, 0.35],
+    flash: [4.0, 3.35, 1.9],
+    ray: [3.2, 2.35, 0.85],
+    life: 0.44,
+    ringGrow: 2.4,
+    ringSpin: 11.5,
+    flashSize: 0.74,
+    rayGrow: 2.05,
+    raySpin: 5.5,
+  },
+};
+
 export class ProjectileSystem {
   private scene: THREE.Scene;
   private world: ArenaWorld;
@@ -406,6 +473,11 @@ export class ProjectileSystem {
   private beamCylGeo: THREE.CylinderGeometry;
   private flareGeo: THREE.SphereGeometry;
   private muzzleRingGeo: THREE.RingGeometry;
+  private readonly royalImpactMatCache = new Map<RoyalWeaponVariant, {
+    ring: THREE.MeshBasicMaterial;
+    flash: THREE.MeshBasicMaterial;
+    ray: THREE.LineBasicMaterial;
+  }>();
   private royalBladeGeo: THREE.BufferGeometry;
   private royalBladeEdgeGeo: THREE.EdgesGeometry;
   private royalBladeRidgeGeo: THREE.BufferGeometry;
@@ -416,6 +488,15 @@ export class ProjectileSystem {
   private royalRubyGeo: THREE.BufferGeometry;
   private royalAxeBladeGeo: THREE.BufferGeometry;
   private royalAxeEdgeGeo: THREE.EdgesGeometry;
+  private royalSpearRingGeo!: THREE.BufferGeometry;
+  private royalAxeRingGeo!: THREE.BufferGeometry;
+  private royalNeedleRayGeo!: THREE.BufferGeometry;
+  private haloRingGeo: THREE.TorusGeometry | null = null;
+  /** Cached pristine royal weapon templates; spawns deep-clone them instead of rebuilding meshes. */
+  private readonly royalTemplateCache = new Map<RoyalWeaponVariant, THREE.Group>();
+  /** Pooled golden trails so held FIRE never allocates a shader program mid-fight. */
+  private readonly royalTrailPool: RibbonTrail[] = [];
+  private readonly maxRoyalTrails = 28;
   private royalImpactRaysGeo: THREE.BufferGeometry;
 
   // Pre-compiled SHARED Materials (ZERO runtime shader compiles -> silky 60 FPS on mobile!)
@@ -549,6 +630,9 @@ export class ProjectileSystem {
     });
     this.royalAxeBladeGeo.translate(0, 0, -0.07);
     this.royalAxeEdgeGeo = new THREE.EdgesGeometry(this.royalAxeBladeGeo, 18);
+    this.royalSpearRingGeo = new THREE.TorusGeometry(0.5, 0.03, 6, 20);
+    this.royalAxeRingGeo = new THREE.TorusGeometry(0.92, 0.075, 6, 22);
+    this.royalNeedleRayGeo = this.buildRoyalNeedleRays();
     this.royalImpactRaysGeo = this.buildRoyalImpactRays();
 
     // Pre-compile ALL shared bolt materials ONCE at startup -> zero runtime GPU stalls!
@@ -865,7 +949,35 @@ export class ProjectileSystem {
     return guard;
   }
 
+  /**
+   * Cached royal weapon factory. The first call builds a pristine template for
+   * each archetype; every later spawn deep-clones it so held FIRE (4 shots per
+   * second) never rebuilds materials/meshes mid-fight.
+   */
   private createRoyalWeaponModel(variant: RoyalWeaponVariant): THREE.Group {
+    let cacheKey: RoyalWeaponVariant = variant === 'royal' ? 'sword' : variant;
+    let template = this.royalTemplateCache.get(cacheKey);
+    if (!template) {
+      template = this.buildRoyalWeaponTemplate(cacheKey);
+      this.royalTemplateCache.set(cacheKey, template);
+    }
+    const clone = template.clone(true);
+    if (variant === 'royal') {
+      // Jackpot relic: overgrown blade, extra gilding ring, hotter aura scale.
+      clone.scale.setScalar(1.34);
+      const crown = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 6, 24), this.matRoyalGlow);
+      crown.position.z = -0.28;
+      crown.rotation.x = Math.PI * 0.5;
+      clone.add(crown);
+      const innerCrown = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.03, 6, 20), this.matRoyalRuby);
+      innerCrown.position.z = -0.28;
+      innerCrown.rotation.x = Math.PI * 0.5;
+      clone.add(innerCrown);
+    }
+    return clone;
+  }
+
+  private buildRoyalWeaponTemplate(variant: RoyalWeaponVariant): THREE.Group {
     const weapon = new THREE.Group();
 
     if (variant === 'sword') {
@@ -918,7 +1030,7 @@ export class ProjectileSystem {
       guard.scale.set(0.68, 0.8, 0.72);
       const ruby = new THREE.Mesh(this.royalRubyGeo, this.matRoyalRuby);
       ruby.position.set(0, 0.09, 1.45);
-      ruby.scale.set(0.72, 0.85, 0.68);
+      ruby.scale.set(0.74, 0.85, 0.68);
       const buttCap = new THREE.Mesh(this.royalRubyGeo, this.matRoyalEdge);
       buttCap.position.z = -2.04;
       buttCap.scale.set(0.5, 0.5, 0.78);
@@ -966,6 +1078,23 @@ export class ProjectileSystem {
     return weapon;
   }
 
+
+  private buildRoyalNeedleRays(): THREE.BufferGeometry {
+    // Two long slivers + four short ticks: reads as a piercing thrust wound.
+    const coords: number[] = [];
+    const push = (a: number, b: number, c: number, d: number) => coords.push(a, b, 0, c, d, 0);
+    push(-1.45, 0.02, 1.45, 0.02);
+    push(-1.2, -0.09, 1.2, -0.09);
+    for (let i = 0; i < 4; i++) {
+      const a = 0.4 + i * 0.22;
+      push(-a, 0.24, -a * 0.55, 0.66);
+      push(a, 0.24, a * 0.55, 0.66);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(coords, 3));
+    return g;
+  }
+
   private buildRoyalImpactRays(): THREE.BufferGeometry {
     const coords: number[] = [];
     for (let i = 0; i < 10; i++) {
@@ -986,41 +1115,100 @@ export class ProjectileSystem {
     return geometry;
   }
 
-  public spawnRoyalImpact(position: THREE.Vector3, normal: THREE.Vector3, scale = 1.0): void {
+  /**
+   * Variant-aware royal impact.
+   *
+   * - sword : sharp radial spark burst + thin expanding ring
+   * - spear : long needle slash with a tight hot ring (piercing feel)
+   * - axe   : heavy blunt burst with wide shock ring
+   * - royal : double golden ring + halftone halo for jackpot hits
+   */
+  private impactMaterialsFor(variant: RoyalWeaponVariant): {
+    ring: THREE.MeshBasicMaterial;
+    flash: THREE.MeshBasicMaterial;
+    ray: THREE.LineBasicMaterial;
+  } {
+    const cached = this.royalImpactMatCache.get(variant);
+    if (cached) return cached;
+    const palette = ROYAL_IMPACT_PALETTE[variant];
+    const entry = {
+      ring: new THREE.MeshBasicMaterial({
+        color: new THREE.Color().setRGB(...palette.ring),
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+      flash: new THREE.MeshBasicMaterial({
+        color: new THREE.Color().setRGB(...palette.flash),
+        transparent: true,
+        opacity: 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+      ray: new THREE.LineBasicMaterial({
+        color: new THREE.Color().setRGB(...palette.ray),
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    };
+    this.royalImpactMatCache.set(variant, entry);
+    return entry;
+  }
+
+  public spawnRoyalImpact(
+    position: THREE.Vector3,
+    normal: THREE.Vector3,
+    scale = 1.0,
+    variant: RoyalWeaponVariant = 'sword'
+  ): void {
     const group = new THREE.Group();
     group.position.copy(position);
     const n = normal.lengthSq() > 1e-5 ? normal.clone().normalize() : new THREE.Vector3(0, 1, 0);
     group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
     group.renderOrder = 18;
 
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(3.0, 1.48, 0.12),
-      transparent: true,
-      opacity: 0.98,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const flashMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(3.2, 2.5, 1.05),
-      transparent: true,
-      opacity: 0.82,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const rayMat = new THREE.LineBasicMaterial({
-      color: new THREE.Color().setRGB(2.75, 1.85, 0.52),
-      transparent: true,
-      opacity: 0.96,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
+    const { ring: ringMat, flash: flashMat, ray: rayMat } = this.impactMaterialsFor(variant);
 
-    const ring = new THREE.Mesh(this.collarRingGeo, ringMat);
+    const ringGeo =
+      variant === 'spear'
+        ? this.royalSpearRingGeo
+        : variant === 'axe'
+          ? this.royalAxeRingGeo
+          : this.collarRingGeo;
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    if (variant === 'spear') ring.rotation.x = Math.PI * 0.5;
     const flash = new THREE.Mesh(this.flareGeo, flashMat);
-    const rays = new THREE.LineSegments(this.royalImpactRaysGeo, rayMat);
+    const rays = new THREE.LineSegments(
+      variant === 'spear' ? this.royalNeedleRayGeo : this.royalImpactRaysGeo,
+      rayMat
+    );
     group.add(ring, flash, rays);
+
+    let extraRing: THREE.Mesh | null = null;
+    if (variant === 'royal') {
+      extraRing = new THREE.Mesh(this.haloRingGeo ?? this.collarRingGeo, ringMat);
+      extraRing.scale.setScalar(0.6);
+      group.add(extraRing);
+    }
+
     this.scene.add(group);
-    this.royalImpactEffects.push({ group, ring, flash, rays, ringMat, flashMat, rayMat, age: 0, life: 0.28, scale });
+    this.royalImpactEffects.push({
+      group,
+      ring,
+      flash,
+      rays,
+      extraRing,
+      ringMat,
+      flashMat,
+      rayMat,
+      age: 0,
+      life: ROYAL_IMPACT_PALETTE[variant].life,
+      scale,
+      variant,
+    });
   }
 
   private updateRoyalImpacts(dt: number): void {
@@ -1029,20 +1217,23 @@ export class ProjectileSystem {
       fx.age += dt;
       const t = THREE.MathUtils.clamp(fx.age / fx.life, 0, 1);
       const fade = 1 - t;
-      fx.ring.scale.setScalar(fx.scale * (0.3 + t * 1.65));
-      fx.ring.rotation.z += dt * 9.0;
-      fx.flash.scale.setScalar(fx.scale * (0.22 + fade * 0.42));
-      fx.rays.scale.setScalar(fx.scale * (0.3 + t * 1.8));
-      fx.rays.rotation.z -= dt * 3.8;
+      const spec = ROYAL_IMPACT_PALETTE[fx.variant];
+      fx.ring.scale.setScalar(fx.scale * (0.3 + t * spec.ringGrow));
+      fx.ring.rotation.z += dt * spec.ringSpin;
+      fx.flash.scale.setScalar(fx.scale * (0.22 + fade * spec.flashSize));
+      fx.rays.scale.setScalar(fx.scale * (0.3 + t * spec.rayGrow));
+      fx.rays.rotation.z -= dt * spec.raySpin;
       fx.ringMat.opacity = fade * 0.96;
       fx.flashMat.opacity = fade * 0.78;
       fx.rayMat.opacity = fade * 0.94;
+      if (fx.extraRing) {
+        fx.extraRing.scale.setScalar(fx.scale * (0.6 + t * spec.ringGrow * 1.4));
+        fx.extraRing.rotation.z -= dt * 5.2;
+      }
 
       if (t >= 1) {
+        // Materials are shared per variant, so only the group is detached.
         this.scene.remove(fx.group);
-        fx.ringMat.dispose();
-        fx.flashMat.dispose();
-        fx.rayMat.dispose();
         this.royalImpactEffects.splice(i, 1);
       }
     }
@@ -1067,7 +1258,7 @@ export class ProjectileSystem {
     bolt.mesh.lookAt(bolt.pos.clone().add(reveal.direction));
 
     const variant = bolt.weaponVariant ?? 'sword';
-    const axialRollRate = variant === 'spear' ? 0.55 : variant === 'axe' ? 2.2 : 1.6;
+    const axialRollRate = variant === 'spear' ? 0.4 : variant === 'axe' ? 2.4 : variant === 'royal' ? 3.1 : 1.6;
     const weapon = bolt.mesh.children[0];
     if (weapon) {
       // Weapon tips are modeled along local +Z; axial roll adds life without tipping the point off its launch line.
@@ -1220,13 +1411,17 @@ export class ProjectileSystem {
 
     let trail: RibbonTrail | null = null;
     if (opts.withTrail !== false) {
-      trail = new RibbonTrail(this.scene, {
-        maxPoints: trailPoints,
-        width: trailWidth,
-        maxAge: trailAge,
-        color: trailColor,
-        minSpacing: heavyOrb ? 0.85 : 0.6,
-      });
+      // Royal relics reuse pooled golden trails; everything else allocates as before.
+      trail =
+        style === 'royal_weapon'
+          ? this.acquireRoyalTrail(trailWidth, trailAge)
+          : new RibbonTrail(this.scene, {
+              maxPoints: trailPoints,
+              width: trailWidth,
+              maxAge: trailAge,
+              color: trailColor,
+              minSpacing: heavyOrb ? 0.85 : 0.6,
+            });
       if (!royalReveal) trail.addPoint(opts.origin);
     }
 
@@ -1847,7 +2042,14 @@ export class ProjectileSystem {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
         const weapon = b.mesh.children[0];
         if (weapon) {
-          const axialRollRate = b.weaponVariant === 'spear' ? 0.55 : b.weaponVariant === 'axe' ? 2.2 : 1.6;
+          const axialRollRate =
+            b.weaponVariant === 'spear'
+              ? 0.4
+              : b.weaponVariant === 'axe'
+                ? 2.4
+                : b.weaponVariant === 'royal'
+                  ? 3.1
+                  : 1.6;
           // The relic's +Z tip stays aligned to velocity; spin only around that axis so it flies point-first.
           weapon.rotation.set(0, 0, b.age * axialRollRate);
         }
@@ -1936,9 +2138,31 @@ export class ProjectileSystem {
     if (!b) return;
     this.scene.remove(b.mesh);
     if (b.trail) {
-      b.trail.dispose(this.scene);
+      if (b.style === 'royal_weapon' && this.royalTrailPool.length < this.maxRoyalTrails) {
+        b.trail.setFade(1);
+        b.trail.clear();
+        b.trail.mesh.visible = false;
+        this.royalTrailPool.push(b.trail);
+      } else {
+        b.trail.dispose(this.scene);
+      }
     }
     this.bolts.splice(index, 1);
+  }
+
+  private acquireRoyalTrail(width: number, age: number): RibbonTrail {
+    const pooled = this.royalTrailPool.pop();
+    if (pooled) {
+      pooled.reset(width, age);
+      return pooled;
+    }
+    return new RibbonTrail(this.scene, {
+      maxPoints: Math.max(32, Math.min(54, Math.round(age * 68))),
+      width,
+      maxAge: age,
+      color: 0xffc344,
+      minSpacing: 0.6,
+    });
   }
 
   public removeBoltByRef(bolt: MagicBolt): void {

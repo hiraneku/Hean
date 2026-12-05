@@ -89,8 +89,15 @@
         <svg viewBox="0 0 64 64" width="42" height="42" aria-hidden="true">
           <circle cx="32" cy="32" r="14" class="reticle-arc" stroke-dasharray="11 11" stroke-dashoffset="5.5" />
           <circle id="reticle-charge" cx="32" cy="32" r="22" class="reticle-charge" stroke-dasharray="138.2" stroke-dashoffset="138.2" />
+          <circle id="reticle-gate" cx="32" cy="32" r="27" class="gate-ring" />
           <circle cx="32" cy="32" r="1.8" class="reticle-dot" />
         </svg>
+      </div>
+
+      <!-- 「王の財宝」 Treasury marks (visible only while Gate of Babylon is equipped) -->
+      <div id="treasury-hud" class="treasury-hud hidden">
+        <span class="treasury-label">TREASURY</span>
+        <div id="treasury-pips" class="treasury-pips"></div>
       </div>
 
       <!-- Desktop Single Unified Bottom-Center Grimoire & Cooldown Dock -->
@@ -299,6 +306,27 @@
                 <span id="val-fov" class="slider-val">74°</span>
               </div>
               <input id="slider-fov" class="menu-slider" type="range" min="60" max="105" step="1" value="74" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-header">
+                <span class="slider-label">CAMERA SHAKE</span>
+                <span id="val-shake" class="slider-val">100%</span>
+              </div>
+              <input id="slider-shake" class="menu-slider" type="range" min="0" max="150" step="5" value="100" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-header">
+                <span class="slider-label">SCREEN FLASH</span>
+                <span id="val-flash" class="slider-val">100%</span>
+              </div>
+              <input id="slider-flash" class="menu-slider" type="range" min="0" max="150" step="5" value="100" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-header">
+                <span class="slider-label">FOV PUNCH</span>
+                <span id="val-fovpunch" class="slider-val">100%</span>
+              </div>
+              <input id="slider-fovpunch" class="menu-slider" type="range" min="0" max="150" step="5" value="100" />
             </div>
             <div class="toggle-list">
               <label class="toggle-item">

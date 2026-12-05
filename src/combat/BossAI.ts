@@ -61,6 +61,8 @@ interface FunnelOrb {
 }
 
 export interface BossCombatHooks {
+  /** Player-side 「王の財宝」 treasury economy: returns the stack snapshot after a royal hit. */
+  onRoyalTreasuryHit: () => { stacks: number; max: number; burst: number | null };
   onCameraShake: (amount: number) => void;
   onImpactFrame: (style: 'halftone' | 'silhouette', duration: number, worldPos: THREE.Vector3) => void;
   onHitstop: (duration: number) => void;
@@ -1715,11 +1717,25 @@ export class BossAI {
         }
 
         if (b.style === 'royal_weapon') {
-          this.projectiles.spawnRoyalImpact(b.pos, hitDir.clone().negate(), 1.08);
-          this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword');
-          this.explosions.spawn(b.pos, 1.9, 0.4);
-          this.hooks.onCameraShake(0.18);
-          this.hooks.onFlash(0.14);
+          const variant = b.weaponVariant ?? 'sword';
+          const impactScale = variant === 'royal' ? 1.7 : variant === 'axe' ? 1.28 : 1.08;
+          this.projectiles.spawnRoyalImpact(b.pos, hitDir.clone().negate(), impactScale, variant);
+          this.audio.playGateOfBabylonImpact(variant);
+          this.explosions.spawn(b.pos, variant === 'royal' ? 3.2 : 1.9, 0.4);
+          this.hooks.onCameraShake(variant === 'royal' ? 0.32 : 0.18);
+          this.hooks.onFlash(variant === 'royal' ? 0.2 : 0.14);
+          const stack = this.hooks.onRoyalTreasuryHit();
+          if (stack.burst !== null) {
+            // Treasury detonation: all six marks cash in at once.
+            this.hooks.onCameraShake(0.48);
+            this.hooks.onFlash(0.34);
+            this.hooks.onImpactFrame('silhouette', 0.13, b.pos);
+            this.hooks.onHitstop(0.07);
+            this.explosions.spawn(b.pos, 6.4, 0.85, 'energy_clash');
+            this.staggerMeter += 26;
+            this.hooks.onEpicNotice('「王の財宝」 TREASURY DETONATION — 6 MARKS CASHED IN!', 'gold');
+            this.applyDamage(stack.burst, true);
+          }
           if (this.royalImpactAccentTimer <= 0) {
             this.hooks.onImpactFrame('halftone', 0.11, b.pos);
             this.hooks.onHitstop(0.045);

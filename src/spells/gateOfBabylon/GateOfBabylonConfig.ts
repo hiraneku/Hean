@@ -1,0 +1,297 @@
+/**
+ * 「王の財宝」 GATE OF BABYLON — central tuning sheet.
+ *
+ * Every number that shapes the royal armory lives here so designers (and the
+ * Grimoire codex) can re-balance the spell without hunting through the
+ * controller / projectile / VFX files. Keep this file data-only: no THREE
+ * imports, no side effects, so it stays cheap to import and easy to reason about.
+ */
+
+import type { GraphicsQuality } from '../../types/game';
+
+/** Physical relic archetypes drawn from the Treasury. */
+export type RoyalWeaponVariant = 'sword' | 'spear' | 'axe' | 'royal';
+
+export interface RoyalWeaponVariantSpec {
+  id: RoyalWeaponVariant;
+  /** Short label shown in HUD / codex. */
+  label: string;
+  /** Dramatic cast name used for epic notices. */
+  castName: string;
+  /** Relative draw weight inside the shuffle bag (higher = more common). */
+  weight: number;
+
+  // --- Flight -------------------------------------------------------------
+  damage: number;
+  speed: number;
+  knockbackForce: number;
+  radius: number;
+  maxAge: number;
+  /** Multiplier applied on top of the global homing strength. */
+  homingScale: number;
+  /** Contact explosion size (>= 1.8 carves small craters). */
+  explosiveScale: number;
+  /** Stagger meter contribution per boss hit. */
+  staggerWeight: number;
+  /** Visual weapon model scale multiplier. */
+  modelScale: number;
+
+  // --- Royal reveal staging ----------------------------------------------
+  revealDistance: number;
+  launchOffset: number;
+  slideDuration: number;
+
+  // --- Trail --------------------------------------------------------------
+  trailWidth: number;
+  trailAge: number;
+
+  // --- Impact -------------------------------------------------------------
+  /** Royal impact FX scale multiplier. */
+  impactScale: number;
+  /** Chromatic punch on launch. */
+  chroma: number;
+  /** Camera shake on launch (before accessibility scaling). */
+  shake: number;
+  /** Screen flash on launch (before accessibility scaling). */
+  flash: number;
+  /** FOV kick on launch, degrees. */
+  fovPunch: number;
+}
+
+export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantSpec> = {
+  sword: {
+    id: 'sword',
+    label: 'ROYAL SWORD',
+    castName: 'ROYAL SWORD',
+    weight: 42,
+    damage: 8.2,
+    speed: 200,
+    knockbackForce: 34,
+    radius: 0.42,
+    maxAge: 7.5,
+    homingScale: 1.0,
+    explosiveScale: 1.55,
+    staggerWeight: 10,
+    modelScale: 1.0,
+    revealDistance: 0.58,
+    launchOffset: 0.16,
+    slideDuration: 0.21,
+    trailWidth: 0.42,
+    trailAge: 0.5,
+    impactScale: 1.0,
+    chroma: 0.18,
+    shake: 0.13,
+    flash: 0.12,
+    fovPunch: 3.8,
+  },
+  spear: {
+    id: 'spear',
+    label: 'HEAVENLY SPEAR',
+    castName: 'HEAVENLY SPEAR',
+    weight: 26,
+    // Faster and thinner: trades raw damage for velocity and reach.
+    damage: 6.4,
+    speed: 238,
+    knockbackForce: 26,
+    radius: 0.34,
+    maxAge: 6.5,
+    homingScale: 1.2,
+    explosiveScale: 1.2,
+    staggerWeight: 8,
+    modelScale: 1.02,
+    revealDistance: 0.68,
+    launchOffset: 0.2,
+    slideDuration: 0.17,
+    trailWidth: 0.3,
+    trailAge: 0.38,
+    impactScale: 0.82,
+    chroma: 0.14,
+    shake: 0.1,
+    flash: 0.1,
+    fovPunch: 4.6,
+  },
+  axe: {
+    id: 'axe',
+    label: 'CRESCENT AXE',
+    castName: 'CRESCENT AXE',
+    weight: 22,
+    // Slower, heavier: rewards spacing and punishes greedy boss dives.
+    damage: 12.6,
+    speed: 168,
+    knockbackForce: 54,
+    radius: 0.5,
+    maxAge: 8.0,
+    homingScale: 0.78,
+    explosiveScale: 2.05,
+    staggerWeight: 19,
+    modelScale: 1.05,
+    revealDistance: 0.5,
+    launchOffset: 0.12,
+    slideDuration: 0.26,
+    trailWidth: 0.52,
+    trailAge: 0.62,
+    impactScale: 1.22,
+    chroma: 0.2,
+    shake: 0.18,
+    flash: 0.14,
+    fovPunch: 2.8,
+  },
+  royal: {
+    id: 'royal',
+    label: 'ROYAL TREASURE',
+    castName: 'ROYAL TREASURE',
+    weight: 10,
+    // Rare jackpot relic: exaggerated silhouette, damage, and feedback.
+    damage: 19.5,
+    speed: 214,
+    knockbackForce: 62,
+    radius: 0.56,
+    maxAge: 8.0,
+    homingScale: 1.35,
+    explosiveScale: 3.1,
+    staggerWeight: 22,
+    modelScale: 1.42,
+    revealDistance: 0.72,
+    launchOffset: 0.22,
+    slideDuration: 0.3,
+    trailWidth: 0.66,
+    trailAge: 0.72,
+    impactScale: 1.55,
+    chroma: 0.34,
+    shake: 0.26,
+    flash: 0.24,
+    fovPunch: 6.5,
+  },
+};
+
+/** Ordered bag seed — the shuffle bag guarantees every variant appears evenly. */
+export const ROYAL_VARIANT_ORDER: RoyalWeaponVariant[] = ['sword', 'spear', 'axe', 'royal'];
+
+export interface GateOfBabylonConfig {
+  /** Seconds between gates while FIRE is held. */
+  fireInterval: number;
+  /** Portal pool size. */
+  portalPool: number;
+  /** Portal lifetime (open -> close). */
+  portalLife: number;
+  /** How many sequential gate shots make a Royal Cascade. */
+  cascadeShots: number;
+  /** Delay between cascade gates. */
+  cascadeDelay: number;
+  /** How many wide gates a scatter fan opens. */
+  fanShots: number;
+  /** Angular spread (degrees) between fan shots. */
+  fanSpreadDeg: number;
+  /** Every Nth FIRE trigger escalates into a formation. */
+  formationEvery: number;
+  /** Portal tilt toward the camera for readability (0..1). */
+  cameraTilt: number;
+  /** Crosshair exclusion cone, radians (third person). */
+  crosshairExclusion: number;
+  /** Occluded portals (behind a monolith) dim to this opacity. */
+  occludedOpacity: number;
+  /** Base damage multiplier granted while 3+ gates are live. */
+  surroundBonusPerGate: number;
+  surroundBonusMax: number;
+  /** Max simultaneous gates that count for the surround bonus. */
+  surroundMaxGates: number;
+  treasury: {
+    maxStacks: number;
+    /** Seconds a stack survives without a fresh royal hit. */
+    stackDuration: number;
+    /** Flat bonus damage when the stacks detonate. */
+    burstDamage: number;
+    /** Burst VFX scale. */
+    burstScale: number;
+  };
+  lights: {
+    /** Point lights lent to the brightest portals, per quality tier. */
+    high: number;
+    balanced: number;
+    lite: number;
+    color: number;
+    distance: number;
+    decay: number;
+    /** Base intensity while a portal holds open. */
+    baseIntensity: number;
+    /** Extra intensity during the relic launch burst. */
+    launchBoost: number;
+  };
+  firstPerson: {
+    minDepth: number;
+    maxDepth: number;
+    maxScreenRadius: number;
+    minScale: number;
+    maxScale: number;
+  };
+  thirdPerson: {
+    radiusMin: number;
+    radiusVariance: number;
+    heightMin: number;
+    heightVariance: number;
+    scale: number;
+    portraitScale: number;
+    portraitRadiusScale: number;
+  };
+}
+
+export const GATE_OF_BABYLON: GateOfBabylonConfig = {
+  fireInterval: 0.24,
+  portalPool: 15,
+  portalLife: 0.7,
+  cascadeShots: 4,
+  cascadeDelay: 0.055,
+  fanShots: 3,
+  fanSpreadDeg: 20,
+  formationEvery: 8,
+  cameraTilt: 0.24,
+  crosshairExclusion: (13 * Math.PI) / 180,
+  occludedOpacity: 0.34,
+  surroundBonusPerGate: 0.045,
+  surroundBonusMax: 0.18,
+  surroundMaxGates: 3,
+  treasury: {
+    maxStacks: 6,
+    stackDuration: 4.0,
+    burstDamage: 34,
+    burstScale: 2.6,
+  },
+  lights: {
+    high: 3,
+    balanced: 2,
+    lite: 1,
+    color: 0xffc344,
+    distance: 18,
+    decay: 1.6,
+    baseIntensity: 30,
+    launchBoost: 55,
+  },
+  firstPerson: {
+    minDepth: 1.2,
+    maxDepth: 2.95,
+    maxScreenRadius: 0.44,
+    minScale: 0.32,
+    maxScale: 0.72,
+  },
+  thirdPerson: {
+    radiusMin: 2.5,
+    radiusVariance: 1.05,
+    heightMin: 1.5,
+    heightVariance: 1.05,
+    scale: 0.92,
+    portraitScale: 0.76,
+    portraitRadiusScale: 0.82,
+  },
+};
+
+export function lightBudgetForQuality(quality: GraphicsQuality): number {
+  return quality === 'high'
+    ? GATE_OF_BABYLON.lights.high
+    : quality === 'balanced'
+      ? GATE_OF_BABYLON.lights.balanced
+      : GATE_OF_BABYLON.lights.lite;
+}
+
+export function gateVariantSpec(variant: RoyalWeaponVariant): RoyalWeaponVariantSpec {
+  return ROYAL_VARIANT_SPECS[variant];
+}

@@ -9,6 +9,7 @@ import type {
   SandboxConfig,
 } from '../types/game';
 import { detectTouchDevice, InputManager } from './InputManager';
+import { lightBudgetForQuality } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { AudioSystem } from './AudioSystem';
 import { PostProcessor } from './PostProcessor';
 import { ArenaWorld } from '../world/ArenaWorld';
@@ -80,6 +81,11 @@ export class GameEngine {
   private perfectDodgeSlowTimer = 0;
   private blinkFovPunch = 0;
   private cameraShake = 0;
+  /** Priority layer: small gate spam must never out-shake a boss hit. */
+  private cameraShakeImpact = 0;
+  private effectShakeScale = 1;
+  private effectFlashScale = 1;
+  private effectFovScale = 1;
   private currentFov = 72;
   private currentCamPos = new THREE.Vector3(0, 12, 70);
   private currentLookTarget = new THREE.Vector3(0, 12, 0);
@@ -133,6 +139,7 @@ export class GameEngine {
       firstPerson: false,
       ragdollCamera: true,
       showTouchControls: this.isMobile,
+      effectIntensity: { cameraShake: 1, screenFlash: 1, fovPunch: 1 },
     };
 
     const width = container.clientWidth || window.innerWidth;
@@ -211,14 +218,14 @@ export class GameEngine {
       this.projectiles,
       this.grimoire,
       {
-        onCameraShake: (a) => this.addCameraShake(a),
+        onCameraShake: (a, priority) => this.addCameraShake(a, priority),
         onFovPunch: (degrees) => {
-          this.blinkFovPunch = Math.max(this.blinkFovPunch, degrees);
+          this.blinkFovPunch = Math.max(this.blinkFovPunch, degrees * this.effectFovScale);
         },
         onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
         onHitstop: (dur) => this.triggerHitstop(dur),
         onChroma: (a) => this.post.addChromaPunch(a),
-        onFlash: (a) => this.post.addFlash(a),
+        onFlash: (a) => this.post.addFlash(a * this.effectFlashScale),
         onImpactDust: (a) => this.post.addImpactDust(a),
         onPerfectDodge: () => {
           this.perfectDodgeSlowTimer = 0.38;
@@ -321,6 +328,15 @@ export class GameEngine {
         onExecuteMalevolentShrine: (anchorPos, facingYaw) => {
           this.executeMalevolentShrine(anchorPos, facingYaw);
         },
+        onEvokeRoyalTreasure: (worldPos) => {
+          // Jackpot relic: golden ring burst + chromatic swell + hitstop accent.
+          this.projectiles.spawnRoyalImpact(worldPos, new THREE.Vector3(0, 1, 0), 1.8, 'royal');
+          this.post.addChromaPunch(0.9);
+          this.post.addFlash(0.22);
+          this.addCameraShake(0.42);
+          this.triggerHitstop(0.035);
+          this.pushEpicNotice('「王の財宝」 ROYAL TREASURE — TREASURY UNSEALED!', 'gold', 1.3);
+        },
       }
     );
 
@@ -333,6 +349,7 @@ export class GameEngine {
       this.explosions,
       this.projectiles,
       {
+        onRoyalTreasuryHit: () => this.player.registerTreasuryHit(),
         onCameraShake: (a) => this.addCameraShake(a),
         onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
         onHitstop: (dur) => this.triggerHitstop(dur),
@@ -365,6 +382,7 @@ export class GameEngine {
     this.hitstopTimer = 0;
     this.perfectDodgeSlowTimer = 0;
     this.cameraShake = 0;
+    this.cameraShakeImpact = 0;
     this.epicNotice = null;
     this.epicNoticeTimer = 0;
     this.monolithSlicer.reset(this.world.obstacles);
@@ -418,6 +436,20 @@ export class GameEngine {
     return Math.min(raw, this.isMobile ? 0.82 : 1.0);
   }
 
+  /**
+   * Accessibility knobs for the Gate of Babylon (and every camera-reactive hit).
+   * Values are 0..1.5 so players can soften or exaggerate the treasure storm.
+   */
+  public setEffectIntensity(shake: number, flash: number, fovPunch: number): void {
+    const s = THREE.MathUtils.clamp(shake, 0, 1.5);
+    const f = THREE.MathUtils.clamp(flash, 0, 1.5);
+    const p = THREE.MathUtils.clamp(fovPunch, 0, 1.5);
+    this.effectShakeScale = s;
+    this.effectFlashScale = f;
+    this.effectFovScale = p;
+    this.player.setAccessibilityIntensity(s, f, p);
+  }
+
   public setGraphicsQuality(quality: GraphicsQuality): void {
     this.sandbox.graphicsQuality = quality;
     const dpr = this.getEffectiveDpr(quality);
@@ -431,6 +463,8 @@ export class GameEngine {
     this.renderer.shadowMap.needsUpdate = true;
 
     this.post.setQuality(quality, Math.floor(width * dpr), Math.floor(height * dpr));
+    // Gate of Babylon: shrink the golden light budget on weaker presets.
+    this.player.setGateLightBudget(lightBudgetForQuality(quality));
     const qScale = quality === 'high' ? 1.0 : quality === 'balanced' ? 0.72 : 0.45;
     this.destruction.setQualityScale(qScale);
     this.world.setQualityScale(qScale);
@@ -1386,8 +1420,19 @@ export class GameEngine {
     this.hitstopTimer = Math.max(this.hitstopTimer, duration);
   }
 
-  private addCameraShake(amount: number): void {
-    this.cameraShake = Math.min(3.5, this.cameraShake + amount);
+  /**
+   * Adds trauma-style camera shake. Small amounts accumulate so rapid gate fire
+   * still reads, while large "impact" amounts live on a separate priority layer
+   * that small hits can never drown out.
+   */
+  private addCameraShake(amount: number, priority: 'spam' | 'impact' = 'impact'): void {
+    const scaled = amount * this.effectShakeScale;
+    if (priority === 'spam') {
+      this.cameraShake = Math.min(2.2, this.cameraShake + scaled);
+      return;
+    }
+    this.cameraShakeImpact = Math.min(3.5, this.cameraShakeImpact + scaled);
+    this.cameraShake = Math.min(3.5, Math.max(this.cameraShake, this.cameraShakeImpact));
   }
 
   public pushEpicNotice(text: string, tone: EpicNoticeTone = 'cyan', duration = 1.65): void {
@@ -1443,6 +1488,8 @@ export class GameEngine {
     // Update post-processor timers in real time (impact frames stay snappy even during hitstop!)
     this.post.update(rawDt);
     this.cameraShake = Math.max(0, this.cameraShake - rawDt * 4.2);
+    this.cameraShakeImpact = Math.max(0, this.cameraShakeImpact - rawDt * 4.2);
+    if (this.cameraShakeImpact <= 0.005) this.cameraShakeImpact = 0;
     if (this.epicNoticeTimer > 0) {
       this.epicNoticeTimer = Math.max(0, this.epicNoticeTimer - rawDt);
       if (this.epicNoticeTimer <= 0) {
@@ -1647,6 +1694,9 @@ export class GameEngine {
       isFlying: this.player.isFlying(),
       isSliding: this.player.isSliding(),
       beamChargeRatio: this.player.getHeavyChargeRatio(),
+      gateReadyRatio: this.player.getGateReadyRatio(),
+      treasuryStacks: this.player.getTreasuryStacks(),
+      treasuryMaxStacks: this.player.getTreasuryMaxStacks(),
       playerLaunched: this.player.isLaunched(),
       nearWallForKick: this.player.nearWallForKick,
       perfectDodgeTimer: this.player.perfectDodgeTimer,

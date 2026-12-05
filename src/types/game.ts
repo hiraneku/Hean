@@ -40,6 +40,13 @@ export interface RayHit {
   isGround: boolean;
 }
 
+/** Skill-impact accessibility scalars (0..1.5 multipliers). */
+export interface EffectIntensityConfig {
+  cameraShake: number;
+  screenFlash: number;
+  fovPunch: number;
+}
+
 export interface SandboxConfig {
   autoDefense: boolean;
   infiniteMana: boolean;
@@ -56,6 +63,8 @@ export interface SandboxConfig {
   firstPerson: boolean;
   ragdollCamera: boolean;
   showTouchControls: boolean;
+  /** Accessibility: soften or amplify camera shake / flash / FOV kick. */
+  effectIntensity: EffectIntensityConfig;
 }
 
 export type EpicNoticeTone = 'cyan' | 'gold' | 'crimson' | 'violet';
@@ -94,6 +103,10 @@ export interface HudState {
   isFlying: boolean;
   isSliding: boolean;
   beamChargeRatio: number; // 0..1
+  /** 「王の財宝」 gate readiness 0..1 and live treasury marks. */
+  gateReadyRatio: number;
+  treasuryStacks: number;
+  treasuryMaxStacks: number;
   playerLaunched: boolean;
   nearWallForKick: boolean;
   perfectDodgeTimer: number; // > 0 while Instant Zoltraak overcharge is active

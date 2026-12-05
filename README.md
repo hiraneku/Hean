@@ -6,6 +6,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 
 - **High-Speed 3D Free Flight & Air-Dash (`Shift`)**: Terbang bebas di arena monolith dengan *white ribbon trail*, *sonic boom air-break shockwave ring*, *dynamic FOV kick*, *anime speed lines*, dan *ground-skim debris trench*.
 - **Auto-Defense Hexagonal Magic Shield**: Klaster perisai heksagonal biru-cyan menyala (*custom GLSL honeycomb shader*) muncul otomatis tepat di lintasan serangan musuh yang hampir mengenai pemain untuk memblokir dan membelokkan proyektil. Tahan **Klik Kanan (RMB)** untuk mengaktifkan *Overguard Reflect* dan memantulkan serangan langsung kembali ke Boss.
+- **「王の財宝」 Gate of Babylon (Gilgamesh)**: Volley relik emas dari Treasury — shuffle-bag Sword/Spear/Axe/Royal Treasure, formasi **ROYAL FAN** (3 Gate menyebar) & **ROYAL CASCADE** (4 Gate konvergen), bonus *surround* saat banyak Gate hidup, **Treasury Mark** (6 mark → detonasi emas), portal tilt ke kamera, occlusion dim, 3 PointLight emas berbagi, pooled trail, dan ring kesiapan Gate di reticle.
 - **Zoltraak Offensive Magic**: Tembakan cepat *magic bolts* (**Klik Kiri**) dan *Charged Giant Piercing Beam* (**Tahan `F` / `Q`**) dari lingkaran sihir berputar (*rotating ornate arcane sigil shader*).
 - **Anime "Sakuga" VFX Pipeline**:
   - **2 Gaya Impact Frames** (*Radial Halftone B&W Manga Burst* & *High-Contrast Black Silhouette Flash*) + *Hitstop freeze-frames*.
