@@ -118,7 +118,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
         'ROYAL FAN / CASCADE: Tiap 8 trigger FIRE menjadi ROYAL FAN (3 Gate menyebar 20° mengepung boss); tiap 16 trigger menjadi ROYAL CASCADE (4 Gate beruntun 0.055s, semua konvergen ke crosshair).',
         'SURROUND BONUS: Semakin banyak Gate hidup saat tembakan dilepas (0 → +13.5%), semakin dalam damage relik. Volley yang dibiarkan menumpuk adalah sumber DPS sejati.',
         'TREASURY MARK: Setiap relik yang menghantam boss menambah 1 mark (maks 6, kedaluwarsa 4s tanpa hit). Saat mark ke-6 terisi, langsung meledak sebagai TREASURY DETONATION (+34 true DMG, stagger 26, halftone impact frame) lalu Treasury kosong lagi.',
-        'CINEMATIC ORBIT: Gate lahir pada ring orbit yang berputar pelan mengelilingi Gilgamesh (jarak sudut minimal 52°, golden-angle), ring bernafas radiusnya, dan portal ikut berevolusi selama terbuka. Tilt 24° ke kamera + zona bidik 13° agar target tak tertutup portal.',
+        'CINEMATIC ORBIT: Gate lahir pada ring lebar 6–9 m (di depan kamera 21.5 m) yang berputar pelan mengelilingi Gilgamesh. Jarak sudut minimal 46° dengan anti-tumpuk berbasis busur terlebar, tinggi bergantian (corkscrew), radius bernafas, portal berevolusi selama terbuka, tilt 24° ke kamera, dan zona bidik 13°.',
         'HOLD TO REPEAT, NO BACKLOG: FIRE ditahan membuka satu Gate tiap 0.24s. Tap saat cooldown dibuang, bukan diantrikan. Formasi tetap satu aksi, bukan antrean.',
       ],
       proTip:

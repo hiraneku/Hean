@@ -19,15 +19,16 @@ import {
 } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import {
-  avoidCrosshairCone,
   buildCascadeFormation,
   placeGateOnRing,
+  normalizeAngle,
+  separateFromLiveGates,
+  spreadAcrossFreeArc,
   buildFanFormation,
   createRng,
   createShuffleBag,
   sampleOrbitRadius,
   ringRadius,
-  ringSpin,
   surroundBonus,
   tiltGateNormal,
   treasuryBurstDamage,
@@ -3068,6 +3069,14 @@ export class PlayerController {
       return;
     }
 
+    // Spread the formation across the widest empty arc so a cascade or fan never
+    // stacks its gates on top of each other or on gates that are already open.
+    const arcSlots = spreadAcrossFreeArc(
+      this.liveGateAngles,
+      0,
+      GATE_OF_BABYLON.crosshairExclusion,
+      formation.length
+    );
     for (let i = 0; i < formation.length; i++) {
       this.gateShotSequence++;
       this.spawnRoyalGateShot(
@@ -3080,7 +3089,8 @@ export class PlayerController {
         targetLock,
         this.gateShotSequence,
         liveGates + i,
-        formation[i]
+        formation[i],
+        arcSlots[i]
       );
     }
 
@@ -3113,7 +3123,8 @@ export class PlayerController {
     targetLock: boolean,
     gateIndex: number,
     liveGates: number,
-    formationShot: FormationShot | null = null
+    formationShot: FormationShot | null = null,
+    fixedAngle?: number
   ): void {
     const portraitView = camera.aspect < 0.95;
     let gateOrigin: THREE.Vector3;
@@ -3158,19 +3169,34 @@ export class PlayerController {
       flatForward.normalize();
       const flatRight = new THREE.Vector3(-flatForward.z, 0, flatForward.x);
 
-      // Place the gate on the living ring: evenly spaced from its neighbours,
-      // never inside the crosshair cone, and rotating with the ring clock.
-      const placement = placeGateOnRing({
-        liveAngles: this.liveGateAngles,
-        minSeparation: GATE_OF_BABYLON.orbitMinSeparation,
-        crosshairAngle: 0,
-        crosshairCone: GATE_OF_BABYLON.crosshairExclusion,
-        roll: this.gateRng,
-      });
-      let angle = placement.angle + ringSpin(this.ringClock, GATE_OF_BABYLON.orbitSpinSpeed);
-      if (formationShot) angle += formationShot.angleOffset;
-      // Final guard: formation offsets can still drift into the aim cone.
-      angle = avoidCrosshairCone(angle, Math.PI, 0, GATE_OF_BABYLON.crosshairExclusion, this.gateRng);
+      // Ring placement operates in ABSOLUTE angle space (the same space the
+      // portals revolve in), so separation is measured correctly even while the
+      // ring spins. Previously the spin was added after placement, which shifted
+      // gates together and made them look stacked.
+      let angle: number;
+      if (fixedAngle !== undefined) {
+        angle = fixedAngle;
+      } else {
+        const placement = placeGateOnRing({
+          liveAngles: this.liveGateAngles,
+          minSeparation: GATE_OF_BABYLON.orbitMinSeparation,
+          crosshairAngle: 0,
+          crosshairCone: GATE_OF_BABYLON.crosshairExclusion,
+          roll: this.gateRng,
+        });
+        angle = placement.angle;
+      }
+      // Formation offsets become individual slots on the ring.
+      if (formationShot) angle += formationShot.angleOffset * 0.25;
+      // Anti-crowding: if this gate still landed too close to a live one, nudge
+      // it out along the circle before it is committed.
+      angle = separateFromLiveGates(
+        normalizeAngle(angle),
+        this.liveGateAngles,
+        GATE_OF_BABYLON.orbitMinSeparation,
+        0,
+        GATE_OF_BABYLON.crosshairExclusion
+      ).angle;
       this.liveGateAngles.push(angle);
       if (this.liveGateAngles.length > 12) this.liveGateAngles.shift();
 
@@ -3188,15 +3214,23 @@ export class PlayerController {
         rollAngle: 0,
         rollHeight: this.gateRng(),
       });
-      const breathingRadius = ringRadius(orbitRadius, this.ringClock, GATE_OF_BABYLON.orbitRadiusBreath);
-      const heightOffset = tpCfg.heightMin + this.gateRng() * tpCfg.heightVariance;
+      const breathingRadius = Math.min(
+        tpCfg.maxRadius,
+        ringRadius(orbitRadius, this.ringClock, GATE_OF_BABYLON.orbitRadiusBreath)
+      );
+      // Alternate heights so the ring reads as a corkscrew, not a flat halo.
+      const heightOffset =
+        tpCfg.heightMin + this.gateRng() * tpCfg.heightVariance + (this.gateShotSequence % 2) * 0.9;
       gateOrigin = this.pos
         .clone()
         .addScaledVector(flatForward, Math.cos(angle) * breathingRadius)
         .addScaledVector(flatRight, Math.sin(angle) * breathingRadius)
         .add(new THREE.Vector3(0, heightOffset, 0));
 
-      const baseScale = portraitView ? tpCfg.portraitScale : tpCfg.scale;
+      // Scale the aperture with the ring radius so a wider treasury still fills
+      // its slot visually instead of reading as tiny distant circles.
+      const ringScaleGain = THREE.MathUtils.clamp(breathingRadius / tpCfg.radiusMin, 1, 1.45);
+      const baseScale = (portraitView ? tpCfg.portraitScale : tpCfg.scale) * ringScaleGain;
       portalScale = baseScale * (formationShot?.scaleMultiplier ?? 1);
       void upDir;
     }
@@ -3238,6 +3272,8 @@ export class PlayerController {
       ? undefined
       : {
           center: this.pos.clone(),
+          // Absolute angle computed at placement time keeps the portal exactly on
+          // its allocated ring slot while the whole ring slowly rotates.
           angle: Math.atan2(gateOrigin.z - this.pos.z, gateOrigin.x - this.pos.x),
           radius: Math.hypot(gateOrigin.x - this.pos.x, gateOrigin.z - this.pos.z),
           height: gateOrigin.y - this.pos.y,

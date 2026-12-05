@@ -395,7 +395,8 @@ export class GateOfBabylonVFX {
       return;
     }
 
-    const anchor = this.portals.find((p) => p.active && p.orbit)?.orbit;
+    const liveOrbits = this.portals.filter((p) => p.active && p.orbit && p.age >= 0);
+    const anchor = liveOrbits[0]?.orbit;
     if (!anchor) {
       if (this.debugRing) this.debugRing.visible = false;
       if (this.debugSlots) this.debugSlots.visible = false;
@@ -403,7 +404,11 @@ export class GateOfBabylonVFX {
     }
 
     if (!this.debugRing) {
-      const geo = new THREE.RingGeometry(0.985, 1.0, 96);
+      const geo = new THREE.RingGeometry(
+        1 - GATE_OF_BABYLON.thirdPerson.ringThickness,
+        1,
+        96
+      );
       const mat = new THREE.MeshBasicMaterial({
         color: new THREE.Color().setRGB(1.2, 0.9, 0.35),
         transparent: true,
@@ -430,9 +435,19 @@ export class GateOfBabylonVFX {
       this.scene.add(this.debugSlots);
     }
 
+    // Average the live ring radii so the debug band shows the real footprint.
+    let sumRadius = 0;
+    let sumHeight = 0;
+    for (const portal of liveOrbits) {
+      const orbit = portal.orbit!;
+      sumRadius += Math.hypot(portal.group.position.x - orbit.center.x, portal.group.position.z - orbit.center.z);
+      sumHeight += portal.group.position.y - orbit.center.y;
+    }
+    const avgRadius = sumRadius / liveOrbits.length;
+    const avgHeight = sumHeight / liveOrbits.length;
     this.debugRing.visible = true;
-    this.debugRing.position.set(anchor.center.x, anchor.center.y + anchor.height, anchor.center.z);
-    this.debugRing.scale.setScalar(anchor.radius);
+    this.debugRing.position.set(anchor.center.x, anchor.center.y + avgHeight, anchor.center.z);
+    this.debugRing.scale.setScalar(avgRadius);
 
     if (this.debugSlots) {
       this.debugSlots.visible = true;

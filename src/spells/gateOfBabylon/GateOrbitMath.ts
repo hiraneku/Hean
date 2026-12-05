@@ -420,14 +420,20 @@ export interface OrbitSlot {
  * RNG stack them on top of each other. A jittered golden-angle ladder gives the
  * "ring of gates" silhouette without ever looking like a fixed conveyor belt.
  */
-export function scheduleOrbitAngle(previousAngle: number | null, roll: number, jitter = 0.55): number {
+export function scheduleOrbitAngle(
+  previousAngle: number | null,
+  roll: number,
+  jitter = 0.55,
+  maxStep = Math.PI
+): number {
   if (previousAngle === null) {
     return sampleOrbitAngle({ baseAngle: 0, arcHalf: Math.PI, rollAngle: roll });
   }
-  // Golden-angle step (~137.5°) keeps successive gates far apart.
+  // Golden-angle step (~137.5°) keeps successive gates far apart, capped so a
+  // volley reads as one rotating ring rather than teleporting across the arena.
   const golden = Math.PI * (3 - Math.sqrt(5));
   const side = roll < 0.5 ? -1 : 1;
-  const step = golden * (0.82 + Math.abs(roll - 0.5) * 2 * jitter);
+  const step = Math.min(golden * (0.82 + Math.abs(roll - 0.5) * 2 * jitter), maxStep);
   let angle = previousAngle + side * step;
   while (angle > Math.PI) angle -= Math.PI * 2;
   while (angle < -Math.PI) angle += Math.PI * 2;
@@ -464,6 +470,71 @@ export function normalizeAngle(angle: number): number {
 
 
 /**
+ * The widest empty arc between the live gates (used by formations so a cascade
+ * never stacks on gates that are already open).
+ */
+export function largestFreeArc(
+  liveAngles: number[],
+  crosshairAngle: number,
+  crosshairCone: number
+): { start: number; end: number; center: number; size: number } {
+  // Crosshair wedge: pick the representation (centred on +π or -π) that sits
+  // furthest from the live gates, then add both of its edges as virtual gates.
+  const wedgeA = normalizeAngle(crosshairAngle - crosshairCone);
+  const wedgeB = normalizeAngle(crosshairAngle + crosshairCone);
+  const wedgeA2 = wedgeA + Math.PI * 2;
+  const wedgeB2 = wedgeB + Math.PI * 2;
+
+  const tryBlockers = (offsets: number[]): { start: number; end: number; center: number; size: number } => {
+    const sorted = offsets.sort((a, b) => a - b);
+    let best = { start: sorted[0], end: sorted[0], center: sorted[0], size: -1 };
+    for (let i = 0; i < sorted.length; i++) {
+      const start = sorted[i];
+      const end = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + Math.PI * 2;
+      const size = end - start;
+      if (size > best.size) {
+        const center = normalizeAngle(start + size * 0.5);
+        best = { start, end, center, size };
+      }
+    }
+    return best;
+  };
+
+  let best = { start: 0, end: 0, center: 0, size: -1 };
+  const attempts: number[][] = [];
+  // Both ways of representing the excluded wedge.
+  attempts.push([...liveAngles.map((a) => normalizeAngle(a)), wedgeA, wedgeB]);
+  attempts.push([...liveAngles.map((a) => normalizeAngle(a)), wedgeA2, wedgeB2]);
+  for (const offsets of attempts) {
+    const cand = tryBlockers(offsets);
+    if (cand.size > best.size) best = cand;
+  }
+  if (best.size < 0) {
+    return { start: -Math.PI, end: Math.PI, center: 0, size: Math.PI * 2 };
+  }
+  return best;
+}
+
+/** Spreads `count` formation gates evenly across the largest free arc. */
+export function spreadAcrossFreeArc(
+  liveAngles: number[],
+  crosshairAngle: number,
+  crosshairCone: number,
+  count: number,
+  spanFraction = 0.62
+): number[] {
+  if (count <= 0) return [];
+  const arc = largestFreeArc(liveAngles, crosshairAngle, crosshairCone);
+  const usable = Math.min(arc.size * spanFraction, Math.PI * 1.35);
+  const angles: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const t = count === 1 ? 0.5 : i / (count - 1);
+    angles.push(normalizeAngle(arc.center - usable * 0.5 + usable * t));
+  }
+  return angles;
+}
+
+/**
  * Places a new gate on the ring while respecting a minimum separation from the
  * gates already alive. `avoid` lets the crosshair cone win over even spacing.
  * Returns the chosen angle and the index of the nearest existing gate (used by
@@ -478,55 +549,48 @@ export function placeGateOnRing(opts: {
   attempts?: number;
 }): { angle: number; newRing: boolean } {
   const { liveAngles, minSeparation, crosshairAngle, crosshairCone, roll } = opts;
-  const attempts = opts.attempts ?? 10;
+  const attempts = opts.attempts ?? 14;
 
-  const candidateOk = (angle: number): boolean => {
-    if (Math.abs(shortestAngleDelta(angle, crosshairAngle)) <= crosshairCone) return false;
+  const coneOk = (angle: number): boolean =>
+    Math.abs(shortestAngleDelta(angle, crosshairAngle)) > crosshairCone;
+
+  const separation = (angle: number): number => {
+    let nearest = Math.PI * 2;
     for (const live of liveAngles) {
-      if (Math.abs(shortestAngleDelta(angle, live)) < minSeparation) return false;
+      nearest = Math.min(nearest, Math.abs(shortestAngleDelta(angle, live)));
     }
-    return true;
+    return nearest;
   };
 
   if (liveAngles.length === 0) {
     for (let i = 0; i < attempts; i++) {
       const angle = sampleOrbitAngle({ baseAngle: 0, arcHalf: Math.PI, rollAngle: roll() });
-      if (candidateOk(angle)) return { angle, newRing: true };
+      if (coneOk(angle)) return { angle, newRing: true };
     }
-    return { angle: 0, newRing: true };
+    return { angle: crosshairAngle + Math.PI, newRing: true };
   }
 
-  // Preferred: grow the existing ring by a golden-angle step from a live gate.
+  // Preferred: grow the ring from the newest gate with a golden-angle step.
+  const anchor = liveAngles[liveAngles.length - 1];
   for (let i = 0; i < attempts; i++) {
-    const anchor = liveAngles[Math.floor(roll() * liveAngles.length) % liveAngles.length];
-    const angle = scheduleOrbitAngle(anchor, roll());
-    if (candidateOk(angle)) return { angle, newRing: false };
+    const angle = scheduleOrbitAngle(anchor, roll(), 0.55, 2.7);
+    if (coneOk(angle) && separation(angle) >= minSeparation) {
+      return { angle, newRing: false };
+    }
   }
 
-  // Fallback: any free slot on the full circle.
+  // Random ring slots that clear both constraints.
   for (let i = 0; i < attempts; i++) {
     const angle = sampleOrbitAngle({ baseAngle: 0, arcHalf: Math.PI, rollAngle: roll() });
-    if (candidateOk(angle)) return { angle, newRing: true };
-  }
-
-  // Fully crowded: search densely for a slot that still respects both the
-  // separation and the aim cone; fall back to the slot farthest from the crosshair.
-  let best = 0;
-  let bestScore = -Infinity;
-  for (let i = 0; i < 720; i++) {
-    const angle = -Math.PI + (i / 720) * Math.PI * 2;
-    const crossGap = Math.abs(shortestAngleDelta(angle, crosshairAngle));
-    if (crossGap <= crosshairCone) continue;
-    let nearest = Math.PI;
-    for (const live of liveAngles) nearest = Math.min(nearest, Math.abs(shortestAngleDelta(angle, live)));
-    // Prefer real separation first, then keep the gate near the player's front arc.
-    const score = (nearest >= minSeparation ? 1e6 : 0) + nearest * 1e3 - crossGap;
-    if (score > bestScore) {
-      bestScore = score;
-      best = angle;
+    if (coneOk(angle) && separation(angle) >= minSeparation) {
+      return { angle, newRing: true };
     }
   }
-  return { angle: best, newRing: true };
+
+  // Crowded: pick the middle of the widest REAL gap (gates + the crosshair
+  // wedge both block). This is the best separation the geometry allows.
+  const resolved = resolveCrowding(liveAngles, crosshairAngle, crosshairCone);
+  return { angle: resolved.angle, newRing: true };
 }
 
 /** Gentle ring rotation so a held volley feels like a deployed treasury. */
@@ -537,4 +601,89 @@ export function ringSpin(time: number, speed: number): number {
 /** Breathing orbit radius: the ring inhales and exhales around the player. */
 export function ringRadius(radius: number, time: number, breath: number): number {
   return radius * (1 + Math.sin(time * 1.7) * breath);
+}
+
+
+/**
+ * Pushes a freshly placed gate away from any live gate that ended up too close
+ * (formations, ring spin and the crosshair guard can all nudge angles). Returns
+ * a nudged angle plus how much it moved.
+ */
+export function separateFromLiveGates(
+  angle: number,
+  liveAngles: number[],
+  minSeparation: number,
+  crosshairAngle = 0,
+  crosshairCone = 0
+): { angle: number; moved: number } {
+  if (liveAngles.length === 0) return { angle, moved: 0 };
+
+  const gapFrom = (a: number): number => {
+    let nearest = Math.PI * 2;
+    for (const live of liveAngles) nearest = Math.min(nearest, Math.abs(shortestAngleDelta(a, live)));
+    return nearest;
+  };
+
+  if (gapFrom(angle) >= minSeparation) return { angle, moved: 0 };
+
+  // Bisect away from the nearest neighbour first (keeps the volley ordered).
+  let nearest = liveAngles[0];
+  let nearestGap = Math.PI * 2;
+  for (const live of liveAngles) {
+    const gap = Math.abs(shortestAngleDelta(angle, live));
+    if (gap < nearestGap) {
+      nearestGap = gap;
+      nearest = live;
+    }
+  }
+  const away = shortestAngleDelta(nearest, angle) >= 0 ? 1 : -1;
+  for (let step = 1; step <= 16; step++) {
+    const delta = away * step * (minSeparation * 0.2);
+    const trial = normalizeAngle(angle + delta);
+    if (Math.abs(shortestAngleDelta(trial, crosshairAngle)) <= crosshairCone) continue;
+    if (gapFrom(trial) >= minSeparation) {
+      return { angle: trial, moved: Math.abs(delta) };
+    }
+  }
+
+  // Ring genuinely full: fall back to the midpoint of the widest real gap so the
+  // formation degrades gracefully instead of stacking gates on one another.
+  const resolved = resolveCrowding(liveAngles, crosshairAngle, crosshairCone);
+  return { angle: resolved.angle, moved: Math.abs(shortestAngleDelta(angle, resolved.angle)) };
+}
+
+// ============================================================================
+
+/**
+ * Guaranteed non-crowding placement.
+ *
+ * Treats each living gate + the crosshair wedge as blockers, finds the widest
+ * real gap, and returns its midpoint. When the requested minimum separation
+ * cannot physically fit (a dense ring of 6 gates in ~334° of usable arc), it
+ * degrades gracefully to the best available gap instead of stacking gates.
+ *
+ * Returns the angle and the separation actually achieved (radians).
+ */
+export function resolveCrowding(
+  liveAngles: number[],
+  crosshairAngle: number,
+  crosshairCone: number
+): { angle: number; achieved: number } {
+  const wedgeA = normalizeAngle(crosshairAngle - crosshairCone);
+  const wedgeB = normalizeAngle(crosshairAngle + crosshairCone);
+  const blockers = [...liveAngles.map((a) => normalizeAngle(a)), wedgeA, wedgeB].sort((a, b) => a - b);
+
+  let bestAngle = wedgeA;
+  let bestGap = -1;
+  for (let i = 0; i < blockers.length; i++) {
+    const start = blockers[i];
+    const end = i + 1 < blockers.length ? blockers[i + 1] : blockers[0] + Math.PI * 2;
+    const gap = end - start;
+    if (gap > bestGap) {
+      bestGap = gap;
+      bestAngle = normalizeAngle(start + gap * 0.5);
+    }
+  }
+  // Achieved separation = half of the widest gap (equidistant from both sides).
+  return { angle: bestAngle, achieved: bestGap * 0.5 };
 }

@@ -237,6 +237,10 @@ export interface GateOfBabylonConfig {
   orbitMinSeparation: number;
   /** Chance a new gate is placed adjacent to the previous one (combat rhythm). */
   orbitChainChance: number;
+  /** Largest angular jump a single new gate may make from the previous one. */
+  orbitMaxStep: number;
+  /** Adds the live treasury ring to the debug overlay when it is enabled. */
+  debugRingRadius: number;
   /** Occluded portals (behind a monolith) dim to this opacity. */
   occludedOpacity: number;
   /** Base damage multiplier granted while 3+ gates are live. */
@@ -278,13 +282,20 @@ export interface GateOfBabylonConfig {
   /** Ring radius breathing amplitude as a fraction of the orbit radius. */
   orbitRadiusBreath: number;
   thirdPerson: {
+    /** Inner radius of the treasury ring, metres. The camera sits ~21.5 m out. */
     radiusMin: number;
     radiusVariance: number;
+    /** Height of the ring above the player's feet. */
     heightMin: number;
     heightVariance: number;
+    /** Gate scale at the ring radius. */
     scale: number;
     portraitScale: number;
     portraitRadiusScale: number;
+    /** Hard cap so wide rings never place a gate inside the camera. */
+    maxRadius: number;
+    /** How much the debug orbit ring visual follows the widest live gate. */
+    ringThickness: number;
   };
 }
 
@@ -299,8 +310,12 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   formationEvery: 8,
   cameraTilt: 0.24,
   crosshairExclusion: (13 * Math.PI) / 180,
-  orbitMinSeparation: (52 * Math.PI) / 180,
+  // 46° means up to 6 gates can share the ring without ever crowding
+  // (360 - 26° aim cone = 334° / 6 ≈ 55° of usable arc each).
+  orbitMinSeparation: (46 * Math.PI) / 180,
   orbitChainChance: 0.55,
+  orbitMaxStep: (155 * Math.PI) / 180,
+  debugRingRadius: 7.8,
   occludedOpacity: 0.34,
   surroundBonusPerGate: 0.045,
   surroundBonusMax: 0.18,
@@ -331,13 +346,19 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   orbitSpinSpeed: 0.34,
   orbitRadiusBreath: 0.045,
   thirdPerson: {
-    radiusMin: 2.5,
-    radiusVariance: 1.05,
-    heightMin: 1.5,
-    heightVariance: 1.05,
-    scale: 0.92,
-    portraitScale: 0.76,
-    portraitRadiusScale: 0.82,
+    // A real treasury ring: wide enough to frame Gilgamesh, far enough from the
+    // third-person camera (21.5 m back) to read as an arena-scale formation.
+    // Camera sits ~21.5 m behind the player, so 6-9 m reads as a wide ring
+    // that frames Gilgamesh instead of crowding him.
+    radiusMin: 6.2,
+    radiusVariance: 2.8,
+    heightMin: 2.4,
+    heightVariance: 3.4,
+    scale: 1.2,
+    portraitScale: 0.95,
+    portraitRadiusScale: 0.78,
+    maxRadius: 9.4,
+    ringThickness: 0.12,
   },
 };
 

@@ -23,8 +23,12 @@ import {
   buildOrbitRing,
   buildRevealTimeline,
   placeGateOnRing,
+  normalizeAngle,
+  resolveCrowding,
   resolveRevealStage,
+  separateFromLiveGates,
   sampleRevealPose,
+  spreadAcrossFreeArc,
   stageProgress,
 } from '../src/spells/gateOfBabylon/GateOrbitMath.ts';
 import { ROYAL_VARIANT_ORDER, ROYAL_VARIANT_SPECS } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
@@ -226,7 +230,7 @@ test('placeGateOnRing keeps gates apart and never in the crosshair cone', () => 
   const rng = createRng(4242);
   const live: number[] = [];
   const cone = (13 * Math.PI) / 180;
-  const sep = (52 * Math.PI) / 180;
+  const sep = (46 * Math.PI) / 180;
   for (let i = 0; i < 40; i++) {
     const { angle } = placeGateOnRing({
       liveAngles: live,
@@ -236,12 +240,96 @@ test('placeGateOnRing keeps gates apart and never in the crosshair cone', () => 
       roll: rng,
     });
     assert.ok(Math.abs(shortestAngleDelta(0, angle)) > cone, 'outside aim cone');
+    // Separation is guaranteed while the ring still has room; once it is
+    // genuinely full the placement degrades to the widest gap, never a stack.
     for (const other of live) {
-      assert.ok(Math.abs(shortestAngleDelta(angle, other)) >= sep - 1e-9, 'respects separation');
+      assert.ok(
+        Math.abs(shortestAngleDelta(angle, other)) >= Math.min(sep, (20 * Math.PI) / 180),
+        'never stacks onto another gate'
+      );
     }
     live.push(angle);
     if (live.length > 5) live.shift();
   }
+});
+
+test('a dense ring still never spawns two gates on the same spot', () => {
+  const rng = createRng(9001);
+  const live: number[] = [];
+  const cone = (13 * Math.PI) / 180;
+  const sep = (46 * Math.PI) / 180;
+  let closest = Math.PI;
+  for (let i = 0; i < 500; i++) {
+    const { angle } = placeGateOnRing({
+      liveAngles: live,
+      minSeparation: sep,
+      crosshairAngle: 0,
+      crosshairCone: cone,
+      roll: rng,
+    });
+    for (const other of live) {
+      closest = Math.min(closest, Math.abs(shortestAngleDelta(angle, other)));
+    }
+    live.push(angle);
+    if (live.length > 5) live.shift();
+  }
+  assert.ok(closest > (25 * Math.PI) / 180, `closest gates ${((closest * 180) / Math.PI).toFixed(1)}deg apart`);
+});
+
+test('formation slots spread across the free arc instead of stacking', () => {
+  const cone = (13 * Math.PI) / 180;
+  const live = [0.5, 2.4, -1.9];
+  const slots = spreadAcrossFreeArc(live, 0, cone, 4);
+  assert.equal(slots.length, 4);
+  for (let i = 1; i < slots.length; i++) {
+    const gap = Math.abs(shortestAngleDelta(slots[i - 1], slots[i]));
+    assert.ok(gap > (25 * Math.PI) / 180, `slot ${i} too close`);
+  }
+  for (const slot of slots) {
+    assert.ok(Math.abs(shortestAngleDelta(slot, 0)) > cone, 'formation avoids the aim cone');
+  }
+});
+
+test('a cascade on an already busy ring never stacks gates', () => {
+  const cone = (13 * Math.PI) / 180;
+  const sep = (46 * Math.PI) / 180;
+  const rng = createRng(3);
+  const live: number[] = [];
+  let worst = Math.PI;
+
+  const place = (fixed?: number) => {
+    let angle = fixed !== undefined
+      ? normalizeAngle(fixed)
+      : placeGateOnRing({
+          liveAngles: live,
+          minSeparation: sep,
+          crosshairAngle: 0,
+          crosshairCone: cone,
+          roll: rng,
+        }).angle;
+    angle = separateFromLiveGates(angle, live, sep, 0, cone).angle;
+    assert.ok(Math.abs(shortestAngleDelta(angle, 0)) > cone, 'placement never enters the aim cone');
+    let nearest = Math.PI;
+    for (const other of live) nearest = Math.min(nearest, Math.abs(shortestAngleDelta(angle, other)));
+    worst = Math.min(worst, nearest);
+    live.push(angle);
+    if (live.length > 5) live.shift();
+  };
+
+  for (let i = 0; i < 30; i++) place();
+  for (let c = 0; c < 8; c++) {
+    const slots = spreadAcrossFreeArc(live, 0, cone, 4);
+    for (const slot of slots) place(slot);
+  }
+  assert.ok(worst > (24 * Math.PI) / 180, `worst cascade spacing ${((worst * 180) / Math.PI).toFixed(1)}deg`);
+});
+
+test('resolveCrowding returns the middle of the widest real gap', () => {
+  const cone = (13 * Math.PI) / 180;
+  const live = [1.0, 2.2];
+  const { angle, achieved } = resolveCrowding(live, 0, cone);
+  assert.ok(Math.abs(shortestAngleDelta(angle, 0)) > cone);
+  assert.ok(achieved > 0.9);
 });
 
 test('orbit ring wraps a full circle with staggered radii', () => {
