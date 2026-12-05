@@ -1456,25 +1456,27 @@ export class AudioSystem {
   }
 
   /**
-   * Cursed Air-Step (空中跳躍): Punchy supersonic air-foothold kick + sharp wind-whip boom!
+   * Cursed Air-Step (空中跳躍): Escalating 3-stage supersonic air-foothold boom!
+   * Stage 1: Air-Kick Boom · Stage 2: Twin Razor Fan Crack · Stage 3: SKY-BREAKER Sonic Sub-Drop + X-Slash Rip!
    */
-  public playCursedAirStep(isChase = false): void {
+  public playCursedAirStep(isChase = false, chainStage: 1 | 2 | 3 = 1): void {
     if (!this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
+    const boost = 1 + (chainStage - 1) * 0.24;
 
-    // 1. Sub-bass concussive air-kick slam
+    // 1. Sub-bass concussive air-kick slam (deeper & louder on Step II / Step III Sky-Breaker!)
     const kick = this.ctx.createOscillator();
     const kG = this.ctx.createGain();
     kick.type = 'sine';
-    kick.frequency.setValueAtTime(isChase ? 175 : 148, t);
-    kick.frequency.exponentialRampToValueAtTime(34, t + 0.22);
+    kick.frequency.setValueAtTime((isChase ? 185 : 155) + chainStage * 22, t);
+    kick.frequency.exponentialRampToValueAtTime(chainStage === 3 ? 24 : 34, t + (chainStage === 3 ? 0.36 : 0.22));
     kG.gain.setValueAtTime(0.001, t);
-    kG.gain.linearRampToValueAtTime(isChase ? 0.62 : 0.48, t + 0.01);
-    kG.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    kG.gain.linearRampToValueAtTime(Math.min(0.88, (isChase ? 0.62 : 0.50) * boost), t + 0.009);
+    kG.gain.exponentialRampToValueAtTime(0.001, t + (chainStage === 3 ? 0.42 : 0.28));
     kick.connect(kG);
     kG.connect(this.masterGain);
     kick.start(t);
-    kick.stop(t + 0.3);
+    kick.stop(t + 0.44);
 
     // 2. High-velocity sonic-boom whip crack
     if (this.noiseBuffer) {
@@ -1482,39 +1484,57 @@ export class AudioSystem {
       whip.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(2800, t);
-      bp.frequency.exponentialRampToValueAtTime(420, t + 0.26);
-      bp.Q.value = 1.6;
+      bp.frequency.setValueAtTime(2800 + chainStage * 600, t);
+      bp.frequency.exponentialRampToValueAtTime(340, t + 0.30);
+      bp.Q.value = 1.5;
       const wG = this.ctx.createGain();
       wG.gain.setValueAtTime(0.001, t);
-      wG.gain.linearRampToValueAtTime(isChase ? 0.46 : 0.34, t + 0.012);
-      wG.gain.exponentialRampToValueAtTime(0.001, t + 0.29);
+      wG.gain.linearRampToValueAtTime(Math.min(0.68, (isChase ? 0.46 : 0.36) * boost), t + 0.01);
+      wG.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
       whip.connect(bp);
       bp.connect(wG);
       wG.connect(this.masterGain);
       whip.start(t);
-      whip.stop(t + 0.32);
+      whip.stop(t + 0.36);
     }
 
-    // 3. Brief metallic Dismantle Chainsaw whir startup
+    // 3. Dismantle Chainsaw whir + Step II/III Flying Razor Slash Rip!
     const whir = this.ctx.createOscillator();
     const wLp = this.ctx.createBiquadFilter();
     const whG = this.ctx.createGain();
     whir.type = 'sawtooth';
-    whir.frequency.setValueAtTime(220, t + 0.02);
-    whir.frequency.exponentialRampToValueAtTime(520, t + 0.14);
-    whir.frequency.exponentialRampToValueAtTime(160, t + 0.38);
+    whir.frequency.setValueAtTime(240 * boost, t + 0.015);
+    whir.frequency.exponentialRampToValueAtTime(640 * boost, t + 0.14);
+    whir.frequency.exponentialRampToValueAtTime(160, t + 0.42);
     wLp.type = 'bandpass';
-    wLp.frequency.setValueAtTime(1450, t);
-    wLp.Q.value = 2.8;
+    wLp.frequency.setValueAtTime(1600 * boost, t);
+    wLp.Q.value = 2.6;
     whG.gain.setValueAtTime(0.001, t);
-    whG.gain.linearRampToValueAtTime(0.16, t + 0.04);
-    whG.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+    whG.gain.linearRampToValueAtTime(0.18 * boost, t + 0.03);
+    whG.gain.exponentialRampToValueAtTime(0.001, t + 0.44);
     whir.connect(wLp);
     wLp.connect(whG);
     whG.connect(this.masterGain);
     whir.start(t);
-    whir.stop(t + 0.44);
+    whir.stop(t + 0.46);
+
+    if (chainStage >= 2) {
+      const slashHz = chainStage === 3 ? [3600, 2400] : [2600];
+      for (const hz of slashHz) {
+        const s = this.ctx.createOscillator();
+        const sG = this.ctx.createGain();
+        s.type = 'sawtooth';
+        s.frequency.setValueAtTime(hz, t + 0.02);
+        s.frequency.exponentialRampToValueAtTime(210, t + (chainStage === 3 ? 0.34 : 0.2));
+        sG.gain.setValueAtTime(0.001, t);
+        sG.gain.linearRampToValueAtTime(chainStage === 3 ? 0.28 : 0.16, t + 0.025);
+        sG.gain.exponentialRampToValueAtTime(0.001, t + (chainStage === 3 ? 0.36 : 0.22));
+        s.connect(sG);
+        sG.connect(this.masterGain);
+        s.start(t + 0.018);
+        s.stop(t + 0.38);
+      }
+    }
   }
 
   /**

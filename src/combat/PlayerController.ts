@@ -110,17 +110,40 @@ export interface PlayerCombatHooks {
     originPos: THREE.Vector3,
     launchDir: THREE.Vector3,
     playerYaw: number,
-    isBossChase: boolean
+    isBossChase: boolean,
+    chainStage: 1 | 2 | 3
+  ) => void;
+  onAirStepWakeRing: (pos: THREE.Vector3, dir: THREE.Vector3, chainStage: 1 | 2 | 3) => void;
+  onAirStepChainSlash: (
+    originPos: THREE.Vector3,
+    aimDir: THREE.Vector3,
+    planeNormal: THREE.Vector3,
+    chainStage: 2 | 3
   ) => void;
   onChainsawState: (
     active: boolean,
     anchorPos: THREE.Vector3,
+    forwardDir: THREE.Vector3,
+    rightDir: THREE.Vector3,
+    upDir: THREE.Vector3,
     isFirstPerson: boolean,
     overdrive: boolean,
     dt: number
   ) => void;
   onChainsawShredProjectile: (impactPos: THREE.Vector3) => void;
+  onChainsawMonolithGraze: (hitPos: THREE.Vector3, hitNormal: THREE.Vector3) => void;
   onChainsawBossDriveBy: (hitPos: THREE.Vector3, slashDir: THREE.Vector3) => void;
+}
+
+interface DeckCooldownState {
+  salvoCooldown: number;
+  salvoCurrentMaxCd: number;
+  blinkCharges: number;
+  blinkRechargeTimer: number;
+  rctCooldown: number;
+  rctCurrentMaxCd: number;
+  airStepCharges: number;
+  airStepRechargeTimer: number;
 }
 
 export class PlayerController {
@@ -146,11 +169,40 @@ export class PlayerController {
   private dashBurstTimer = 0;
   private boltFireTimer = 0;
 
-  // Arcane Blink: Spatial Folding (2-Charge Stack, FAST 1.1s recharge, Flight-Direction Warp + Slow-Mo Beacon!)
-  private blinkCharges = 2;
+  // Per-Deck Independent Cooldowns & Charges (Deck A & Deck B NEVER block each other's cooldowns!)
   private readonly blinkMaxCharges = 2;
-  private blinkRechargeTimer = 0;
   private readonly blinkRechargeDur = 1.1;
+  private readonly airStepMaxCharges = 3;
+  private readonly airStepRechargeDur = 0.95;
+  private readonly salvoMaxCooldown = 5.0;
+  private readonly deckCd: Record<DeckId, DeckCooldownState> = {
+    A: {
+      salvoCooldown: 0,
+      salvoCurrentMaxCd: 5.0,
+      blinkCharges: 2,
+      blinkRechargeTimer: 0,
+      rctCooldown: 0,
+      rctCurrentMaxCd: 5.5,
+      airStepCharges: 3,
+      airStepRechargeTimer: 0,
+    },
+    B: {
+      salvoCooldown: 0,
+      salvoCurrentMaxCd: 5.0,
+      blinkCharges: 2,
+      blinkRechargeTimer: 0,
+      rctCooldown: 0,
+      rctCurrentMaxCd: 5.5,
+      airStepCharges: 3,
+      airStepRechargeTimer: 0,
+    },
+  };
+
+  private get activeCd(): DeckCooldownState {
+    return this.deckCd[this.grimoire.getActiveDeckId()];
+  }
+
+  // Arcane Blink hold state
   private isHoldingBlink = false;
   private blinkHoldTime = 0;
   private blinkAimSoundPlayed = false;
@@ -160,8 +212,6 @@ export class PlayerController {
   private cleaveSlashIndex = 0;
 
   // Utility #3: Reverse Cursed Technique (反転術式) + Domain Amplification (領域展延) + Black Flash (黒閃) & Zone 120%
-  private rctCooldown = 0;
-  private rctCurrentMaxCd = 5.5;
   private rctHotTimer = 0;
   private isHoldingDomainAmp = false;
   private domainAmpHoldTime = 0;
@@ -175,16 +225,19 @@ export class PlayerController {
   private zoneTimer = 0;
   private readonly zoneMaxDuration = 8.0;
 
-  // Utility #2: Cursed Air-Step (空中跳躍) + Dismantle Chainsaw Guard (解の鎖鋸)
-  private airStepCharges = 3;
-  private readonly airStepMaxCharges = 3;
-  private airStepRechargeTimer = 0;
-  private readonly airStepRechargeDur = 0.95;
+  // Utility #2: Cursed Air-Step v2 (3-Stage Sky-Breaker Chain + Sonic Wake Tunnel + Dismantle Chainsaw!)
   private chainsawTimer = 0;
   private chainsawHoldElapsed = 0;
   private chainsawOverdrive = false;
   private chainsawBossHitCd = 0;
+  private chainsawWallGrazeCd = 0;
   private airStepBurstTimer = 0;
+  private airStepChainCount: 0 | 1 | 2 | 3 = 0;
+  private airStepChainWindow = 0;
+  private airStepWakeRingsLeft = 0;
+  private airStepWakeInterval = 0;
+  private readonly airStepWakeDir = new THREE.Vector3(0, 0, -1);
+  private airStepActiveStage: 1 | 2 | 3 = 1;
 
   // Hybrid Ground + Flight Locomotion State (Walk / Super-Sprint / Arcane Leap / Wall-Jump / Power Slide / Double-Tap Take-Off!)
   public movementMode: 'ground' | 'flight' = 'ground';
@@ -207,10 +260,7 @@ export class PlayerController {
   private squashTimer = 0;
   private fpCameraOffsetY = 0;
 
-  // Section 2A: Signature Slot (Homing Zoltraak Barrage OR Sukuna's Fuga · Divine Flame!)
-  private salvoCooldown = 0;
-  private readonly salvoMaxCooldown = 5.0;
-  private salvoCurrentMaxCd = 5.0;
+  // Section 2A: Signature Slot (Homing Zoltraak Barrage / Fuga / World-Cutting Slash — per-deck cooldown in deckCd!)
   private salvoShotsLeft = 0;
   private salvoShotIndex = 0;
   private salvoFireTimer = 0;
@@ -446,8 +496,16 @@ export class PlayerController {
     this.dashCooldown = 0;
     this.dashBurstTimer = 0;
     this.boltFireTimer = 0;
-    this.salvoCooldown = 0;
-    this.salvoCurrentMaxCd = this.salvoMaxCooldown;
+    for (const id of ['A', 'B'] as const) {
+      this.deckCd[id].salvoCooldown = 0;
+      this.deckCd[id].salvoCurrentMaxCd = this.salvoMaxCooldown;
+      this.deckCd[id].blinkCharges = this.blinkMaxCharges;
+      this.deckCd[id].blinkRechargeTimer = 0;
+      this.deckCd[id].rctCooldown = 0;
+      this.deckCd[id].rctCurrentMaxCd = 5.5;
+      this.deckCd[id].airStepCharges = this.airStepMaxCharges;
+      this.deckCd[id].airStepRechargeTimer = 0;
+    }
     this.salvoShotsLeft = 0;
     this.salvoShotIndex = 0;
     this.salvoFireTimer = 0;
@@ -492,15 +550,11 @@ export class PlayerController {
     this.ragdollQuat.identity();
     this.ragdollAngVel.set(0, 0, 0);
     this.ragdollBlend = 0;
-    this.blinkCharges = this.blinkMaxCharges;
-    this.blinkRechargeTimer = 0;
     this.isHoldingBlink = false;
     this.blinkHoldTime = 0;
     this.blinkAimSoundPlayed = false;
     this.blinkCleaveBoostTimer = 0;
     this.cleaveSlashIndex = 0;
-    this.rctCooldown = 0;
-    this.rctCurrentMaxCd = 5.5;
     this.rctHotTimer = 0;
     this.isHoldingDomainAmp = false;
     this.domainAmpHoldTime = 0;
@@ -510,13 +564,17 @@ export class PlayerController {
     this.domainAmpTriggeredBlackFlash = false;
     this.domainAmpBeamTick = 0;
     this.zoneTimer = 0;
-    this.airStepCharges = this.airStepMaxCharges;
-    this.airStepRechargeTimer = 0;
     this.chainsawTimer = 0;
     this.chainsawHoldElapsed = 0;
     this.chainsawOverdrive = false;
     this.chainsawBossHitCd = 0;
+    this.chainsawWallGrazeCd = 0;
     this.airStepBurstTimer = 0;
+    this.airStepChainCount = 0;
+    this.airStepChainWindow = 0;
+    this.airStepWakeRingsLeft = 0;
+    this.airStepWakeInterval = 0;
+    this.airStepActiveStage = 1;
     this.grimoireSwapTimer = 0;
     this.grimoireSwapSigil.setOpacity(0);
     this.grimoireSwapSigil.mesh.visible = false;
@@ -587,7 +645,10 @@ export class PlayerController {
    */
   public interceptIncomingBeamsImmediate(sandbox: SandboxConfig): void {
     const canAutoDefend =
-      sandbox.autoDefense && this.launchTimer <= 0 && (this.mana >= 4 || sandbox.infiniteMana);
+      !this.isDomainAmpActive() &&
+      sandbox.autoDefense &&
+      this.launchTimer <= 0 &&
+      (this.mana >= 4 || sandbox.infiniteMana);
     if (!canAutoDefend) return;
 
     for (const bm of this.projectiles.beams) {
@@ -639,16 +700,18 @@ export class PlayerController {
   }
 
   public getSalvoCooldownRatio(): number {
-    return Math.max(0, Math.min(1, this.salvoCooldown / Math.max(0.1, this.salvoCurrentMaxCd)));
+    const cd = this.activeCd;
+    return Math.max(0, Math.min(1, cd.salvoCooldown / Math.max(0.1, cd.salvoCurrentMaxCd)));
   }
 
   public getBlinkCooldownRatio(): number {
-    if (this.blinkCharges >= this.blinkMaxCharges) return 0;
-    return Math.max(0, Math.min(1, this.blinkRechargeTimer / this.blinkRechargeDur));
+    const cd = this.activeCd;
+    if (cd.blinkCharges >= this.blinkMaxCharges) return 0;
+    return Math.max(0, Math.min(1, cd.blinkRechargeTimer / this.blinkRechargeDur));
   }
 
   public getBlinkCharges(): number {
-    return this.blinkCharges;
+    return this.activeCd.blinkCharges;
   }
 
   public getBlinkMaxCharges(): number {
@@ -660,7 +723,8 @@ export class PlayerController {
   }
 
   public getRctCooldownRatio(): number {
-    return Math.max(0, Math.min(1, this.rctCooldown / Math.max(0.01, this.rctCurrentMaxCd)));
+    const cd = this.activeCd;
+    return Math.max(0, Math.min(1, cd.rctCooldown / Math.max(0.01, cd.rctCurrentMaxCd)));
   }
 
   public isDomainAmpActive(): boolean {
@@ -680,7 +744,7 @@ export class PlayerController {
   }
 
   public getAirStepCharges(): number {
-    return this.airStepCharges;
+    return this.activeCd.airStepCharges;
   }
 
   public getAirStepMaxCharges(): number {
@@ -688,8 +752,9 @@ export class PlayerController {
   }
 
   public getAirStepCooldownRatio(): number {
-    if (this.airStepCharges >= this.airStepMaxCharges) return 0;
-    return Math.max(0, Math.min(1, this.airStepRechargeTimer / this.airStepRechargeDur));
+    const cd = this.activeCd;
+    if (cd.airStepCharges >= this.airStepMaxCharges) return 0;
+    return Math.max(0, Math.min(1, cd.airStepRechargeTimer / this.airStepRechargeDur));
   }
 
   public isChainsawActive(): boolean {
@@ -863,7 +928,6 @@ export class PlayerController {
     this.dashCooldown = Math.max(0, this.dashCooldown - dt * cdMult);
     this.dashBurstTimer = Math.max(0, this.dashBurstTimer - dt);
     this.boltFireTimer = Math.max(0, this.boltFireTimer - dt);
-    this.salvoCooldown = Math.max(0, this.salvoCooldown - dt * cdMult);
     this.salvoVisTimer = Math.max(0, this.salvoVisTimer - dt);
     this.hurtInvuln = Math.max(0, this.hurtInvuln - dt);
     this.beamShieldTick = Math.max(0, this.beamShieldTick - dt);
@@ -872,22 +936,44 @@ export class PlayerController {
     this.perfectDodgeTimer = Math.max(0, this.perfectDodgeTimer - dt);
     this.perfectDodgeCooldown = Math.max(0, this.perfectDodgeCooldown - dt);
     this.blinkCleaveBoostTimer = Math.max(0, this.blinkCleaveBoostTimer - dt);
-    this.rctCooldown = Math.max(0, this.rctCooldown - dt * cdMult);
     this.domainAmpActiveTimer = Math.max(0, this.domainAmpActiveTimer - dt);
     this.domainAmpPerfectWindow = Math.max(0, this.domainAmpPerfectWindow - dt);
     this.domainAmpBeamTick = Math.max(0, this.domainAmpBeamTick - dt);
     this.zoneTimer = Math.max(0, this.zoneTimer - dt);
     this.chainsawTimer = Math.max(0, this.chainsawTimer - dt);
     this.chainsawBossHitCd = Math.max(0, this.chainsawBossHitCd - dt);
+    this.chainsawWallGrazeCd = Math.max(0, this.chainsawWallGrazeCd - dt);
     this.airStepBurstTimer = Math.max(0, this.airStepBurstTimer - dt);
-    if (this.airStepCharges < this.airStepMaxCharges) {
-      this.airStepRechargeTimer -= dt * cdMult;
-      if (this.airStepRechargeTimer <= 0) {
-        this.airStepCharges++;
-        this.airStepRechargeTimer =
-          this.airStepCharges < this.airStepMaxCharges ? this.airStepRechargeDur : 0;
+    if (this.airStepChainWindow > 0) {
+      this.airStepChainWindow = Math.max(0, this.airStepChainWindow - dt);
+      if (this.airStepChainWindow <= 0) {
+        this.airStepChainCount = 0;
       }
     }
+
+    // INDEPENDENT PER-DECK COOLDOWN & CHARGE TICKING (Deck A & Deck B tick simultaneously in background!)
+    for (const id of ['A', 'B'] as const) {
+      const cd = this.deckCd[id];
+      cd.salvoCooldown = Math.max(0, cd.salvoCooldown - dt * cdMult);
+      cd.rctCooldown = Math.max(0, cd.rctCooldown - dt * cdMult);
+      if (cd.blinkCharges < this.blinkMaxCharges) {
+        cd.blinkRechargeTimer -= dt * cdMult;
+        if (cd.blinkRechargeTimer <= 0) {
+          cd.blinkCharges++;
+          cd.blinkRechargeTimer = cd.blinkCharges < this.blinkMaxCharges ? this.blinkRechargeDur : 0;
+        }
+      }
+      if (cd.airStepCharges < this.airStepMaxCharges) {
+        cd.airStepRechargeTimer -= dt * cdMult;
+        if (cd.airStepRechargeTimer <= 0) {
+          cd.airStepCharges++;
+          cd.airStepRechargeTimer =
+            cd.airStepCharges < this.airStepMaxCharges ? this.airStepRechargeDur : 0;
+        }
+      }
+    }
+    const cd = this.activeCd;
+
     if (this.rctHotTimer > 0) {
       this.rctHotTimer = Math.max(0, this.rctHotTimer - dt);
       this.hp = Math.min(this.maxHp, this.hp + 8.0 * dt);
@@ -898,13 +984,6 @@ export class PlayerController {
     this.landingDip = Math.max(0, this.landingDip - dt * 3.8);
     this.squashTimer = Math.max(0, this.squashTimer - dt * 4.5);
     this.jumpStretchTimer = Math.max(0, this.jumpStretchTimer - dt * 5.0);
-    if (this.blinkCharges < this.blinkMaxCharges) {
-      this.blinkRechargeTimer -= dt * cdMult;
-      if (this.blinkRechargeTimer <= 0) {
-        this.blinkCharges++;
-        this.blinkRechargeTimer = this.blinkCharges < this.blinkMaxCharges ? this.blinkRechargeDur : 0;
-      }
-    }
 
     const forward = this.getCameraForward();
     const right = this.getCameraRight();
@@ -933,7 +1012,7 @@ export class PlayerController {
     const canStartBlink =
       utilitySpell === 'arcane_blink' &&
       !inBeamClash &&
-      this.blinkCharges > 0 &&
+      cd.blinkCharges > 0 &&
       (this.mana >= blinkCost || sandbox.infiniteMana);
 
     const blinkHeld = input.isBlinkHeld();
@@ -994,10 +1073,10 @@ export class PlayerController {
       this.hurtInvuln = Math.max(this.hurtInvuln, 0.38);
       this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.72);
 
-      // Consume 1 Blink charge and start quick 1.9s recharge if not already recharging
-      this.blinkCharges = Math.max(0, this.blinkCharges - 1);
-      if (this.blinkRechargeTimer <= 0) {
-        this.blinkRechargeTimer = this.blinkRechargeDur;
+      // Consume 1 Blink charge on the ACTIVE deck only (other deck stays untouched!)
+      cd.blinkCharges = Math.max(0, cd.blinkCharges - 1);
+      if (cd.blinkRechargeTimer <= 0) {
+        cd.blinkRechargeTimer = this.blinkRechargeDur;
       }
       if (!sandbox.infiniteMana) {
         this.mana = Math.max(0, this.mana - blinkCost);
@@ -1088,7 +1167,7 @@ export class PlayerController {
     const canStartRctAmp =
       utilitySpell === 'rct_domain_amp' &&
       !inBeamClash &&
-      this.rctCooldown <= 0 &&
+      cd.rctCooldown <= 0 &&
       (this.mana >= rctManaCost || sandbox.infiniteMana);
 
     const triggerRctSteamHeal = (major: boolean) => {
@@ -1159,8 +1238,8 @@ export class PlayerController {
               if (this.rctHotTimer <= 0.1) {
                 triggerRctSteamHeal(true);
               }
-              this.rctCurrentMaxCd = 5.5;
-              this.rctCooldown = 5.5;
+              cd.rctCurrentMaxCd = 5.5;
+              cd.rctCooldown = 5.5;
             } else {
               // Released after Hold Stance: mini RCT steam burst if injured, shorter cooldown!
               if (this.hp < this.maxHp * 0.92) {
@@ -1168,14 +1247,14 @@ export class PlayerController {
               }
               this.domainAmpActiveTimer = 0;
               this.domainAmpPerfectWindow = 0;
-              this.rctCurrentMaxCd = this.domainAmpAbsorbCount > 0 ? 3.2 : 4.2;
-              this.rctCooldown = this.rctCurrentMaxCd;
+              cd.rctCurrentMaxCd = this.domainAmpAbsorbCount > 0 ? 3.2 : 4.2;
+              cd.rctCooldown = cd.rctCurrentMaxCd;
             }
           } else {
             this.domainAmpActiveTimer = 0;
             this.domainAmpPerfectWindow = 0;
-            this.rctCurrentMaxCd = 4.2;
-            this.rctCooldown = 4.2;
+            cd.rctCurrentMaxCd = 4.2;
+            cd.rctCooldown = 4.2;
           }
         }
       }
@@ -1196,39 +1275,54 @@ export class PlayerController {
     );
 
     // =========================================================================
-    // UTILITY #2: CURSED AIR-STEP (空中跳躍) + DISMANTLE CHAINSAW GUARD (解の鎖鋸)
-    // - 3-Charge Stack (0.95s/charge, 8 Mana): Instant supersonic kick off empty sky!
-    // - Smart Boss Chase Blitz when aiming at Boss, or 360° Flight/Movement Air-Hop!
-    // - Wraps body in 3-tier swirling micro-Dismantle Chainsaw (0.68s, holdable to 1.1s)
-    //   that shreds incoming Boss projectiles (+7 Mana, +1 Shrine Dust) & slashes Boss on drive-by!
+    // UTILITY #2 (v2 OVERHAUL): CURSED AIR-STEP (空中跳躍) + DISMANTLE CHAINSAW (解の鎖鋸)
+    // - 3-STAGE ESCALATION CHAIN (within 2.2s):
+    //     STEP I  (215 m/s): Shattered-Sky Air-Kick + 4-Ring Sonic Wake Tunnel + Twin Chainsaw Vortices!
+    //     STEP II (235 m/s): Triple Micro-Dismantle Razor Fan launched at crosshair/Boss!
+    //     STEP III(255 m/s): SKY-BREAKER BLITZ — Giant X-Cross Dismantle Wave SLICING MONOLITHS & BOSS!
+    // - Zero-Inertia Instant Sky Pivot (snaps direction 100% instantly unlike normal Dash!)
     // =========================================================================
     const airStepCost = 8;
     const canAirStep =
       utilitySpell === 'cursed_air_step' &&
       !inBeamClash &&
-      this.airStepCharges > 0 &&
+      cd.airStepCharges > 0 &&
       (this.mana >= airStepCost || sandbox.infiniteMana);
+
+    const upVecNow = new THREE.Vector3().crossVectors(right, forward).normalize();
 
     if (canAirStep && blinkPressed) {
       const wasEscaping = this.launchTimer > 0;
       const threatBefore = this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat();
       const originPos = this.pos.clone();
 
+      // Advance 3-Stage Air-Step Escalation Chain (1 -> 2 -> 3 -> resets cleanly to 1!)
+      const nextStage: 1 | 2 | 3 =
+        this.airStepChainWindow > 0
+          ? this.airStepChainCount === 1
+            ? 2
+            : this.airStepChainCount === 2
+              ? 3
+              : 1
+          : 1;
+      this.airStepChainCount = nextStage === 3 ? 0 : nextStage;
+      this.airStepChainWindow = nextStage === 3 ? 0 : 2.25;
+      this.airStepActiveStage = nextStage;
+
       // Determine Blitz Direction:
-      // 1) Aiming straight at Boss (<= 165m) without pulling backward -> SONIC BOSS CHASE!
-      // 2) Directional movement keys / joystick held -> 360° SONIC AIR-HOP along movement!
+      // 1) Aiming straight at Boss (<= 185m) without pulling backward -> SONIC BOSS CHASE!
+      // 2) Directional movement keys / joystick held -> 360° ZERO-INERTIA SKY PIVOT along movement!
       // 3) Otherwise -> Supersonic Crosshair Blitz!
       let isBossChase = false;
       let blitzDir = forward.clone().normalize();
       if (bossAlive && axes.forward >= -0.12 && Math.abs(axes.x) < 0.35) {
         const toBoss = bossPos.clone().sub(this.pos);
         const bossDist = toBoss.length();
-        if (bossDist > 11 && bossDist <= 165) {
+        if (bossDist > 11 && bossDist <= 185) {
           const bossDir = toBoss.clone().divideScalar(bossDist);
-          if (forward.dot(bossDir) > 0.915) {
+          if (forward.dot(bossDir) > 0.905) {
             isBossChase = true;
-            // Aim slightly offset to the Boss's flank so you streak razor-close past them with Chainsaw!
-            const flank = right.clone().multiplyScalar(this.airStepCharges % 2 === 0 ? 4.5 : -4.5);
+            const flank = right.clone().multiplyScalar(cd.airStepCharges % 2 === 0 ? 4.5 : -4.5);
             blitzDir = bossPos.clone().add(flank).sub(this.pos).normalize();
           }
         }
@@ -1247,41 +1341,59 @@ export class PlayerController {
       this.ragdollBlend = 0;
       this.ragdollAngVel.set(0, 0, 0);
 
-      // Engage Flight seamlessly on aerial kicks or upward hops so Sukuna dances freely across the sky!
-      if (isBossChase || !this.isGrounded || blitzDir.y > 0.22 || this.pos.y > 3.5) {
+      // Zero-Inertia Sky-Foothold: instantly cancels all old velocity & snaps cleanly into aerial flight!
+      if (isBossChase || !this.isGrounded || blitzDir.y > 0.16 || this.pos.y > 2.5 || nextStage >= 2) {
         this.movementMode = 'flight';
         this.isGrounded = false;
       }
 
-      const burstSpeed = isBossChase ? 172 : 162;
+      // Supersonic escalating burst velocity (215 -> 235 -> 255 m/s — drastically faster & snappier than normal Dash!)
+      const burstSpeed = (nextStage === 3 ? 255 : nextStage === 2 ? 235 : 215) + (isBossChase ? 15 : 0);
       this.vel.copy(blitzDir).multiplyScalar(burstSpeed);
       if (this.movementMode === 'ground') {
-        this.vel.y = Math.max(this.vel.y, 12);
+        this.vel.y = Math.max(this.vel.y, 16);
       }
-      this.dashBurstTimer = Math.max(this.dashBurstTimer, 0.34);
-      this.airStepBurstTimer = 0.34;
-      this.hurtInvuln = Math.max(this.hurtInvuln, 0.24);
-      this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.62);
+      this.dashBurstTimer = Math.max(this.dashBurstTimer, 0.36);
+      this.airStepBurstTimer = 0.38;
+      this.hurtInvuln = Math.max(this.hurtInvuln, 0.28);
+      this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.72 + nextStage * 0.14);
+      this.fpPitchKick = Math.min(0.08, this.fpPitchKick + 0.018 * nextStage);
       this.energyStripFlash = 1.0;
 
-      // Consume 1 Air-Step charge (3-charge stack, ultra-snappy 0.95s recharge)
-      this.airStepCharges = Math.max(0, this.airStepCharges - 1);
-      if (this.airStepRechargeTimer <= 0) {
-        this.airStepRechargeTimer = this.airStepRechargeDur;
+      // Queue 4 chained Sonic Wake Tunnel rings erupting along your path every 0.045s!
+      this.airStepWakeRingsLeft = nextStage === 3 ? 5 : 4;
+      this.airStepWakeInterval = 0.032;
+      this.airStepWakeDir.copy(blitzDir);
+
+      // Consume 1 Air-Step charge on ACTIVE deck only (other deck stays untouched!)
+      cd.airStepCharges = Math.max(0, cd.airStepCharges - 1);
+      if (cd.airStepRechargeTimer <= 0) {
+        cd.airStepRechargeTimer = this.airStepRechargeDur;
       }
       if (!sandbox.infiniteMana) {
         this.mana = Math.max(0, this.mana - airStepCost);
       }
 
       // Activate Dismantle Chainsaw Guard + 1.65s Overcharged Cleave Spiderweb synergy!
-      this.chainsawTimer = 0.68;
+      this.chainsawTimer = nextStage === 3 ? 0.92 : 0.74;
       this.chainsawHoldElapsed = 0;
-      this.chainsawOverdrive = false;
-      this.blinkCleaveBoostTimer = 1.65;
+      this.chainsawOverdrive = nextStage >= 2;
+      this.blinkCleaveBoostTimer = 1.75;
 
-      this.audio.playCursedAirStep(isBossChase);
-      this.hooks.onAirStepBurst(originPos, blitzDir, this.yaw, isBossChase);
-      this.hooks.onCameraShake(isBossChase ? 0.68 : 0.44);
+      this.audio.playCursedAirStep(isBossChase, nextStage);
+      this.hooks.onAirStepBurst(originPos, blitzDir, this.yaw, isBossChase, nextStage);
+      this.hooks.onCameraShake(nextStage === 3 ? 1.15 : nextStage === 2 ? 0.72 : 0.52);
+
+      // STEP II & STEP III SPECIAL OFFENSIVE RELEASE!
+      if (nextStage === 2 || nextStage === 3) {
+        const slashOrigin = this.fpVisualActive
+          ? this.pos.clone().add(new THREE.Vector3(0, 0.85, 0)).addScaledVector(forward, 2.8)
+          : this.pos.clone().addScaledVector(forward, 3.2).add(new THREE.Vector3(0, 0.7, 0));
+        const aimDirNow = isBossChase
+          ? bossPos.clone().sub(slashOrigin).normalize()
+          : forward.clone().normalize();
+        this.hooks.onAirStepChainSlash(slashOrigin, aimDirNow, upVecNow, nextStage);
+      }
 
       if (threatBefore) {
         this.perfectDodgeTimer = Math.max(this.perfectDodgeTimer, 3.4);
@@ -1293,40 +1405,65 @@ export class PlayerController {
         this.hooks.onEpicNotice('「空中跳躍」 SONIC PERFECT DODGE!', 'crimson');
       } else if (wasEscaping) {
         this.hooks.onEpicNotice('「空中跳躍」 AIR-STEP RECOVERY!', 'crimson');
+      } else if (nextStage === 3) {
+        this.hooks.onEpicNotice('「天裂空踏」 SKY-BREAKER III · CROSS DISMANTLE!', 'crimson');
+      } else if (nextStage === 2) {
+        this.hooks.onEpicNotice('「双空踏」 AIR-STEP II · TRIPLE RAZOR!', 'crimson');
       } else if (isBossChase) {
-        this.hooks.onEpicNotice('「空中跳躍 · 鎖鋸」 SONIC BLITZ!', 'crimson');
+        this.hooks.onEpicNotice('「空中跳躍 · 鎖鋸」 SONIC BLITZ I!', 'crimson');
       }
     }
 
-    // Hold Utility briefly while Chainsaw is spinning -> extend Dismantle Chainsaw Overdrive up to 1.1s!
-    if (utilitySpell === 'cursed_air_step' && blinkHeld && this.chainsawTimer > 0 && this.chainsawHoldElapsed < 0.95) {
+    // Spawn chained Sonic Wake Tunnel rings right ahead of player during supersonic Air-Step flight!
+    if (this.airStepWakeRingsLeft > 0) {
+      this.airStepWakeInterval -= rawDt;
+      if (this.airStepWakeInterval <= 0) {
+        this.airStepWakeRingsLeft--;
+        this.airStepWakeInterval = 0.045;
+        const wakePos = this.pos.clone().addScaledVector(this.airStepWakeDir, 5.5);
+        this.hooks.onAirStepWakeRing(wakePos, this.airStepWakeDir, this.airStepActiveStage);
+      }
+    }
+
+    // Hold Utility briefly while Chainsaw is spinning -> extend Dismantle Chainsaw Overdrive up to 1.15s!
+    if (utilitySpell === 'cursed_air_step' && blinkHeld && this.chainsawTimer > 0 && this.chainsawHoldElapsed < 0.98) {
       this.chainsawHoldElapsed += rawDt;
       if (this.chainsawHoldElapsed > 0.16 && (this.mana >= 1 || sandbox.infiniteMana)) {
         this.chainsawOverdrive = true;
-        this.chainsawTimer = Math.max(this.chainsawTimer, 0.22);
+        this.chainsawTimer = Math.max(this.chainsawTimer, 0.24);
         if (!sandbox.infiniteMana) {
           this.mana = Math.max(0, this.mana - 9.0 * dt);
         }
       }
-    } else if (!blinkHeld) {
+    } else if (!blinkHeld && this.airStepActiveStage < 2) {
       this.chainsawOverdrive = false;
     }
 
-    // Drive-By Boss Chainsaw Slash when streaking razor-close past the Boss!
+    // Drive-By Boss Chainsaw Shred Barrage when streaking razor-close past the Boss!
     if (this.chainsawTimer > 0 && this.chainsawBossHitCd <= 0 && bossAlive) {
-      if (this.pos.distanceTo(bossPos) <= 13.5) {
-        this.chainsawBossHitCd = 0.42;
+      if (this.pos.distanceTo(bossPos) <= 17.5) {
+        this.chainsawBossHitCd = 0.38;
         const slashDir = this.vel.lengthSq() > 4 ? this.vel.clone().normalize() : forward.clone();
         this.hooks.onChainsawBossDriveBy(bossPos.clone(), slashDir);
       }
     }
 
+    // Monolith Chainsaw Wall-Graze: shaving past solid stone walls shreds rock cubes & sparks!
+    if (this.chainsawTimer > 0 && this.chainsawWallGrazeCd <= 0 && nearWall && this.vel.length() > 65) {
+      this.chainsawWallGrazeCd = 0.16;
+      const grazePt = this.pos.clone().addScaledVector(nearWall.normal, -1.6);
+      this.hooks.onChainsawMonolithGraze(grazePt, nearWall.normal);
+    }
+
     const sawAnchor = this.fpVisualActive
-      ? this.pos.clone().add(new THREE.Vector3(0, 0.35, 0))
+      ? this.pos.clone().add(new THREE.Vector3(0, 0.82, 0))
       : this.pos.clone();
     this.hooks.onChainsawState(
       this.chainsawTimer > 0,
       sawAnchor,
+      forward,
+      right,
+      upVecNow,
       this.fpVisualActive,
       this.chainsawOverdrive,
       dt
@@ -1664,7 +1801,7 @@ export class PlayerController {
         }
 
         const maxSpeed =
-          this.airStepBurstTimer > 0 ? 174 : this.dashBurstTimer > 0 ? 156 : cruiseSpeed;
+          this.airStepBurstTimer > 0 ? 270 : this.dashBurstTimer > 0 ? 156 : cruiseSpeed;
         const curSpeed = this.vel.length();
         if (curSpeed > maxSpeed) {
           const clampedSpeed = THREE.MathUtils.lerp(curSpeed, maxSpeed, 1 - Math.exp(-7.8 * dt));
@@ -1862,7 +1999,7 @@ export class PlayerController {
       if (
         canCast &&
         input.wasSalvoPressed() &&
-        this.salvoCooldown <= 0 &&
+        cd.salvoCooldown <= 0 &&
         !this.isDrawingFuga &&
         (this.mana >= fugaManaCost || sandbox.infiniteMana)
       ) {
@@ -1895,8 +2032,8 @@ export class PlayerController {
         if (this.fugaDrawTimer >= this.fugaDrawDuration || quickRelease) {
           this.isDrawingFuga = false;
           this.fugaDrawTimer = 0;
-          this.salvoCurrentMaxCd = 7.5;
-          this.salvoCooldown = 7.5;
+          cd.salvoCurrentMaxCd = 7.5;
+          cd.salvoCooldown = 7.5;
           this.hooks.onFugaBowDraw(false, bowAnchor, forward, 0, this.fpVisualActive, dt);
 
           const arrowOrigin = this.fpVisualActive
@@ -1928,7 +2065,7 @@ export class PlayerController {
       if (
         canCast &&
         input.wasSalvoPressed() &&
-        this.salvoCooldown <= 0 &&
+        cd.salvoCooldown <= 0 &&
         !this.isChantingWcs &&
         (this.mana >= wcsManaCost || sandbox.infiniteMana)
       ) {
@@ -1990,8 +2127,8 @@ export class PlayerController {
           this.isChantingWcs = false;
           this.wcsChantTimer = 0;
           this.wcsChantStage = 0;
-          this.salvoCurrentMaxCd = 8.5;
-          this.salvoCooldown = 8.5;
+          cd.salvoCurrentMaxCd = 8.5;
+          cd.salvoCooldown = 8.5;
           this.hooks.onWcsChant(false, chantAnchor, forward, wcsPlaneNormal, 0, this.fpVisualActive, dt);
 
           const slashOrigin = this.fpVisualActive
@@ -2033,12 +2170,12 @@ export class PlayerController {
       signatureSpell === 'homing_zoltraak_barrage' &&
       canCast &&
       input.wasSalvoPressed() &&
-      this.salvoCooldown <= 0 &&
+      cd.salvoCooldown <= 0 &&
       this.salvoShotsLeft <= 0 &&
       (this.mana >= salvoManaCost || sandbox.infiniteMana)
     ) {
-      this.salvoCurrentMaxCd = this.salvoMaxCooldown;
-      this.salvoCooldown = this.salvoMaxCooldown;
+      cd.salvoCurrentMaxCd = this.salvoMaxCooldown;
+      cd.salvoCooldown = this.salvoMaxCooldown;
       this.salvoShotsLeft = 12;
       this.salvoShotIndex = 0;
       this.salvoFireTimer = 0.08;
@@ -2629,8 +2766,8 @@ export class PlayerController {
       this.domainAmpPerfectWindow = 0;
       this.isHoldingDomainAmp = false;
       this.domainAmpHoldTime = 0;
-      this.rctCurrentMaxCd = 4.2;
-      this.rctCooldown = 4.2;
+      this.activeCd.rctCurrentMaxCd = 4.2;
+      this.activeCd.rctCooldown = 4.2;
 
       // Enter ZONE STATE (120% Potential for 8.0s) + Instant Heal/Mana/Overcharge/Invuln!
       this.zoneTimer = this.zoneMaxDuration;

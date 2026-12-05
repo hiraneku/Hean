@@ -390,17 +390,17 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       impact: 92,
     },
     summary:
-      '「空中跳躍 · 解の鎖鋸」 Mobilitas brutal khas Sukuna (tanpa portal ungu): menendang udara kosong dengan ledakan sonik 3-Charge untuk speed-blitz supersonik (168 m/s) atau mengejar Boss, sembari membungkus tubuh dengan gergaji ratusan Dismantle mikro (Chainsaw Guard) yang mencincang peluru Boss & menyayat Boss saat melintas!',
+      '「空中跳躍 · 解の鎖鋸」 Bukan sekadar dash biasa! 3-Stage Chain Air-Step beruntun (Step I: Sonic Wake Tunnel 215 m/s → Step II: 3 Bilah Dismantle Kipas 235 m/s → Step III: SKY-BREAKER 255 m/s yang melepas X-Cross Dismantle PEMBELAH MONOLIT!) sambil menyalakan Gergaji Dismantle 3D di kedua tangan!',
     guide: {
-      pc: 'TAP X (atau 2 / B) untuk 3-Charge Sonic Air-Step searah gerakmu (atau bidik Boss untuk SONIC CHASE!). TAHAN X singkat untuk memperpanjang Dismantle Chainsaw Guard guna membelah hujan peluru Boss!',
-      mobile: 'Arahkan joystick lalu TAP AIRSTEP (3 Charge cepat!) untuk menendang udara & melesat secepat kilat, atau TAHAN tombol untuk menjaga putaran Gergaji Dismantle di sekeliling tubuh!',
+      pc: 'TAP X (atau 2 / B) beruntun dalam 2.2 detik untuk memicu kombo 3 tahap: Step I (Sonic Wake Tunnel) → Step II (Triple Razor Fan!) → Step III (SKY-BREAKER X-Cross Dismantle Pembelah Monolit!). TAHAN X untuk Chainsaw Overdrive!',
+      mobile: 'Ketuk AIRSTEP beruntun untuk eskalasi 3 tahap (Step I → Step II Triple Razor → Step III Sky-Breaker X-Slash!) sambil memutar Gergaji Dismantle di sekeliling tubuh!',
       mechanics: [
-        '3-CHARGE SONIC AIR-STEP (空中跳躍): Menendang udara kosong dengan cincin ledakan sonik & 5 bayangan blitz gelap-merah (0.95s/charge) — langsung membatalkan knockback (Ukemi) dan TIDAK membatalkan charge Dismantle!',
-        'DISMANTLE CHAINSAW GUARD (解の鎖鋸): 3 lapisan gergaji sayatan mikro berputar mengelilingi tubuh selama 0.68s (hingga 1.1s jika ditahan) — otomatis mencincang seluruh peluru Boss (radius 6.2m) dan memberi +7 Mana & +1 Shrine Dust per peluru!',
-        'DRIVE-BY BLITZ SLASH & CLEAVE SYNERGY: Melesat melewati Boss saat Chainsaw aktif langsung mengiris Boss (48 DMG + Stagger) dan membuka 1.65s OVERCHARGED CLEAVE SPIDERWEB!',
+        '3-STAGE SKY-BREAKER CHAIN (空中跳躍 → 双空踏 → 天裂空踏): Instant zero-inertia pivot + 4 cincin Sonic Wake Tunnel beruntun! Step II otomatis menembakkan 3 Bilah Dismantle Kipas; Step III melepas Giant X-Cross Dismantle yang MEMBELAH MONOLIT & Boss!',
+        'VISIBLE TWIN CHAINSAW GAUNTLETS (解の鎖鋸): Gergaji ratusan sayatan mikro berputar menyala di kedua sisi pandangan (1st-Person) & 3 lapisan orbital (3rd-Person) — mencincang peluru Boss (+7 Mana, +1 Shrine Dust) & menghancurkan pinggiran batu yang terserempet!',
+        'DRIVE-BY SHRED BARRAGE & OVERCHARGED CLEAVE: Melesat dekat Boss saat Chainsaw aktif langsung melancarkan 55 DMG Shred Barrage + Stagger, serta membuka 1.65s OVERCHARGED CLEAVE SPIDERWEB!',
       ],
       proTip:
-        'Bidik Boss lalu tekan X (Air-Step Chase) untuk melesat langsung ke depan mukanya sambil memotong peluru di jalan → langsung tahan LMB untuk True Cleave Overcharged → tekan X lagi untuk Air-Hop ke atas!',
+        'Rangkai 3× Air-Step (X → X → X) ke arah Boss di depan deretan monolit: Step I memotong peluru, Step II menghujani 3 bilah kipas, dan Step III SKY-BREAKER langsung membelah Boss sekaligus monolit di belakangnya!',
     },
   },
 };

@@ -251,36 +251,52 @@ export class GameEngine {
         onBlackFlashCounter: (originPos, absorbCount) => {
           this.executeBlackFlashCounter(originPos, absorbCount);
         },
-        onAirStepBurst: (originPos, launchDir, yaw, isBossChase) => {
-          this.airStepVfx.spawnAirStepBurst(originPos, launchDir, yaw, isBossChase);
-          this.blinkFovPunch = Math.max(this.blinkFovPunch, isBossChase ? 18 : 13);
-          this.post.addChromaPunch(isBossChase ? 0.95 : 0.55);
-          this.post.addFlash(isBossChase ? 0.12 : 0.06);
+        onAirStepBurst: (originPos, launchDir, yaw, isBossChase, chainStage) => {
+          this.airStepVfx.spawnAirStepBurst(originPos, launchDir, yaw, isBossChase, chainStage);
+          const fovBoost = chainStage === 3 ? 28 : chainStage === 2 ? 21 : isBossChase ? 18 : 15;
+          this.blinkFovPunch = Math.max(this.blinkFovPunch, fovBoost);
+          this.post.addChromaPunch(chainStage === 3 ? 1.65 : chainStage === 2 ? 1.15 : 0.72);
+          this.post.addFlash(chainStage === 3 ? 0.24 : chainStage === 2 ? 0.14 : 0.08);
+          if (chainStage === 3) {
+            this.triggerHitstop(0.055);
+          }
         },
-        onChainsawState: (active, anchorPos, isFp, overdrive, dt) => {
-          this.airStepVfx.setChainsawState(active, anchorPos, isFp, overdrive, dt);
+        onAirStepWakeRing: (pos, dir, chainStage) => {
+          this.airStepVfx.spawnSonicWakeRing(pos, dir, chainStage);
+        },
+        onAirStepChainSlash: (originPos, aimDir, planeNormal, chainStage) => {
+          this.executeAirStepChainSlash(originPos, aimDir, planeNormal, chainStage);
+        },
+        onChainsawState: (active, anchorPos, fwd, rgt, up, isFp, overdrive, dt) => {
+          this.airStepVfx.setChainsawState(active, anchorPos, fwd, rgt, up, isFp, overdrive, dt);
         },
         onChainsawShredProjectile: (impactPos) => {
           this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 1);
           this.airStepVfx.spawnChainsawShred(impactPos, false);
           this.post.addChromaPunch(0.32);
         },
+        onChainsawMonolithGraze: (hitPos, hitNormal) => {
+          this.airStepVfx.spawnChainsawShred(hitPos, false);
+          this.cleaveVfx.spawnCubeShatter(hitPos, hitNormal, false, 8);
+          this.audio.playChainsawShred(false);
+          this.addCameraShake(0.22);
+        },
         onChainsawBossDriveBy: (hitPos, slashDir) => {
           if (this.boss.isDefeated()) return;
-          const res = this.boss.takeCleaveHit(48, slashDir, true, true);
+          const res = this.boss.takeCleaveHit(55, slashDir, true, true);
           if (res.hit) {
             this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 1);
             this.airStepVfx.spawnChainsawShred(hitPos, true);
-            this.cleaveVfx.spawnMalevolentSlashBurst(hitPos, 17.5, true, 5);
+            this.cleaveVfx.spawnMalevolentSlashBurst(hitPos, 20.5, true, 7);
             this.audio.playChainsawShred(true);
-            this.addCameraShake(res.staggered ? 1.05 : 0.65);
-            this.post.addChromaPunch(0.92);
-            this.post.addFlash(0.14);
-            this.triggerHitstop(res.staggered ? 0.065 : 0.035);
+            this.addCameraShake(res.staggered ? 1.15 : 0.75);
+            this.post.addChromaPunch(1.05);
+            this.post.addFlash(0.16);
+            this.triggerHitstop(res.staggered ? 0.07 : 0.04);
             this.pushEpicNotice(
-              res.staggered ? '「解の鎖鋸」 CHAINSAW STAGGER BREAK!' : '「解の鎖鋸」 CHAINSAW DRIVE-BY!',
+              res.staggered ? '「解の鎖鋸」 CHAINSAW STAGGER BREAK!' : '「解の鎖鋸」 CHAINSAW SHRED BARRAGE!',
               'crimson',
-              1.4
+              1.45
             );
           }
         },
@@ -991,6 +1007,89 @@ export class GameEngine {
       this.pushEpicNotice(`「黒閃」 BLACK FLASH! (${erasedCount} ERASED) · ZONE 120%`, 'crimson', 2.2);
     } else {
       this.pushEpicNotice('「黒閃」 BLACK FLASH! · ZONE 120%', 'crimson', 2.2);
+    }
+  }
+
+  /**
+   * Executes Air-Step Chain Escalation offensive slash waves:
+   * - STEP II: Triple Micro-Dismantle Razor Fan (cuts Boss projectiles + slices Boss!)
+   * - STEP III (SKY-BREAKER): Giant X-Cross Dismantle Wave that ACTUALLY SLICES MONOLITHS & Boss!
+   */
+  private executeAirStepChainSlash(
+    origin: THREE.Vector3,
+    aimDir: THREE.Vector3,
+    planeNormal: THREE.Vector3,
+    chainStage: 2 | 3
+  ): void {
+    const dir = aimDir.clone().normalize();
+    const isMega = chainStage === 3;
+    const range = isMega ? 240 : 150;
+
+    // 1. Spawn dramatic 3D flying crimson-black razor crescents!
+    this.airStepVfx.spawnFlyingRazorWave(origin, dir, isMega);
+    this.audio.playCleaveRazor(isMega);
+
+    // 2. Sever all enemy projectiles along the flying wave path!
+    this.projectiles.severEnemyProjectilesAlongPlane(origin, dir, planeNormal, range, isMega ? 24 : 14);
+
+    // 3. STEP III SKY-BREAKER: Physically SLICES monoliths straight ahead with an X-Cross Dismantle!
+    let slicedCount = 0;
+    if (isMega) {
+      const diagNormalA = planeNormal.clone().applyAxisAngle(dir, 0.62).normalize();
+      const diagNormalB = planeNormal.clone().applyAxisAngle(dir, -0.62).normalize();
+      const resA = this.monolithSlicer.sliceObstaclesAlongBlade(
+        this.world.obstacles,
+        origin,
+        dir,
+        diagNormalA,
+        220,
+        22,
+        12
+      );
+      const resB = this.monolithSlicer.sliceObstaclesAlongBlade(
+        this.world.obstacles,
+        origin,
+        dir,
+        diagNormalB,
+        220,
+        22,
+        10
+      );
+      slicedCount = resA.slicedCount + resB.slicedCount;
+      for (const pt of [...resA.slicePoints, ...resB.slicePoints].slice(0, 8)) {
+        this.airStepVfx.spawnChainsawShred(pt, true);
+      }
+      if (slicedCount > 0) {
+        this.audio.playDismantleRelease(slicedCount);
+      }
+    }
+
+    // 4. Direct Boss Hit Check along the Razor Fan / Sky-Breaker X-Cross corridor!
+    if (!this.boss.isDefeated()) {
+      const toBoss = this.boss.pos.clone().sub(origin);
+      const along = toBoss.dot(dir);
+      if (along > 0 && along <= range) {
+        const closest = origin.clone().addScaledVector(dir, along);
+        const perpDist = closest.distanceTo(this.boss.pos);
+        const hitWidth = isMega ? 22 + this.boss.radius : 14 + this.boss.radius;
+        if (perpDist <= hitWidth) {
+          const dmg = isMega ? 105 : 64;
+          const res = this.boss.takeCleaveHit(dmg, dir, true, true);
+          if (res.hit) {
+            this.shrineDustStacks = Math.min(5, this.shrineDustStacks + (isMega ? 2 : 1));
+            this.airStepVfx.spawnChainsawShred(this.boss.pos.clone(), true);
+            this.cleaveVfx.spawnMalevolentSlashBurst(this.boss.pos.clone(), isMega ? 26 : 18, true, isMega ? 8 : 5);
+            this.audio.playChainsawShred(true);
+            this.addCameraShake(isMega ? 1.45 : 0.78);
+            if (isMega) {
+              this.triggerHitstop(0.075);
+              if (this.sandbox.impactFrames) {
+                this.post.triggerDismantleImpact(0.62, 0.16);
+              }
+            }
+          }
+        }
+      }
     }
   }
 
