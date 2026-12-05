@@ -236,11 +236,8 @@ export interface GateOfBabylonConfig {
   /** Minimum angle between two consecutive gates, radians (ring spacing). */
   orbitMinSeparation: number;
   /** Chance a new gate is placed adjacent to the previous one (combat rhythm). */
-  orbitChainChance: number;
   /** Largest angular jump a single new gate may make from the previous one. */
   orbitMaxStep: number;
-  /** Adds the live treasury ring to the debug overlay when it is enabled. */
-  debugRingRadius: number;
   /** Occluded portals (behind a monolith) dim to this opacity. */
   occludedOpacity: number;
   /** Base damage multiplier granted while 3+ gates are live. */
@@ -313,9 +310,7 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   // 46° means up to 6 gates can share the ring without ever crowding
   // (360 - 26° aim cone = 334° / 6 ≈ 55° of usable arc each).
   orbitMinSeparation: (46 * Math.PI) / 180,
-  orbitChainChance: 0.55,
   orbitMaxStep: (155 * Math.PI) / 180,
-  debugRingRadius: 7.8,
   occludedOpacity: 0.34,
   surroundBonusPerGate: 0.045,
   surroundBonusMax: 0.18,
