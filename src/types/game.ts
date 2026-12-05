@@ -83,6 +83,10 @@ export interface HudState {
   domainAmpAbsorbs: number;
   zoneTimer: number; // > 0 while Black Flash 120% ZONE STATE is active
   zoneMaxDuration: number;
+  airStepCharges: number;
+  airStepMaxCharges: number;
+  airStepCooldownRatio: number;
+  chainsawActive: boolean;
   isFlying: boolean;
   isSliding: boolean;
   beamChargeRatio: number; // 0..1

@@ -23,6 +23,7 @@ import { FugaVFX } from '../vfx/FugaVFX';
 import { WorldCuttingSlashVFX } from '../vfx/WorldCuttingSlashVFX';
 import { ArcaneBlinkVFX } from '../vfx/ArcaneBlinkVFX';
 import { RctDomainAmpVFX } from '../vfx/RctDomainAmpVFX';
+import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import {
   PlayerController,
@@ -56,6 +57,7 @@ export class GameEngine {
   private worldCuttingSlashVfx: WorldCuttingSlashVFX;
   private blinkVfx: ArcaneBlinkVFX;
   private rctAmpVfx: RctDomainAmpVFX;
+  private airStepVfx: CursedAirStepVFX;
   private shrineDustStacks = 0;
   private projectiles: ProjectileSystem;
   private player: PlayerController;
@@ -171,6 +173,7 @@ export class GameEngine {
     this.worldCuttingSlashVfx = new WorldCuttingSlashVFX(this.scene, this.isMobile);
     this.blinkVfx = new ArcaneBlinkVFX(this.scene);
     this.rctAmpVfx = new RctDomainAmpVFX(this.scene);
+    this.airStepVfx = new CursedAirStepVFX(this.scene);
 
     this.projectiles = new ProjectileSystem(
       this.scene,
@@ -248,6 +251,39 @@ export class GameEngine {
         onBlackFlashCounter: (originPos, absorbCount) => {
           this.executeBlackFlashCounter(originPos, absorbCount);
         },
+        onAirStepBurst: (originPos, launchDir, yaw, isBossChase) => {
+          this.airStepVfx.spawnAirStepBurst(originPos, launchDir, yaw, isBossChase);
+          this.blinkFovPunch = Math.max(this.blinkFovPunch, isBossChase ? 18 : 13);
+          this.post.addChromaPunch(isBossChase ? 0.95 : 0.55);
+          this.post.addFlash(isBossChase ? 0.12 : 0.06);
+        },
+        onChainsawState: (active, anchorPos, isFp, overdrive, dt) => {
+          this.airStepVfx.setChainsawState(active, anchorPos, isFp, overdrive, dt);
+        },
+        onChainsawShredProjectile: (impactPos) => {
+          this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 1);
+          this.airStepVfx.spawnChainsawShred(impactPos, false);
+          this.post.addChromaPunch(0.32);
+        },
+        onChainsawBossDriveBy: (hitPos, slashDir) => {
+          if (this.boss.isDefeated()) return;
+          const res = this.boss.takeCleaveHit(48, slashDir, true, true);
+          if (res.hit) {
+            this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 1);
+            this.airStepVfx.spawnChainsawShred(hitPos, true);
+            this.cleaveVfx.spawnMalevolentSlashBurst(hitPos, 17.5, true, 5);
+            this.audio.playChainsawShred(true);
+            this.addCameraShake(res.staggered ? 1.05 : 0.65);
+            this.post.addChromaPunch(0.92);
+            this.post.addFlash(0.14);
+            this.triggerHitstop(res.staggered ? 0.065 : 0.035);
+            this.pushEpicNotice(
+              res.staggered ? '「解の鎖鋸」 CHAINSAW STAGGER BREAK!' : '「解の鎖鋸」 CHAINSAW DRIVE-BY!',
+              'crimson',
+              1.4
+            );
+          }
+        },
       }
     );
 
@@ -301,6 +337,7 @@ export class GameEngine {
     this.worldCuttingSlashVfx.reset();
     this.blinkVfx.reset();
     this.rctAmpVfx.reset();
+    this.airStepVfx.reset();
     this.shrineDustStacks = 0;
     this.blinkFovPunch = 0;
     this.post.setBlinkAimTint(0);
@@ -1146,6 +1183,7 @@ export class GameEngine {
         this.worldCuttingSlashVfx.update(simDt);
         this.blinkVfx.update(rawDt, this.camera.position);
         this.rctAmpVfx.update(rawDt);
+        this.airStepVfx.update(rawDt);
       }
 
       this.updateCamera(rawDt, true);
@@ -1165,6 +1203,7 @@ export class GameEngine {
       this.worldCuttingSlashVfx.update(rawDt);
       this.blinkVfx.update(rawDt, this.camera.position);
       this.rctAmpVfx.update(rawDt);
+      this.airStepVfx.update(rawDt);
       this.audio.updateWind(0);
 
       // Gentle wide camera framing matching reference videos (player lower-third, Boss sigil high in sky)
@@ -1200,6 +1239,10 @@ export class GameEngine {
       domainAmpAbsorbs: this.player.getDomainAmpAbsorbs(),
       zoneTimer: this.player.getZoneTimer(),
       zoneMaxDuration: this.player.getZoneMaxDuration(),
+      airStepCharges: this.player.getAirStepCharges(),
+      airStepMaxCharges: this.player.getAirStepMaxCharges(),
+      airStepCooldownRatio: this.player.getAirStepCooldownRatio(),
+      chainsawActive: this.player.isChainsawActive(),
       isFlying: this.player.isFlying(),
       isSliding: this.player.isSliding(),
       beamChargeRatio: this.player.getHeavyChargeRatio(),

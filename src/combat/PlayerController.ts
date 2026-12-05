@@ -106,6 +106,21 @@ export interface PlayerCombatHooks {
   ) => void;
   onDomainAmpAbsorb: (impactPos: THREE.Vector3, playerPos: THREE.Vector3) => void;
   onBlackFlashCounter: (originPos: THREE.Vector3, absorbCount: number) => void;
+  onAirStepBurst: (
+    originPos: THREE.Vector3,
+    launchDir: THREE.Vector3,
+    playerYaw: number,
+    isBossChase: boolean
+  ) => void;
+  onChainsawState: (
+    active: boolean,
+    anchorPos: THREE.Vector3,
+    isFirstPerson: boolean,
+    overdrive: boolean,
+    dt: number
+  ) => void;
+  onChainsawShredProjectile: (impactPos: THREE.Vector3) => void;
+  onChainsawBossDriveBy: (hitPos: THREE.Vector3, slashDir: THREE.Vector3) => void;
 }
 
 export class PlayerController {
@@ -159,6 +174,17 @@ export class PlayerController {
   private domainAmpBeamTick = 0;
   private zoneTimer = 0;
   private readonly zoneMaxDuration = 8.0;
+
+  // Utility #2: Cursed Air-Step (空中跳躍) + Dismantle Chainsaw Guard (解の鎖鋸)
+  private airStepCharges = 3;
+  private readonly airStepMaxCharges = 3;
+  private airStepRechargeTimer = 0;
+  private readonly airStepRechargeDur = 0.95;
+  private chainsawTimer = 0;
+  private chainsawHoldElapsed = 0;
+  private chainsawOverdrive = false;
+  private chainsawBossHitCd = 0;
+  private airStepBurstTimer = 0;
 
   // Hybrid Ground + Flight Locomotion State (Walk / Super-Sprint / Arcane Leap / Wall-Jump / Power Slide / Double-Tap Take-Off!)
   public movementMode: 'ground' | 'flight' = 'ground';
@@ -484,6 +510,13 @@ export class PlayerController {
     this.domainAmpTriggeredBlackFlash = false;
     this.domainAmpBeamTick = 0;
     this.zoneTimer = 0;
+    this.airStepCharges = this.airStepMaxCharges;
+    this.airStepRechargeTimer = 0;
+    this.chainsawTimer = 0;
+    this.chainsawHoldElapsed = 0;
+    this.chainsawOverdrive = false;
+    this.chainsawBossHitCd = 0;
+    this.airStepBurstTimer = 0;
     this.grimoireSwapTimer = 0;
     this.grimoireSwapSigil.setOpacity(0);
     this.grimoireSwapSigil.mesh.visible = false;
@@ -644,6 +677,23 @@ export class PlayerController {
 
   public getZoneMaxDuration(): number {
     return this.zoneMaxDuration;
+  }
+
+  public getAirStepCharges(): number {
+    return this.airStepCharges;
+  }
+
+  public getAirStepMaxCharges(): number {
+    return this.airStepMaxCharges;
+  }
+
+  public getAirStepCooldownRatio(): number {
+    if (this.airStepCharges >= this.airStepMaxCharges) return 0;
+    return Math.max(0, Math.min(1, this.airStepRechargeTimer / this.airStepRechargeDur));
+  }
+
+  public isChainsawActive(): boolean {
+    return this.chainsawTimer > 0;
   }
 
   public isFlying(): boolean {
@@ -827,6 +877,17 @@ export class PlayerController {
     this.domainAmpPerfectWindow = Math.max(0, this.domainAmpPerfectWindow - dt);
     this.domainAmpBeamTick = Math.max(0, this.domainAmpBeamTick - dt);
     this.zoneTimer = Math.max(0, this.zoneTimer - dt);
+    this.chainsawTimer = Math.max(0, this.chainsawTimer - dt);
+    this.chainsawBossHitCd = Math.max(0, this.chainsawBossHitCd - dt);
+    this.airStepBurstTimer = Math.max(0, this.airStepBurstTimer - dt);
+    if (this.airStepCharges < this.airStepMaxCharges) {
+      this.airStepRechargeTimer -= dt * cdMult;
+      if (this.airStepRechargeTimer <= 0) {
+        this.airStepCharges++;
+        this.airStepRechargeTimer =
+          this.airStepCharges < this.airStepMaxCharges ? this.airStepRechargeDur : 0;
+      }
+    }
     if (this.rctHotTimer > 0) {
       this.rctHotTimer = Math.max(0, this.rctHotTimer - dt);
       this.hp = Math.min(this.maxHp, this.hp + 8.0 * dt);
@@ -1131,6 +1192,143 @@ export class PlayerController {
       this.domainAmpPerfectWindow > 0,
       this.zoneTimer > 0,
       this.rctHotTimer > 0,
+      dt
+    );
+
+    // =========================================================================
+    // UTILITY #2: CURSED AIR-STEP (空中跳躍) + DISMANTLE CHAINSAW GUARD (解の鎖鋸)
+    // - 3-Charge Stack (0.95s/charge, 8 Mana): Instant supersonic kick off empty sky!
+    // - Smart Boss Chase Blitz when aiming at Boss, or 360° Flight/Movement Air-Hop!
+    // - Wraps body in 3-tier swirling micro-Dismantle Chainsaw (0.68s, holdable to 1.1s)
+    //   that shreds incoming Boss projectiles (+7 Mana, +1 Shrine Dust) & slashes Boss on drive-by!
+    // =========================================================================
+    const airStepCost = 8;
+    const canAirStep =
+      utilitySpell === 'cursed_air_step' &&
+      !inBeamClash &&
+      this.airStepCharges > 0 &&
+      (this.mana >= airStepCost || sandbox.infiniteMana);
+
+    if (canAirStep && blinkPressed) {
+      const wasEscaping = this.launchTimer > 0;
+      const threatBefore = this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat();
+      const originPos = this.pos.clone();
+
+      // Determine Blitz Direction:
+      // 1) Aiming straight at Boss (<= 165m) without pulling backward -> SONIC BOSS CHASE!
+      // 2) Directional movement keys / joystick held -> 360° SONIC AIR-HOP along movement!
+      // 3) Otherwise -> Supersonic Crosshair Blitz!
+      let isBossChase = false;
+      let blitzDir = forward.clone().normalize();
+      if (bossAlive && axes.forward >= -0.12 && Math.abs(axes.x) < 0.35) {
+        const toBoss = bossPos.clone().sub(this.pos);
+        const bossDist = toBoss.length();
+        if (bossDist > 11 && bossDist <= 165) {
+          const bossDir = toBoss.clone().divideScalar(bossDist);
+          if (forward.dot(bossDir) > 0.915) {
+            isBossChase = true;
+            // Aim slightly offset to the Boss's flank so you streak razor-close past them with Chainsaw!
+            const flank = right.clone().multiplyScalar(this.airStepCharges % 2 === 0 ? 4.5 : -4.5);
+            blitzDir = bossPos.clone().add(flank).sub(this.pos).normalize();
+          }
+        }
+      }
+      if (!isBossChase) {
+        if (inputMag > 0.08) {
+          blitzDir = moveInput.clone().normalize();
+        } else {
+          blitzDir = forward.clone().normalize();
+        }
+      }
+
+      // Snap out of knockback / ragdoll (Instant Sonic Air-Recovery Ukemi!) without canceling Dismantle charge!
+      this.launchTimer = 0;
+      this.wasWallSlammed = false;
+      this.ragdollBlend = 0;
+      this.ragdollAngVel.set(0, 0, 0);
+
+      // Engage Flight seamlessly on aerial kicks or upward hops so Sukuna dances freely across the sky!
+      if (isBossChase || !this.isGrounded || blitzDir.y > 0.22 || this.pos.y > 3.5) {
+        this.movementMode = 'flight';
+        this.isGrounded = false;
+      }
+
+      const burstSpeed = isBossChase ? 172 : 162;
+      this.vel.copy(blitzDir).multiplyScalar(burstSpeed);
+      if (this.movementMode === 'ground') {
+        this.vel.y = Math.max(this.vel.y, 12);
+      }
+      this.dashBurstTimer = Math.max(this.dashBurstTimer, 0.34);
+      this.airStepBurstTimer = 0.34;
+      this.hurtInvuln = Math.max(this.hurtInvuln, 0.24);
+      this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.62);
+      this.energyStripFlash = 1.0;
+
+      // Consume 1 Air-Step charge (3-charge stack, ultra-snappy 0.95s recharge)
+      this.airStepCharges = Math.max(0, this.airStepCharges - 1);
+      if (this.airStepRechargeTimer <= 0) {
+        this.airStepRechargeTimer = this.airStepRechargeDur;
+      }
+      if (!sandbox.infiniteMana) {
+        this.mana = Math.max(0, this.mana - airStepCost);
+      }
+
+      // Activate Dismantle Chainsaw Guard + 1.65s Overcharged Cleave Spiderweb synergy!
+      this.chainsawTimer = 0.68;
+      this.chainsawHoldElapsed = 0;
+      this.chainsawOverdrive = false;
+      this.blinkCleaveBoostTimer = 1.65;
+
+      this.audio.playCursedAirStep(isBossChase);
+      this.hooks.onAirStepBurst(originPos, blitzDir, this.yaw, isBossChase);
+      this.hooks.onCameraShake(isBossChase ? 0.68 : 0.44);
+
+      if (threatBefore) {
+        this.perfectDodgeTimer = Math.max(this.perfectDodgeTimer, 3.4);
+        this.perfectDodgeCooldown = 1.25;
+        this.mana = Math.min(this.maxMana, this.mana + 26);
+        this.perfectDodgeCount++;
+        this.audio.playPerfectDodge();
+        this.hooks.onPerfectDodge(this.pos.clone());
+        this.hooks.onEpicNotice('「空中跳躍」 SONIC PERFECT DODGE!', 'crimson');
+      } else if (wasEscaping) {
+        this.hooks.onEpicNotice('「空中跳躍」 AIR-STEP RECOVERY!', 'crimson');
+      } else if (isBossChase) {
+        this.hooks.onEpicNotice('「空中跳躍 · 鎖鋸」 SONIC BLITZ!', 'crimson');
+      }
+    }
+
+    // Hold Utility briefly while Chainsaw is spinning -> extend Dismantle Chainsaw Overdrive up to 1.1s!
+    if (utilitySpell === 'cursed_air_step' && blinkHeld && this.chainsawTimer > 0 && this.chainsawHoldElapsed < 0.95) {
+      this.chainsawHoldElapsed += rawDt;
+      if (this.chainsawHoldElapsed > 0.16 && (this.mana >= 1 || sandbox.infiniteMana)) {
+        this.chainsawOverdrive = true;
+        this.chainsawTimer = Math.max(this.chainsawTimer, 0.22);
+        if (!sandbox.infiniteMana) {
+          this.mana = Math.max(0, this.mana - 9.0 * dt);
+        }
+      }
+    } else if (!blinkHeld) {
+      this.chainsawOverdrive = false;
+    }
+
+    // Drive-By Boss Chainsaw Slash when streaking razor-close past the Boss!
+    if (this.chainsawTimer > 0 && this.chainsawBossHitCd <= 0 && bossAlive) {
+      if (this.pos.distanceTo(bossPos) <= 13.5) {
+        this.chainsawBossHitCd = 0.42;
+        const slashDir = this.vel.lengthSq() > 4 ? this.vel.clone().normalize() : forward.clone();
+        this.hooks.onChainsawBossDriveBy(bossPos.clone(), slashDir);
+      }
+    }
+
+    const sawAnchor = this.fpVisualActive
+      ? this.pos.clone().add(new THREE.Vector3(0, 0.35, 0))
+      : this.pos.clone();
+    this.hooks.onChainsawState(
+      this.chainsawTimer > 0,
+      sawAnchor,
+      this.fpVisualActive,
+      this.chainsawOverdrive,
       dt
     );
 
@@ -1465,7 +1663,8 @@ export class PlayerController {
           this.vel.multiplyScalar(Math.exp(-5.2 * dt));
         }
 
-        const maxSpeed = this.dashBurstTimer > 0 ? 156 : cruiseSpeed;
+        const maxSpeed =
+          this.airStepBurstTimer > 0 ? 174 : this.dashBurstTimer > 0 ? 156 : cruiseSpeed;
         const curSpeed = this.vel.length();
         if (curSpeed > maxSpeed) {
           const clampedSpeed = THREE.MathUtils.lerp(curSpeed, maxSpeed, 1 - Math.exp(-7.8 * dt));
@@ -2453,8 +2652,10 @@ export class PlayerController {
 
   private processAutoDefenseAndDamage(dt: number, sandbox: SandboxConfig): void {
     const domainAmpActive = this.isDomainAmpActive();
+    const chainsawActive = this.chainsawTimer > 0;
     const canAutoDefend =
       !domainAmpActive &&
+      !chainsawActive &&
       sandbox.autoDefense &&
       this.launchTimer <= 0 &&
       (this.mana >= 3 || sandbox.infiniteMana);
@@ -2483,6 +2684,31 @@ export class PlayerController {
           const isHeavy = b.heavyOrb || b.piercesDefense || b.style === 'curved_arc';
           this.projectiles.removeBoltAt(i);
           this.triggerDomainAmpAbsorption(ampPt, isHeavy);
+          continue;
+        }
+      }
+
+      // 0B. DISMANTLE CHAINSAW GUARD (解の鎖鋸): Shreds incoming Boss projectiles mid-flight into razor sparks!
+      if (chainsawActive) {
+        const sawStep = nextPos.clone().sub(b.pos);
+        const sawLenSq = sawStep.lengthSq();
+        let sawPt = b.pos;
+        if (sawLenSq > 1e-6) {
+          const tSaw = THREE.MathUtils.clamp(
+            this.pos.clone().sub(b.pos).dot(sawStep) / sawLenSq,
+            0,
+            1
+          );
+          sawPt = b.pos.clone().addScaledVector(sawStep, tSaw);
+        }
+        if (this.pos.distanceTo(sawPt) <= this.radius + b.radius + 5.2) {
+          this.projectiles.removeBoltAt(i);
+          this.autoDeflectCount++;
+          this.mana = Math.min(this.maxMana, this.mana + 7);
+          this.energyStripFlash = 1.0;
+          this.audio.playChainsawShred(b.heavyOrb);
+          this.hooks.onChainsawShredProjectile(sawPt);
+          this.hooks.onCameraShake(b.heavyOrb ? 0.28 : 0.12);
           continue;
         }
       }

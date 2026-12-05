@@ -1456,6 +1456,92 @@ export class AudioSystem {
   }
 
   /**
+   * Cursed Air-Step (空中跳躍): Punchy supersonic air-foothold kick + sharp wind-whip boom!
+   */
+  public playCursedAirStep(isChase = false): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // 1. Sub-bass concussive air-kick slam
+    const kick = this.ctx.createOscillator();
+    const kG = this.ctx.createGain();
+    kick.type = 'sine';
+    kick.frequency.setValueAtTime(isChase ? 175 : 148, t);
+    kick.frequency.exponentialRampToValueAtTime(34, t + 0.22);
+    kG.gain.setValueAtTime(0.001, t);
+    kG.gain.linearRampToValueAtTime(isChase ? 0.62 : 0.48, t + 0.01);
+    kG.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    kick.connect(kG);
+    kG.connect(this.masterGain);
+    kick.start(t);
+    kick.stop(t + 0.3);
+
+    // 2. High-velocity sonic-boom whip crack
+    if (this.noiseBuffer) {
+      const whip = this.ctx.createBufferSource();
+      whip.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2800, t);
+      bp.frequency.exponentialRampToValueAtTime(420, t + 0.26);
+      bp.Q.value = 1.6;
+      const wG = this.ctx.createGain();
+      wG.gain.setValueAtTime(0.001, t);
+      wG.gain.linearRampToValueAtTime(isChase ? 0.46 : 0.34, t + 0.012);
+      wG.gain.exponentialRampToValueAtTime(0.001, t + 0.29);
+      whip.connect(bp);
+      bp.connect(wG);
+      wG.connect(this.masterGain);
+      whip.start(t);
+      whip.stop(t + 0.32);
+    }
+
+    // 3. Brief metallic Dismantle Chainsaw whir startup
+    const whir = this.ctx.createOscillator();
+    const wLp = this.ctx.createBiquadFilter();
+    const whG = this.ctx.createGain();
+    whir.type = 'sawtooth';
+    whir.frequency.setValueAtTime(220, t + 0.02);
+    whir.frequency.exponentialRampToValueAtTime(520, t + 0.14);
+    whir.frequency.exponentialRampToValueAtTime(160, t + 0.38);
+    wLp.type = 'bandpass';
+    wLp.frequency.setValueAtTime(1450, t);
+    wLp.Q.value = 2.8;
+    whG.gain.setValueAtTime(0.001, t);
+    whG.gain.linearRampToValueAtTime(0.16, t + 0.04);
+    whG.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+    whir.connect(wLp);
+    wLp.connect(whG);
+    whG.connect(this.masterGain);
+    whir.start(t);
+    whir.stop(t + 0.44);
+  }
+
+  /**
+   * Dismantle Chainsaw Shred (解の鎖鋸): Razor-sharp metallic ZING-SHRED when slicing Boss bolts or Boss!
+   */
+  public playChainsawShred(major = false): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    const freqs = major ? [2900, 1920, 980] : [2550, 1480];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.24, t + (major ? 0.26 : 0.16));
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(major ? 0.24 : 0.14, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t + (major ? 0.28 : 0.18));
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+
+  /**
    * Heavy rumble when a sliced upper monolith half slams onto the arena floor!
    */
   public playBuildingCollapse(intensity = 0.75): void {

@@ -368,6 +368,41 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
         'Saat Boss menembakkan Giant Beam atau Cataclysm Orb, tekan atau tahan X tepat sebelum serangan menyentuhmu — Domain Amplification akan menelannya mentah-mentah lalu membalas dengan BLACK FLASH dan mengaktifkan ZONE 120%!',
     },
   },
+
+  cursed_air_step: {
+    id: 'cursed_air_step',
+    name: 'Air-Step · Chainsaw',
+    arcaneTitle: '空中跳躍 · 解の鎖鋸 — SONIC AIR-HOP BLITZ & MICRO-DISMANTLE GUARD',
+    shortLabel: 'AIRSTEP',
+    slot: 'utility',
+    element: 'Sonic Crimson',
+    castType: '3 CHARGES · AIR-HOP & SAW',
+    manaCostLabel: '8 MANA (+7 ON SHRED)',
+    cooldownLabel: '0.95s / CHARGE',
+    colorHex: '#ff3450',
+    accentHex: '#fff0f2',
+    sigilPalette: 'crimson',
+    sigilVariant: 'air_step',
+    stats: {
+      power: 72,
+      speed: 100,
+      control: 99,
+      impact: 92,
+    },
+    summary:
+      '「空中跳躍 · 解の鎖鋸」 Mobilitas brutal khas Sukuna (tanpa portal ungu): menendang udara kosong dengan ledakan sonik 3-Charge untuk speed-blitz supersonik (168 m/s) atau mengejar Boss, sembari membungkus tubuh dengan gergaji ratusan Dismantle mikro (Chainsaw Guard) yang mencincang peluru Boss & menyayat Boss saat melintas!',
+    guide: {
+      pc: 'TAP X (atau 2 / B) untuk 3-Charge Sonic Air-Step searah gerakmu (atau bidik Boss untuk SONIC CHASE!). TAHAN X singkat untuk memperpanjang Dismantle Chainsaw Guard guna membelah hujan peluru Boss!',
+      mobile: 'Arahkan joystick lalu TAP AIRSTEP (3 Charge cepat!) untuk menendang udara & melesat secepat kilat, atau TAHAN tombol untuk menjaga putaran Gergaji Dismantle di sekeliling tubuh!',
+      mechanics: [
+        '3-CHARGE SONIC AIR-STEP (空中跳躍): Menendang udara kosong dengan cincin ledakan sonik & 5 bayangan blitz gelap-merah (0.95s/charge) — langsung membatalkan knockback (Ukemi) dan TIDAK membatalkan charge Dismantle!',
+        'DISMANTLE CHAINSAW GUARD (解の鎖鋸): 3 lapisan gergaji sayatan mikro berputar mengelilingi tubuh selama 0.68s (hingga 1.1s jika ditahan) — otomatis mencincang seluruh peluru Boss (radius 6.2m) dan memberi +7 Mana & +1 Shrine Dust per peluru!',
+        'DRIVE-BY BLITZ SLASH & CLEAVE SYNERGY: Melesat melewati Boss saat Chainsaw aktif langsung mengiris Boss (48 DMG + Stagger) dan membuka 1.65s OVERCHARGED CLEAVE SPIDERWEB!',
+      ],
+      proTip:
+        'Bidik Boss lalu tekan X (Air-Step Chase) untuk melesat langsung ke depan mukanya sambil memotong peluru di jalan → langsung tahan LMB untuk True Cleave Overcharged → tekan X lagi untuk Air-Hop ke atas!',
+    },
+  },
 };
 
 export const SPELL_LIST: SpellDefinition[] = [
@@ -380,6 +415,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.world_cutting_slash,
   SPELL_CATALOG.arcane_blink,
   SPELL_CATALOG.rct_domain_amp,
+  SPELL_CATALOG.cursed_air_step,
 ];
 
 export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
@@ -400,14 +436,14 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
     B: {
       id: 'B',
       name: 'DECK B · SHRINE',
-      subtitle: 'Cleave + Dismantle + WCS + RCT·DA (Fuga & Blink di Grimoire)',
+      subtitle: 'Cleave + Dismantle + WCS + Air-Step (Fuga & RCT·DA di Grimoire)',
       accentHex: '#ff5248',
       sigilPalette: 'violet',
       slots: {
         primary: 'cleave',
         heavy: 'dismantle',
         signature: 'world_cutting_slash',
-        utility: 'rct_domain_amp',
+        utility: 'cursed_air_step',
       },
     },
   };
@@ -554,6 +590,22 @@ export function renderSpellSigilSvg(
       <!-- White-Hot Positive RCT Cross Star in Center -->
       <polygon points="50,28 55,45 72,50 55,55 50,72 45,55 28,50 45,45" fill="${accentHex}" stroke="${colorHex}" stroke-width="1.1"/>
       <circle cx="50" cy="50" r="5" fill="#ffffff"/>
+    </svg>`;
+  }
+
+  if (variant === 'air_step') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <!-- Outer Dismantle Chainsaw Sawtooth Orbit Ring -->
+      <circle cx="50" cy="50" r="44" fill="none" stroke="${colorHex}" stroke-width="2.0" stroke-dasharray="9 4"/>
+      <polygon points="50,6 55,15 68,10 66,21 80,22 73,32 88,38 78,46 92,55 80,60 88,73 74,73 76,87 63,81 58,94 49,85 40,94 37,81 24,87 26,73 12,73 20,60 8,55 22,46 12,38 27,32 20,22 34,21 32,10 45,15" fill="none" stroke="${colorHex}" stroke-width="1.35" opacity="0.82"/>
+      <!-- Double Sonic Air-Foothold Shock Rings -->
+      <ellipse cx="34" cy="68" rx="18" ry="8" transform="rotate(-38 34 68)" fill="none" stroke="${accentHex}" stroke-width="1.8" opacity="0.9"/>
+      <ellipse cx="42" cy="60" rx="13" ry="5.5" transform="rotate(-38 42 60)" fill="none" stroke="${colorHex}" stroke-width="1.5"/>
+      <!-- Supersonic Blitz Spear Vector cutting diagonally across the saw ring -->
+      <line x1="20" y1="80" x2="78" y2="22" stroke="${colorHex}" stroke-width="5.2" opacity="0.55" stroke-linecap="round"/>
+      <line x1="22" y1="78" x2="80" y2="20" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+      <polygon points="86,14 63,22 73,27 78,37" fill="${colorHex}"/>
+      <polygon points="84,16 68,23 74,26 77,32" fill="#ffffff"/>
     </svg>`;
   }
 

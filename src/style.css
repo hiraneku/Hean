@@ -697,6 +697,21 @@ body,
   box-shadow: 0 0 30px rgba(255, 36, 72, 0.95);
 }
 
+.tbtn-blink.airstep-mode {
+  border-color: rgba(255, 62, 92, 0.94);
+  background: radial-gradient(circle, rgba(54, 10, 22, 0.9), rgba(12, 4, 12, 0.94));
+  color: #fff2f4;
+  box-shadow: 0 0 18px rgba(255, 42, 74, 0.46), inset 0 0 10px rgba(255, 255, 255, 0.16);
+}
+
+.tbtn-blink.airstep-mode.pressed,
+.tbtn-blink.airstep-mode.active-saw {
+  background: radial-gradient(circle, rgba(255, 245, 248, 0.96), rgba(255, 32, 68, 0.96));
+  color: #0b0208;
+  border-color: #ffffff;
+  box-shadow: 0 0 30px rgba(255, 48, 82, 0.95);
+}
+
 .perfect-dodge-badge.zone-mode {
   border-color: rgba(255, 46, 78, 0.96);
   background: linear-gradient(90deg, rgba(16, 4, 10, 0.92), rgba(140, 12, 34, 0.88), rgba(16, 4, 10, 0.92));

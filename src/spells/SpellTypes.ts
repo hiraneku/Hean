@@ -15,7 +15,8 @@ export type SpellId =
   | 'fuga'
   | 'world_cutting_slash'
   | 'arcane_blink'
-  | 'rct_domain_amp';
+  | 'rct_domain_amp'
+  | 'cursed_air_step';
 
 export interface SpellStats {
   power: number; // 0..100
@@ -44,7 +45,17 @@ export interface SpellDefinition {
   colorHex: string;
   accentHex: string;
   sigilPalette: 'cyan' | 'gold' | 'crimson' | 'violet';
-  sigilVariant: 'lance' | 'cleave' | 'beam' | 'dismantle' | 'barrage' | 'fuga' | 'wcs' | 'blink' | 'rct_amp';
+  sigilVariant:
+    | 'lance'
+    | 'cleave'
+    | 'beam'
+    | 'dismantle'
+    | 'barrage'
+    | 'fuga'
+    | 'wcs'
+    | 'blink'
+    | 'rct_amp'
+    | 'air_step';
   stats: SpellStats;
   summary: string;
   guide: SpellGuide;

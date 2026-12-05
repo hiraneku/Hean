@@ -15,7 +15,7 @@ import type {
   SpellSlot,
 } from './SpellTypes';
 
-const STORAGE_KEY = 'hean_grimoire_v6';
+const STORAGE_KEY = 'hean_grimoire_v7';
 
 type GrimoireListener = (state: GrimoireState) => void;
 

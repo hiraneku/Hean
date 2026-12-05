@@ -298,9 +298,12 @@ function updateHud(state: HudState): void {
 
   const utilEquipped = gHud.slots.utility.equipped;
   const isRctUtil = gHud.slots.utility.spellId === 'rct_domain_amp';
+  const isAirStepUtil = gHud.slots.utility.spellId === 'cursed_air_step';
   tbtnBlink.classList.toggle('sealed', !utilEquipped);
   tbtnBlink.classList.toggle('rct-mode', isRctUtil);
   tbtnBlink.classList.toggle('active-amp', isRctUtil && state.domainAmpActive);
+  tbtnBlink.classList.toggle('airstep-mode', isAirStepUtil);
+  tbtnBlink.classList.toggle('active-saw', isAirStepUtil && state.chainsawActive);
   if (!utilEquipped) {
     gdockStatBlink.textContent = '--';
     gdockStatBlink.className = 'gdock-badge on-cd';
@@ -323,6 +326,24 @@ function updateHud(state: HudState): void {
       gdockStatBlink.className = 'gdock-badge on-cd';
       tbtnBlink.classList.add('cooldown');
       tbtnBlinkLabel.textContent = `${pctRct}%`;
+    }
+  } else if (isAirStepUtil) {
+    if (state.chainsawActive) {
+      gdockStatBlink.textContent = `SAW ${state.airStepCharges}`;
+      gdockStatBlink.className = 'gdock-badge active-hot';
+      tbtnBlink.classList.remove('cooldown');
+      tbtnBlinkLabel.textContent = `SAW ${state.airStepCharges}`;
+    } else if (state.airStepCharges > 0) {
+      gdockStatBlink.textContent = `${state.airStepCharges}/${state.airStepMaxCharges}`;
+      gdockStatBlink.className = 'gdock-badge';
+      tbtnBlink.classList.remove('cooldown');
+      tbtnBlinkLabel.textContent = `STEP ${state.airStepCharges}`;
+    } else {
+      const pctStep = Math.round((1 - state.airStepCooldownRatio) * 100);
+      gdockStatBlink.textContent = `${pctStep}%`;
+      gdockStatBlink.className = 'gdock-badge on-cd';
+      tbtnBlink.classList.add('cooldown');
+      tbtnBlinkLabel.textContent = `${pctStep}%`;
     }
   } else if (state.blinkCharges > 0) {
     gdockStatBlink.textContent = `${state.blinkCharges}/${state.blinkMaxCharges}`;
