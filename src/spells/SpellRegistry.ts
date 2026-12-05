@@ -126,45 +126,6 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     },
   },
 
-  gate_of_babylon_unseal: {
-    id: 'gate_of_babylon_unseal',
-    name: 'Gate of Babylon · Full Unsealing',
-    arcaneTitle: '王の財宝 · 全門解放 — FULL TREASURY UNSEALING',
-    shortLabel: 'UNSEAL',
-    slot: 'heavy',
-    element: 'Treasury Gold',
-    castType: 'HOLD 0.6s · 10s TREASURY',
-    manaCostLabel: '65 MANA',
-    cooldownLabel: '10.0s CAST · 14.0s CD',
-    colorHex: '#f6c452',
-    accentHex: '#fff1b1',
-    sigilPalette: 'gold',
-    sigilVariant: 'gate',
-    stats: {
-      power: 97,
-      speed: 88,
-      control: 72,
-      impact: 100,
-    },
-    summary:
-      '「全門解放」 Tahan tombol HEAVY 0,6 detik lalu lepas: Raja tidak membidik — dia membuka seluruh treasury dan membiarkannya menembak sendiri selama 10 detik. Gerombolan gerbang emas memenuhi udara di belakang (hingga 140 riak, gagang senjata menonjol), sementara 2 → 10 gerbang nyata melepaskan relik ilahi tanpa henti. Biaya Mana dibayar sekali di pembukaan gerbang, bukan per senjata.',
-    guide: {
-      pc: 'Tahan KLIK KANAN / F / Q sampai sigil penuh (0,6s), lalu LEPAS untuk membuka treasury. Selama 10 detik kamu tetap bebas bergerak dan memakai spell lain — barrage berjalan otomatis. Cooldown 14 detik baru mulai setelah cast selesai.',
-      mobile: 'Tahan tombol BEAM sampai sigil emas penuh, lalu lepas. Treasury terbuka sendiri selama 10 detik sambil kamu bebas menggeser, dodge, dan menembak.',
-      mechanics: [
-        'ESKALASI SEPERTI ANIME: 2 gerbang → 3 → 4 → 6 → 9 → 10 gerbang nyata, dengan gerombolan riak emas tumbuh 14 → 140. Gilgamesh memulai dengan beberapa portal dan membuka seluruh gudang hanya saat serius.',
-        'DUA KELAS GERBANG: 10 "hero gate" benar-benar menembak; hingga 140 "echo gate" hanya menampilkan riak emas + gagang senjata yang menonjol — seluruh massa itu dirender dalam 2 draw call, sehingga ratusan gerbang tetap murah.',
-        'TREASURY COLLAPSE: 1,5 detik terakhir semua gerbang hidup melepaskan voli serentak (3 relik per gerbang) dengan kilatan layar, chroma, dan guncangan kamera.',
-        'BIAS DI BELAKANG: Gerbang tersebar pada busur 260° yang berpusat di punggung sang Raja, sehingga zona bidik 13° tidak pernah tertutup dan cakupan terasa mengurung.',
-        'RELIK MEMBELOK: Relik keluar dari gerbang lalu menikung ke arah target (curve + homing), bukan menembak lurus — treasury yang membidik, bukan gerbangnya.',
-        'TETAP BERMAIN: Tidak ada penguncian gerak maupun cast. Barrage adalah tekanan latar, bukan cutscene.',
-        'PENGEMBALIAN: Saat treasury menutup, gerombolan riak ditarik masuk kembali ke gudang dengan sapuan ke dalam.',
-      ],
-      proTip:
-        'Buka treasury tepat sebelum boss melakukan telegraph besar: 10 detik tekanan otomatis membuatmu bebas fokus menghindar sambil tetap menghasilkan damage. Padukan dengan Royal Volley biasa untuk menumpuk Treasury Mark di sela-sela relik barrage.',
-    },
-  },
-
   cleave: {
     id: 'cleave',
     name: 'Cleave',
@@ -523,7 +484,6 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.cleave,
   SPELL_CATALOG.giant_zoltraak_beam,
   SPELL_CATALOG.dismantle,
-  SPELL_CATALOG.gate_of_babylon_unseal,
   SPELL_CATALOG.homing_zoltraak_barrage,
   SPELL_CATALOG.fuga,
   SPELL_CATALOG.world_cutting_slash,
