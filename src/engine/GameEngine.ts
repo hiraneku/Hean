@@ -22,6 +22,7 @@ import { CleaveVFX } from '../vfx/CleaveVFX';
 import { FugaVFX } from '../vfx/FugaVFX';
 import { WorldCuttingSlashVFX } from '../vfx/WorldCuttingSlashVFX';
 import { ArcaneBlinkVFX } from '../vfx/ArcaneBlinkVFX';
+import { RctDomainAmpVFX } from '../vfx/RctDomainAmpVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import {
   PlayerController,
@@ -54,6 +55,7 @@ export class GameEngine {
   private fugaVfx: FugaVFX;
   private worldCuttingSlashVfx: WorldCuttingSlashVFX;
   private blinkVfx: ArcaneBlinkVFX;
+  private rctAmpVfx: RctDomainAmpVFX;
   private shrineDustStacks = 0;
   private projectiles: ProjectileSystem;
   private player: PlayerController;
@@ -168,6 +170,7 @@ export class GameEngine {
     this.fugaVfx = new FugaVFX(this.scene, this.isMobile);
     this.worldCuttingSlashVfx = new WorldCuttingSlashVFX(this.scene, this.isMobile);
     this.blinkVfx = new ArcaneBlinkVFX(this.scene);
+    this.rctAmpVfx = new RctDomainAmpVFX(this.scene);
 
     this.projectiles = new ProjectileSystem(
       this.scene,
@@ -230,6 +233,21 @@ export class GameEngine {
           // Elastic zip camera: let 3rd-person camera visibly streak past the 5-ghost afterimage chain!
           this.currentCamPos.lerp(dest, 0.34);
         },
+        onRctHealBurst: (originPos, isMajor) => {
+          this.rctAmpVfx.spawnRctHealBurst(originPos, isMajor);
+        },
+        onDomainAmpState: (active, anchorPos, isFp, inPerfect, zoneActive, rctHotActive, dt) => {
+          this.rctAmpVfx.setDomainAmplification(active, anchorPos, isFp, inPerfect, dt);
+          this.rctAmpVfx.emitPassiveAuras(anchorPos, zoneActive, rctHotActive, isFp, dt);
+          this.post.setDomainAmpTint(active ? (inPerfect ? 0.95 : 0.65) : 0);
+          this.post.setZoneAuraTint(zoneActive ? 0.82 : 0);
+        },
+        onDomainAmpAbsorb: (impactPos, playerPos) => {
+          this.rctAmpVfx.triggerDomainAmpAbsorb(impactPos, playerPos);
+        },
+        onBlackFlashCounter: (originPos, absorbCount) => {
+          this.executeBlackFlashCounter(originPos, absorbCount);
+        },
       }
     );
 
@@ -282,10 +300,13 @@ export class GameEngine {
     this.fugaVfx.reset();
     this.worldCuttingSlashVfx.reset();
     this.blinkVfx.reset();
+    this.rctAmpVfx.reset();
     this.shrineDustStacks = 0;
     this.blinkFovPunch = 0;
     this.post.setBlinkAimTint(0);
     this.post.setWcsChantTint(0);
+    this.post.setZoneAuraTint(0);
+    this.post.setDomainAmpTint(0);
     this.world.resetBreakables();
     this.destruction.reset();
     this.hexShields.reset();
@@ -890,6 +911,52 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Executes Sukuna's BLACK FLASH COUNTER (黒閃 · KOKUSEN!) triggered by Domain Amplification Perfect Parry!
+   * - Obliterates all hostile Boss projectiles within 46m!
+   * - Snaps a jagged 3D pitch-black & crimson Black Flash Lightning Counter-Arc directly into the Boss (<= 195m)!
+   * - Triggers 4-Stage JJK Black Flash Manga Impact Frame + Hitstop + +2 Shrine Dust + 8.0s ZONE 120%!
+   */
+  private executeBlackFlashCounter(originPos: THREE.Vector3, absorbCount: number): void {
+    const erasedCount = this.projectiles.deflectEnemyProjectilesInSphere(originPos, 46.0);
+    this.shrineDustStacks = Math.min(5, this.shrineDustStacks + 2);
+
+    let targetBossPos: THREE.Vector3 | null = null;
+    let hitBoss = false;
+    if (!this.boss.isDefeated()) {
+      const distBoss = originPos.distanceTo(this.boss.pos);
+      if (distBoss <= 195) {
+        targetBossPos = this.boss.pos.clone();
+        const hitDir = this.boss.pos.clone().sub(originPos);
+        if (hitDir.lengthSq() < 0.01) hitDir.set(0, 0, -1);
+        const dmg = 135 + Math.min(45, absorbCount * 15);
+        hitBoss = this.boss.takeBlackFlashHit(dmg, hitDir);
+      }
+    }
+
+    this.rctAmpVfx.spawnBlackFlash(originPos, targetBossPos);
+    this.rctAmpVfx.spawnRctHealBurst(originPos, false);
+
+    if (this.sandbox.impactFrames) {
+      this.post.triggerBlackFlashImpact(targetBossPos ?? originPos, this.camera, 0.28);
+    } else {
+      this.post.addChromaPunch(2.0);
+      this.post.addFlash(0.32);
+    }
+    this.triggerHitstop(0.12);
+    this.addCameraShake(1.95);
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, 18);
+    this.audio.playBlackFlash();
+
+    if (hitBoss) {
+      this.pushEpicNotice('「黒閃」 BLACK FLASH COUNTER! · ZONE 120%', 'crimson', 2.4);
+    } else if (erasedCount > 0) {
+      this.pushEpicNotice(`「黒閃」 BLACK FLASH! (${erasedCount} ERASED) · ZONE 120%`, 'crimson', 2.2);
+    } else {
+      this.pushEpicNotice('「黒閃」 BLACK FLASH! · ZONE 120%', 'crimson', 2.2);
+    }
+  }
+
   private triggerHitstop(duration: number): void {
     this.hitstopTimer = Math.max(this.hitstopTimer, duration);
   }
@@ -1078,6 +1145,7 @@ export class GameEngine {
         this.fugaVfx.update(simDt);
         this.worldCuttingSlashVfx.update(simDt);
         this.blinkVfx.update(rawDt, this.camera.position);
+        this.rctAmpVfx.update(rawDt);
       }
 
       this.updateCamera(rawDt, true);
@@ -1096,6 +1164,7 @@ export class GameEngine {
       this.fugaVfx.update(rawDt);
       this.worldCuttingSlashVfx.update(rawDt);
       this.blinkVfx.update(rawDt, this.camera.position);
+      this.rctAmpVfx.update(rawDt);
       this.audio.updateWind(0);
 
       // Gentle wide camera framing matching reference videos (player lower-third, Boss sigil high in sky)
@@ -1126,6 +1195,11 @@ export class GameEngine {
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),
       blinkCharges: this.player.getBlinkCharges(),
       blinkMaxCharges: this.player.getBlinkMaxCharges(),
+      rctCooldownRatio: this.player.getRctCooldownRatio(),
+      domainAmpActive: this.player.isDomainAmpActive(),
+      domainAmpAbsorbs: this.player.getDomainAmpAbsorbs(),
+      zoneTimer: this.player.getZoneTimer(),
+      zoneMaxDuration: this.player.getZoneMaxDuration(),
       isFlying: this.player.isFlying(),
       isSliding: this.player.isSliding(),
       beamChargeRatio: this.player.getHeavyChargeRatio(),

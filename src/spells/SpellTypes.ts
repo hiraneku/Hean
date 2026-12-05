@@ -14,7 +14,8 @@ export type SpellId =
   | 'homing_zoltraak_barrage'
   | 'fuga'
   | 'world_cutting_slash'
-  | 'arcane_blink';
+  | 'arcane_blink'
+  | 'rct_domain_amp';
 
 export interface SpellStats {
   power: number; // 0..100
@@ -43,7 +44,7 @@ export interface SpellDefinition {
   colorHex: string;
   accentHex: string;
   sigilPalette: 'cyan' | 'gold' | 'crimson' | 'violet';
-  sigilVariant: 'lance' | 'cleave' | 'beam' | 'dismantle' | 'barrage' | 'fuga' | 'wcs' | 'blink';
+  sigilVariant: 'lance' | 'cleave' | 'beam' | 'dismantle' | 'barrage' | 'fuga' | 'wcs' | 'blink' | 'rct_amp';
   stats: SpellStats;
   summary: string;
   guide: SpellGuide;

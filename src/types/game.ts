@@ -3,7 +3,7 @@ import type { ActiveGrimoireHud } from '../spells/SpellTypes';
 
 export type Team = 'player' | 'boss';
 
-export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette' | 'dismantle' | 'wcs';
+export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette' | 'dismantle' | 'wcs' | 'black_flash';
 
 export type BossDifficulty = 'zen' | 'normal' | 'hyper';
 
@@ -78,6 +78,11 @@ export interface HudState {
   blinkCooldownRatio: number; // 0 = ready, 1 = just used (Stage 10 C3 Arcane Blink)
   blinkCharges: number;
   blinkMaxCharges: number;
+  rctCooldownRatio: number; // 0 = ready, 1 = just used (RCT · Domain Amplification)
+  domainAmpActive: boolean;
+  domainAmpAbsorbs: number;
+  zoneTimer: number; // > 0 while Black Flash 120% ZONE STATE is active
+  zoneMaxDuration: number;
   isFlying: boolean;
   isSliding: boolean;
   beamChargeRatio: number; // 0..1

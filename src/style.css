@@ -682,6 +682,28 @@ body,
   box-shadow: none;
 }
 
+.tbtn-blink.rct-mode {
+  border-color: rgba(255, 48, 78, 0.92);
+  background: radial-gradient(circle, rgba(46, 8, 18, 0.9), rgba(10, 4, 12, 0.94));
+  color: #ffe8ec;
+  box-shadow: 0 0 18px rgba(255, 32, 66, 0.48), inset 0 0 10px rgba(255, 255, 255, 0.14);
+}
+
+.tbtn-blink.rct-mode.pressed,
+.tbtn-blink.rct-mode.active-amp {
+  background: radial-gradient(circle, rgba(255, 42, 74, 0.96), rgba(18, 4, 12, 0.96));
+  color: #ffffff;
+  border-color: #ffffff;
+  box-shadow: 0 0 30px rgba(255, 36, 72, 0.95);
+}
+
+.perfect-dodge-badge.zone-mode {
+  border-color: rgba(255, 46, 78, 0.96);
+  background: linear-gradient(90deg, rgba(16, 4, 10, 0.92), rgba(140, 12, 34, 0.88), rgba(16, 4, 10, 0.92));
+  color: #fff2f4;
+  box-shadow: 0 0 26px rgba(255, 30, 68, 0.72), inset 0 0 12px rgba(255, 70, 96, 0.42);
+}
+
 /* Mobile 2-Deck Quick-Swap Button */
 .tbtn-deck {
   right: 184px;

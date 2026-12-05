@@ -1262,6 +1262,200 @@ export class AudioSystem {
   }
 
   /**
+   * Reverse Cursed Technique (反転術式): High-pressure sizzling steam hiss + warm ascending positive chime!
+   */
+  public playRctHeal(major = true): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // 1. High-pressure regenerative steam hiss (bandpass-swept noise)
+    if (this.noiseBuffer) {
+      const steam = this.ctx.createBufferSource();
+      steam.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1600, t);
+      bp.frequency.exponentialRampToValueAtTime(4200, t + 0.28);
+      bp.frequency.exponentialRampToValueAtTime(1100, t + 0.72);
+      bp.Q.value = 1.4;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(major ? 0.34 : 0.2, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, t + (major ? 0.76 : 0.45));
+      steam.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      steam.start(t);
+      steam.stop(t + 0.8);
+    }
+
+    // 2. Positive Cursed Energy harmonic chime (clean major fifth shimmer!)
+    const freqs = major ? [523.25, 783.99, 1046.5] : [587.33, 880.0];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'sine';
+      const startAt = t + idx * 0.035;
+      osc.frequency.setValueAtTime(f, startAt);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.08, startAt + 0.42);
+      g.gain.setValueAtTime(0.001, startAt);
+      g.gain.linearRampToValueAtTime(major ? 0.14 : 0.09, startAt + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, startAt + 0.48);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(startAt);
+      osc.stop(startAt + 0.52);
+    });
+  }
+
+  /**
+   * Domain Amplification (領域展延): Liquid dark cursed-energy mantle wrapping around the body!
+   */
+  public playDomainAmpStart(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    for (const freq of [64, 96]) {
+      const osc = this.ctx.createOscillator();
+      const lp = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.45, t + 0.16);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.85, t + 0.46);
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(220, t);
+      lp.frequency.exponentialRampToValueAtTime(760, t + 0.14);
+      lp.frequency.exponentialRampToValueAtTime(190, t + 0.48);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.22, t + 0.035);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.52);
+    }
+  }
+
+  /**
+   * Domain Amplification Neutralize / Absorb: Deep muffled liquid THWUM + electric dissipate!
+   */
+  public playDomainAmpAbsorb(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    const thump = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    thump.type = 'triangle';
+    thump.frequency.setValueAtTime(190, t);
+    thump.frequency.exponentialRampToValueAtTime(48, t + 0.22);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.36, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    thump.connect(g);
+    g.connect(this.masterGain);
+    thump.start(t);
+    thump.stop(t + 0.28);
+
+    const fizz = this.ctx.createOscillator();
+    const fg = this.ctx.createGain();
+    fizz.type = 'sine';
+    fizz.frequency.setValueAtTime(1180, t);
+    fizz.frequency.exponentialRampToValueAtTime(340, t + 0.18);
+    fg.gain.setValueAtTime(0.14, t);
+    fg.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    fizz.connect(fg);
+    fg.connect(this.masterGain);
+    fizz.start(t);
+    fizz.stop(t + 0.22);
+  }
+
+  /**
+   * ICONIC JJK BLACK FLASH (黒閃 · KOKUSEN!):
+   * - 36ms spatial vacuum snap -> Massive thunderous lightning whip crack -> 34Hz distorted cursed bass slam!
+   */
+  public playBlackFlash(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // 0. Micro spatial-compression click right on frame 0
+    const pre = this.ctx.createOscillator();
+    const preG = this.ctx.createGain();
+    pre.type = 'sine';
+    pre.frequency.setValueAtTime(2200, t);
+    pre.frequency.exponentialRampToValueAtTime(180, t + 0.032);
+    preG.gain.setValueAtTime(0.26, t);
+    preG.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+    pre.connect(preG);
+    preG.connect(this.masterGain);
+    pre.start(t);
+    pre.stop(t + 0.038);
+
+    const hitAt = t + 0.038;
+
+    // 1. Colossal 34Hz Black Flash Spatial Bass Slam
+    const bass = this.ctx.createOscillator();
+    const bassG = this.ctx.createGain();
+    bass.type = 'sine';
+    bass.frequency.setValueAtTime(165, hitAt);
+    bass.frequency.exponentialRampToValueAtTime(32, hitAt + 0.72);
+    bassG.gain.setValueAtTime(0.001, t);
+    bassG.gain.setValueAtTime(0.001, hitAt - 0.004);
+    bassG.gain.linearRampToValueAtTime(0.88, hitAt + 0.015);
+    bassG.gain.exponentialRampToValueAtTime(0.001, hitAt + 0.95);
+    bass.connect(bassG);
+    bassG.connect(this.masterGain);
+    bass.start(hitAt);
+    bass.stop(hitAt + 1.0);
+
+    // 2. Twin Metallic Spatial Lightning Crack (KOKUSEN dissonant ring!)
+    for (const [hz1, hz2] of [
+      [3400, 290],
+      [2150, 145],
+    ]) {
+      const z = this.ctx.createOscillator();
+      const zG = this.ctx.createGain();
+      z.type = 'sawtooth';
+      z.frequency.setValueAtTime(hz1, hitAt);
+      z.frequency.exponentialRampToValueAtTime(hz2, hitAt + 0.42);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(hz1 * 0.7, hitAt);
+      bp.frequency.exponentialRampToValueAtTime(480, hitAt + 0.42);
+      bp.Q.value = 3.2;
+      zG.gain.setValueAtTime(0.001, t);
+      zG.gain.setValueAtTime(0.001, hitAt - 0.004);
+      zG.gain.linearRampToValueAtTime(0.38, hitAt + 0.01);
+      zG.gain.exponentialRampToValueAtTime(0.001, hitAt + 0.48);
+      z.connect(bp);
+      bp.connect(zG);
+      zG.connect(this.masterGain);
+      z.start(hitAt);
+      z.stop(hitAt + 0.5);
+    }
+
+    // 3. Electric Static Lightning Crackle Tail
+    if (this.noiseBuffer) {
+      const crack = this.ctx.createBufferSource();
+      crack.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1400, hitAt);
+      const cG = this.ctx.createGain();
+      cG.gain.setValueAtTime(0.001, t);
+      cG.gain.setValueAtTime(0.001, hitAt - 0.004);
+      cG.gain.linearRampToValueAtTime(0.54, hitAt + 0.012);
+      cG.gain.exponentialRampToValueAtTime(0.001, hitAt + 0.58);
+      crack.connect(hp);
+      hp.connect(cG);
+      cG.connect(this.masterGain);
+      crack.start(hitAt);
+      crack.stop(hitAt + 0.62);
+    }
+  }
+
+  /**
    * Heavy rumble when a sliced upper monolith half slams onto the arena floor!
    */
   public playBuildingCollapse(intensity = 0.75): void {

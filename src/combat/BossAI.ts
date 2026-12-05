@@ -1920,6 +1920,22 @@ export class BossAI {
   }
 
   /**
+   * Handles Sukuna's BLACK FLASH COUNTER (黒閃) — heavy spatial impact + guaranteed Stagger Break!
+   */
+  public takeBlackFlashHit(damage: number, hitDir: THREE.Vector3): boolean {
+    if (this.hp <= 0) return false;
+    this.applyDamage(damage, true);
+    this.explosions.spawn(this.pos, 15.0, 1.0, 'energy_clash');
+    this.staggerMeter = 0;
+    if (this.hp > 0) {
+      const knock = hitDir.clone().normalize().multiplyScalar(185);
+      knock.y = Math.max(knock.y + 22, 26);
+      this.launchBoss(knock, 1.45, true);
+    }
+    return true;
+  }
+
+  /**
    * Handles Sukuna's WORLD-CUTTING SLASH (世界を断つ斬撃 — ABSOLUTE OP BISECTION):
    * - True Defense / Infinity Bypass: cuts the space the Boss occupies directly!
    * - Devastating Villain Output (520 + 18% Max HP, +25% Overcharge) + INSTANT EXECUTE if Boss <= 22% HP!

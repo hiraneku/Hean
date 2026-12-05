@@ -159,10 +159,17 @@ function updateHud(state: HudState): void {
       : 'TERHEMPAS — TEKAN DASH UNTUK RECOVERY!';
   }
 
-  perfectDodgeBadgeEl.classList.toggle(
-    'hidden',
-    state.perfectDodgeTimer <= 0 || state.beamClashActive || state.matchStatus !== 'playing'
-  );
+  const showOverBadge =
+    (state.zoneTimer > 0 || state.perfectDodgeTimer > 0) &&
+    !state.beamClashActive &&
+    state.matchStatus === 'playing';
+  perfectDodgeBadgeEl.classList.toggle('hidden', !showOverBadge);
+  perfectDodgeBadgeEl.classList.toggle('zone-mode', state.zoneTimer > 0);
+  if (state.zoneTimer > 0) {
+    perfectDodgeBadgeEl.textContent = `「黒閃」 ZONE 120% · ${state.zoneTimer.toFixed(1)}s`;
+  } else {
+    perfectDodgeBadgeEl.textContent = 'PERFECT DODGE · INSTANT OVERCHARGE!';
+  }
   // Stage 10 (D3): Minimalist Anime Epic Moment Notification Toast
   const showEpic = state.epicNotice !== null && state.matchStatus === 'playing';
   epicNotifyEl.classList.toggle('hidden', !showEpic);
@@ -290,12 +297,33 @@ function updateHud(state: HudState): void {
   }
 
   const utilEquipped = gHud.slots.utility.equipped;
+  const isRctUtil = gHud.slots.utility.spellId === 'rct_domain_amp';
   tbtnBlink.classList.toggle('sealed', !utilEquipped);
+  tbtnBlink.classList.toggle('rct-mode', isRctUtil);
+  tbtnBlink.classList.toggle('active-amp', isRctUtil && state.domainAmpActive);
   if (!utilEquipped) {
     gdockStatBlink.textContent = '--';
     gdockStatBlink.className = 'gdock-badge on-cd';
     tbtnBlink.classList.remove('cooldown');
     tbtnBlinkLabel.textContent = 'SEALED';
+  } else if (isRctUtil) {
+    if (state.domainAmpActive) {
+      gdockStatBlink.textContent = state.domainAmpAbsorbs > 0 ? `AMP×${state.domainAmpAbsorbs}` : 'AMP!';
+      gdockStatBlink.className = 'gdock-badge active-hot';
+      tbtnBlink.classList.remove('cooldown');
+      tbtnBlinkLabel.textContent = state.domainAmpAbsorbs > 0 ? `AMP×${state.domainAmpAbsorbs}` : 'AMP!';
+    } else if (state.rctCooldownRatio <= 0.01) {
+      gdockStatBlink.textContent = state.zoneTimer > 0 ? 'ZONE' : 'RDY';
+      gdockStatBlink.className = state.zoneTimer > 0 ? 'gdock-badge active-hot' : 'gdock-badge';
+      tbtnBlink.classList.remove('cooldown');
+      tbtnBlinkLabel.textContent = state.zoneTimer > 0 ? 'ZONE!' : gHud.slots.utility.shortLabel;
+    } else {
+      const pctRct = Math.round((1 - state.rctCooldownRatio) * 100);
+      gdockStatBlink.textContent = `${pctRct}%`;
+      gdockStatBlink.className = 'gdock-badge on-cd';
+      tbtnBlink.classList.add('cooldown');
+      tbtnBlinkLabel.textContent = `${pctRct}%`;
+    }
   } else if (state.blinkCharges > 0) {
     gdockStatBlink.textContent = `${state.blinkCharges}/${state.blinkMaxCharges}`;
     gdockStatBlink.className = 'gdock-badge';

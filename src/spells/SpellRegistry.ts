@@ -333,6 +333,41 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
         'Tahan Dismantle sampai hampir penuh, lalu TAP X sambil membidik Boss untuk muncul tepat di punggungnya dan langsung melepas tebasan!',
     },
   },
+
+  rct_domain_amp: {
+    id: 'rct_domain_amp',
+    name: 'RCT · Domain Amplification',
+    arcaneTitle: '反転術式 · 領域展延 — STEAM HEAL, NULLIFY & BLACK FLASH',
+    shortLabel: 'RCT·DA',
+    slot: 'utility',
+    element: 'Cursed Crimson',
+    castType: 'TAP HEAL · HOLD AMP → 黒閃',
+    manaCostLabel: '16 MANA (+45 ON 黒閃)',
+    cooldownLabel: '5.5s CD (3.2s GUARD)',
+    colorHex: '#ff2442',
+    accentHex: '#ffe9ec',
+    sigilPalette: 'crimson',
+    sigilVariant: 'rct_amp',
+    stats: {
+      power: 88,
+      speed: 90,
+      control: 98,
+      impact: 96,
+    },
+    summary:
+      '「反転術式 · 領域展延」 Dua teknik bertahan & pembalikan maut Sukuna: TAP untuk semburan uap Reverse Cursed Technique (+46 HP & bebas knockback) disertai 0.42s jendela parry; TAHAN untuk menyelimuti diri dengan cairan kutukan Domain Amplification yang menetralkan 100% peluru & beam Boss — counter di timing tepat memicu BLACK FLASH (黒閃) & ZONE 120%!',
+    guide: {
+      pc: 'TAP X (atau 2 / B) untuk RCT Steam Heal (+46 HP & ukemi instan) + 0.42s counter window. TAHAN X untuk membuka selubung Domain Amplification — serap serangan di timing tepat (0.42s pertama atau 3× serap) untuk meledakkan BLACK FLASH (黒閃)!',
+      mobile: 'TAP tombol RCT·DA untuk memulihkan HP + uap regenerasi & lepas dari stagger, atau TAHAN tombol saat peluru/beam Boss datang untuk menyerap & membalas dengan BLACK FLASH (黒閃)!',
+      mechanics: [
+        'REVERSE CURSED TECHNIQUE (反転術式): Semburan uap putih-merah panas memulihkan +34 HP instan + 12 HP over-time (total +46 HP) dan langsung menghentikan knockback/ragdoll!',
+        'DOMAIN AMPLIFICATION (領域展延): Selubung cairan kutukan hitam-merah menetralkan 100% proyektil Boss (termasuk Cataclysm Orb & Beam raksasa!) tanpa damage + menyedot +8 Mana per serangan!',
+        'BLACK FLASH COUNTER (黒閃) & ZONE 120% (8 DETIK): Parry tepat dalam 0.42s pertama (atau serap 3 serangan) memicu petir hitam-merah 3D yang menyambar balik Boss (135 DMG + Stagger Break), memusnahkan peluru sekitar, +35 HP/+45 Mana, +2 Shrine Dust, & masuk ZONE 120% (+20% Speed, +65% Mana Regen, 1.35× Cooldown, & Overcharge)!',
+      ],
+      proTip:
+        'Saat Boss menembakkan Giant Beam atau Cataclysm Orb, tekan atau tahan X tepat sebelum serangan menyentuhmu — Domain Amplification akan menelannya mentah-mentah lalu membalas dengan BLACK FLASH dan mengaktifkan ZONE 120%!',
+    },
+  },
 };
 
 export const SPELL_LIST: SpellDefinition[] = [
@@ -344,6 +379,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.fuga,
   SPELL_CATALOG.world_cutting_slash,
   SPELL_CATALOG.arcane_blink,
+  SPELL_CATALOG.rct_domain_amp,
 ];
 
 export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
@@ -364,14 +400,14 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
     B: {
       id: 'B',
       name: 'DECK B · SHRINE',
-      subtitle: 'Cleave + Dismantle + World-Cutting Slash (Fuga di Grimoire)',
+      subtitle: 'Cleave + Dismantle + WCS + RCT·DA (Fuga & Blink di Grimoire)',
       accentHex: '#ff5248',
       sigilPalette: 'violet',
       slots: {
         primary: 'cleave',
         heavy: 'dismantle',
         signature: 'world_cutting_slash',
-        utility: 'arcane_blink',
+        utility: 'rct_domain_amp',
       },
     },
   };
@@ -499,6 +535,25 @@ export function renderSpellSigilSvg(
       <!-- Pitch-black Void Seam + Blazing Razor World-Cutting Slash -->
       <polygon points="4,76 48,43 96,14 96,24 52,57 4,86" fill="#07030a" stroke="${colorHex}" stroke-width="1.4"/>
       <line x1="2" y1="81" x2="98" y2="19" stroke="#ffffff" stroke-width="2.6"/>
+    </svg>`;
+  }
+
+  if (variant === 'rct_amp') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <!-- Outer Domain Amplification Obsidian-Crimson Ring -->
+      <circle cx="50" cy="50" r="44" fill="none" stroke="${colorHex}" stroke-width="2.1" stroke-dasharray="16 5"/>
+      <circle cx="50" cy="50" r="33" fill="rgba(14,3,10,0.72)" stroke="${colorHex}" stroke-width="1.6"/>
+      <!-- 4 Jagged Black Flash Spatial Lightning Forks -->
+      <polyline points="50,6 45,20 53,26 48,36" fill="none" stroke="${colorHex}" stroke-width="2.6" stroke-linejoin="round"/>
+      <polyline points="50,94 55,80 47,74 52,64" fill="none" stroke="${colorHex}" stroke-width="2.6" stroke-linejoin="round"/>
+      <polyline points="6,50 20,45 26,53 36,48" fill="none" stroke="${colorHex}" stroke-width="2.6" stroke-linejoin="round"/>
+      <polyline points="94,50 80,55 74,47 64,52" fill="none" stroke="${colorHex}" stroke-width="2.6" stroke-linejoin="round"/>
+      <!-- Inner Pitch-Black Lightning Core Overlays -->
+      <polyline points="50,8 46,20 52,26 49,35" fill="none" stroke="#080208" stroke-width="1.1"/>
+      <polyline points="50,92 54,80 48,74 51,65" fill="none" stroke="#080208" stroke-width="1.1"/>
+      <!-- White-Hot Positive RCT Cross Star in Center -->
+      <polygon points="50,28 55,45 72,50 55,55 50,72 45,55 28,50 45,45" fill="${accentHex}" stroke="${colorHex}" stroke-width="1.1"/>
+      <circle cx="50" cy="50" r="5" fill="#ffffff"/>
     </svg>`;
   }
 

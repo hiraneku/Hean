@@ -43,6 +43,9 @@ export class PostProcessor {
   private wcsChantActive = 0;
   private wcsAftermathTimer = 0;
   private readonly wcsAftermathDur = 3.8;
+  // Black Flash Zone State (120%) & Domain Amplification rim tint
+  private zoneAuraTint = 0;
+  private domainAmpTint = 0;
   private elapsedTime = 0;
   private bloomScale: number;
 
@@ -156,7 +159,9 @@ export class PostProcessor {
         uWorldSplit: { value: 0 },
         uWcsChant: { value: 0 },
         uWcsAftermath: { value: 0 },
-        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=World-Cutting Slash!
+        uZoneAura: { value: 0 },
+        uDomainAmpTint: { value: 0 },
+        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash!
         uImpactFade: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
         uImpactSeed: { value: 0 },
@@ -179,6 +184,8 @@ export class PostProcessor {
         uniform float uWorldSplit;
         uniform float uWcsChant;
         uniform float uWcsAftermath;
+        uniform float uZoneAura;
+        uniform float uDomainAmpTint;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform vec2 uImpactCenter;
@@ -502,6 +509,51 @@ export class PostProcessor {
               col = mix(col, ghostCol, uImpactFade);
             }
             // =======================================================================
+            // BLACK FLASH (黒閃 · KOKUSEN!) 4-STAGE SPATIAL LIGHTNING IMPACT FRAME
+            // =======================================================================
+            else if (uImpactMode >= 41) {
+              vec2 dImpact = (uv - uImpactCenter) * aspect;
+              float rImp = length(dImpact);
+              float angImp = atan(dImpact.y, dImpact.x);
+              // Violent jagged radial Black Flash lightning forks erupting from impact center!
+              float boltAng1 = floor((angImp + 3.14159) * 5.2 + uImpactSeed * 1.7);
+              float boltJitter = (noise1D(rImp * 26.0 + boltAng1 * 4.3 + uImpactSeed) - 0.5) * 0.24;
+              float boltRay = abs(fract((angImp + boltJitter) * 3.8 / 3.14159 + uImpactSeed * 0.13) - 0.5) * 2.0;
+              float boltCore = (1.0 - smoothstep(0.012, 0.048, boltRay)) * (1.0 - smoothstep(0.04, 0.92, rImp));
+              float boltCrimson = (1.0 - smoothstep(0.032, 0.125, boltRay)) * (1.0 - smoothstep(0.04, 0.98, rImp));
+              float shockCircle = 1.0 - smoothstep(0.008, 0.035, abs(rImp - 0.34));
+              float darkCoreOrb = 1.0 - smoothstep(0.08, 0.19, rImp);
+
+              // STAGE K1 (41): SPATIAL DISTORTION SNAP — Deep Void Abyss + Searing Blood-Red & Pitch-Black Bolts!
+              if (uImpactMode == 41) {
+                float darkGeo = sampleDarkGeo(uv);
+                vec3 bg = mix(vec3(0.05, 0.006, 0.015), vec3(0.75, 0.03, 0.12), (1.0 - darkGeo) * 0.45);
+                col = mix(bg, vec3(1.0, 0.06, 0.18), clamp(boltCrimson * 1.15 + shockCircle * 0.85, 0.0, 1.0));
+                col = mix(col, vec3(1.0, 0.94, 0.95), clamp(shockCircle * 0.7, 0.0, 1.0));
+                col = mix(col, vec3(0.0), clamp(boltCore * 0.96 + darkCoreOrb * 0.95, 0.0, 1.0));
+              }
+              // STAGE K2 (42): MANGA BLOOD-WHITE INVERSION — Stark White Flash + Pitch-Black Lightning & Crimson Splatter!
+              else if (uImpactMode == 42) {
+                float edgeRays = step(0.62, rayHashMed) * smoothstep(0.28, 0.88, rImp);
+                vec3 paper = mix(vec3(1.0), vec3(0.96, 0.04, 0.16), clamp(boltCrimson * 0.95 + edgeRays * 0.45, 0.0, 1.0));
+                col = mix(paper, vec3(0.01, 0.003, 0.008), clamp(boltCore * 1.0 + darkCoreOrb * 0.92 + shockCircle * 0.75, 0.0, 1.0));
+              }
+              // STAGE K3 (43): ICONIC JJK KOKUSEN ABYSS — 100% Pitch-Black Sky + Blazing Crimson & White Crackling Forks!
+              else if (uImpactMode == 43) {
+                float whiteTip = (1.0 - smoothstep(0.006, 0.022, boltRay)) * smoothstep(0.14, 0.65, rImp);
+                col = vec3(0.006, 0.002, 0.008);
+                col += vec3(1.0, 0.06, 0.18) * clamp(boltCrimson * 1.35 + shockCircle * 1.1, 0.0, 1.4);
+                col = mix(col, vec3(1.0, 0.95, 0.96), clamp(whiteTip * 0.82, 0.0, 1.0));
+                col = mix(col, vec3(0.0), clamp(darkCoreOrb * 0.92 + boltCore * 0.78, 0.0, 1.0));
+              }
+              // STAGE K4 (44): CRISP SNAP DISSOLVE BACK INTO ZONE STATE!
+              else {
+                vec3 ghost = mix(vec3(0.015, 0.004, 0.010), vec3(1.0, 0.08, 0.22), clamp(boltCrimson * 1.1, 0.0, 1.0));
+                ghost = mix(ghost, vec3(0.0), clamp(boltCore * 0.9, 0.0, 1.0));
+                col = mix(col, ghost, clamp(uImpactFade * 0.86, 0.0, 1.0));
+              }
+            }
+            // =======================================================================
             // KING OF CURSES — WORLD-CUTTING SLASH 4-STAGE VILLAIN MANGA IMPACT FRAME
             // =======================================================================
             else if (uImpactMode >= 21) {
@@ -647,6 +699,22 @@ export class PostProcessor {
               vec3 dustCol = vec3(0.83, 0.80, 0.76);
               col = mix(col, dustCol, clamp(edgeZone * dustCloud * uImpactDust * 0.62, 0.0, 0.65));
             }
+
+            // Domain Amplification & Black Flash 120% ZONE STATE screen-edge obsidian-crimson lightning aura!
+            if (uDomainAmpTint > 0.01 || uZoneAura > 0.01) {
+              float edgeMask = smoothstep(0.42, 1.18, distCenter);
+              float angZ = atan(fromCenter.y, fromCenter.x);
+              float crackleZ = hash12(vec2(floor(angZ * 24.0), floor(uTime * 22.0 + distCenter * 12.0)));
+              float sparkRim = smoothstep(0.68, 0.96, crackleZ) * edgeMask;
+              if (uDomainAmpTint > 0.01) {
+                col = mix(col, vec3(0.04, 0.008, 0.016), edgeMask * uDomainAmpTint * 0.44);
+                col += vec3(0.95, 0.06, 0.18) * (edgeMask * 0.24 + sparkRim * 0.45) * uDomainAmpTint;
+              }
+              if (uZoneAura > 0.01) {
+                col = mix(col, vec3(0.03, 0.005, 0.012), edgeMask * uZoneAura * 0.26);
+                col += vec3(1.0, 0.08, 0.22) * (edgeMask * 0.18 + sparkRim * 0.58) * uZoneAura;
+              }
+            }
           }
 
           gl_FragColor = vec4(col, 1.0);
@@ -718,6 +786,33 @@ export class PostProcessor {
 
   public setWcsChantTint(amount: number): void {
     this.wcsChantActive = THREE.MathUtils.clamp(amount, 0, 1);
+  }
+
+  public triggerBlackFlashImpact(worldPos?: THREE.Vector3, camera?: THREE.Camera, duration = 0.28): void {
+    this.impactStyle = 'black_flash';
+    this.impactDuration = Math.max(0.22, duration);
+    this.impactTimer = this.impactDuration;
+    this.impactSeed = Math.random() * 100;
+    if (worldPos && camera) {
+      const p = worldPos.clone().project(camera);
+      this.impactCenter.set(
+        THREE.MathUtils.clamp(p.x * 0.5 + 0.5, 0.18, 0.82),
+        THREE.MathUtils.clamp(p.y * 0.5 + 0.5, 0.18, 0.82)
+      );
+    } else {
+      this.impactCenter.set(0.5, 0.5);
+    }
+    this.spaceWarpTimer = this.spaceWarpDur + this.impactDuration * 0.85;
+    this.chromaStrength = Math.max(this.chromaStrength, 2.0);
+    this.flashStrength = Math.max(this.flashStrength, 0.28);
+  }
+
+  public setZoneAuraTint(amount: number): void {
+    this.zoneAuraTint = THREE.MathUtils.clamp(amount, 0, 1);
+  }
+
+  public setDomainAmpTint(amount: number): void {
+    this.domainAmpTint = THREE.MathUtils.clamp(amount, 0, 1);
   }
 
   public triggerBlinkWarp(): void {
@@ -844,6 +939,8 @@ export class PostProcessor {
       this.wcsAftermathTimer > 0
         ? THREE.MathUtils.clamp(this.wcsAftermathTimer / this.wcsAftermathDur, 0, 1)
         : 0;
+    u.uZoneAura.value = this.zoneAuraTint;
+    u.uDomainAmpTint.value = this.domainAmpTint;
     u.uImpactCenter.value.copy(this.impactCenter);
 
     // Exact 4-stage hard-cut anime sakuga Impact Frame choreography!
@@ -854,7 +951,22 @@ export class PostProcessor {
     if (this.impactTimer > 0 && this.impactStyle !== 'none') {
       const progress = 1 - this.impactTimer / Math.max(0.001, this.impactDuration);
 
-      if (this.impactStyle === 'wcs') {
+      if (this.impactStyle === 'black_flash') {
+        // Iconic JJK BLACK FLASH (黒閃) 4-Stage Choreography:
+        // Spatial Distortion Snap (41) -> Blood-White Manga Flash (42) -> Pitch-Black Lightning Abyss (43) -> Dissolve (44)!
+        if (progress < 0.22) {
+          mode = 41;
+        } else if (progress < 0.46) {
+          mode = 42;
+          frameSeed += 5.4;
+        } else if (progress < 0.80) {
+          mode = 43;
+          frameSeed += progress > 0.62 ? 13.2 : 8.7;
+        } else {
+          mode = 44;
+          fade = 1.0 - (progress - 0.80) / 0.20;
+        }
+      } else if (this.impactStyle === 'wcs') {
         // World-Cutting Slash 4-Stage Reality Split:
         // Reality Snap (21) -> Abyssal Void Split (22) -> Severed World Manga Flash (23) -> Stitch Dissolve (24)!
         if (progress < 0.24) {

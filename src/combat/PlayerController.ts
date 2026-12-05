@@ -94,6 +94,18 @@ export interface PlayerCombatHooks {
     playerYaw: number,
     mode: BlinkWarpMode
   ) => void;
+  onRctHealBurst: (originPos: THREE.Vector3, isMajor: boolean) => void;
+  onDomainAmpState: (
+    active: boolean,
+    anchorPos: THREE.Vector3,
+    isFirstPerson: boolean,
+    inPerfectWindow: boolean,
+    zoneActive: boolean,
+    rctHotActive: boolean,
+    dt: number
+  ) => void;
+  onDomainAmpAbsorb: (impactPos: THREE.Vector3, playerPos: THREE.Vector3) => void;
+  onBlackFlashCounter: (originPos: THREE.Vector3, absorbCount: number) => void;
 }
 
 export class PlayerController {
@@ -131,6 +143,22 @@ export class PlayerController {
   private readonly blinkMaxHoldTime = 1.35;
   private blinkCleaveBoostTimer = 0;
   private cleaveSlashIndex = 0;
+
+  // Utility #3: Reverse Cursed Technique (反転術式) + Domain Amplification (領域展延) + Black Flash (黒閃) & Zone 120%
+  private rctCooldown = 0;
+  private rctCurrentMaxCd = 5.5;
+  private rctHotTimer = 0;
+  private isHoldingDomainAmp = false;
+  private domainAmpHoldTime = 0;
+  private readonly domainAmpHoldThreshold = 0.16;
+  private readonly domainAmpMaxHold = 1.65;
+  private domainAmpActiveTimer = 0; // Covers both Hold stance AND the 0.42s Tap Flash-Guard window!
+  private domainAmpPerfectWindow = 0; // First 0.42s of activation -> instant BLACK FLASH COUNTER!
+  private domainAmpAbsorbCount = 0;
+  private domainAmpTriggeredBlackFlash = false;
+  private domainAmpBeamTick = 0;
+  private zoneTimer = 0;
+  private readonly zoneMaxDuration = 8.0;
 
   // Hybrid Ground + Flight Locomotion State (Walk / Super-Sprint / Arcane Leap / Wall-Jump / Power Slide / Double-Tap Take-Off!)
   public movementMode: 'ground' | 'flight' = 'ground';
@@ -445,6 +473,17 @@ export class PlayerController {
     this.blinkAimSoundPlayed = false;
     this.blinkCleaveBoostTimer = 0;
     this.cleaveSlashIndex = 0;
+    this.rctCooldown = 0;
+    this.rctCurrentMaxCd = 5.5;
+    this.rctHotTimer = 0;
+    this.isHoldingDomainAmp = false;
+    this.domainAmpHoldTime = 0;
+    this.domainAmpActiveTimer = 0;
+    this.domainAmpPerfectWindow = 0;
+    this.domainAmpAbsorbCount = 0;
+    this.domainAmpTriggeredBlackFlash = false;
+    this.domainAmpBeamTick = 0;
+    this.zoneTimer = 0;
     this.grimoireSwapTimer = 0;
     this.grimoireSwapSigil.setOpacity(0);
     this.grimoireSwapSigil.mesh.visible = false;
@@ -585,6 +624,26 @@ export class PlayerController {
 
   public isBlinkAiming(): boolean {
     return this.isHoldingBlink && this.blinkHoldTime >= this.blinkHoldThreshold;
+  }
+
+  public getRctCooldownRatio(): number {
+    return Math.max(0, Math.min(1, this.rctCooldown / Math.max(0.01, this.rctCurrentMaxCd)));
+  }
+
+  public isDomainAmpActive(): boolean {
+    return this.domainAmpActiveTimer > 0 || (this.isHoldingDomainAmp && this.domainAmpHoldTime >= this.domainAmpHoldThreshold);
+  }
+
+  public getDomainAmpAbsorbs(): number {
+    return this.domainAmpAbsorbCount;
+  }
+
+  public getZoneTimer(): number {
+    return this.zoneTimer;
+  }
+
+  public getZoneMaxDuration(): number {
+    return this.zoneMaxDuration;
   }
 
   public isFlying(): boolean {
@@ -750,10 +809,11 @@ export class PlayerController {
       }
     }
 
-    this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    const cdMult = this.zoneTimer > 0 ? 1.35 : 1.0;
+    this.dashCooldown = Math.max(0, this.dashCooldown - dt * cdMult);
     this.dashBurstTimer = Math.max(0, this.dashBurstTimer - dt);
     this.boltFireTimer = Math.max(0, this.boltFireTimer - dt);
-    this.salvoCooldown = Math.max(0, this.salvoCooldown - dt);
+    this.salvoCooldown = Math.max(0, this.salvoCooldown - dt * cdMult);
     this.salvoVisTimer = Math.max(0, this.salvoVisTimer - dt);
     this.hurtInvuln = Math.max(0, this.hurtInvuln - dt);
     this.beamShieldTick = Math.max(0, this.beamShieldTick - dt);
@@ -762,6 +822,15 @@ export class PlayerController {
     this.perfectDodgeTimer = Math.max(0, this.perfectDodgeTimer - dt);
     this.perfectDodgeCooldown = Math.max(0, this.perfectDodgeCooldown - dt);
     this.blinkCleaveBoostTimer = Math.max(0, this.blinkCleaveBoostTimer - dt);
+    this.rctCooldown = Math.max(0, this.rctCooldown - dt * cdMult);
+    this.domainAmpActiveTimer = Math.max(0, this.domainAmpActiveTimer - dt);
+    this.domainAmpPerfectWindow = Math.max(0, this.domainAmpPerfectWindow - dt);
+    this.domainAmpBeamTick = Math.max(0, this.domainAmpBeamTick - dt);
+    this.zoneTimer = Math.max(0, this.zoneTimer - dt);
+    if (this.rctHotTimer > 0) {
+      this.rctHotTimer = Math.max(0, this.rctHotTimer - dt);
+      this.hp = Math.min(this.maxHp, this.hp + 8.0 * dt);
+    }
     this.slideCooldown = Math.max(0, this.slideCooldown - dt);
     this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - rawDt);
     this.doubleTapSpaceTimer = Math.max(0, this.doubleTapSpaceTimer - rawDt);
@@ -769,7 +838,7 @@ export class PlayerController {
     this.squashTimer = Math.max(0, this.squashTimer - dt * 4.5);
     this.jumpStretchTimer = Math.max(0, this.jumpStretchTimer - dt * 5.0);
     if (this.blinkCharges < this.blinkMaxCharges) {
-      this.blinkRechargeTimer -= dt;
+      this.blinkRechargeTimer -= dt * cdMult;
       if (this.blinkRechargeTimer <= 0) {
         this.blinkCharges++;
         this.blinkRechargeTimer = this.blinkCharges < this.blinkMaxCharges ? this.blinkRechargeDur : 0;
@@ -947,6 +1016,123 @@ export class PlayerController {
     } else {
       this.hooks.onBlinkPreview(false, this.pos, this.pos, 'warp');
     }
+
+    // =========================================================================
+    // UTILITY #3: REVERSE CURSED TECHNIQUE (反転術式) + DOMAIN AMPLIFICATION (領域展延)
+    // - TAP (< 0.16s): Instant RCT Steam Burst (+34 HP + 12 HoT, Ukemi escape!) + 0.42s Flash-Guard Counter Window!
+    // - HOLD (>= 0.16s up to 1.65s): Flowing Liquid Domain Amplification Mantle neutralizing 100% Bolts/Orbs/Beams!
+    // - PERFECT COUNTER (first 0.42s OR 3x Absorbs): Triggers BLACK FLASH (黒閃) + 8.0s ZONE STATE (120%)!
+    // =========================================================================
+    const rctManaCost = this.hp < 35 ? 8 : 16;
+    const canStartRctAmp =
+      utilitySpell === 'rct_domain_amp' &&
+      !inBeamClash &&
+      this.rctCooldown <= 0 &&
+      (this.mana >= rctManaCost || sandbox.infiniteMana);
+
+    const triggerRctSteamHeal = (major: boolean) => {
+      const wasLaunched = this.launchTimer > 0;
+      const healAmt = major ? 34 : 16;
+      this.hp = Math.min(this.maxHp, this.hp + healAmt);
+      if (major) {
+        this.rctHotTimer = 1.5; // +12 HP additional regeneration over 1.5s (total +46 HP!)
+      }
+      if (wasLaunched) {
+        this.launchTimer = 0;
+        this.wasWallSlammed = false;
+        this.ragdollBlend = 0;
+        this.ragdollAngVel.set(0, 0, 0);
+        this.vel.multiplyScalar(0.32);
+        this.vel.y = Math.max(this.vel.y, 12);
+        this.hurtInvuln = Math.max(this.hurtInvuln, 0.42);
+      }
+      this.energyStripFlash = 1.0;
+      this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.55);
+      this.audio.playRctHeal(major);
+      this.hooks.onRctHealBurst(this.pos.clone(), major);
+      this.hooks.onFlash(major ? 0.14 : 0.08);
+      if (wasLaunched) {
+        this.hooks.onEpicNotice('「反転術式」 RCT RECOVERY!', 'crimson');
+      } else if (major) {
+        this.hooks.onEpicNotice(`「反転術式」 RCT +${healAmt} HP`, 'crimson');
+      }
+    };
+
+    if (canStartRctAmp && !this.isHoldingDomainAmp && (blinkPressed || blinkHeld)) {
+      this.isHoldingDomainAmp = true;
+      this.domainAmpHoldTime = 0;
+      this.domainAmpAbsorbCount = 0;
+      this.domainAmpTriggeredBlackFlash = false;
+      // Immediately open the 0.42s Perfect Counter Window & Mantle the instant Utility is pressed!
+      this.domainAmpActiveTimer = 0.44;
+      this.domainAmpPerfectWindow = 0.42;
+      if (!sandbox.infiniteMana) {
+        this.mana = Math.max(0, this.mana - rctManaCost);
+      }
+      this.audio.playDomainAmpStart();
+      // If pressed while ragdolling/launched, immediately snap-heal Ukemi out of launch!
+      if (this.launchTimer > 0) {
+        triggerRctSteamHeal(true);
+      }
+    }
+
+    if (this.isHoldingDomainAmp) {
+      if (utilitySpell !== 'rct_domain_amp' || inBeamClash) {
+        this.isHoldingDomainAmp = false;
+        this.domainAmpHoldTime = 0;
+        this.domainAmpActiveTimer = 0;
+      } else {
+        this.domainAmpHoldTime += rawDt;
+        const holdingStance = blinkHeld && this.domainAmpHoldTime < this.domainAmpMaxHold;
+        if (holdingStance) {
+          // Keep Domain Amplification mantle live while holding!
+          this.domainAmpActiveTimer = Math.max(this.domainAmpActiveTimer, 0.14);
+        } else {
+          // Released or reached max hold duration!
+          const wasQuickTap = this.domainAmpHoldTime < this.domainAmpHoldThreshold;
+          this.isHoldingDomainAmp = false;
+          this.domainAmpHoldTime = 0;
+          if (!this.domainAmpTriggeredBlackFlash) {
+            if (wasQuickTap) {
+              // Quick TAP: Fire full RCT Steam Heal + preserve remaining 0.42s flash-guard counter window!
+              if (this.rctHotTimer <= 0.1) {
+                triggerRctSteamHeal(true);
+              }
+              this.rctCurrentMaxCd = 5.5;
+              this.rctCooldown = 5.5;
+            } else {
+              // Released after Hold Stance: mini RCT steam burst if injured, shorter cooldown!
+              if (this.hp < this.maxHp * 0.92) {
+                triggerRctSteamHeal(false);
+              }
+              this.domainAmpActiveTimer = 0;
+              this.domainAmpPerfectWindow = 0;
+              this.rctCurrentMaxCd = this.domainAmpAbsorbCount > 0 ? 3.2 : 4.2;
+              this.rctCooldown = this.rctCurrentMaxCd;
+            }
+          } else {
+            this.domainAmpActiveTimer = 0;
+            this.domainAmpPerfectWindow = 0;
+            this.rctCurrentMaxCd = 4.2;
+            this.rctCooldown = 4.2;
+          }
+        }
+      }
+    }
+
+    const ampVisualActive = this.isDomainAmpActive();
+    const ampAnchor = this.fpVisualActive
+      ? this.pos.clone().add(new THREE.Vector3(0, 0.35, 0))
+      : this.pos.clone();
+    this.hooks.onDomainAmpState(
+      ampVisualActive,
+      ampAnchor,
+      this.fpVisualActive,
+      this.domainAmpPerfectWindow > 0,
+      this.zoneTimer > 0,
+      this.rctHotTimer > 0,
+      dt
+    );
 
     // 2. Movement Physics: BEAM CLASH STABILIZE / KNOCKBACK LAUNCH / SILKY ARCING ANIME FLIGHT
     if (inBeamClash) {
@@ -1203,8 +1389,10 @@ export class PlayerController {
           this.vel.x *= Math.exp(-2.2 * dt);
           this.vel.z *= Math.exp(-2.2 * dt);
         } else {
-          // Ultra-Smooth Ground Walk (23 m/s) & Super-Sprint (44 m/s) with fluid accel/decel & air steering!
-          const targetRunSpd = this.isSprinting ? 44 : 23;
+          // Ultra-Smooth Ground Walk (23 m/s) & Super-Sprint (44 m/s) — +20% speed in ZONE 120%!
+          const zoneSpdMult = this.zoneTimer > 0 ? 1.2 : 1.0;
+          const ampSpdMult = this.isHoldingDomainAmp && this.domainAmpHoldTime >= this.domainAmpHoldThreshold ? 0.72 : 1.0;
+          const targetRunSpd = (this.isSprinting ? 44 : 23) * zoneSpdMult * ampSpdMult;
           const isAccelerating = groundInputMag > 0.05;
           const rate = this.isGrounded ? (isAccelerating ? 9.8 : 8.6) : isAccelerating ? 5.6 : 1.8;
           const desiredX = groundInput.x * targetRunSpd * groundInputMag;
@@ -1245,7 +1433,9 @@ export class PlayerController {
         this.isSprinting = false;
         this.slideTimer = 0;
 
-        const cruiseSpeed = 66;
+        const zoneFlightMult = this.zoneTimer > 0 ? 1.2 : 1.0;
+        const ampFlightMult = this.isHoldingDomainAmp && this.domainAmpHoldTime >= this.domainAmpHoldThreshold ? 0.68 : 1.0;
+        const cruiseSpeed = 66 * zoneFlightMult * ampFlightMult;
         if (this.dashBurstTimer > 0.05) {
           this.vel.multiplyScalar(Math.exp(-1.45 * dt));
           if (inputMag > 0.06) {
@@ -1437,11 +1627,12 @@ export class PlayerController {
       }
     }
 
-    // 3. Barrier Mana Regeneration (+50% faster Grounded Mana Recovery Bonus!)
+    // 3. Barrier Mana Regeneration (+50% faster Grounded Bonus, +65% ZONE 120% Bonus!)
     if (sandbox.infiniteMana) {
       this.mana = this.maxMana;
     } else {
-      const regenRate = this.movementMode === 'ground' && this.isGrounded ? 27 : 18;
+      const baseRegen = this.movementMode === 'ground' && this.isGrounded ? 27 : 18;
+      const regenRate = baseRegen * (this.zoneTimer > 0 ? 1.65 : 1.0);
       this.mana = Math.min(this.maxMana, this.mana + regenRate * dt);
     }
 
@@ -1596,7 +1787,7 @@ export class PlayerController {
         // Auto-unleash at full 3-chant completion (0.96s) — or quick-release right after Twin Meteors (>=0.68s)!
         const quickRelease = input.wasSalvoPressed() && this.wcsChantTimer >= 0.68;
         if (this.wcsChantTimer >= this.wcsChantDuration || quickRelease) {
-          const isOvercharge = this.perfectDodgeTimer > 0;
+          const isOvercharge = this.perfectDodgeTimer > 0 || this.zoneTimer > 0;
           this.isChantingWcs = false;
           this.wcsChantTimer = 0;
           this.wcsChantStage = 0;
@@ -1762,7 +1953,7 @@ export class PlayerController {
       !this.isChargingDismantle &&
       this.boltFireTimer <= 0
     ) {
-      const cleaveOver = this.perfectDodgeTimer > 0 || this.blinkCleaveBoostTimer > 0;
+      const cleaveOver = this.perfectDodgeTimer > 0 || this.blinkCleaveBoostTimer > 0 || this.zoneTimer > 0;
       const wasTrueCleave = this.hooks.onExecuteCleave({
         origin: castOrigin,
         direction: aimDir,
@@ -2222,9 +2413,51 @@ export class PlayerController {
     return camera.position.clone().addScaledVector(camDir, 240);
   }
 
+  private triggerDomainAmpAbsorption(impactPos: THREE.Vector3, heavyThreat: boolean): void {
+    this.domainAmpAbsorbCount++;
+    this.autoDeflectCount++;
+    this.energyStripFlash = 1.0;
+    this.mana = Math.min(this.maxMana, this.mana + (heavyThreat ? 14 : 8));
+    this.audio.playDomainAmpAbsorb();
+    this.hooks.onDomainAmpAbsorb(impactPos.clone(), this.pos.clone());
+    this.hooks.onCameraShake(heavyThreat ? 0.34 : 0.16);
+
+    // PERFECT TIMING (within first 0.42s) OR >= 3 Attacks Neutralized -> UNLEASH BLACK FLASH COUNTER (黒閃)!!
+    const isPerfectCounter = this.domainAmpPerfectWindow > 0;
+    if (!this.domainAmpTriggeredBlackFlash && (isPerfectCounter || this.domainAmpAbsorbCount >= 3)) {
+      this.domainAmpTriggeredBlackFlash = true;
+      this.domainAmpActiveTimer = 0;
+      this.domainAmpPerfectWindow = 0;
+      this.isHoldingDomainAmp = false;
+      this.domainAmpHoldTime = 0;
+      this.rctCurrentMaxCd = 4.2;
+      this.rctCooldown = 4.2;
+
+      // Enter ZONE STATE (120% Potential for 8.0s) + Instant Heal/Mana/Overcharge/Invuln!
+      this.zoneTimer = this.zoneMaxDuration;
+      this.hp = Math.min(this.maxHp, this.hp + 35);
+      this.mana = Math.min(this.maxMana, this.mana + 45);
+      this.perfectDodgeTimer = Math.max(this.perfectDodgeTimer, 4.5);
+      this.perfectDodgeCount++;
+      this.hurtInvuln = Math.max(this.hurtInvuln, 0.72);
+      this.fpRightRecoil = 1.65;
+      this.fpPitchKick = Math.min(0.09, this.fpPitchKick + 0.055);
+
+      this.hooks.onBlackFlashCounter(this.pos.clone(), this.domainAmpAbsorbCount);
+    } else if (!this.domainAmpTriggeredBlackFlash && this.domainAmpAbsorbCount === 1) {
+      this.hooks.onEpicNotice('「領域展延」 NULLIFIED! (1/3)', 'crimson');
+    } else if (!this.domainAmpTriggeredBlackFlash && this.domainAmpAbsorbCount === 2) {
+      this.hooks.onEpicNotice('「領域展延」 NULLIFIED! (2/3)', 'crimson');
+    }
+  }
+
   private processAutoDefenseAndDamage(dt: number, sandbox: SandboxConfig): void {
+    const domainAmpActive = this.isDomainAmpActive();
     const canAutoDefend =
-      sandbox.autoDefense && this.launchTimer <= 0 && (this.mana >= 3 || sandbox.infiniteMana);
+      !domainAmpActive &&
+      sandbox.autoDefense &&
+      this.launchTimer <= 0 &&
+      (this.mana >= 3 || sandbox.infiniteMana);
 
     // A) Check incoming Boss Bolts & Heavy Cataclysm Orbs
     for (let i = this.projectiles.bolts.length - 1; i >= 0; i--) {
@@ -2232,6 +2465,27 @@ export class PlayerController {
       if (!b.active || b.team !== 'boss' || b.dispersed) continue;
 
       const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
+
+      // 0. DOMAIN AMPLIFICATION (領域展延): Neutralizes ALL incoming Boss bolts & Heavy Cataclysm Orbs (even piercesDefense!)
+      if (domainAmpActive) {
+        const ampStep = nextPos.clone().sub(b.pos);
+        const ampLenSq = ampStep.lengthSq();
+        let ampPt = b.pos;
+        if (ampLenSq > 1e-6) {
+          const tAmp = THREE.MathUtils.clamp(
+            this.pos.clone().sub(b.pos).dot(ampStep) / ampLenSq,
+            0,
+            1
+          );
+          ampPt = b.pos.clone().addScaledVector(ampStep, tAmp);
+        }
+        if (this.pos.distanceTo(ampPt) <= this.radius + b.radius + 4.4) {
+          const isHeavy = b.heavyOrb || b.piercesDefense || b.style === 'curved_arc';
+          this.projectiles.removeBoltAt(i);
+          this.triggerDomainAmpAbsorption(ampPt, isHeavy);
+          continue;
+        }
+      }
 
       // 1. SMART ADAPTIVE AUTO-DEFENSE:
       //    a) Proactively materializes compact non-overlapping Hex Panels ONLY along trajectories
@@ -2309,9 +2563,26 @@ export class PlayerController {
       }
     }
 
-    // B) Check Boss Beams — PROACTIVE HEX SHIELD BLOCKING & PHYSICAL BEAM TRUNCATION (ZERO PIERCE-THROUGH!)
+    // B) Check Boss Beams — DOMAIN AMPLIFICATION NULLIFY & PROACTIVE HEX SHIELD BLOCKING
     for (const bm of this.projectiles.beams) {
       if (!bm.active || bm.team !== 'boss' || bm.inClash) continue;
+
+      // 0. DOMAIN AMPLIFICATION (領域展延): Swallows even Phase-3 Massive Cataclysm Beams & triggers BLACK FLASH!
+      if (domainAmpActive) {
+        const toP = this.pos.clone().sub(bm.origin);
+        const proj = THREE.MathUtils.clamp(toP.dot(bm.dir), 0, bm.fullLength);
+        const closest = bm.origin.clone().addScaledVector(bm.dir, proj);
+        if (closest.distanceTo(this.pos) <= bm.radius * 1.15 + this.radius + 4.2) {
+          const stopDist = Math.max(1.5, proj - 3.0);
+          const contactPt = bm.origin.clone().addScaledVector(bm.dir, stopDist);
+          this.projectiles.truncateBeamAtShield(bm, stopDist, contactPt);
+          if (this.domainAmpBeamTick <= 0) {
+            this.domainAmpBeamTick = 0.18;
+            this.triggerDomainAmpAbsorption(contactPt, bm.massive);
+          }
+          continue;
+        }
+      }
 
       // 1. Proactively erect an adaptive Hex Shield panel across any Boss beam threatening the player (4.4m .. 12.2m)
       if (canAutoDefend) {
