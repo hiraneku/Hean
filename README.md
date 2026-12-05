@@ -6,7 +6,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 
 - **High-Speed 3D Free Flight & Air-Dash (`Shift`)**: Terbang bebas di arena monolith dengan *white ribbon trail*, *sonic boom air-break shockwave ring*, *dynamic FOV kick*, *anime speed lines*, dan *ground-skim debris trench*.
 - **Auto-Defense Hexagonal Magic Shield**: Klaster perisai heksagonal biru-cyan menyala (*custom GLSL honeycomb shader*) muncul otomatis tepat di lintasan serangan musuh yang hampir mengenai pemain untuk memblokir dan membelokkan proyektil. Tahan **Klik Kanan (RMB)** untuk mengaktifkan *Overguard Reflect* dan memantulkan serangan langsung kembali ke Boss.
-- **「王の財宝」 Gate of Babylon (Gilgamesh)**: Volley relik emas dari Treasury — shuffle-bag Sword/Spear/Axe/Royal Treasure, formasi **ROYAL FAN** (3 Gate menyebar) & **ROYAL CASCADE** (4 Gate konvergen), bonus *surround* saat banyak Gate hidup, **Treasury Mark** (6 mark → detonasi emas), orbit ring lebar 6–9 m yang berputar dengan jarak sudut minimal + anti-tumpuk, koreografi cinematic 5-beat (DRAWN → PEEK + glint → WIND-UP → SNAP → flight), portal tilt ke kamera, occlusion dim, 3 PointLight emas berbagi, pooled trail, ring kesiapan Gate di reticle, dan debug overlay orbit (menu Sandbox).
+- **Gate of Babylon · Royal Armory**: Primary 0 mana dengan empat siluet relik, pembukaan aperture bertahap, **Cascade** konvergen pada cast ke-8 dan **Fan** menyebar pada cast ke-16 (berulang). HUD menunjukkan `NEXT`, bantuan bidik, dan durasi Treasury. Enam hit tubuh memicu detonasi; Hex Guard maupun monolith tetap bisa menghentikan relik.
 - **Zoltraak Offensive Magic**: Tembakan cepat *magic bolts* (**Klik Kiri**) dan *Charged Giant Piercing Beam* (**Tahan `F` / `Q`**) dari lingkaran sihir berputar (*rotating ornate arcane sigil shader*).
 - **Anime "Sakuga" VFX Pipeline**:
   - **2 Gaya Impact Frames** (*Radial Halftone B&W Manga Burst* & *High-Contrast Black Silhouette Flash*) + *Hitstop freeze-frames*.
@@ -45,10 +45,11 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 ```bash
 npm install
 npm run dev      # Dev server lokal
+npm test         # Regresi orbit, formasi, bidikan, dan kontak Gate (Node 22+)
 npm run build    # Typecheck + build produksi ke dist/
 ```
 
 Build statis siap pakai sudah tersedia di folder `docs/`. Untuk menjalankan di GitHub Pages:
 1. Buka **Settings → Pages** di repositori GitHub.
 2. Pada **Source**, pilih **Deploy from a branch**.
-3. Pilih branch `arena/33d2f7fa-hean` (atau `main` setelah di-merge) dan folder **`/docs`**, lalu klik **Save**.
+3. Pilih branch yang memuat build dan folder **`/docs`**, lalu klik **Save**. Setelah mengubah source, jalankan `npm run build` dan salin isi `dist/` ke `docs/`, pertahankan `.nojekyll` dan hapus aset hash lama.

@@ -16,8 +16,6 @@ export interface RoyalWeaponVariantSpec {
   id: RoyalWeaponVariant;
   /** Short label shown in HUD / codex. */
   label: string;
-  /** Dramatic cast name used for epic notices. */
-  castName: string;
   /** Relative draw weight inside the shuffle bag (higher = more common). */
   weight: number;
 
@@ -79,23 +77,22 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
   sword: {
     id: 'sword',
     label: 'ROYAL SWORD',
-    castName: 'ROYAL SWORD',
     weight: 42,
     damage: 8.2,
     speed: 200,
-    knockbackForce: 34,
+    knockbackForce: 21,
     radius: 0.42,
     maxAge: 7.5,
     homingScale: 1.0,
     explosiveScale: 1.55,
-    staggerWeight: 10,
+    staggerWeight: 9,
     modelScale: 1.0,
     revealDistance: 0.58,
     launchOffset: 0.16,
-    drawIn: 0.2,
-    peekHold: 0.13,
-    windUp: 0.09,
-    launch: 0.05,
+    drawIn: 0.135,
+    peekHold: 0.082,
+    windUp: 0.064,
+    launch: 0.045,
     peekDistance: 0.12,
     windUpPullback: 0.11,
     hoverAmplitude: 0.028,
@@ -103,32 +100,31 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     trailWidth: 0.42,
     trailAge: 0.5,
     impactScale: 1.0,
-    chroma: 0.18,
-    shake: 0.13,
-    flash: 0.12,
-    fovPunch: 3.8,
+    chroma: 0.025,
+    shake: 0.032,
+    flash: 0.0,
+    fovPunch: 0.52,
   },
   spear: {
     id: 'spear',
     label: 'HEAVENLY SPEAR',
-    castName: 'HEAVENLY SPEAR',
     weight: 26,
     // Faster and thinner: trades raw damage for velocity and reach.
     damage: 6.4,
     speed: 238,
-    knockbackForce: 26,
+    knockbackForce: 15,
     radius: 0.34,
     maxAge: 6.5,
     homingScale: 1.2,
     explosiveScale: 1.2,
-    staggerWeight: 8,
+    staggerWeight: 6,
     modelScale: 1.02,
     revealDistance: 0.68,
     launchOffset: 0.2,
-    drawIn: 0.17,
-    peekHold: 0.1,
-    windUp: 0.07,
-    launch: 0.045,
+    drawIn: 0.115,
+    peekHold: 0.058,
+    windUp: 0.053,
+    launch: 0.039,
     peekDistance: 0.22,
     windUpPullback: 0.13,
     hoverAmplitude: 0.022,
@@ -136,31 +132,30 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     trailWidth: 0.3,
     trailAge: 0.38,
     impactScale: 0.82,
-    chroma: 0.14,
-    shake: 0.1,
-    flash: 0.1,
-    fovPunch: 4.6,
+    chroma: 0.02,
+    shake: 0.024,
+    flash: 0.0,
+    fovPunch: 0.42,
   },
   axe: {
     id: 'axe',
     label: 'CRESCENT AXE',
-    castName: 'CRESCENT AXE',
     weight: 22,
     // Slower, heavier: rewards spacing and punishes greedy boss dives.
     damage: 12.6,
     speed: 168,
-    knockbackForce: 54,
+    knockbackForce: 34,
     radius: 0.5,
     maxAge: 8.0,
     homingScale: 0.78,
     explosiveScale: 2.05,
-    staggerWeight: 19,
+    staggerWeight: 14,
     modelScale: 1.05,
     revealDistance: 0.5,
     launchOffset: 0.12,
-    drawIn: 0.26,
-    peekHold: 0.16,
-    windUp: 0.11,
+    drawIn: 0.195,
+    peekHold: 0.118,
+    windUp: 0.092,
     launch: 0.055,
     peekDistance: 0.09,
     windUpPullback: 0.09,
@@ -169,31 +164,30 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     trailWidth: 0.52,
     trailAge: 0.62,
     impactScale: 1.22,
-    chroma: 0.2,
-    shake: 0.18,
-    flash: 0.14,
-    fovPunch: 2.8,
+    chroma: 0.04,
+    shake: 0.064,
+    flash: 0.014,
+    fovPunch: 0.76,
   },
   royal: {
     id: 'royal',
     label: 'ROYAL TREASURE',
-    castName: 'ROYAL TREASURE',
     weight: 10,
     // Rare jackpot relic: exaggerated silhouette, damage, and feedback.
     damage: 19.5,
     speed: 214,
-    knockbackForce: 62,
+    knockbackForce: 37,
     radius: 0.56,
     maxAge: 8.0,
     homingScale: 1.35,
     explosiveScale: 3.1,
-    staggerWeight: 22,
+    staggerWeight: 16,
     modelScale: 1.42,
     revealDistance: 0.72,
     launchOffset: 0.22,
-    drawIn: 0.3,
-    peekHold: 0.2,
-    windUp: 0.13,
+    drawIn: 0.23,
+    peekHold: 0.138,
+    windUp: 0.1,
     launch: 0.06,
     peekDistance: 0.18,
     windUpPullback: 0.15,
@@ -202,10 +196,10 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     trailWidth: 0.66,
     trailAge: 0.72,
     impactScale: 1.55,
-    chroma: 0.34,
-    shake: 0.26,
-    flash: 0.24,
-    fovPunch: 6.5,
+    chroma: 0.085,
+    shake: 0.10,
+    flash: 0.027,
+    fovPunch: 1.25,
   },
 };
 
@@ -230,8 +224,10 @@ export interface GateOfBabylonConfig {
   portalLifeHeadroom: number;
   /** How many sequential gate shots make a Royal Cascade. */
   cascadeShots: number;
-  /** Delay between cascade gates. */
+  /** Delay between physical releases in Cascade. */
   cascadeDelay: number;
+  /** Delay between the openings that precede the release sequence. */
+  cascadeOpenDelay: number;
   /** How many wide gates a scatter fan opens. */
   fanShots: number;
   /** Angular spread (degrees) between fan shots. */
@@ -244,12 +240,7 @@ export interface GateOfBabylonConfig {
   crosshairExclusion: number;
   /** Minimum angle between two consecutive gates, radians (ring spacing). */
   orbitMinSeparation: number;
-  /** Chance a new gate is placed adjacent to the previous one (combat rhythm). */
-  /** Largest angular jump a single new gate may make from the previous one. */
-  orbitMaxStep: number;
-  /** Occluded portals (behind a monolith) dim to this opacity. */
-  occludedOpacity: number;
-  /** Base damage multiplier granted while 3+ gates are live. */
+  /** Damage bonus earned by overlapping apertures at the time of the cast. */
   surroundBonusPerGate: number;
   surroundBonusMax: number;
   /** Max simultaneous gates that count for the surround bonus. */
@@ -279,9 +270,17 @@ export interface GateOfBabylonConfig {
   firstPerson: {
     minDepth: number;
     maxDepth: number;
-    maxScreenRadius: number;
-    minScale: number;
-    maxScale: number;
+    /** Radius of the full lens in screen widths, including the outer wave. */
+    screenRadius: number;
+    portraitScreenRadius: number;
+  };
+  aim: {
+    range: number;
+    fallbackRange: number;
+    touchCone: number;
+    lockCone: number;
+    lockReleaseCorrection: number;
+    flightHoming: number;
   };
   /** Ring spin while a volley is live (radians/second). */
   orbitSpinSpeed: number;
@@ -311,24 +310,23 @@ export interface GateOfBabylonConfig {
 
 export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   fireInterval: 0.24,
-  royalRevealDelay: 0.1,
+  royalRevealDelay: 0.048,
   portalPool: 15,
-  portalLife: 0.7,
-  portalLifeHeadroom: 0.16,
+  portalLife: 0.62,
+  portalLifeHeadroom: 0.21,
   cascadeShots: 4,
   cascadeDelay: 0.055,
+  cascadeOpenDelay: 0.052,
   fanShots: 3,
-  fanSpreadDeg: 20,
+  fanSpreadDeg: 17,
   formationEvery: 8,
   cameraTilt: 0.24,
   crosshairExclusion: (13 * Math.PI) / 180,
   // 46° means up to 6 gates can share the ring without ever crowding
   // (360 - 26° aim cone = 334° / 6 ≈ 55° of usable arc each).
   orbitMinSeparation: (46 * Math.PI) / 180,
-  orbitMaxStep: (155 * Math.PI) / 180,
-  occludedOpacity: 0.34,
   surroundBonusPerGate: 0.045,
-  surroundBonusMax: 0.18,
+  surroundBonusMax: 0.135,
   surroundMaxGates: 3,
   treasury: {
     maxStacks: 6,
@@ -343,28 +341,35 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
     color: 0xffc344,
     distance: 18,
     decay: 1.6,
-    baseIntensity: 30,
-    launchBoost: 55,
+    baseIntensity: 9,
+    launchBoost: 17,
   },
   firstPerson: {
-    minDepth: 1.2,
-    maxDepth: 2.95,
-    maxScreenRadius: 0.44,
-    minScale: 0.32,
-    maxScale: 0.72,
+    minDepth: 3.0,
+    maxDepth: 4.5,
+    screenRadius: 0.123,
+    portraitScreenRadius: 0.116,
+  },
+  aim: {
+    range: 380,
+    fallbackRange: 240,
+    touchCone: (10 * Math.PI) / 180,
+    lockCone: (17 * Math.PI) / 180,
+    lockReleaseCorrection: (10 * Math.PI) / 180,
+    flightHoming: 0.36,
   },
   orbitSpinSpeed: 0.34,
-  orbitRadiusBreath: 0.045,
+  orbitRadiusBreath: 0.03,
   thirdPerson: {
     // A real treasury ring: wide enough to frame Gilgamesh, far enough from the
     // third-person camera (21.5 m back) to read as an arena-scale formation
     // instead of a bracelet around his feet.
     radiusMin: 6.2,
     radiusVariance: 2.8,
-    heightMin: 2.0,
-    heightVariance: 3.0,
-    scale: 1.2,
-    portraitScale: 0.95,
+    heightMin: 3.5,
+    heightVariance: 3.8,
+    scale: 1.62,
+    portraitScale: 1.18,
     portraitRadiusScale: 0.78,
     maxRadius: 9.4,
     /** Alternating lift so consecutive gates sit at different heights (corkscrew). */

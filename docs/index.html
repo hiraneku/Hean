@@ -10,8 +10,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
-    <script type="module" crossorigin src="./assets/index-Q9VbtWp6.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DV2-aFLF.css">
+    <script type="module" crossorigin src="./assets/index-XgcD0CPd.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Drp5VbcH.css">
   </head>
   <body>
     <div id="game-root"></div>
@@ -92,14 +92,26 @@
           <circle cx="32" cy="32" r="14" class="reticle-arc" stroke-dasharray="11 11" stroke-dashoffset="5.5" />
           <circle id="reticle-charge" cx="32" cy="32" r="22" class="reticle-charge" stroke-dasharray="138.2" stroke-dashoffset="138.2" />
           <circle id="reticle-gate" cx="32" cy="32" r="27" class="gate-ring" />
+          <path class="gate-aim-bracket" d="M 21 29 L 18 32 L 21 35 M 43 29 L 46 32 L 43 35" />
           <circle cx="32" cy="32" r="1.8" class="reticle-dot" />
         </svg>
       </div>
 
-      <!-- 「王の財宝」 Treasury marks (visible only while Gate of Babylon is equipped) -->
+      <!-- Royal Armory: aim acquisition, mark decay and the next formation. -->
       <div id="treasury-hud" class="treasury-hud hidden">
-        <span class="treasury-label">TREASURY</span>
-        <div id="treasury-pips" class="treasury-pips"></div>
+        <div class="treasury-heading">
+          <span class="treasury-label">Treasury</span>
+          <span class="treasury-aim" id="gate-aim">Free</span>
+        </div>
+        <div class="treasury-mark-row">
+          <div id="treasury-pips" class="treasury-pips" role="img" aria-label="0 Treasury marks"></div>
+          <span id="treasury-count" class="treasury-count" aria-hidden="true">0/6</span>
+        </div>
+        <div class="treasury-timer" aria-hidden="true"><span id="treasury-time-fill"></span></div>
+        <div class="treasury-forecast">
+          <span class="treasury-next"><span class="treasury-next-label">Next</span> <strong id="gate-next">Cascade</strong></span>
+          <span id="gate-next-count" class="treasury-count">8 casts</span>
+        </div>
       </div>
 
       <!-- Desktop Single Unified Bottom-Center Grimoire & Cooldown Dock -->

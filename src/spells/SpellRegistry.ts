@@ -1,4 +1,5 @@
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
+import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig';
 
 export const SPELL_SLOT_ORDER: readonly SpellSlot[] = [
   'primary',
@@ -97,7 +98,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     element: 'Treasury Gold',
     castType: 'TAP / HOLD · ROYAL VOLLEY',
     manaCostLabel: '0 MANA',
-    cooldownLabel: '0.24s · 1 RELIK',
+    cooldownLabel: `${gate.fireInterval}s · ROYAL DRAW`,
     colorHex: '#f6c452',
     accentHex: '#fff1b1',
     sigilPalette: 'gold',
@@ -109,20 +110,19 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       impact: 84,
     },
     summary:
-      '「王の財宝」 Tap saat siap membuka satu Gate emas di orbit acak mengitari Gilgamesh; tahan FIRE untuk satu Gate tiap 0,24 detik. Tiap relik ditarik acak dari Treasury (Sword / Spear / Axe / Royal Treasure) dengan damage, kecepatan, dan jejak impact berbeda, dan tiap 8 trigger FIRE meledak menjadi formasi: FAN (3 Gate menyebar) tiap 8 trigger, CASCADE (4 Gate beruntun konvergen) tiap 16 trigger.',
+      `Buka perbendaharaan Raja Pahlawan dan luncurkan relik fisik dari aperture emas. Tap untuk satu relik, tahan FIRE untuk mengulang tiap ${gate.fireInterval} detik. Royal Cascade dan Royal Fan bergantian setiap ${gate.formationEvery} aksi tembak yang diterima.`,
     guide: {
-      pc: 'Klik kiri untuk satu Gate; tahan untuk volley 0,24s. Setiap 8 trigger formasi otomatis terbuka — CASCADE menyapu satu titik bidik, FAN menyudut supaya boss tak bisa menyelip. Relik yang mengenai boss menumpuk TREASURY MARK (maks 6); mark ke-6 langsung meledak sebagai burst emas yang tidak tertahan Hex Guard.',
-      mobile: 'Tap FIRE untuk satu Gate, tahan untuk volley sambil menggeser jempol membidik (auto-aim lembut aktif saat FIRE ditahan). Formasi ROYAL CASCADE / FAN terbuka otomatis setiap 8 trigger. Isi 6 Treasury Mark — mark terakhir langsung meledak sebagai detonasi emas yang menembus Hex Guard boss.',
+      pc: 'Klik kiri saat ring siap. FREE menyimpan titik di garis crosshair; LOCK mengikuti boss yang terlihat dengan koreksi terbatas saat peluncuran. Lihat NEXT untuk menahan formasi sampai ada celah.',
+      mobile: 'Tap BABYLON atau tahan sambil menggeser untuk membidik. Pada FREE, menahan tombol membantu memilih boss yang terlihat di sekitar bidikan. TRACK di HUD berarti LOCK sedang mengikuti target.',
       mechanics: [
-        'ROYAL DRAW & DRAW-IN: Tiap relik diundi dari shuffle bag berbobot, lalu menjalani koreografi 5 beat — DRAWN (keluar setengah dari aperture), PEEK (melayang + glint emas), WIND-UP (menarik balik), SNAP (melesat). Sword seimbang, spear cepat & menembus, axe berat dengan knockback besar, ROYAL TREASURE (10%) 19.5 DMG + cincin emas ganda + ledakan 3.1×.',
-        'ROYAL FAN / CASCADE: Tiap 8 trigger FIRE menjadi ROYAL FAN (3 Gate menyebar 20° mengepung boss); tiap 16 trigger menjadi ROYAL CASCADE (4 Gate beruntun 0.055s, semua konvergen ke crosshair).',
-        'SURROUND BONUS: Semakin banyak Gate hidup saat tembakan dilepas (0 → +13.5%), semakin dalam damage relik. Volley yang dibiarkan menumpuk adalah sumber DPS sejati.',
-        'TREASURY MARK: Setiap relik yang menghantam boss menambah 1 mark (maks 6, kedaluwarsa 4s tanpa hit). Saat mark ke-6 terisi, langsung meledak sebagai TREASURY DETONATION (+34 true DMG, stagger 26, halftone impact frame) lalu Treasury kosong lagi.',
-        'CINEMATIC ORBIT: Gate lahir pada ring lebar 6–9 m (di depan kamera 21.5 m) yang berputar pelan mengelilingi Gilgamesh. Jarak sudut minimal 46° dengan anti-tumpuk berbasis busur terlebar, tinggi bergantian (corkscrew), radius bernafas, portal berevolusi selama terbuka, tilt 24° ke kamera, dan zona bidik 13°.',
-        'HOLD TO REPEAT, NO BACKLOG: FIRE ditahan membuka satu Gate tiap 0.24s. Tap saat cooldown dibuang, bukan diantrikan. Formasi tetap satu aksi, bukan antrean.',
+        `ARMORY: Sword seimbang; Spear paling cepat; Axe memberi stagger lebih besar. Royal Treasure (${ROYAL_VARIANT_SPECS.royal.weight}% dari bag) punya siluet mahkota dan ${ROYAL_VARIANT_SPECS.royal.damage} damage dasar. Semua relik dapat diblokir Hex Guard.`,
+        `FORMASI: Aksi ke-${gate.formationEvery} membuka CASCADE (${gate.cascadeShots} relik konvergen, selang lepas ${Math.round(gate.cascadeDelay * 1000)} ms); aksi ke-${gate.formationEvery * 2} membuka FAN (${gate.fanShots} jalur menyebar). Lalu pola berulang.`,
+        `TREASURY: Hit tubuh mengisi satu mark. Mark hilang sekaligus setelah ${gate.treasury.stackDuration} detik tanpa hit. Hit ke-${gate.treasury.maxStacks} langsung memberi +${gate.treasury.burstDamage} damage dan mengosongkan meter. Blok dan tumbukan dinding tidak dihitung.`,
+        `SURROUND: Tiap aperture yang sudah terbuka saat cast memberi +${gate.surroundBonusPerGate * 100}% damage relik, hingga +${gate.surroundBonusMax * 100}%.`,
+        'ROYAL DRAW: Relik mengintip dari aperture, menarik balik, lalu meluncur. Berbeda dengan Rapid Lance yang langsung lepas, bidik celah sebelum terbuka. Tap saat cooldown tidak masuk antrean.',
       ],
       proTip:
-        'Bidik crosshair ke Boss, tahan FIRE dua putaran penuh supaya surround bonus + Treasury penuh, lalu biarkan Royal Cascade menutup jarak. Royal Treasure yang lahir di volley padat menghantam 19.5 DMG dan mempercepat mark keenam.',
+        'Jangan habiskan Cascade ke Hex Guard. Simpan hingga boss mulai menyerang, lalu arahkan Fan ke jalur mengelaknya. Saat Treasury menyisakan satu pip, cari satu hit bersih sebelum meter habis.',
     },
   },
 

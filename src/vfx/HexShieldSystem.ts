@@ -740,7 +740,8 @@ export class HexShieldSystem {
     nextPos: THREE.Vector3,
     boltRadius: number,
     defenderTeam: Team,
-    hitKind: ShieldHitKind = 'bolt'
+    hitKind: ShieldHitKind = 'bolt',
+    maxContactDistance = Infinity
   ): ShieldInterceptHit | null {
     const seg = nextPos.clone().sub(prevPos);
     const segLen = seg.length();
@@ -760,7 +761,7 @@ export class HexShieldSystem {
       if (Math.abs(denom) < 0.08) continue;
 
       const t = b.pos.clone().sub(prevPos).dot(b.normal) / denom;
-      if (t < -boltRadius * 1.1 || t > segLen + boltRadius * 1.1) continue;
+      if (t < -boltRadius * 1.1 || t > segLen + boltRadius * 1.1 || Math.max(0, t) > maxContactDistance) continue;
 
       const hitPt = prevPos.clone().addScaledVector(dir, THREE.MathUtils.clamp(t, 0, segLen));
       const radialDist = hitPt.distanceTo(b.pos);

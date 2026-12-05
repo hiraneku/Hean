@@ -5,7 +5,9 @@ import type { DestructionSystem } from '../world/DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
-import type { ProjectileSystem } from './ProjectileSystem';
+import type { MagicBolt, ProjectileSystem } from './ProjectileSystem';
+import { GATE_OF_BABYLON, gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
+import { royalContactWindow } from '../spells/gateOfBabylon/RoyalVolleyMath';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 
@@ -97,7 +99,6 @@ export class BossAI {
   private hurtFlash = 0;
   private shieldCooldown = 0;
   private beamDamageTick = 0;
-  private royalImpactAccentTimer = 0;
 
   // 3A: Phase 2+ Orbital Cross-Laser Cage (6 surrounding crimson sigils + telegraph lasers -> 6 simultaneous cross beams!)
   private cageNodes: CageLaserNode[] = [];
@@ -466,7 +467,6 @@ export class BossAI {
     this.isTelegraphingBigAttack = false;
     this.hurtFlash = 0;
     this.shieldCooldown = 0;
-    this.royalImpactAccentTimer = 0;
     this.launchTimer = 0;
     this.staggerMeter = 0;
     this.hasSlammedThisLaunch = false;
@@ -586,7 +586,6 @@ export class BossAI {
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     this.shieldCooldown = Math.max(0, this.shieldCooldown - dt);
     this.beamDamageTick = Math.max(0, this.beamDamageTick - dt);
-    this.royalImpactAccentTimer = Math.max(0, this.royalImpactAccentTimer - dt);
     this.staggerMeter = Math.max(0, this.staggerMeter - 8 * dt);
 
     // 1. Check incoming player projectiles & beams
@@ -1680,20 +1679,76 @@ export class BossAI {
     }
   }
 
+  /** Called from the actual flight step, after steering and world raycast. */
+  public resolveRoyalSweep(
+    bolt: MagicBolt,
+    end: THREE.Vector3,
+    wallDistance: number,
+    startCenter: THREE.Vector3
+  ): 'body' | 'shield' | null {
+    if (this.hp <= 0 || wallDistance <= 0) return null;
+    const { bodyFraction, shieldDistance } = royalContactWindow(
+      bolt.pos, end, startCenter, this.pos, this.radius + bolt.radius + 1.2, wallDistance
+    );
+    if (!Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
+      this.hexShields.planDefenseForThreat(this.pos, bolt.id, bolt.pos, bolt.vel, 'boss', 0xffd066);
+    }
+    // No panel behind a wall or the would-be body contact can consume a hit.
+    const shield = this.hexShields.interceptBolt(bolt.pos, end, bolt.radius, 'boss', 'bolt', shieldDistance);
+    if (shield) {
+      this.projectiles.absorbBoltOnShield(bolt, shield.point, shield.normal);
+      this.audio.playHexDeflect(false);
+      this.shieldCooldown = 0.72;
+      return 'shield';
+    }
+    if (bodyFraction === null) return null;
+
+    const hitPoint = bolt.pos.clone().lerp(end, bodyFraction);
+    const hitDir = bolt.vel.clone().normalize();
+    const variant = bolt.weaponVariant ?? 'sword';
+    const spec = gateVariantSpec(variant);
+    this.applyDamage(bolt.damage, false);
+    this.staggerMeter += spec.staggerWeight;
+    // Affect the launched target as well, but don't let a held volley pin it in hitstop.
+    this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * 0.30 : bolt.knockbackForce);
+    this.projectiles.spawnRoyalImpact(hitPoint, hitDir.clone().negate(), spec.impactScale, variant);
+    this.audio.playGateOfBabylonImpact(variant);
+
+    const { burst } = this.hooks.onRoyalTreasuryHit();
+    if (burst !== null) {
+      this.staggerMeter += 26;
+      if (this.hp > 0) this.applyDamage(burst, false);
+      this.projectiles.spawnRoyalImpact(hitPoint, hitDir.clone().negate(), GATE_OF_BABYLON.treasury.burstScale, 'royal');
+      this.explosions.spawn(hitPoint, 4.3, 0.55, 'energy_clash');
+      this.audio.playGateTreasuryDetonation();
+      this.hooks.onEpicNotice(`TREASURY DETONATION · +${burst} DAMAGE`, 'gold');
+    }
+    if (this.hp > 0 && this.staggerMeter >= 52 && this.launchTimer <= 0) {
+      this.staggerMeter = 0;
+      this.hooks.onImpactFrame('silhouette', 0.125, hitPoint);
+      this.hooks.onHitstop(0.09);
+      this.hooks.onCameraShake(0.42);
+      this.launchBoss(hitDir.multiplyScalar(155).add(new THREE.Vector3(0, 14, 0)), 1.35, true);
+      if (burst === null) this.hooks.onEpicNotice('ROYAL ARMORY · STAGGER BREAK', 'gold');
+    } else if (burst !== null && this.hp > 0) {
+      this.hooks.onImpactFrame('halftone', 0.11, hitPoint);
+      this.hooks.onHitstop(0.055);
+      this.hooks.onCameraShake(0.32);
+      this.hooks.onFlash(0.08);
+    }
+    return 'body';
+  }
+
   private processIncomingHits(dt: number, playerPos: THREE.Vector3): void {
     const canBossDefend = this.launchTimer <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle';
 
-    // 1. Player Bolts
+    // Other player bolt styles keep their existing hit path. Royal weapons are
+    // resolved exactly once, in ProjectileSystem's swept movement step.
     for (let i = this.projectiles.bolts.length - 1; i >= 0; i--) {
       const b = this.projectiles.bolts[i];
-      if (!b.active || b.team !== 'player' || b.dispersed || b.stagedReveal) continue;
-
+      if (!b.active || b.team !== 'player' || b.dispersed || b.style === 'royal_weapon') continue;
       const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
-
-      if (canBossDefend) {
-        this.hexShields.planDefenseForThreat(this.pos, b.id, b.pos, b.vel, 'boss', 0xffd066);
-      }
-
+      if (canBossDefend) this.hexShields.planDefenseForThreat(this.pos, b.id, b.pos, b.vel, 'boss', 0xffd066);
       const bossShieldHit = this.hexShields.interceptBolt(b.pos, nextPos, b.radius, 'boss');
       if (bossShieldHit) {
         this.projectiles.absorbBoltOnShield(b, bossShieldHit.point, bossShieldHit.normal);
@@ -1701,50 +1756,19 @@ export class BossAI {
         this.shieldCooldown = 0.72;
         continue;
       }
-
-      const dist = b.pos.distanceTo(this.pos);
-      if (dist < this.radius + b.radius + 1.2) {
+      if (b.pos.distanceTo(this.pos) < this.radius + b.radius + 1.2) {
         const hitDir = b.vel.clone().normalize();
         this.applyDamage(b.damage, false);
-        this.staggerMeter += b.style === 'royal_weapon' ? 10 : 16;
+        this.staggerMeter += 16;
         this.vel.addScaledVector(hitDir, 24);
-
         if (this.staggerMeter >= 52 && this.launchTimer <= 0) {
           this.staggerMeter = 0;
           this.hooks.onImpactFrame('silhouette', 0.145, this.pos);
           this.hooks.onHitstop(0.125);
           this.launchBoss(hitDir.multiplyScalar(155).add(new THREE.Vector3(0, 14, 0)), 1.35, true);
         }
-
-        if (b.style === 'royal_weapon') {
-          const variant = b.weaponVariant ?? 'sword';
-          const impactScale = variant === 'royal' ? 1.7 : variant === 'axe' ? 1.28 : 1.08;
-          this.projectiles.spawnRoyalImpact(b.pos, hitDir.clone().negate(), impactScale, variant);
-          this.audio.playGateOfBabylonImpact(variant);
-          this.explosions.spawn(b.pos, variant === 'royal' ? 3.2 : 1.9, 0.4);
-          this.hooks.onCameraShake(variant === 'royal' ? 0.32 : 0.18);
-          this.hooks.onFlash(variant === 'royal' ? 0.2 : 0.14);
-          const stack = this.hooks.onRoyalTreasuryHit();
-          if (stack.burst !== null) {
-            // Treasury detonation: all six marks cash in at once.
-            this.hooks.onCameraShake(0.48);
-            this.hooks.onFlash(0.34);
-            this.hooks.onImpactFrame('silhouette', 0.13, b.pos);
-            this.hooks.onHitstop(0.07);
-            this.explosions.spawn(b.pos, 6.4, 0.85, 'energy_clash');
-            this.staggerMeter += 26;
-            this.hooks.onEpicNotice('「王の財宝」 TREASURY DETONATION — 6 MARKS CASHED IN!', 'gold');
-            this.applyDamage(stack.burst, true);
-          }
-          if (this.royalImpactAccentTimer <= 0) {
-            this.hooks.onImpactFrame('halftone', 0.11, b.pos);
-            this.hooks.onHitstop(0.045);
-            this.royalImpactAccentTimer = 0.34;
-          }
-        } else {
-          this.explosions.spawn(b.pos, 2.4, 0.42);
-          this.audio.playExplosion(0.45);
-        }
+        this.explosions.spawn(b.pos, 2.4, 0.42);
+        this.audio.playExplosion(0.45);
         this.projectiles.removeBoltAt(i);
       }
     }

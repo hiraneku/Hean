@@ -9,7 +9,6 @@ import type {
   SandboxConfig,
 } from '../types/game';
 import { detectTouchDevice, InputManager } from './InputManager';
-import { lightBudgetForQuality } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { AudioSystem } from './AudioSystem';
 import { PostProcessor } from './PostProcessor';
 import { ArenaWorld } from '../world/ArenaWorld';
@@ -39,6 +38,7 @@ import { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
 export class GameEngine {
+  private readonly royalBossStepStart = new THREE.Vector3();
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
@@ -153,6 +153,7 @@ export class GameEngine {
     this.renderer.setSize(width, height);
     // Cap DPR at 1.15 on mobile phones (cuts fill-rate ~42% for silky 55-60 FPS while staying super crisp!)
     const maxDpr = this.isMobile ? 1.15 : 2.0;
+    this.renderer.localClippingEnabled = true; // Gate relics emerge through individual aperture planes.
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -329,14 +330,9 @@ export class GameEngine {
         onExecuteMalevolentShrine: (anchorPos, facingYaw) => {
           this.executeMalevolentShrine(anchorPos, facingYaw);
         },
-        onEvokeRoyalTreasure: (worldPos) => {
-          // Jackpot relic: golden ring burst + chromatic swell + hitstop accent.
-          this.projectiles.spawnRoyalImpact(worldPos, new THREE.Vector3(0, 1, 0), 1.8, 'royal');
-          this.post.addChromaPunch(0.9);
-          this.post.addFlash(0.22);
-          this.addCameraShake(0.42);
-          this.triggerHitstop(0.035);
-          this.pushEpicNotice('「王の財宝」 ROYAL TREASURE — TREASURY UNSEALED!', 'gold', 1.3);
+        onEvokeRoyalTreasure: (worldPos, direction) => {
+          // A rare seal, local to the aperture. Save freeze frames for confirmed breaks / marks.
+          this.projectiles.spawnRoyalImpact(worldPos, direction.clone().negate(), 0.78, 'royal');
         },
       }
     );
@@ -354,10 +350,16 @@ export class GameEngine {
         onCameraShake: (a) => this.addCameraShake(a),
         onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
         onHitstop: (dur) => this.triggerHitstop(dur),
-        onFlash: (a) => this.post.addFlash(a),
+        onFlash: (a) => this.post.addFlash(a * this.effectFlashScale),
         onEpicNotice: (text, tone) => this.pushEpicNotice(text, tone),
       }
     );
+
+    this.projectiles.resolveRoyalContact = (bolt, end, wallDistance, stepStart) => {
+      if (this.matchStatus !== 'playing') return null;
+      const center = this.royalBossStepStart.clone().lerp(this.boss.pos, stepStart);
+      return this.boss.resolveRoyalSweep(bolt, end, wallDistance, center);
+    };
 
     this.resetMatch();
     this.setGraphicsQuality(this.sandbox.graphicsQuality);
@@ -471,7 +473,7 @@ export class GameEngine {
 
     this.post.setQuality(quality, Math.floor(width * dpr), Math.floor(height * dpr));
     // Gate of Babylon: shrink the golden light budget on weaker presets.
-    this.player.setGateLightBudget(lightBudgetForQuality(quality));
+    this.player.setGateQuality(quality);
     const qScale = quality === 'high' ? 1.0 : quality === 'balanced' ? 0.72 : 0.45;
     this.destruction.setQualityScale(qScale);
     this.world.setQualityScale(qScale);
@@ -1548,6 +1550,7 @@ export class GameEngine {
         if (simDt > 0) {
           this.stepMalevolentShrine(simDt);
           this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox);
+          this.royalBossStepStart.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
 
           // Section 2.2: Mid-Air Beam Clash takes priority over auto-shield truncation when both beams collide!
@@ -1669,6 +1672,7 @@ export class GameEngine {
       this.post.setSpeedLines(0);
     }
 
+    this.player.updateGateReadability(this.camera);
     this.post.render(this.scene, this.camera);
     this.input.endFrame();
 
@@ -1702,6 +1706,10 @@ export class GameEngine {
       isSliding: this.player.isSliding(),
       beamChargeRatio: this.player.getHeavyChargeRatio(),
       gateReadyRatio: this.player.getGateReadyRatio(),
+      gateAimMode: this.player.getGateAimMode(),
+      gateNextFormation: this.player.getNextRoyalFormation(),
+      treasuryTimeRatio: this.player.getTreasuryTimeRatio(),
+      treasuryDetonating: this.player.isTreasuryBurstVisible(),
       treasuryStacks: this.player.getTreasuryStacks(),
       treasuryMaxStacks: this.player.getTreasuryMaxStacks(),
       playerLaunched: this.player.isLaunched(),

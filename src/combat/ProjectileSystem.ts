@@ -6,11 +6,12 @@ import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
+import { gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import {
-  buildRevealTimeline,
   resolveRevealStage,
   sampleRevealPose,
+  stageProgress,
 } from '../spells/gateOfBabylon/GateOrbitMath';
 import type { RevealTimeline } from '../spells/gateOfBabylon/GateOrbitMath';
 
@@ -26,64 +27,43 @@ export type BoltStyle =
   | 'royal_weapon';
 
 export interface RoyalWeaponRevealOptions {
-  /** Delay after the Gate opens before the relic begins to emerge. */
-  revealDelay?: number;
-  /** Time spent drawing the relic from hidden to the half-out "peek" pose. */
-  drawIn?: number;
-  /** Seconds the relic hovers half-drawn, glinting, before the wind-up. */
-  peekHold?: number;
-  /** Reverse-tension beat where the relic pulls back before the throw. */
-  windUp?: number;
-  /** Explosive snap out of the gate; physics starts at the end of this beat. */
-  launchSharpness?: number;
-  /** How far the weapon begins behind the Gate plane. */
-  revealDistance?: number;
-  /** How far in front of the Gate plane the weapon releases. */
-  launchOffset?: number;
-  /**
-   * Live position of the gate hosting this relic. When provided, the drawn
-   * weapon rides the aperture instead of being pinned to its spawn-time
-   * snapshot: the treasury ring revolves and the caster can move during the
-   * half-second draw, which used to leave relics stranded in empty air.
-   */
-  anchor?: () => THREE.Vector3 | null;
-  /** Where the relic halts while it hovers half-drawn. */
-  peekDistance?: number;
-  /** How far the relic retreats during the wind-up. */
-  windUpPullback?: number;
-  /** Hover bob amplitude while peeking. */
-  hoverAmplitude?: number;
-  /** Nose-up tilt while peeking (radians). */
-  peekTilt?: number;
-  /** Cinematic callback fired on the exact launch beat. */
-  onLaunch?: () => void;
-  /** Fired once when the relic reaches its half-drawn pose (glint + cue). */
-  onPeek?: () => void;
-}
-
-interface StagedRoyalWeaponReveal {
-  age: number;
   timeline: RevealTimeline;
-  startPosition: THREE.Vector3;
-  releasePosition: THREE.Vector3;
-  direction: THREE.Vector3;
-  baseScale: THREE.Vector3;
-  /** Choreography constants sampled per frame. */
+  presentationYaw: number;
   revealDistance: number;
+  launchOffset: number;
   peekDistance: number;
   windUpPullback: number;
   hoverAmplitude: number;
   peekTilt: number;
-  /** Distance from the aperture where physics takes over. */
-  releaseDistance: number;
-  /** Live gate position for mid-draw parenting (null once the gate closes). */
-  anchor: (() => THREE.Vector3 | null) | null;
-  anchorOffset: THREE.Vector3;
-  /** Set once the peek beat fires its glint callback. */
-  peekFired: boolean;
-  onLaunch?: () => void;
-  onPeek?: () => void;
+  /** The aperture is a live world anchor, not the spawn-time snapshot. */
+  anchor: (lookback: number) => THREE.Vector3 | null;
+  aim: (point: THREE.Vector3) => THREE.Vector3;
+  orientAperture: (point: THREE.Vector3, direction: THREE.Vector3) => THREE.Vector3;
+  onPeek: (point: THREE.Vector3) => void;
+  onLaunch: (point: THREE.Vector3, direction: THREE.Vector3) => void;
 }
+
+interface StagedRoyalWeaponReveal extends RoyalWeaponRevealOptions {
+  age: number;
+  readonly origin: THREE.Vector3;
+  readonly baseScale: number;
+  peekFired: boolean;
+}
+
+interface RoyalRelicModel {
+  group: THREE.Group;
+  clip: THREE.Plane;
+  /** Keep the exit plane until the rear of the model has passed through. */
+  clipUntil: number;
+  materials: THREE.Material[];
+}
+
+export type RoyalSweepResolver = (
+  bolt: MagicBolt,
+  end: THREE.Vector3,
+  wallDistance: number,
+  stepStart: number
+) => 'body' | 'shield' | null;
 
 export interface MagicBolt {
   active: boolean;
@@ -92,6 +72,9 @@ export interface MagicBolt {
   style: BoltStyle;
   weaponVariant?: RoyalWeaponVariant;
   stagedReveal: StagedRoyalWeaponReveal | null;
+  royalModel?: RoyalRelicModel;
+  /** First trace includes the short exit from the aperture so it can't hop over cover. */
+  royalExit?: THREE.Vector3;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   speed: number;
@@ -512,14 +495,12 @@ export class ProjectileSystem {
   private beamCylGeo: THREE.CylinderGeometry;
   private flareGeo: THREE.SphereGeometry;
   private muzzleRingGeo: THREE.RingGeometry;
-  private readonly royalImpactMatCache = new Map<RoyalWeaponVariant, {
-    ring: THREE.MeshBasicMaterial;
-    flash: THREE.MeshBasicMaterial;
-    ray: THREE.LineBasicMaterial;
-  }>();
+  private readonly royalImpactPool = new Map<RoyalWeaponVariant, RoyalImpactEffect[]>();
   private royalBladeGeo: THREE.BufferGeometry;
   private royalBladeEdgeGeo: THREE.EdgesGeometry;
   private royalBladeRidgeGeo: THREE.BufferGeometry;
+  private royalRegaliaGeo: THREE.BufferGeometry;
+  private royalRegaliaEdgeGeo: THREE.EdgesGeometry;
   private royalSpearHeadGeo: THREE.BufferGeometry;
   private royalSpearHeadEdgeGeo: THREE.EdgesGeometry;
   private royalShaftGeo: THREE.BufferGeometry;
@@ -533,6 +514,7 @@ export class ProjectileSystem {
   private haloRingGeo: THREE.TorusGeometry | null = null;
   /** Cached pristine royal weapon templates; spawns deep-clone them instead of rebuilding meshes. */
   private readonly royalTemplateCache = new Map<RoyalWeaponVariant, THREE.Group>();
+  private readonly royalModelPool = new Map<RoyalWeaponVariant, RoyalRelicModel[]>();
   /** Pooled golden trails so held FIRE never allocates a shader program mid-fight. */
   private readonly royalTrailPool: RibbonTrail[] = [];
   private readonly maxRoyalTrails = 28;
@@ -558,12 +540,14 @@ export class ProjectileSystem {
   private matMeteorRock: THREE.ShaderMaterial;
   private matMeteorRing: THREE.MeshBasicMaterial;
   private matRoyalGold: THREE.MeshStandardMaterial;
+  private matRoyalSteel: THREE.MeshStandardMaterial;
   private matRoyalEdge: THREE.MeshBasicMaterial;
   private matRoyalGlow: THREE.MeshBasicMaterial;
   private matRoyalDark: THREE.MeshStandardMaterial;
   private matRoyalRuby: THREE.MeshStandardMaterial;
   private royalImpactEffects: RoyalImpactEffect[] = [];
 
+  public resolveRoyalContact?: RoyalSweepResolver;
   private onBeamImpact?: BeamHitCallback['onExplosion'];
   private hexShields?: HexShieldSystem;
 
@@ -649,6 +633,8 @@ export class ProjectileSystem {
     this.royalGuardGeo = this.buildRoyalGuardGeometry();
     this.royalRubyGeo = new THREE.OctahedronGeometry(0.145, 1);
 
+    this.royalRegaliaGeo = this.buildRoyalRegaliaGeometry();
+    this.royalRegaliaEdgeGeo = new THREE.EdgesGeometry(this.royalRegaliaGeo, 20);
     const axeShape = new THREE.Shape();
     axeShape.moveTo(0.02, 0.36);
     axeShape.quadraticCurveTo(0.45, 0.62, 1.08, 1.1);
@@ -740,20 +726,28 @@ export class ProjectileSystem {
     this.matRoyalGold = new THREE.MeshStandardMaterial({
       color: 0xf3c34c,
       metalness: 0.82,
-      roughness: 0.17,
-      emissive: new THREE.Color().setRGB(0.95, 0.38, 0.025),
-      emissiveIntensity: 1.75,
+      roughness: 0.27,
+      emissive: 0x99501c,
+      emissiveIntensity: 0.54,
+    });
+    this.matRoyalSteel = new THREE.MeshStandardMaterial({
+      color: 0xaab3bf,
+      metalness: 0.57,
+      roughness: 0.32,
+      emissive: 0x59565a,
+      emissiveIntensity: 1.06,
     });
     this.matRoyalEdge = new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(2.45, 1.86, 0.74),
+      color: new THREE.Color().setRGB(1.46, 0.93, 0.37),
     });
     this.matRoyalGlow = new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(2.65, 1.28, 0.12),
+      color: new THREE.Color().setRGB(1.78, 0.76, 0.22),
       transparent: true,
       opacity: 0.38,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
     });
     this.matRoyalDark = new THREE.MeshStandardMaterial({
       color: 0x54320e,
@@ -988,43 +982,63 @@ export class ProjectileSystem {
     return guard;
   }
 
-  /**
-   * Cached royal weapon factory. The first call builds a pristine template for
-   * each archetype; every later spawn deep-clones it so held FIRE (4 shots per
-   * second) never rebuilds materials/meshes mid-fight.
-   */
-  private createRoyalWeaponModel(variant: RoyalWeaponVariant): THREE.Group {
-    let cacheKey: RoyalWeaponVariant = variant === 'royal' ? 'sword' : variant;
-    let template = this.royalTemplateCache.get(cacheKey);
+  /** A recognisable crown-shaped relic, not the common sword enlarged. */
+  private buildRoyalRegaliaGeometry(): THREE.BufferGeometry {
+    const shape = new THREE.Shape();
+    const outline = [
+      [0, 2.68], [0.27, 1.69], [0.21, 1.28], [0.74, 1.92],
+      [0.69, 0.98], [0.41, 0.50], [0.91, 0.52], [0.61, 0.03], [0.23, -0.14],
+      [-0.23, -0.14], [-0.61, 0.03], [-0.91, 0.52], [-0.41, 0.50],
+      [-0.69, 0.98], [-0.74, 1.92], [-0.21, 1.28], [-0.27, 1.69],
+    ];
+    shape.moveTo(...(outline[0] as [number, number]));
+    for (const [x, y] of outline.slice(1)) shape.lineTo(x, y);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.11, bevelEnabled: true, bevelSegments: 1, steps: 1, bevelSize: 0.035, bevelThickness: 0.035,
+    });
+    geo.rotateX(Math.PI / 2);
+    geo.translate(0, 0.055, 0);
+    return geo;
+  }
+
+  /** Shared geometry, one clip plane per active model, and no disposal on each shot. */
+  private acquireRoyalModel(variant: RoyalWeaponVariant): RoyalRelicModel {
+    const pooled = this.royalModelPool.get(variant)?.pop();
+    if (pooled) {
+      pooled.clip.constant = 1e5;
+      pooled.clipUntil = 0;
+      pooled.group.rotation.set(0, 0, 0);
+      return pooled;
+    }
+    let template = this.royalTemplateCache.get(variant);
     if (!template) {
-      template = this.buildRoyalWeaponTemplate(cacheKey);
-      this.royalTemplateCache.set(cacheKey, template);
+      template = this.buildRoyalWeaponTemplate(variant);
+      this.royalTemplateCache.set(variant, template);
     }
-    const clone = template.clone(true);
-    if (variant === 'royal') {
-      // Jackpot relic: overgrown blade, extra gilding ring, hotter aura scale.
-      clone.scale.setScalar(1.34);
-      const crown = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 6, 24), this.matRoyalGlow);
-      crown.position.z = -0.28;
-      crown.rotation.x = Math.PI * 0.5;
-      clone.add(crown);
-      const innerCrown = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.03, 6, 20), this.matRoyalRuby);
-      innerCrown.position.z = -0.28;
-      innerCrown.rotation.x = Math.PI * 0.5;
-      clone.add(innerCrown);
-    }
-    return clone;
+    const group = template.clone(true);
+    const clip = new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e5);
+    const materials = new Map<THREE.Material, THREE.Material>();
+    group.traverse((object) => {
+      if (!(object instanceof THREE.Mesh || object instanceof THREE.LineSegments)) return;
+      const base = object.material as THREE.Material;
+      let mat = materials.get(base);
+      if (!mat) {
+        mat = base.clone();
+        mat.clippingPlanes = [clip];
+        materials.set(base, mat);
+      }
+      object.material = mat;
+    });
+    return { group, clip, clipUntil: 0, materials: [...materials.values()] };
   }
 
   private buildRoyalWeaponTemplate(variant: RoyalWeaponVariant): THREE.Group {
     const weapon = new THREE.Group();
 
     if (variant === 'sword') {
-      const blade = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGold);
+      const blade = new THREE.Mesh(this.royalBladeGeo, this.matRoyalSteel);
       blade.position.z = 0.04;
-      const bladeAura = new THREE.Mesh(this.royalBladeGeo, this.matRoyalGlow);
-      bladeAura.position.copy(blade.position);
-      bladeAura.scale.set(1.18, 1.3, 1.04);
       const bladeEdge = new THREE.LineSegments(this.royalBladeEdgeGeo, this.matRoyalEdge);
       bladeEdge.position.copy(blade.position);
       const fuller = new THREE.Mesh(this.royalBladeRidgeGeo, this.matRoyalEdge);
@@ -1046,18 +1060,13 @@ export class ProjectileSystem {
       pommel.position.z = -1.08;
       pommel.scale.setScalar(0.62);
 
-      weapon.add(bladeAura, blade, bladeEdge, fuller, guard, grip, gripBand, ruby, pommel);
+      weapon.add(blade, bladeEdge, fuller, guard, grip, gripBand, ruby, pommel);
     } else if (variant === 'spear') {
       const shaft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
       shaft.scale.set(0.78, 0.78, 1.58);
-      const shaftAura = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGlow);
-      shaftAura.scale.set(1.22, 1.22, 1.6);
-      const tip = new THREE.Mesh(this.royalSpearHeadGeo, this.matRoyalGold);
+      const tip = new THREE.Mesh(this.royalSpearHeadGeo, this.matRoyalSteel);
       tip.position.z = 1.34;
       tip.scale.set(0.96, 0.92, 0.9);
-      const tipAura = new THREE.Mesh(this.royalSpearHeadGeo, this.matRoyalGlow);
-      tipAura.position.copy(tip.position);
-      tipAura.scale.set(1.08, 1.04, 0.98);
       const tipEdge = new THREE.LineSegments(this.royalSpearHeadEdgeGeo, this.matRoyalEdge);
       tipEdge.position.copy(tip.position);
       tipEdge.scale.copy(tip.scale);
@@ -1074,19 +1083,16 @@ export class ProjectileSystem {
       buttCap.position.z = -2.04;
       buttCap.scale.set(0.5, 0.5, 0.78);
 
-      weapon.add(shaftAura, shaft, tipAura, tip, tipEdge, spearFuller, guard, ruby, buttCap);
-    } else {
+      weapon.add(shaft, tip, tipEdge, spearFuller, guard, ruby, buttCap);
+    } else if (variant === 'axe') {
       const haft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalDark);
       haft.scale.set(0.82, 0.82, 1.5);
       const haftInlay = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
       haftInlay.scale.set(0.34, 0.34, 0.82);
       haftInlay.position.z = -0.12;
-      const blade = new THREE.Mesh(this.royalAxeBladeGeo, this.matRoyalGold);
+      const blade = new THREE.Mesh(this.royalAxeBladeGeo, this.matRoyalSteel);
       blade.position.z = 1.02;
       blade.scale.set(0.9, 0.9, 0.92);
-      const bladeAura = new THREE.Mesh(this.royalAxeBladeGeo, this.matRoyalGlow);
-      bladeAura.position.copy(blade.position);
-      bladeAura.scale.set(1.04, 1.05, 1.08);
       const bladeEdge = new THREE.LineSegments(this.royalAxeEdgeGeo, this.matRoyalEdge);
       bladeEdge.position.copy(blade.position);
       bladeEdge.scale.copy(blade.scale);
@@ -1100,19 +1106,27 @@ export class ProjectileSystem {
       pommel.position.z = -1.96;
       pommel.scale.set(0.62, 0.62, 0.78);
 
-      weapon.add(haft, haftInlay, bladeAura, blade, bladeEdge, ruby, collar, pommel);
+      weapon.add(haft, haftInlay, blade, bladeEdge, ruby, collar, pommel);
+    } else {
+      const blade = new THREE.Mesh(this.royalRegaliaGeo, this.matRoyalGold);
+      const bevel = new THREE.LineSegments(this.royalRegaliaEdgeGeo, this.matRoyalEdge);
+      const inlay = new THREE.Mesh(this.royalBladeRidgeGeo, this.matRoyalDark);
+      inlay.position.set(0, 0.071, 1.15);
+      inlay.scale.set(1.55, 0.9, 1.35);
+      const grip = new THREE.Mesh(this.royalShaftGeo, this.matRoyalDark);
+      grip.scale.set(0.6, 0.6, 0.55);
+      grip.position.z = -0.58;
+      const seal = new THREE.Mesh(this.royalRubyGeo, this.matRoyalRuby);
+      seal.position.set(0, 0.13, 0.65);
+      seal.scale.set(1.3, 0.80, 1.95);
+      const crown = new THREE.Mesh(this.collarRingGeo, this.matRoyalGlow);
+      crown.position.z = -0.23;
+      crown.scale.setScalar(0.75);
+      const pommel = new THREE.Mesh(this.royalRubyGeo, this.matRoyalGold);
+      pommel.position.z = -1.21;
+      weapon.add(blade, bevel, inlay, grip, seal, crown, pommel);
     }
 
-    // Two incandescent rings give every physical relic a short-lived golden launch wake.
-    const wakeZ = variant === 'spear' ? -1.92 : variant === 'axe' ? -1.48 : -1.08;
-    const wakeRing = new THREE.Mesh(this.collarRingGeo, this.matRoyalGlow);
-    wakeRing.position.z = wakeZ;
-    wakeRing.scale.setScalar(variant === 'spear' ? 0.25 : 0.32);
-    const wakeRing2 = new THREE.Mesh(this.collarRingGeo, this.matRoyalEdge);
-    wakeRing2.position.set(0, 0, wakeZ - 0.16);
-    wakeRing2.rotation.x = 0.16;
-    wakeRing2.scale.setScalar(variant === 'spear' ? 0.19 : 0.24);
-    weapon.add(wakeRing, wakeRing2);
     weapon.renderOrder = 12;
     return weapon;
   }
@@ -1162,13 +1176,11 @@ export class ProjectileSystem {
    * - axe   : heavy blunt burst with wide shock ring
    * - royal : double golden ring + halftone halo for jackpot hits
    */
-  private impactMaterialsFor(variant: RoyalWeaponVariant): {
+  private makeRoyalImpactMaterials(variant: RoyalWeaponVariant): {
     ring: THREE.MeshBasicMaterial;
     flash: THREE.MeshBasicMaterial;
     ray: THREE.LineBasicMaterial;
   } {
-    const cached = this.royalImpactMatCache.get(variant);
-    if (cached) return cached;
     const palette = ROYAL_IMPACT_PALETTE[variant];
     const entry = {
       ring: new THREE.MeshBasicMaterial({
@@ -1193,87 +1205,74 @@ export class ProjectileSystem {
         depthWrite: false,
       }),
     };
-    this.royalImpactMatCache.set(variant, entry);
     return entry;
   }
 
-  public spawnRoyalImpact(
-    position: THREE.Vector3,
-    normal: THREE.Vector3,
-    scale = 1.0,
-    variant: RoyalWeaponVariant = 'sword'
-  ): void {
-    const group = new THREE.Group();
-    group.position.copy(position);
+  public spawnRoyalImpact(position: THREE.Vector3, normal: THREE.Vector3, scale = 1, variant: RoyalWeaponVariant = 'sword'): void {
+    const fx = this.royalImpactPool.get(variant)?.pop() ?? this.createRoyalImpact(variant);
     const n = normal.lengthSq() > 1e-5 ? normal.clone().normalize() : new THREE.Vector3(0, 1, 0);
-    group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+    fx.group.position.copy(position).addScaledVector(n, 0.04);
+    fx.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+    fx.age = 0;
+    fx.scale = scale;
+    fx.ring.rotation.z = 0;
+    fx.rays.rotation.z = 0;
+    this.poseRoyalImpact(fx, 0, 0);
+    this.scene.add(fx.group);
+    this.royalImpactEffects.push(fx);
+  }
+
+  private createRoyalImpact(variant: RoyalWeaponVariant): RoyalImpactEffect {
+    const group = new THREE.Group();
     group.renderOrder = 18;
-
-    const { ring: ringMat, flash: flashMat, ray: rayMat } = this.impactMaterialsFor(variant);
-
-    const ringGeo =
-      variant === 'spear'
-        ? this.royalSpearRingGeo
-        : variant === 'axe'
-          ? this.royalAxeRingGeo
-          : this.collarRingGeo;
+    const { ring: ringMat, flash: flashMat, ray: rayMat } = this.makeRoyalImpactMaterials(variant);
+    const ringGeo = variant === 'spear' ? this.royalSpearRingGeo : variant === 'axe' ? this.royalAxeRingGeo : this.collarRingGeo;
     const ring = new THREE.Mesh(ringGeo, ringMat);
-    if (variant === 'spear') ring.rotation.x = Math.PI * 0.5;
     const flash = new THREE.Mesh(this.flareGeo, flashMat);
-    const rays = new THREE.LineSegments(
-      variant === 'spear' ? this.royalNeedleRayGeo : this.royalImpactRaysGeo,
-      rayMat
-    );
+    const rays = new THREE.LineSegments(variant === 'spear' ? this.royalNeedleRayGeo : this.royalImpactRaysGeo, rayMat);
+    const extraRing = variant === 'royal' ? new THREE.Mesh(this.haloRingGeo ?? this.collarRingGeo, ringMat) : null;
     group.add(ring, flash, rays);
+    if (extraRing) group.add(extraRing);
+    return { group, ring, flash, rays, extraRing, ringMat, flashMat, rayMat, age: 0, scale: 1, life: ROYAL_IMPACT_PALETTE[variant].life, variant };
+  }
 
-    let extraRing: THREE.Mesh | null = null;
-    if (variant === 'royal') {
-      extraRing = new THREE.Mesh(this.haloRingGeo ?? this.collarRingGeo, ringMat);
-      extraRing.scale.setScalar(0.6);
-      group.add(extraRing);
+  private poseRoyalImpact(fx: RoyalImpactEffect, t: number, dt: number): void {
+    const fade = 1 - t;
+    const spec = ROYAL_IMPACT_PALETTE[fx.variant];
+    fx.ring.scale.setScalar(fx.scale * (0.32 + t * spec.ringGrow));
+    fx.ring.rotation.z += dt * spec.ringSpin;
+    fx.flash.scale.setScalar(fx.scale * (0.12 + fade * spec.flashSize * 0.65));
+    fx.rays.scale.setScalar(fx.scale * (0.4 + t * spec.rayGrow));
+    fx.rays.rotation.z -= dt * spec.raySpin;
+    fx.ringMat.opacity = fade * 0.78;
+    fx.flashMat.opacity = fade * fade * 0.46;
+    fx.rayMat.opacity = fade * 0.92;
+    if (fx.extraRing) fx.extraRing.scale.setScalar(fx.scale * (0.6 + t * spec.ringGrow * 1.4));
+  }
+
+  private releaseRoyalImpact(fx: RoyalImpactEffect): void {
+    this.scene.remove(fx.group);
+    const pool = this.royalImpactPool.get(fx.variant) ?? [];
+    if (pool.length < 8) {
+      pool.push(fx);
+      this.royalImpactPool.set(fx.variant, pool);
+    } else {
+      fx.ringMat.dispose();
+      fx.flashMat.dispose();
+      fx.rayMat.dispose();
     }
-
-    this.scene.add(group);
-    this.royalImpactEffects.push({
-      group,
-      ring,
-      flash,
-      rays,
-      extraRing,
-      ringMat,
-      flashMat,
-      rayMat,
-      age: 0,
-      life: ROYAL_IMPACT_PALETTE[variant].life,
-      scale,
-      variant,
-    });
   }
 
   private updateRoyalImpacts(dt: number): void {
     for (let i = this.royalImpactEffects.length - 1; i >= 0; i--) {
       const fx = this.royalImpactEffects[i];
       fx.age += dt;
-      const t = THREE.MathUtils.clamp(fx.age / fx.life, 0, 1);
-      const fade = 1 - t;
-      const spec = ROYAL_IMPACT_PALETTE[fx.variant];
-      fx.ring.scale.setScalar(fx.scale * (0.3 + t * spec.ringGrow));
-      fx.ring.rotation.z += dt * spec.ringSpin;
-      fx.flash.scale.setScalar(fx.scale * (0.22 + fade * spec.flashSize));
-      fx.rays.scale.setScalar(fx.scale * (0.3 + t * spec.rayGrow));
-      fx.rays.rotation.z -= dt * spec.raySpin;
-      fx.ringMat.opacity = fade * 0.96;
-      fx.flashMat.opacity = fade * 0.78;
-      fx.rayMat.opacity = fade * 0.94;
-      if (fx.extraRing) {
-        fx.extraRing.scale.setScalar(fx.scale * (0.6 + t * spec.ringGrow * 1.4));
-        fx.extraRing.rotation.z -= dt * 5.2;
-      }
-
+      const t = Math.min(1, fx.age / fx.life);
       if (t >= 1) {
-        // Materials are shared per variant, so only the group is detached.
-        this.scene.remove(fx.group);
+        this.releaseRoyalImpact(fx);
         this.royalImpactEffects.splice(i, 1);
+      } else {
+        this.poseRoyalImpact(fx, t, dt);
       }
     }
   }
@@ -1286,74 +1285,56 @@ export class ProjectileSystem {
    * frozen until the snap completes, so no phantom hits land while the sword is
    * still hanging in its gate.
    */
-  private updateRoyalWeaponReveal(bolt: MagicBolt, dt: number): boolean {
-    const reveal = bolt.stagedReveal;
-    if (!reveal) return true;
-
+  private updateRoyalWeaponReveal(bolt: MagicBolt, reveal: StagedRoyalWeaponReveal, dt: number): number {
     reveal.age += dt;
     const stage = resolveRevealStage(reveal.age, reveal.timeline);
+    if (stage === 'hidden') return 0;
 
-    if (stage === 'hidden') {
-      bolt.mesh.visible = false;
-      return false;
-    }
-
+    const flightDt = stage === 'flight' ? Math.min(dt, reveal.age - reveal.timeline.launchAt) : 0;
+    const point = reveal.anchor(flightDt) ?? reveal.origin;
+    const direction = reveal.aim(point);
+    const apertureNormal = reveal.orientAperture(point, direction);
+    const model = bolt.royalModel;
+    model?.clip.setFromNormalAndCoplanarPoint(apertureNormal, point);
+    const weapon = model?.group;
     bolt.mesh.visible = true;
-    const pose = sampleRevealPose(reveal.age, reveal.timeline, {
-      revealDistance: reveal.revealDistance,
-      peekDistance: reveal.peekDistance,
-      windUpPullback: reveal.windUpPullback,
-      hoverAmplitude: reveal.hoverAmplitude,
-      peekTilt: reveal.peekTilt,
-      releaseDistance: reveal.releaseDistance,
-    });
-
-    // Forward motion along the launch line, so the relic reads as emerging from
-    // the aperture instead of sliding sideways through it.
-    const local = reveal.startPosition.clone().addScaledVector(reveal.direction, pose.distance);
-    const liveAnchor = reveal.anchor?.() ?? null;
-    if (liveAnchor) {
-      // Ride the aperture: subtract the original snapshot so the draw offsets
-      // stay relative to the gate, then add the gate's live position.
-      bolt.pos.copy(local).add(liveAnchor).sub(reveal.startPosition);
-      reveal.releasePosition.copy(liveAnchor).addScaledVector(reveal.direction, reveal.releaseDistance);
-    } else {
-      bolt.pos.copy(local);
-      reveal.releasePosition.copy(reveal.startPosition).addScaledVector(reveal.direction, reveal.releaseDistance);
-    }
-    bolt.mesh.position.copy(bolt.pos);
-
-    // Aim the relic down its launch line, then add the staged pitch tilt.
-    bolt.mesh.lookAt(bolt.pos.clone().add(reveal.direction));
-    const variant = bolt.weaponVariant ?? 'sword';
-    const axialRollRate = variant === 'spear' ? 0.4 : variant === 'axe' ? 2.4 : variant === 'royal' ? 3.1 : 1.6;
-    const weapon = bolt.mesh.children[0];
-    if (weapon) {
-      const spin = reveal.age * axialRollRate * 0.35 + Math.sin(reveal.age * 10.0) * 0.02;
-      weapon.rotation.set(pose.pitch, 0, spin);
-    }
-    bolt.mesh.scale.copy(reveal.baseScale).multiplyScalar(pose.scale);
-
-    if (stage === 'peek' && !reveal.peekFired) {
+    // Catch the glance even if a long frame straddles the whole peek stage.
+    if (!reveal.peekFired && reveal.age >= reveal.timeline.peekStart) {
       reveal.peekFired = true;
-      // Glint cue: the gate pulses and the relic catches the light.
-      reveal.onPeek?.();
+      reveal.onPeek(point);
     }
 
-    if (reveal.age < reveal.timeline.launchAt) return false;
+    if (stage !== 'flight') {
+      const pose = sampleRevealPose(reveal.age, reveal.timeline, {
+        revealDistance: reveal.revealDistance, peekDistance: reveal.peekDistance,
+        windUpPullback: reveal.windUpPullback, hoverAmplitude: reveal.hoverAmplitude,
+        peekTilt: reveal.peekTilt, releaseDistance: reveal.launchOffset,
+      });
+      bolt.pos.copy(point).addScaledVector(direction, pose.distance);
+      bolt.mesh.position.copy(bolt.pos);
+      bolt.mesh.lookAt(bolt.pos.clone().add(direction));
+      const settle = 1 - stageProgress(reveal.age, reveal.timeline.snapStart, reveal.timeline.launchAt);
+      const cant = bolt.weaponVariant === 'spear' ? 0.34 : bolt.weaponVariant === 'axe' ? -0.32 : 0.24;
+      weapon?.rotation.set(pose.pitch, reveal.presentationYaw * settle, (cant + Math.sin(reveal.age * 6) * 0.12) * settle);
+      bolt.mesh.scale.setScalar(reveal.baseScale * pose.scale);
+      return 0;
+    }
 
-    // --- Release ---------------------------------------------------------
+    // Release physics from the live aperture on the post-aim line. The tiny
+    // forward throw is part of the first swept segment, not an unchecked jump.
     bolt.stagedReveal = null;
-    bolt.pos.copy(reveal.releasePosition);
-    bolt.vel.copy(reveal.direction).multiplyScalar(bolt.speed);
+    bolt.pos.copy(point);
+    bolt.royalExit = point.clone().addScaledVector(direction, reveal.launchOffset);
+    bolt.vel.copy(direction).multiplyScalar(bolt.speed);
     bolt.age = 0;
-    bolt.mesh.position.copy(bolt.pos);
-    bolt.mesh.scale.copy(reveal.baseScale);
-    if (weapon) weapon.rotation.set(0, 0, 0);
-    bolt.trail?.addPoint(bolt.pos);
-    this.audio.playGateOfBabylonLaunch(variant);
-    reveal.onLaunch?.();
-    return true;
+    bolt.mesh.position.copy(point);
+    bolt.mesh.lookAt(point.clone().add(direction));
+    bolt.mesh.scale.setScalar(reveal.baseScale);
+    weapon?.rotation.set(0, 0, 0);
+    if (model) model.clipUntil = 3 * reveal.baseScale / bolt.speed;
+    bolt.trail?.addPoint(point);
+    reveal.onLaunch(point, direction);
+    return flightDt;
   }
 
   public spawnBolt(opts: BoltSpawnOptions): MagicBolt {
@@ -1365,24 +1346,9 @@ export class ProjectileSystem {
       opts.style ??
       (heavyOrb ? 'cataclysm_orb' : opts.team === 'player' ? 'arcane_lance' : 'fireball');
     const royalReveal = style === 'royal_weapon' ? opts.royalReveal : undefined;
-    const revealDistance = Math.max(0, royalReveal?.revealDistance ?? 0.58);
-    const launchOffset = Math.max(0, royalReveal?.launchOffset ?? 0.16);
-    const revealTimeline = royalReveal
-      ? buildRevealTimeline({
-          start: Math.max(0, royalReveal.revealDelay ?? 0.1),
-          drawIn: royalReveal.drawIn ?? 0.2,
-          peekHold: royalReveal.peekHold ?? 0.13,
-          windUp: royalReveal.windUp ?? 0.09,
-          snap: royalReveal.launchSharpness ?? 0.05,
-        })
-      : null;
-    // The mesh lives at the aperture plane; the reveal timeline animates it out
-    // from inside the gate and back in, so the bolt must start at the origin.
+    const variant = style === 'royal_weapon' ? opts.weaponVariant ?? 'sword' : undefined;
+    const royalModel = variant ? this.acquireRoyalModel(variant) : undefined;
     const initialPosition = opts.origin;
-    const releasePosition = royalReveal
-      ? opts.origin.clone().addScaledVector(dir, launchOffset)
-      : opts.origin;
-
     const group = new THREE.Group();
     let trailColor = opts.colorGlow ?? (opts.team === 'player' ? 0x35d6ff : 0xff7b22);
     let trailWidth = radius * 0.62;
@@ -1421,7 +1387,7 @@ export class ProjectileSystem {
       trailPoints = 48;
     } else if (style === 'royal_weapon') {
       // Jewel-set royal sword, leaf-pointed spear, or crescent axe emitted from a golden Gate.
-      group.add(this.createRoyalWeaponModel(opts.weaponVariant ?? 'sword'));
+      if (royalModel) group.add(royalModel.group);
       trailColor = 0xffc344;
       trailWidth = radius * 0.82;
       trailAge = 0.34;
@@ -1521,29 +1487,15 @@ export class ProjectileSystem {
       id: this.nextId++,
       team: opts.team,
       style,
-      weaponVariant: style === 'royal_weapon' ? opts.weaponVariant ?? 'sword' : undefined,
-      stagedReveal:
-        royalReveal && revealTimeline
-          ? {
-              age: 0,
-              timeline: revealTimeline,
-              startPosition: initialPosition.clone(),
-              releasePosition: releasePosition.clone(),
-              direction: dir.clone(),
-              baseScale: group.scale.clone(),
-              revealDistance,
-              peekDistance: Math.max(0, royalReveal.peekDistance ?? 0.12),
-              windUpPullback: Math.max(0, royalReveal.windUpPullback ?? 0.1),
-              hoverAmplitude: Math.max(0, royalReveal.hoverAmplitude ?? 0.03),
-              peekTilt: Math.max(0, royalReveal.peekTilt ?? 0.1),
-              releaseDistance: launchOffset,
-              anchor: royalReveal.anchor ?? null,
-              anchorOffset: new THREE.Vector3(),
-              peekFired: false,
-              onLaunch: royalReveal.onLaunch,
-              onPeek: royalReveal.onPeek,
-            }
-          : null,
+      weaponVariant: variant,
+      royalModel,
+      stagedReveal: royalReveal ? {
+        ...royalReveal,
+        age: 0,
+        origin: initialPosition.clone(),
+        baseScale: group.scale.x,
+        peekFired: false,
+      } : null,
       pos: initialPosition.clone(),
       vel: royalReveal ? new THREE.Vector3() : dir.clone().multiplyScalar(speed),
       speed,
@@ -2027,21 +1979,27 @@ export class ProjectileSystem {
         continue;
       }
 
-      if (b.stagedReveal && !this.updateRoyalWeaponReveal(b, dt)) continue;
-
-      b.age += dt;
+      const flightDt = b.stagedReveal ? this.updateRoyalWeaponReveal(b, b.stagedReveal, dt) : dt;
+      if (b.stagedReveal) continue;
+      b.age += flightDt;
+      const model = b.royalModel;
+      if (model && model.clipUntil > 0 && b.age >= model.clipUntil) {
+        model.clip.constant = 1e5;
+        model.clipUntil = 0;
+      }
       if (b.age >= b.maxAge || b.pos.lengthSq() > 1400 * 1400) {
         this.removeBoltAt(i);
         continue;
       }
 
       // Sweeping anime curved arc steering (reference.mp4 f19!) + smooth homing
-      if ((b.homingStrength > 0 || b.curveStrength > 0) && !b.dispersed) {
+      // Exit and the first partial flight substep share the exact release ray.
+      if (!b.royalExit && (b.homingStrength > 0 || b.curveStrength > 0)) {
         const curDir = b.vel.clone().normalize();
         const curveLimit = b.team === 'player' ? 0.26 : 0.75;
         if (b.curveStrength > 0 && b.age < curveLimit) {
           // Sweep cleanly outward in an anime arc before curving sharply into target
-          curDir.applyAxisAngle(b.curveAxis, b.curveStrength * dt).normalize();
+          curDir.applyAxisAngle(b.curveAxis, b.curveStrength * flightDt).normalize();
         }
         if (b.homingStrength > 0) {
           // Astral Afterimage Decoy baits Boss homing bolts within 125m!
@@ -2053,8 +2011,8 @@ export class ProjectileSystem {
           const desired = target.clone().sub(b.pos).normalize();
           // Player Homing Zoltraak Barrage ramps up lock-on sharply right after initial outward fan!
           const effHoming =
-            b.team === 'player' && b.age > 0.16 ? b.homingStrength * 1.65 : b.homingStrength;
-          const blend = 1 - Math.exp(-effHoming * dt);
+            b.team === 'player' && b.style !== 'royal_weapon' && b.age > 0.16 ? b.homingStrength * 1.65 : b.homingStrength;
+          const blend = 1 - Math.exp(-effHoming * flightDt);
           curDir.lerp(desired, blend).normalize();
         }
         b.vel.copy(curDir).multiplyScalar(b.speed);
@@ -2068,19 +2026,30 @@ export class ProjectileSystem {
         continue;
       }
 
-      const stepDist = b.vel.length() * dt;
-      const moveDir = b.vel.clone().normalize();
-
-      // 1. Exact swept raycast + 2. Solid sphere overlap fallback (blocks ALL bolts/orbs/meteors on sliced & moving rocks!)
-      let envHit = this.world.raycast(b.pos, moveDir, stepDist + b.radius * 0.9);
-      if (!envHit) {
-        const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
-        envHit = this.world.checkSphereHit(nextPos, Math.max(0.35, b.radius * 0.85));
+      const nextPos = (b.royalExit ?? b.pos).clone().addScaledVector(b.vel, flightDt);
+      const moveDir = nextPos.clone().sub(b.pos);
+      const stepDist = moveDir.length();
+      if (stepDist < 1e-7) continue;
+      moveDir.divideScalar(stepDist);
+      const royal = b.style === 'royal_weapon' && b.team === 'player';
+      const grace = b.radius * 0.9;
+      // Use the same segment and movement beat for wall, shield and body. The
+      // world keeps its existing inflated reach + overlap for cut/dynamic rock.
+      const radius = Math.max(0.35, b.radius * 0.85);
+      const startOverlap = b.royalExit ? this.world.checkSphereHit(b.pos, radius) : null;
+      const rayHit = startOverlap ? null : this.world.raycast(b.pos, moveDir, stepDist + grace);
+      const envHit = startOverlap ?? rayHit ?? this.world.checkSphereHit(nextPos, radius);
+      const wallDistance = startOverlap ? 0 : rayHit ? Math.max(0, rayHit.distance - grace) : envHit ? stepDist : Infinity;
+      b.royalExit = undefined;
+      if (royal) {
+        const contact = this.resolveRoyalContact?.(b, nextPos, wallDistance, 1 - flightDt / Math.max(dt, 1e-6));
+        if (contact === 'body') this.removeBoltAt(i);
+        if (contact) continue;
       }
       if (envHit) {
         if (b.style === 'royal_weapon') {
-          this.spawnRoyalImpact(envHit.point, envHit.normal, 0.78);
-          this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword');
+          this.spawnRoyalImpact(envHit.point, envHit.normal, gateVariantSpec(b.weaponVariant ?? 'sword').impactScale * 0.72, b.weaponVariant);
+          this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword', 'stone');
         }
         this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : 0.4);
         const broken = this.world.damageBreakableNear(
@@ -2113,7 +2082,7 @@ export class ProjectileSystem {
         continue;
       }
 
-      b.pos.addScaledVector(b.vel, dt);
+      b.pos.copy(nextPos);
       b.mesh.position.copy(b.pos);
 
       if (b.style === 'pink_orb') {
@@ -2227,6 +2196,17 @@ export class ProjectileSystem {
     const b = this.bolts[index];
     if (!b) return;
     this.scene.remove(b.mesh);
+    if (b.royalModel && b.weaponVariant) {
+      const model = b.royalModel;
+      model.group.removeFromParent();
+      const pool = this.royalModelPool.get(b.weaponVariant) ?? [];
+      if (pool.length < 10) {
+        pool.push(model);
+        this.royalModelPool.set(b.weaponVariant, pool);
+      } else {
+        for (const mat of model.materials) mat.dispose();
+      }
+    }
     if (b.trail) {
       if (b.style === 'royal_weapon' && this.royalTrailPool.length < this.maxRoyalTrails) {
         b.trail.setFade(1);
@@ -2321,12 +2301,7 @@ export class ProjectileSystem {
     while (this.bolts.length > 0) {
       this.removeBoltAt(0);
     }
-    for (const fx of this.royalImpactEffects) {
-      this.scene.remove(fx.group);
-      fx.ringMat.dispose();
-      fx.flashMat.dispose();
-      fx.rayMat.dispose();
-    }
+    for (const fx of this.royalImpactEffects) this.releaseRoyalImpact(fx);
     this.royalImpactEffects.length = 0;
     for (const bm of this.beams) {
       this.scene.remove(bm.group);

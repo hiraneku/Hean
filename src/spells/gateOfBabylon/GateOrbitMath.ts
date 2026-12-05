@@ -353,7 +353,7 @@ export function sampleRevealPose(
     return {
       // Starts hidden behind the plane, ends just in front of it (half-out).
       distance: -cfg.revealDistance + (cfg.revealDistance + cfg.peekDistance) * p,
-      pitch: -cfg.peekTilt * 0.35 * p,
+      pitch: -cfg.peekTilt * p,
       scale: 0.86 + 0.14 * p,
       visible: true,
       stage,
@@ -362,11 +362,12 @@ export function sampleRevealPose(
 
   if (stage === 'peek') {
     const local = age - t.peekStart;
-    const bob = Math.sin(local * 16.0) * cfg.hoverAmplitude;
-    const breathe = Math.sin(local * 9.0) * 0.012;
+    const envelope = Math.sin(stageProgress(age, t.peekStart, t.windupStart) * Math.PI);
+    const bob = Math.sin(local * 16) * cfg.hoverAmplitude * envelope;
+    const breathe = Math.sin(local * 9) * 0.012 * envelope;
     return {
       distance: cfg.peekDistance + bob,
-      pitch: -cfg.peekTilt + Math.sin(local * 11.0) * 0.018,
+      pitch: -cfg.peekTilt + Math.sin(local * 11) * 0.018 * envelope,
       scale: 1 + breathe,
       visible: true,
       stage,
@@ -390,19 +391,17 @@ export function sampleRevealPose(
     // Ease out of the wind-up and land exactly on the physics release point so
     // the hand-off to flight is seamless (no one-frame teleport).
     const from = cfg.peekDistance - cfg.windUpPullback;
-    // Land exactly on the release point so the hand-off is seamless; if the
-    // release sits behind the wind-up (tall relics), keep a minimum throw.
     const to = cfg.releaseDistance;
     return {
       distance: from + (to - from) * p,
-      pitch: -cfg.peekTilt * (1 - p) * 0.4,
-      scale: 1 + p * 0.08,
+      pitch: -cfg.peekTilt * (1 - p) * 1.6,
+      scale: 1 + (1 - p) * 0.035,
       visible: true,
       stage,
     };
   }
 
-  return { distance: cfg.peekDistance, pitch: 0, scale: 1, visible: true, stage };
+  return { distance: cfg.releaseDistance, pitch: 0, scale: 1, visible: true, stage };
 }
 
 

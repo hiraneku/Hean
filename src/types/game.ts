@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ActiveGrimoireHud } from '../spells/SpellTypes';
+import type { RoyalFormation } from '../spells/gateOfBabylon/RoyalVolleyMath';
 
 export type Team = 'player' | 'boss';
 
@@ -107,6 +108,10 @@ export interface HudState {
   beamChargeRatio: number; // 0..1
   /** 「王の財宝」 gate readiness 0..1 and live treasury marks. */
   gateReadyRatio: number;
+  gateAimMode: 'free' | 'assisted' | 'locked';
+  gateNextFormation: { name: RoyalFormation; remaining: number };
+  treasuryTimeRatio: number;
+  treasuryDetonating: boolean;
   treasuryStacks: number;
   treasuryMaxStacks: number;
   playerLaunched: boolean;

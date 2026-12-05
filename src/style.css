@@ -397,77 +397,124 @@ body,
 }
 
 
-/* ==================== 「王の財宝」 GATE HUD ==================== */
-/* Gate readiness ring: sits just outside the reticle so held FIRE telegraphs
-   exactly when the next aperture is allowed to open. */
+/* ==================== ROYAL ARMORY HUD ==================== */
 .gate-ring {
   fill: none;
-  stroke: rgba(246, 196, 82, 0.95);
-  stroke-width: 1.6;
+  stroke: #d19e54;
+  stroke-width: 1.65;
   stroke-linecap: round;
   transform: rotate(-90deg);
   transform-origin: center;
   opacity: 0;
-  transition: opacity 0.18s ease-out;
 }
 
-.reticle.gate-equipped .gate-ring {
-  opacity: 1;
+.reticle.gate-equipped .gate-ring { opacity: 1; }
+.reticle.gate-ready .gate-ring { stroke: #ffe6b2; }
+.reticle.gate-equipped .reticle-dot {
+  stroke: #241504;
+  stroke-width: 1.3;
+  paint-order: stroke fill;
 }
 
-.reticle.gate-ready .gate-ring {
-  stroke: #ffe9a8;
-  filter: drop-shadow(0 0 4px rgba(246, 196, 82, 0.9));
+.gate-aim-bracket {
+  fill: none;
+  stroke: #ffe4a9;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
 }
+
+.reticle.gate-aiming .gate-aim-bracket { opacity: 1; }
 
 .treasury-hud {
   position: fixed;
-  top: calc(50% + 46px);
+  top: calc(50% + 31px);
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
   z-index: 12;
   pointer-events: none;
-  opacity: 0.94;
+  width: clamp(142px, 30vw, 150px);
+  padding: 6px 8px 5px;
+  border: 1px solid rgba(226, 173, 89, 0.42);
+  border-radius: 7px;
+  background: linear-gradient(155deg, rgba(35, 24, 13, 0.94), rgba(12, 12, 15, 0.92));
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 209, 131, 0.09);
+  color: #f7e6c4;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  font-variant-numeric: tabular-nums;
 }
 
-.treasury-hud.hidden {
-  display: none;
+.treasury-hud.hidden { display: none; }
+
+.treasury-heading, .treasury-mark-row, .treasury-forecast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  white-space: nowrap;
+  gap: 4px;
 }
 
 .treasury-label {
-  font-size: 9px;
-  letter-spacing: 0.24em;
-  color: rgba(255, 226, 158, 0.86);
-  text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+  letter-spacing: 0.14em;
+  font-weight: 800;
+  color: #ffdfa3;
 }
 
-.treasury-pips {
-  display: flex;
-  gap: 4px;
+.treasury-aim {
+  font-size: 8px;
+  font-weight: 800;
+  color: #eee0c7;
+  border: 1px solid #6d573d;
+  line-height: 1;
+  padding: 2px 3px;
+  border-radius: 3px;
 }
 
+.treasury-mark-row { margin: 5px 0 4px; }
+.treasury-pips { display: flex; gap: 4px; }
 .treasury-pip {
-  width: 14px;
-  height: 4px;
-  border-radius: 2px;
-  background: rgba(255, 214, 120, 0.16);
-  border: 1px solid rgba(255, 214, 120, 0.36);
-  transition: background 0.12s ease-out, box-shadow 0.12s ease-out;
+  width: 7px;
+  height: 7px;
+  border: 1px solid #ad8552;
+  transform: skewX(-15deg);
+  background: #302216;
 }
-
 .treasury-pip.filled {
-  background: linear-gradient(90deg, #ffd45e, #fff3c4);
-  box-shadow: 0 0 8px rgba(255, 205, 90, 0.85);
+  border-color: #ffe7a7;
+  background: #f2c473;
 }
+.treasury-hud.primed .treasury-pip:last-child {
+  background: transparent;
+  outline: 1px solid #f8ca83;
+  outline-offset: 1px;
+}
+.treasury-hud.expiring .treasury-pip.filled { background: #d5936e; }
+.treasury-hud.detonating .treasury-count { color: #ffdc82; }
+.treasury-hud.detonating { border-color: #f8d197; }
 
-.treasury-hud.full .treasury-label {
-  color: #fff6d0;
-  text-shadow: 0 0 10px rgba(255, 205, 90, 0.9);
+.treasury-timer {
+  height: 2px;
+  background: #2b2420;
+  overflow: hidden;
 }
+.treasury-timer > span {
+  display: block;
+  height: 100%;
+  background: #daa45c;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.treasury-hud.expiring .treasury-timer > span { background: #e48c6c; }
+
+.treasury-forecast { margin-top: 4px; }
+.treasury-next { color: #f7dfad; }
+.treasury-next strong { font-weight: 800; }
+.treasury-next-label, .treasury-count { color: #dbc4a5; font-size: 8px; }
+.treasury-hud.formation-ready .treasury-next strong { color: #fff3cd; }
+.treasury-hud.formation-ready .treasury-forecast .treasury-count { color: #ffd78f; font-weight: 800; }
 
 /* ==================== DESKTOP TELEMETRY ==================== */
 .hud-bottom-right {

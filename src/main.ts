@@ -26,8 +26,13 @@ const clashFillPlayerEl = document.getElementById('clash-fill-player')!;
 const reticleChargeEl = document.getElementById('reticle-charge')!;
 const reticleEl = document.getElementById('reticle')!;
 const reticleGateEl = document.getElementById('reticle-gate')!;
-const treasuryHudEl = document.getElementById('treasury-hud') as HTMLElement | null;
-const treasuryPipsEl = document.getElementById('treasury-pips');
+const treasuryHudEl = document.getElementById('treasury-hud')!;
+const treasuryPipsEl = document.getElementById('treasury-pips')!;
+const treasuryCountEl = document.getElementById('treasury-count')!;
+const treasuryTimeFillEl = document.getElementById('treasury-time-fill')!;
+const gateAimEl = document.getElementById('gate-aim')!;
+const gateNextEl = document.getElementById('gate-next')!;
+const gateNextCountEl = document.getElementById('gate-next-count')!;
 
 const sliderShake = document.getElementById('slider-shake') as HTMLInputElement;
 const valShake = document.getElementById('val-shake')!;
@@ -141,6 +146,8 @@ const optMute = document.getElementById('opt-mute') as HTMLInputElement;
 
 const PHASE_ROMAN = ['', 'PHASE I', 'PHASE II', 'PHASE III'];
 const RETICLE_CIRCUMFERENCE = 138.2;
+const GATE_RING_CIRCUMFERENCE = 2 * Math.PI * 27;
+reticleGateEl.setAttribute('stroke-dasharray', GATE_RING_CIRCUMFERENCE.toFixed(1));
 let lastEpicNoticeId = 0;
 
 function syncTouchUiVisibility(playing: boolean): void {
@@ -218,34 +225,42 @@ function updateHud(state: HudState): void {
   const dashOff = RETICLE_CIRCUMFERENCE * (1 - state.beamChargeRatio);
   reticleChargeEl.setAttribute('stroke-dashoffset', dashOff.toFixed(1));
 
-  // 「王の財宝」 gate readiness ring + treasury marks
   const gateEquipped = state.grimoire.slots.primary.spellId === 'gate_of_babylon';
-  reticleEl.classList.toggle('gate-equipped', gateEquipped);
-  reticleEl.classList.toggle('gate-ready', gateEquipped && state.gateReadyRatio >= 0.999);
-  const gateCirc = 2 * Math.PI * 27;
-  reticleGateEl.setAttribute('stroke-dasharray', gateCirc.toFixed(1));
-  reticleGateEl.setAttribute(
-    'stroke-dashoffset',
-    (gateCirc * (1 - Math.min(1, Math.max(0, state.gateReadyRatio)))).toFixed(1)
-  );
-  if (treasuryHudEl && treasuryPipsEl) {
-    const showTreasury = gateEquipped && state.treasuryMaxStacks > 0;
-    treasuryHudEl.classList.toggle('hidden', !showTreasury);
-    if (showTreasury) {
-      if (treasuryPipsEl.childElementCount !== state.treasuryMaxStacks) {
-        treasuryPipsEl.innerHTML = '';
-        for (let i = 0; i < state.treasuryMaxStacks; i++) {
-          const pip = document.createElement('span');
-          pip.className = 'treasury-pip';
-          treasuryPipsEl.appendChild(pip);
-        }
-      }
-      const pips = treasuryPipsEl.children;
-      for (let i = 0; i < pips.length; i++) {
-        pips[i].classList.toggle('filled', i < state.treasuryStacks);
-      }
-      treasuryHudEl.classList.toggle('full', state.treasuryStacks >= state.treasuryMaxStacks);
+  const showGate = gateEquipped && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
+  reticleEl.classList.toggle('gate-equipped', showGate);
+  reticleEl.classList.toggle('gate-ready', showGate && state.gateReadyRatio >= 0.999);
+  reticleEl.classList.toggle('gate-aiming', showGate && state.gateAimMode !== 'free');
+  treasuryHudEl.classList.toggle('hidden', !showGate);
+  if (showGate) {
+    reticleGateEl.setAttribute('stroke-dashoffset', (GATE_RING_CIRCUMFERENCE * (1 - state.gateReadyRatio)).toFixed(1));
+    const { treasuryStacks: marks, treasuryMaxStacks: max, treasuryTimeRatio: time, treasuryDetonating: burst } = state;
+    if (treasuryPipsEl.childElementCount !== max) {
+      treasuryPipsEl.replaceChildren(...Array.from({ length: max }, () => {
+        const pip = document.createElement('span');
+        pip.className = 'treasury-pip';
+        return pip;
+      }));
     }
+    const pips = treasuryPipsEl.children;
+    for (let i = 0; i < pips.length; i++) pips[i].classList.toggle('filled', i < marks);
+    treasuryHudEl.classList.toggle('primed', marks === max - 1);
+    treasuryHudEl.classList.toggle('expiring', marks > 0 && time < 0.24);
+    treasuryHudEl.classList.toggle('detonating', burst);
+    treasuryTimeFillEl.style.transform = `scaleX(${time.toFixed(3)})`;
+    const count = burst ? 'Burst' : `${marks}/${max}`;
+    if (treasuryCountEl.textContent !== count) {
+      treasuryCountEl.textContent = count;
+    }
+    const marksLabel = `${marks} of ${max} Treasury marks`;
+    if (treasuryPipsEl.getAttribute('aria-label') !== marksLabel) treasuryPipsEl.setAttribute('aria-label', marksLabel);
+    const aim = state.gateAimMode === 'locked' ? 'Track' : state.gateAimMode === 'assisted' ? 'Assist' : 'Free';
+    if (gateAimEl.textContent !== aim) gateAimEl.textContent = aim;
+    const { name, remaining } = state.gateNextFormation;
+    const next = name === 'cascade' ? 'Cascade' : 'Fan';
+    const nextCount = remaining === 1 ? 'Next cast' : `${remaining} casts`;
+    if (gateNextEl.textContent !== next) gateNextEl.textContent = next;
+    if (gateNextCountEl.textContent !== nextCount) gateNextCountEl.textContent = nextCount;
+    treasuryHudEl.classList.toggle('formation-ready', remaining === 1 && state.gateReadyRatio >= 0.999);
   }
 
   // Minimal Status Pills (Mode + Auto-Hex only)
