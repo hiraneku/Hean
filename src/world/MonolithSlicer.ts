@@ -211,7 +211,7 @@ export class MonolithSlicer {
   private audio: AudioSystem;
   private chunks: SlicedBuildingChunk[] = [];
   private activeGlowObstacles: BoxObstacle[] = [];
-  private readonly maxDynamicChunks = 44;
+  private readonly maxDynamicChunks = 140;
 
   constructor(scene: THREE.Scene, destruction: DestructionSystem, audio: AudioSystem) {
     this.scene = scene;
@@ -243,7 +243,8 @@ export class MonolithSlicer {
     rayDir: THREE.Vector3,
     planeNormalWorld: THREE.Vector3,
     maxDistance = 440,
-    halfWidth = 60
+    halfWidth = 60,
+    maxSlices = 12
   ): DismantleSliceSummary {
     const dir = rayDir.clone().normalize();
     const nWorld = planeNormalWorld.clone().normalize();
@@ -307,10 +308,10 @@ export class MonolithSlicer {
     }
 
     candidates.sort((a, b) => a.forwardDist - b.forwardDist);
-    const maxSlicesPerCast = Math.min(candidates.length, 12);
+    const maxSlicesPerCast = Math.min(candidates.length, maxSlices);
 
     for (let i = 0; i < maxSlicesPerCast; i++) {
-      const { obs } = candidates[i];
+      const { obs, forwardDist } = candidates[i];
       const mesh = obs.mesh;
       mesh.updateMatrixWorld(true);
 
@@ -449,7 +450,7 @@ export class MonolithSlicer {
         vel: initialVel,
         slideVel,
         angVel,
-        pauseTimer: 0.14 + Math.min(0.08, i * 0.015),
+        pauseTimer: 0.14 + Math.min(0.46, Math.max(0, forwardDist) * 0.00028 + i * 0.008),
         age: 0,
         hasLanded: false,
         settled: false,

@@ -291,8 +291,8 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       mobile: 'Tap tombol WCS untuk mengaktifkan tekanan kutukan & mantra 3-bait — arahkan crosshair pada Boss & deretan monolit, lalu saksikan seluruh dunia terbelah dua!',
       mechanics: [
         'VILLAIN ECLIPSE CHANT (TIME FREEZE): Dragon Scales → Recoil (waktu melambat 0.56x) → Twin Meteors (dunia hampir membeku 0.30x di bawah langit gelap kutukan) → jeda hening hitam-putih → DUNIA TERBELAH!',
-        'ONE ABSOLUTE BISECTION + BLOOD-CRIMSON MANGA SPLIT: SATU robekan langit raksasa melintang 640m disertai petir merah-hitam, 68 pecahan kaca void, pergeseran layar ekstrem 0.90s, dan 4-stage Villain Impact Frame!',
-        'OVERPOWERED INFINITY BYPASS & EXECUTION: Membelah semua monolit dalam koridor 860m × 360m, menembus pertahanan Boss dengan damage mutlak (520 + 18% Max HP), dan LANGSUNG MENGEKSEKUSI Boss jika HP ≤ 22%!',
+        'INFINITE HORIZON CUT & PERMANENT CHASM: Bilah sabit 5-lapis melesat sejauh 2.550m dengan gelombang kejut Mach beruntun, membelah hingga 60 monolit sampai ujung cakrawala, dan mengukir PARIT LUKA TANAH 1.950m PERMANEN sampai arena di-reset!',
+        'OVERPOWERED INFINITY BYPASS & EXECUTION: Menembus pertahanan Boss hingga jarak 2.500m dengan damage mutlak (520 + 18% Max HP), dan LANGSUNG MENGEKSEKUSI Boss jika HP ≤ 22%!',
       ],
       proTip:
         'Sejajarkan Boss di depan deretan Monolith Titanic lalu tekan E (WCS) — satu tebasan akan membelah Boss sekaligus meruntuhkan seluruh barisan menara batu di belakangnya!',

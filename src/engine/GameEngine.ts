@@ -783,26 +783,27 @@ export class GameEngine {
   private executeWorldCuttingSlash(payload: WorldCuttingSlashPayload): void {
     const { origin, direction, planeNormal, tiltRad, isOvercharge } = payload;
 
-    // 1. REAL 3D WORLD BISECTION — sever every monolith tower & rock pillar across 860m x 360m!
+    // 1. INFINITE-HORIZON 3D WORLD BISECTION — sever EVERY monolith tower & boulder up to 2,600m away (up to 60 monoliths!)
     const sliceRes = this.monolithSlicer.sliceObstaclesAlongBlade(
       this.world.obstacles,
       origin,
       direction,
       planeNormal,
-      860,
-      isOvercharge ? 210 : 180
+      2600,
+      isOvercharge ? 440 : 360,
+      60
     );
 
-    // 2. Obliterate ALL enemy projectiles along the entire severed arena corridor!
+    // 2. Obliterate ALL enemy projectiles along the entire 2,500m severed battlefield!
     this.projectiles.severEnemyProjectilesAlongPlane(
       origin,
       direction,
       planeNormal,
-      800,
-      isOvercharge ? 190 : 160
+      2500,
+      isOvercharge ? 320 : 260
     );
 
-    // 3. TRUE DEFENSE / INFINITY BYPASS — ABSOLUTE OP DAMAGE & EXECUTION BISECT!
+    // 3. TRUE DEFENSE / INFINITY BYPASS — ABSOLUTE OP DAMAGE & EXECUTION BISECT UP TO 2,500m!
     let hitBoss = false;
     let finalBossDmg = 0;
     let executedBoss = false;
@@ -815,9 +816,9 @@ export class GameEngine {
       const distToPlane = Math.abs(toBoss.dot(planeNormal));
       if (
         fwd > 0 &&
-        fwd < 820 &&
-        lat <= (isOvercharge ? 195 : 165) &&
-        distToPlane <= this.boss.radius + 22.0
+        fwd < 2500 &&
+        lat <= (isOvercharge ? 320 : 260) &&
+        distToPlane <= this.boss.radius + 28.0
       ) {
         bossHitPos = this.boss.pos.clone();
         const res = this.boss.takeWorldCuttingSlashHit(520, direction, isOvercharge);
