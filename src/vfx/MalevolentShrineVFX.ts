@@ -1,11 +1,171 @@
 import * as THREE from 'three';
 
-// =============================================================================
-// SHADER 1: OPEN-BARRIER MALEVOLENT SHRINE GROUND SEAL (伏魔御廚子 · Radius 200m)
-// Grounded obsidian-blood altar pool, radiating lava cracks, drifting cut-marks,
-// and pulsing crimson Open-Barrier boundary ring at the 200m edge!
-// =============================================================================
+/**
+ * 「領域展開 · 伏魔御廚子」 MALEVOLENT SHRINE v2 — SHIBUYA COLOSSAL OVERHAUL
+ * ============================================================================
+ * Hand-crafted Procedural 3D Sculpted Architecture (~108m Tall Demon Monument!)
+ * + 260m Open-Barrier Ground Seal + Sky Blood-Eclipse Vortex Dome + Cataclysmic 260-Slash Storm!
+ *
+ * Architectural Components (zero primitive slop — curved Irimoya roofs, sculpted anatomy, procedural textures):
+ *  A. Massive Bone & Obsidian Altar Foundation + 420 Instanced Sculpted Human Skulls (layered skull mountain)
+ *     + Swirling Liquid Blood Moat + 24 Curved Giant Ribcage Spikes cradling the temple
+ *  B. 4-Faced Demon Maw Chamber: Thick jagged jaws, 96 double-row curved demon fangs, pulsing dark-crimson
+ *     Cursed Core (MAW_CORE_FRAG), 4 glowing demon eyes above the maws, & 4 hanging cursed Shimenawa ropes
+ *  C. Double-Tier Curved Japanese Irimoya Pagoda Roofs with upturned dragon-eaves, procedural Kawara roof-tile
+ *     canvas texture + charred blood-lacquer wood grain, 8 ornate swaying blood lanterns + warm PointLights
+ *  D. Dual Horned Bull/Ox-Skull Gable Crests with sweeping 40m-span 3D Demon Horns & Obsidian Finial Spire
+ *  E. 8 Blood-Lacquered Japanese Torii Gates forming an inner & outer cursed processional ring
+ *  F. 4 Towering Crimson-Black Cursed Energy Pillars + Rotating Shibuya Blood-Eclipse Sky Vortex Dome
+ *  G. 260m Grounded Open-Barrier Seal Shader (SHRINE_FLOOR_FRAG) + 260-Blade Cataclysmic 3D Slash Storm
+ *     (white-black Cleave razors, giant crimson-black X-crosses, & sweeping ground shred ribbons)
+ *     + 380 Rising Ash/Dust/Blood Mist Particles + Expanding Heartbeat Shockwave Rings!
+ */
+
 const SHRINE_FLOOR_VERT = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+  void main() {
+    vUv = uv;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const SHRINE_FLOOR_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uPulse;
+  uniform float uExpand;
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+
+  void main() {
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+
+    float expandEdge = max(0.001, uExpand);
+    float rn = r / expandEdge;
+    if (rn > 1.0) discard;
+
+    float ang = atan(p.y, p.x);
+
+    // 1. Rippling Deep-Crimson Blood Lake directly around the Colossal Skull Mountain
+    float nPool = noise(p * 11.0 + vec2(uTime * 0.45, -uTime * 0.35));
+    float ripple = sin(r * 48.0 - uTime * 5.2 + nPool * 4.0) * 0.5 + 0.5;
+    float bloodPool = 1.0 - smoothstep(0.11, 0.28 + nPool * 0.05, rn);
+    float poolSheen = bloodPool * smoothstep(0.45, 0.92, ripple) * 0.65;
+
+    // 2. Triple Open-Barrier Perimeter Seal Rings (260m outer border + mid cursed rings)
+    float outerBand = smoothstep(0.91, 0.985, rn) * (1.0 - smoothstep(0.985, 1.0, rn));
+    float outerRazor = 1.0 - smoothstep(0.002, 0.011, abs(rn - 0.982));
+    float midRing1 = (1.0 - smoothstep(0.002, 0.009, abs(rn - 0.64))) * (0.55 + 0.45 * sin(ang * 24.0 + uTime * 2.6));
+    float midRing2 = (1.0 - smoothstep(0.002, 0.008, abs(rn - 0.34))) * (0.6 + 0.4 * cos(ang * 16.0 - uTime * 3.2));
+
+    // 3. Expanding Heartbeat Shockwave Ring pulsing outward from the Shrine Maw
+    float waveR = fract(uTime * 0.85);
+    float shockRing = (1.0 - smoothstep(0.005, 0.038, abs(rn - waveR))) * (1.0 - waveR) * 0.85;
+
+    // 4. Radial Shattered-Earth Fissures & 16-Pointed Cursed Compass Spokes
+    float spoke16 = abs(sin(ang * 8.0 + nPool * 0.22));
+    float cracks = (1.0 - smoothstep(0.012, 0.048, spoke16))
+      * smoothstep(0.08, 0.24, rn)
+      * (1.0 - smoothstep(0.48, 0.96, rn));
+
+    // 5. Relentless Shibuya Ground Slash-Grid Lattice (flickering micro-Cleave cuts across the whole 260m floor!)
+    vec2 gridUv = p * 22.0;
+    vec2 cellId = floor(gridUv);
+    vec2 cellF = fract(gridUv) - 0.5;
+    float rnd = hash(cellId + floor(uTime * 11.0));
+    float rndAngle = hash(cellId * 1.7) * 3.14159;
+    float cs = cos(rndAngle);
+    float sn = sin(rndAngle);
+    vec2 rCell = vec2(cellF.x * cs - cellF.y * sn, cellF.x * sn + cellF.y * cs);
+    float slashCut = (1.0 - smoothstep(0.01, 0.042, abs(rCell.y)))
+      * step(0.72, rnd)
+      * smoothstep(0.10, 0.26, rn)
+      * (1.0 - smoothstep(0.90, 0.995, rn));
+
+    // 6. Dark Scorched Ground Veil inside the Open-Barrier Domain (Shibuya Dust Bowl!)
+    float dustVeil = (1.0 - smoothstep(0.20, 0.98, rn)) * (0.28 + 0.16 * nPool);
+
+    vec3 deepAbyss = vec3(0.04, 0.004, 0.01);
+    vec3 bloodRed = vec3(0.76, 0.03, 0.09);
+    vec3 brightCrimson = vec3(1.0, 0.16, 0.24);
+    vec3 razorWhite = vec3(1.0, 0.94, 0.96);
+
+    vec3 col = deepAbyss;
+    col = mix(col, bloodRed, clamp(bloodPool * 0.95 + cracks * 0.72 + midRing1 * 0.65 + midRing2 * 0.75, 0.0, 1.0));
+    col += brightCrimson * (poolSheen + outerBand * 1.55 + shockRing * 1.15 + uPulse * 0.36);
+    col = mix(col, razorWhite, clamp(outerRazor * 0.95 + slashCut * 0.92 + shockRing * 0.35, 0.0, 1.0));
+
+    float alpha = dustVeil
+      + bloodPool * 0.86
+      + outerBand * 0.95
+      + outerRazor * 0.98
+      + midRing1 * 0.55
+      + midRing2 * 0.62
+      + cracks * 0.58
+      + shockRing * 0.75
+      + slashCut * 0.92;
+    alpha = clamp(alpha, 0.0, 0.96) * uOpacity;
+
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+const MAW_CORE_VERT = /* glsl */ `
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+  void main() {
+    vLocalPos = position;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vNormal = normalize(mat3(modelMatrix) * normal);
+    vViewDir = normalize(cameraPosition - wp.xyz);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const MAW_CORE_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uPulse;
+  uniform float uOpacity;
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  varying vec3 vLocalPos;
+
+  void main() {
+    float ndv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+    float rim = pow(1.0 - ndv, 1.75);
+    float swirl = sin(vLocalPos.y * 0.55 - uTime * 6.5 + atan(vLocalPos.z, vLocalPos.x) * 4.0) * 0.5 + 0.5;
+    float vein = sin(vLocalPos.x * 0.9 + uTime * 5.2) * cos(vLocalPos.z * 0.9 - uTime * 4.6) * 0.5 + 0.5;
+    vec3 abyss = vec3(0.03, 0.002, 0.006);
+    vec3 crimson = vec3(1.0, 0.09, 0.17);
+    vec3 hotCore = vec3(1.0, 0.72, 0.56);
+    float energy = clamp(rim * 1.3 + smoothstep(0.52, 0.92, vein) * 0.55 + swirl * 0.35 + uPulse * 0.55, 0.0, 1.0);
+    vec3 col = mix(abyss, crimson, energy);
+    col = mix(col, hotCore, smoothstep(0.76, 1.0, energy));
+    gl_FragColor = vec4(col * (1.25 + uPulse * 0.85), 0.96 * uOpacity);
+  }
+`;
+
+const SKY_VORTEX_VERT = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -13,271 +173,224 @@ const SHRINE_FLOOR_VERT = /* glsl */ `
   }
 `;
 
-const SHRINE_FLOOR_FRAG = /* glsl */ `
-  varying vec2 vUv;
+const SKY_VORTEX_FRAG = /* glsl */ `
   uniform float uTime;
-  uniform float uExpand;
-  uniform float uFade;
+  uniform float uOpacity;
+  uniform float uPulse;
+  varying vec2 vUv;
 
-  float hash21(vec2 p) {
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 34.5);
-    return fract(p.x * p.y);
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
   }
-
   float noise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
+    vec2 u = f * f * (3.0 - 2.0 * f);
     return mix(
-      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-      f.y
+      mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+      u.y
     );
   }
 
   void main() {
     vec2 p = vUv * 2.0 - 1.0;
     float r = length(p);
-    float activeR = max(0.02, uExpand);
-    if (r > activeR) discard;
-
-    float rn = r / activeR;
+    if (r > 1.0) discard;
     float ang = atan(p.y, p.x);
 
-    // 1. Dark Blood Pool around the central Shrine altar (inner 18%)
-    float nPool = noise(p * 14.0 + vec2(uTime * 0.25, -uTime * 0.2));
-    float bloodPool = (1.0 - smoothstep(0.09, 0.22 + nPool * 0.05, rn));
+    // Swirling apocalyptic Shibuya Blood-Eclipse cloud eye directly over the Shrine
+    float spiral = ang * 4.0 + r * 9.0 - uTime * 1.85;
+    float n1 = noise(vec2(cos(spiral) * 3.0 + uTime * 0.3, sin(spiral) * 3.0 - uTime * 0.2));
+    float n2 = noise(p * 7.5 + vec2(uTime * 0.4, -uTime * 0.35));
+    float clouds = smoothstep(0.22, 0.82, n1 * 0.6 + n2 * 0.4);
 
-    // 2. Pulsing Open-Barrier outer crimson boundary ring + concentric seal lines
-    float outerBorder = exp(-pow((rn - 0.975) * 42.0, 2.0));
-    float outerGlow = smoothstep(0.86, 0.985, rn) * (1.0 - smoothstep(0.985, 1.0, rn));
-    float midSeal = exp(-pow((rn - 0.56) * 58.0, 2.0)) * (0.45 + 0.55 * sin(ang * 16.0 - uTime * 2.4));
-    float innerSeal = exp(-pow((rn - 0.24) * 50.0, 2.0));
+    float eyeHole = smoothstep(0.05, 0.24, r);
+    float outerFade = 1.0 - smoothstep(0.55, 0.98, r);
+    float ringGlow = (1.0 - smoothstep(0.02, 0.14, abs(r - 0.22))) * (0.75 + 0.25 * sin(ang * 8.0 + uTime * 4.0));
 
-    // 3. Expanding heartbeat shockwave sweeping from Shrine center out to 200m edge!
-    float wavePhase = fract(uTime * 0.42);
-    float pulseWave = exp(-pow((rn - wavePhase) * 28.0, 2.0)) * (1.0 - wavePhase);
+    vec3 darkStorm = vec3(0.05, 0.006, 0.015);
+    vec3 bloodCloud = vec3(0.72, 0.03, 0.10);
+    vec3 hotRed = vec3(1.0, 0.22, 0.26);
 
-    // 4. Radiating ground slash scars & fissure spokes
-    float spoke = abs(fract((ang + nPool * 0.08) * 12.0 / 3.14159) - 0.5) * 2.0;
-    float cracks = (1.0 - smoothstep(0.015, 0.055, spoke)) * smoothstep(0.06, 0.22, rn) * (1.0 - smoothstep(0.45, 0.94, rn));
+    vec3 col = mix(darkStorm, bloodCloud, clouds * 0.85);
+    col += hotRed * (ringGlow * (0.9 + uPulse * 0.7) + smoothstep(0.68, 0.95, n2) * 0.35);
 
-    // 5. Shimmering micro slash-marks crisscrossing the floor
-    vec2 gUv = p * 26.0;
-    float sl1 = abs(fract(gUv.x + gUv.y * 0.72 + floor(uTime * 6.0) * 0.17) - 0.5) * 2.0;
-    float cell = hash21(floor(gUv * 0.35) + floor(uTime * 5.0));
-    float microCut = (1.0 - smoothstep(0.012, 0.05, sl1)) * step(0.82, cell) * smoothstep(0.12, 0.35, rn) * (1.0 - smoothstep(0.88, 0.99, rn));
-
-    vec3 darkBlood = vec3(0.08, 0.008, 0.018);
-    vec3 bloodRed = vec3(0.95, 0.05, 0.14);
-    vec3 brightCore = vec3(1.0, 0.56, 0.62);
-
-    vec3 col = darkBlood;
-    float glowAmt = clamp(outerBorder * 1.2 + outerGlow * 0.6 + midSeal * 0.55 + innerSeal * 0.8 + pulseWave * 0.75 + cracks * 0.65 + microCut * 0.9, 0.0, 1.0);
-    col = mix(col, bloodRed, glowAmt);
-    col = mix(col, brightCore, clamp(outerBorder * 0.65 + microCut * 0.75 + innerSeal * 0.4, 0.0, 1.0));
-
-    float alpha = clamp((bloodPool * 0.78 + outerBorder * 0.92 + outerGlow * 0.42 + midSeal * 0.36 + innerSeal * 0.62 + pulseWave * 0.45 + cracks * 0.38 + microCut * 0.65) * uFade, 0.0, 0.92);
-    if (alpha < 0.015) discard;
-    gl_FragColor = vec4(col, alpha);
+    float alpha = (clouds * 0.72 * eyeHole + ringGlow * 0.75) * outerFade * uOpacity;
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.88));
   }
 `;
 
-// =============================================================================
-// SHADER 2: SHRINE INNER ABYSSAL MAW CORE (Pulsing Blood-Heart Inside the Mouths)
-// =============================================================================
-const MAW_CORE_VERT = /* glsl */ `
-  varying vec2 vUv;
-  varying vec3 vNormalW;
-  varying vec3 vViewDir;
-  void main() {
-    vUv = uv;
-    vec4 wp = modelMatrix * vec4(position, 1.0);
-    vNormalW = normalize(mat3(modelMatrix) * normal);
-    vViewDir = normalize(cameraPosition - wp.xyz);
-    gl_Position = projectionMatrix * viewMatrix * wp;
-  }
-`;
-
-const MAW_CORE_FRAG = /* glsl */ `
-  varying vec2 vUv;
-  varying vec3 vNormalW;
-  varying vec3 vViewDir;
+const SHRINE_MIST_VERT = /* glsl */ `
+  attribute float aPhase;
+  attribute float aSize;
   uniform float uTime;
-  uniform float uPulse;
-
+  uniform float uOpacity;
+  varying float vAlpha;
+  varying float vTone;
   void main() {
-    float ndv = abs(dot(normalize(vNormalW), normalize(vViewDir)));
-    float rim = pow(clamp(1.0 - ndv, 0.0, 1.0), 1.6);
-    float heartbeat = 0.65 + 0.35 * sin(uTime * 5.2) + uPulse * 0.65;
-    float vein = 0.5 + 0.5 * sin(vUv.y * 28.0 - uTime * 4.5 + sin(vUv.x * 16.0) * 1.4);
-    vec3 abyss = vec3(0.03, 0.004, 0.008);
-    vec3 crimson = vec3(1.0, 0.07, 0.16) * heartbeat;
-    vec3 hotCore = vec3(1.0, 0.45, 0.48) * heartbeat;
-    vec3 col = mix(abyss, crimson, clamp(rim * 1.15 + smoothstep(0.55, 0.92, vein) * 0.65, 0.0, 1.0));
-    col = mix(col, hotCore, clamp(pow(rim, 3.0) * 0.85, 0.0, 1.0));
-    gl_FragColor = vec4(col, 0.96);
+    float t = fract(aPhase + uTime * 0.24);
+    vec3 pos = position;
+    float swirl = uTime * 0.65 + aPhase * 12.56;
+    float drift = 2.5 + t * 14.0;
+    pos.x += cos(swirl) * drift;
+    pos.z += sin(swirl) * drift;
+    pos.y += t * 96.0;
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    gl_PointSize = clamp((aSize * 460.0) / max(1.0, -mvPos.z), 2.5, 48.0);
+    vAlpha = sin(t * 3.14159) * uOpacity;
+    vTone = fract(aPhase * 7.31);
   }
 `;
 
-/**
- * Generates procedural Japanese black-crimson temple roof tile texture (kawara)
- * with subtle weathered grooves & crimson lacquer accents!
- */
+const SHRINE_MIST_FRAG = /* glsl */ `
+  varying float vAlpha;
+  varying float vTone;
+  void main() {
+    vec2 c = gl_PointCoord - 0.5;
+    float d = length(c);
+    if (d > 0.5) discard;
+    float soft = pow(1.0 - d * 2.0, 1.55);
+    vec3 emberRed = vec3(1.0, 0.14, 0.22);
+    vec3 ashWhite = vec3(1.0, 0.88, 0.90);
+    vec3 col = mix(emberRed, ashWhite, step(0.76, vTone));
+    gl_FragColor = vec4(col, soft * vAlpha * 0.72);
+  }
+`;
+
+/** Procedural Japanese Kawara curved roof-tile canvas texture with dark lacquer sheen */
 function createRoofTileTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#10060a';
+  ctx.fillRect(0, 0, 512, 512);
 
-  ctx.fillStyle = '#140b10';
-  ctx.fillRect(0, 0, 256, 256);
+  const cols = 16;
+  const rows = 14;
+  const cw = 512 / cols;
+  const rh = 512 / rows;
 
-  // Overlapping scalloped curved tiles
-  const cols = 12;
-  const rows = 10;
-  const cw = 256 / cols;
-  const rh = 256 / rows;
   for (let r = 0; r < rows; r++) {
     for (let col = 0; col < cols; col++) {
-      const x = col * cw + (r % 2 === 0 ? 0 : cw * 0.5);
+      const x = col * cw;
       const y = r * rh;
-      const g = ctx.createLinearGradient(x, y, x, y + rh);
-      g.addColorStop(0, '#2c131b');
-      g.addColorStop(0.55, '#190b10');
-      g.addColorStop(1, '#0c0508');
-      ctx.fillStyle = g;
-      ctx.fillRect(x - 1, y, cw + 1, rh - 1);
+      const grad = ctx.createLinearGradient(x, y, x + cw, y + rh);
+      grad.addColorStop(0, '#2a1218');
+      grad.addColorStop(0.32, '#14070b');
+      grad.addColorStop(0.75, '#070204');
+      grad.addColorStop(1, '#36121b');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x + 1, y + 1, cw - 2, rh - 2);
 
-      // Subtle crimson lacquer highlight along bottom lip of each tile
-      ctx.fillStyle = 'rgba(175, 28, 46, 0.34)';
-      ctx.fillRect(x, y + rh - 2.2, cw - 1, 1.8);
-      // Vertical tile rib shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-      ctx.fillRect(x, y, 2.2, rh);
+      // Curved bottom lip highlight with subtle crimson lacquer catch
+      ctx.strokeStyle = 'rgba(210, 48, 72, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x + cw * 0.5, y + rh - 2, cw * 0.46, Math.PI * 0.08, Math.PI * 0.92);
+      ctx.stroke();
+
+      // Subtle pale specular ridge
+      ctx.strokeStyle = 'rgba(255, 225, 232, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x + 3, y + 2);
+      ctx.lineTo(x + cw - 3, y + 2);
+      ctx.stroke();
     }
   }
-
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 3);
-  tex.needsUpdate = true;
+  tex.repeat.set(3, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-/**
- * Generates weathered crimson-charred temple lacquer wood texture for pillars & brackets.
- */
+/** Procedural charred crimson-lacquered ancient shrine wood grain texture */
 function createCharredWoodTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
-  c.height = 256;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#240b10';
-  ctx.fillRect(0, 0, 256, 256);
+  const bg = ctx.createLinearGradient(0, 0, 256, 0);
+  bg.addColorStop(0, '#1e060b');
+  bg.addColorStop(0.5, '#3b0913');
+  bg.addColorStop(1, '#1a0509');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 512);
 
-  for (let i = 0; i < 140; i++) {
-    const x = Math.random() * 256;
-    const w = 1 + Math.random() * 3.5;
-    ctx.fillStyle =
-      i % 4 === 0
-        ? 'rgba(165, 22, 36, 0.28)'
-        : i % 2 === 0
-          ? 'rgba(8, 2, 4, 0.55)'
-          : 'rgba(65, 16, 24, 0.35)';
-    ctx.fillRect(x, 0, w, 256);
+  for (let i = 0; i < 64; i++) {
+    const x = (i / 64) * 256;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(195, 24, 52, 0.28)' : 'rgba(8, 2, 4, 0.58)';
+    ctx.lineWidth = 1.5 + (i % 4);
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x + Math.sin(i) * 8, 170, x - Math.cos(i) * 8, 340, x, 512);
+    ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 4);
-  tex.needsUpdate = true;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-/**
- * Builds a TRUE curved Japanese Irimoya / Pagoda Temple Roof geometry with:
- * - Graceful concave catenary slope from ridge down to eaves
- * - Dramatic upturned flared corners (upturned eaves iconic to Malevolent Shrine!)
- * - Clean outward normals & tiled UVs!
- */
+/** Builds an authentic curved Japanese Irimoya pagoda roof with upturned flared dragon-eaves */
 function buildCurvedPagodaRoofGeometry(
-  bottomHalfW: number,
-  topHalfW: number,
+  baseHalf: number,
+  topHalf: number,
   height: number,
-  eaveFlareY: number,
-  sagAmount: number
+  eaveFlare: number,
+  segs = 18
 ): THREE.BufferGeometry {
-  const segsPerSide = 14;
-  const ringVerts = segsPerSide * 4;
-  const heightSegs = 10;
-
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  for (let iy = 0; iy <= heightSegs; iy++) {
-    const v = iy / heightSegs; // 0 = bottom eaves, 1 = top ridge
-    // Concave curved roof profile (catenary curve)
-    const curveW = THREE.MathUtils.lerp(bottomHalfW, topHalfW, Math.pow(v, 0.72));
-    const baseY = v * height - Math.sin(v * Math.PI) * sagAmount;
+  for (let side = 0; side < 4; side++) {
+    const baseVertex = positions.length / 3;
+    const rotY = (side * Math.PI) / 2;
+    const cosY = Math.cos(rotY);
+    const sinY = Math.sin(rotY);
 
-    for (let i = 0; i <= ringVerts; i++) {
-      const idx = i % ringVerts;
-      const side = Math.floor(idx / segsPerSide); // 0..3
-      const localT = (idx % segsPerSide) / segsPerSide; // 0..1 along side
-      const s = localT * 2.0 - 1.0; // -1..+1
+    for (let iy = 0; iy <= segs; iy++) {
+      const v = iy / segs; // 0 = bottom eave, 1 = ridge top
+      const concave = Math.pow(1 - v, 2.05);
+      const halfSpan = topHalf + (baseHalf - topHalf) * concave;
+      const yBase = v * height;
 
-      let x = 0;
-      let z = 0;
-      if (side === 0) {
-        x = s * curveW;
-        z = curveW;
-      } else if (side === 1) {
-        x = curveW;
-        z = -s * curveW;
-      } else if (side === 2) {
-        x = -s * curveW;
-        z = -curveW;
-      } else {
-        x = -curveW;
-        z = s * curveW;
+      for (let ix = 0; ix <= segs; ix++) {
+        const u = ix / segs;
+        const sx = (u * 2 - 1) * halfSpan;
+        const cornerFactor = Math.pow(Math.abs(u * 2 - 1), 2.25);
+        const flareUp = cornerFactor * eaveFlare * Math.pow(1 - v, 1.35);
+        const cornerOut = 1 + cornerFactor * 0.22 * (1 - v);
+
+        const lx = sx * cornerOut;
+        const lz = halfSpan * cornerOut;
+        const ly = yBase + flareUp;
+
+        const wx = lx * cosY + lz * sinY;
+        const wz = -lx * sinY + lz * cosY;
+
+        positions.push(wx, ly, wz);
+        uvs.push(u, v);
       }
-
-      // Corner proximity (0 at center of each wall, 1 right at the 4 sharp corners!)
-      const cornerFactor = Math.pow(Math.abs(s), 2.35);
-      // Dramatic upturned corner eaves (strongest near bottom eaves v=0, tapering gently to top!)
-      const eaveWeight = Math.pow(1.0 - v, 1.55);
-      const flareUp = cornerFactor * eaveWeight * eaveFlareY;
-      // Push corners slightly outward diagonally for majestic swooping Japanese pagoda silhouette!
-      const diagPush = 1.0 + cornerFactor * eaveWeight * 0.22;
-
-      positions.push(x * diagPush, baseY + flareUp, z * diagPush);
-      uvs.push((i / segsPerSide), v);
     }
-  }
 
-  const stride = ringVerts + 1;
-  for (let iy = 0; iy < heightSegs; iy++) {
-    for (let i = 0; i < ringVerts; i++) {
-      const a = iy * stride + i;
-      const b = a + 1;
-      const c = (iy + 1) * stride + i;
-      const d = c + 1;
-      indices.push(a, b, d);
-      indices.push(a, d, c);
+    const row = segs + 1;
+    for (let iy = 0; iy < segs; iy++) {
+      for (let ix = 0; ix < segs; ix++) {
+        const a = baseVertex + iy * row + ix;
+        const b = a + 1;
+        const c = a + row;
+        const d = c + 1;
+        indices.push(a, b, d, a, d, c);
+      }
     }
-  }
-
-  // Cap top flat roof deck cleanly
-  const topCenterIdx = positions.length / 3;
-  positions.push(0, height + 0.35, 0);
-  uvs.push(0.5, 1.0);
-  const topRingStart = heightSegs * stride;
-  for (let i = 0; i < ringVerts; i++) {
-    indices.push(topRingStart + i, topRingStart + i + 1, topCenterIdx);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -288,816 +401,886 @@ function buildCurvedPagodaRoofGeometry(
   return geo;
 }
 
-/**
- * Builds a single organic sculpted skull geometry (cranium + narrowed jaw + carved eye hollows)
- * suitable for InstancedMesh ossuary mounds!
- */
+/** Builds a sculpted stylized human skull geometry (cranium + hollow eye sockets + nasal cavity + jaw) */
 function buildSculptedSkullGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(0.68, 2);
-  const pos = geo.attributes.position;
+  const geo = new THREE.IcosahedronGeometry(1.0, 2);
+  const pos = geo.getAttribute('position');
   const v = new THREE.Vector3();
 
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    // Elongate cranium slightly & taper jaw at bottom-front (+Z, -Y)
-    if (v.y < -0.15) {
-      v.x *= 0.72;
-      v.z = v.z * 0.85 + 0.14;
-      v.y *= 1.18;
-    } else {
-      v.y *= 1.06;
-      v.z *= 1.08;
-    }
-    // Carve twin eye socket depressions on front face (+Z)
-    if (v.z > 0.25 && v.y > -0.18 && v.y < 0.26) {
-      const eyeL = Math.hypot(v.x + 0.22, v.y - 0.04);
-      const eyeR = Math.hypot(v.x - 0.22, v.y - 0.04);
-      const dEye = Math.min(eyeL, eyeR);
-      if (dEye < 0.2) {
-        const dent = (1.0 - dEye / 0.2) * 0.22;
-        v.z -= dent;
+    // Elongate cranium slightly backward and taper lower jaw
+    v.x *= v.y < -0.1 ? 0.72 : 0.88;
+    v.y *= 1.12;
+    v.z *= v.y > 0 ? 1.02 : 0.85;
+
+    // Carve deep eye sockets (+Z face)
+    if (v.z > 0.32 && v.y > -0.14 && v.y < 0.36) {
+      const leftEye = Math.hypot(v.x + 0.32, v.y - 0.11);
+      const rightEye = Math.hypot(v.x - 0.32, v.y - 0.11);
+      const dEye = Math.min(leftEye, rightEye);
+      if (dEye < 0.27) {
+        const depth = (1 - dEye / 0.27) * 0.42;
+        v.z -= depth;
       }
     }
-    // Carve nose cavity
-    if (v.z > 0.35 && Math.abs(v.x) < 0.11 && v.y > -0.24 && v.y < -0.02) {
-      v.z -= 0.12;
+    // Carve nasal cavity
+    if (v.z > 0.42 && v.y > -0.44 && v.y < -0.05 && Math.abs(v.x) < 0.15) {
+      v.z -= 0.26;
+    }
+    // Prominent cheekbones & brow ridge
+    if (v.z > 0.4 && Math.abs(v.y - 0.30) < 0.12 && Math.abs(v.x) < 0.56) {
+      v.z += 0.11;
+    }
+    // Jawbone jutting down
+    if (v.y < -0.35 && v.z > 0.06) {
+      v.y -= 0.26 * (1 - Math.abs(v.x));
+      v.z += 0.14;
     }
     pos.setXYZ(i, v.x, v.y, v.z);
   }
-
   geo.computeVertexNormals();
   return geo;
 }
 
-interface DomainSlashStreak {
+interface StormSlash {
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
   age: number;
-  maxAge: number;
-  startLen: number;
-  endLen: number;
-}
-
-interface ShrineMistParticle {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+  life: number;
+  startScaleX: number;
+  startScaleY: number;
   vel: THREE.Vector3;
-  age: number;
-  maxAge: number;
-  startScale: number;
-  endScale: number;
+  spinZ: number;
 }
 
-/**
- * MONUMENTAL 3D SCULPTED MALEVOLENT SHRINE (伏魔御廚子 — Open-Barrier Domain Expansion):
- * - 54m tall handcrafted procedural temple sculpted directly from canon JJK Shibuya/Shinjuku anatomy:
- *   1) Ossuary Skull Mound (150 instanced sculpted skulls) + 16 giant curved ribcage bone spikes
- *   2) Four-Faced Demon Maw Chamber with 64 curved white fangs + pulsing crimson abyssal core
- *   3) Double-Tier Curved Japanese Irimoya Pagoda Roofs with dramatic upturned eaves & ridge beams
- *   4) Sculpted Ox-Skull Crest & sweeping 18m Demon Horns atop the gable + 8 swinging blood lanterns
- *   5) 4 Blood-Lacquered Torii Gates flanking the shrine + 200m Open-Barrier Ground Seal Shader
- *   6) Non-stop 3D Sure-Hit Cleave & Dismantle slash storm across the 200m domain radius!
- */
+interface PulseRing {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  age: number;
+  life: number;
+  maxScale: number;
+}
+
 export class MalevolentShrineVFX {
   private readonly scene: THREE.Scene;
-  private globalTime = 0;
+  private readonly rootGroup: THREE.Group;
+  private readonly shrineBuilding: THREE.Group;
+  private readonly floorMesh: THREE.Mesh;
+  private readonly floorMat: THREE.ShaderMaterial;
+  private readonly skyVortexMesh: THREE.Mesh;
+  private readonly skyVortexMat: THREE.ShaderMaterial;
+  private readonly mawCoreMat: THREE.ShaderMaterial;
+  private readonly mistPoints: THREE.Points;
+  private readonly mistMat: THREE.ShaderMaterial;
+  private readonly shrineLight: THREE.PointLight;
+  private readonly rimLight: THREE.PointLight;
+  private readonly pillarMeshes: THREE.Mesh[] = [];
+  private readonly lanterns: THREE.Object3D[] = [];
+  private readonly stormSlashes: StormSlash[] = [];
+  private readonly pulseRings: PulseRing[] = [];
+  private readonly slashGeo: THREE.PlaneGeometry;
+  private readonly crossSlashGeo: THREE.BufferGeometry;
+  private readonly ringGeo: THREE.RingGeometry;
 
   public active = false;
   public readonly center = new THREE.Vector3();
-  public readonly radius = 200.0;
-  private age = 0;
-  private duration = 10.0;
-  private collapsing = false;
-  private collapseAge = 0;
-  private readonly collapseDur = 1.35;
-  private slashPulse = 0;
-
-  // Root monumental shrine group (rises cleanly from y = -54m -> 0m!)
-  private readonly rootGroup = new THREE.Group();
-  private readonly shrineBuilding = new THREE.Group();
-  private readonly mawCoreMat: THREE.ShaderMaterial;
-  private readonly floorMesh: THREE.Mesh;
-  private readonly floorMat: THREE.ShaderMaterial;
-  private readonly shrineLight: THREE.PointLight;
-  private readonly hangingLanterns: Array<{ pivot: THREE.Group; phase: number }> = [];
-
-  // Shared geometries for dynamic slash storm & rising cursed mist
-  private readonly slashGeo: THREE.BoxGeometry;
-  private readonly mistGeo: THREE.IcosahedronGeometry;
-  private readonly slashStreaks: DomainSlashStreak[] = [];
-  private readonly mistParticles: ShrineMistParticle[] = [];
-  private stormTimer = 0;
-  private mistTimer = 0;
+  public readonly radius = 260.0; // Massive 260m Shibuya Open-Barrier Domain!
+  private elapsed = 0;
+  private duration = 14.0;
+  private animTime = 0;
+  private pulseGlow = 0;
+  private stormSpawnAccum = 0;
+  private collapseSoundFired = false;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+    this.rootGroup = new THREE.Group();
+    this.rootGroup.visible = false;
+    this.scene.add(this.rootGroup);
 
-    this.slashGeo = new THREE.BoxGeometry(0.18, 0.06, 1.0);
-    this.mistGeo = new THREE.IcosahedronGeometry(1.4, 1);
-
-    // 1. Open-Barrier 200m Ground Seal Disc (ALWAYS grounded at y = 0.08!)
-    const floorGeo = new THREE.PlaneGeometry(this.radius * 2, this.radius * 2);
+    // 1. Grounded 260m Open-Barrier Domain Seal (strictly flush on ground y = 0.08!)
     this.floorMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uPulse: { value: 0 },
+        uExpand: { value: 0 },
+      },
       vertexShader: SHRINE_FLOOR_VERT,
       fragmentShader: SHRINE_FLOOR_FRAG,
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      fog: false,
-      uniforms: {
-        uTime: { value: 0 },
-        uExpand: { value: 0 },
-        uFade: { value: 0 },
-      },
     });
+    const floorGeo = new THREE.PlaneGeometry(this.radius * 2, this.radius * 2, 1, 1);
+    floorGeo.rotateX(-Math.PI / 2);
     this.floorMesh = new THREE.Mesh(floorGeo, this.floorMat);
-    this.floorMesh.rotation.x = -Math.PI * 0.5;
     this.floorMesh.position.y = 0.09;
-    this.floorMesh.renderOrder = 6;
+    this.floorMesh.renderOrder = 2;
     this.rootGroup.add(this.floorMesh);
 
-    // 2. Build the Monumental 54m Sculpted Malevolent Shrine Building!
+    // 2. Apocalyptic Shibuya Blood-Eclipse Sky Vortex Dome hovering 190m above the Shrine!
+    this.skyVortexMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uPulse: { value: 0 },
+      },
+      vertexShader: SKY_VORTEX_VERT,
+      fragmentShader: SKY_VORTEX_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const skyVortexGeo = new THREE.PlaneGeometry(this.radius * 2.55, this.radius * 2.55, 1, 1);
+    skyVortexGeo.rotateX(Math.PI / 2);
+    this.skyVortexMesh = new THREE.Mesh(skyVortexGeo, this.skyVortexMat);
+    this.skyVortexMesh.position.y = 195;
+    this.skyVortexMesh.renderOrder = 1;
+    this.rootGroup.add(this.skyVortexMesh);
+
+    // 3. Maw Pulsing Cursed Core Shader
     this.mawCoreMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uPulse: { value: 0 },
+        uOpacity: { value: 1 },
+      },
       vertexShader: MAW_CORE_VERT,
       fragmentShader: MAW_CORE_FRAG,
       transparent: true,
       depthWrite: true,
-      side: THREE.DoubleSide,
-      fog: false,
-      uniforms: {
-        uTime: { value: 0 },
-        uPulse: { value: 0 },
-      },
     });
 
-    this.buildMonumentalShrine();
+    // 4. Dramatic Shrine Blood-Crimson Lighting (illuminates fangs, skulls, & curved pagoda eaves!)
+    this.shrineLight = new THREE.PointLight(0xff1838, 0, 210, 1.35);
+    this.shrineLight.position.set(0, 34, 0);
+    this.rootGroup.add(this.shrineLight);
 
-    this.shrineLight = new THREE.PointLight(0xff1832, 0, 140, 1.2);
-    this.shrineLight.position.set(0, 22, 0);
-    this.shrineBuilding.add(this.shrineLight);
+    this.rimLight = new THREE.PointLight(0xff5226, 0, 180, 1.5);
+    this.rimLight.position.set(0, 86, 0);
+    this.rootGroup.add(this.rimLight);
 
+    // 5. Build the Colossal ~108m Procedural Sculpted 3D Demon Shrine!
+    this.shrineBuilding = new THREE.Group();
+    this.buildColossalSculptedShrine();
+    // Monumental 1.85x Shibuya scale (~108m tall to horn tips!)
+    this.shrineBuilding.scale.setScalar(1.85);
     this.rootGroup.add(this.shrineBuilding);
-    this.rootGroup.visible = false;
-    this.scene.add(this.rootGroup);
+
+    // 6. 4 Towering Blood-Crimson Energy Pillars bracketing the Domain!
+    const pillarGeo = new THREE.CylinderGeometry(1.4, 3.6, 210, 10, 1, true);
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI) / 2 + Math.PI / 4;
+      const pMat = new THREE.MeshBasicMaterial({
+        color: 0xff1632,
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const pillar = new THREE.Mesh(pillarGeo, pMat);
+      pillar.position.set(Math.cos(ang) * 95, 105, Math.sin(ang) * 95);
+      this.pillarMeshes.push(pillar);
+      this.rootGroup.add(pillar);
+    }
+
+    // 7. 380 Rising Cursed Ash, Blood-Mist & Bone-Dust Particles across the 260m Domain
+    const mistCount = 380;
+    const mistPos = new Float32Array(mistCount * 3);
+    const mistPhase = new Float32Array(mistCount);
+    const mistSize = new Float32Array(mistCount);
+    for (let i = 0; i < mistCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const dist = 16 + Math.pow(Math.random(), 0.72) * (this.radius * 0.94);
+      mistPos[i * 3] = Math.cos(a) * dist;
+      mistPos[i * 3 + 1] = Math.random() * 14;
+      mistPos[i * 3 + 2] = Math.sin(a) * dist;
+      mistPhase[i] = Math.random();
+      mistSize[i] = 1.6 + Math.random() * 3.8;
+    }
+    const mistGeo = new THREE.BufferGeometry();
+    mistGeo.setAttribute('position', new THREE.BufferAttribute(mistPos, 3));
+    mistGeo.setAttribute('aPhase', new THREE.BufferAttribute(mistPhase, 1));
+    mistGeo.setAttribute('aSize', new THREE.BufferAttribute(mistSize, 1));
+    this.mistMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+      },
+      vertexShader: SHRINE_MIST_VERT,
+      fragmentShader: SHRINE_MIST_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.mistPoints = new THREE.Points(mistGeo, this.mistMat);
+    this.mistPoints.frustumCulled = false;
+    this.rootGroup.add(this.mistPoints);
+
+    // 8. Shared Geometries for the Cataclysmic 260-Slash Storm & Heartbeat Shockwave Rings
+    this.slashGeo = new THREE.PlaneGeometry(1, 1);
+    this.crossSlashGeo = this.buildXCrossSlashGeometry();
+    this.ringGeo = new THREE.RingGeometry(0.86, 1.0, 48);
+    this.ringGeo.rotateX(-Math.PI / 2);
   }
 
-  private buildMonumentalShrine(): void {
+  /** Builds a sharp tapered X-Cross 3D slash blade geometry for violent Shibuya Cleave bursts */
+  private buildXCrossSlashGeometry(): THREE.BufferGeometry {
+    const verts = new Float32Array([
+      // Blade A (/)
+      -0.55, -0.55, 0, -0.45, -0.58, 0, 0.55, 0.55, 0,
+      -0.55, -0.55, 0, 0.55, 0.55, 0, 0.45, 0.58, 0,
+      // Blade B (\)
+      -0.55, 0.55, 0, 0.55, -0.55, 0, 0.45, -0.58, 0,
+      -0.55, 0.55, 0, 0.45, -0.58, 0, -0.45, 0.58, 0,
+    ]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    return geo;
+  }
+
+  /** Constructs the monumental sculpted Malevolent Shrine architecture (base scale ~58m -> x1.85 = ~108m!) */
+  private buildColossalSculptedShrine(): void {
     const roofTex = createRoofTileTexture();
     const woodTex = createCharredWoodTexture();
 
-    // Rich physically-grounded anime materials (charred lacquer, blood-dark obsidian, pale aged bone!)
     const obsidianMat = new THREE.MeshStandardMaterial({
-      color: 0x160a10,
-      roughness: 0.78,
-      metalness: 0.18,
-      emissive: 0x1e0308,
-      emissiveIntensity: 0.5,
+      color: 0x160a0f,
+      roughness: 0.72,
+      metalness: 0.34,
+    });
+    const darkStoneMat = new THREE.MeshStandardMaterial({
+      color: 0x26141a,
+      roughness: 0.86,
+      metalness: 0.14,
     });
     const lacquerWoodMat = new THREE.MeshStandardMaterial({
-      color: 0x3b0c14,
       map: woodTex,
-      roughness: 0.58,
-      metalness: 0.15,
-      emissive: 0x2a0309,
+      color: 0x8a1426,
+      roughness: 0.42,
+      metalness: 0.24,
+      emissive: 0x26030a,
       emissiveIntensity: 0.55,
     });
-    const crimsonAccentMat = new THREE.MeshStandardMaterial({
-      color: 0x9b0d20,
-      roughness: 0.44,
-      metalness: 0.22,
-      emissive: 0x6e0614,
-      emissiveIntensity: 0.72,
-    });
-    const roofMat = new THREE.MeshStandardMaterial({
-      color: 0x26121a,
+    const roofTileMat = new THREE.MeshStandardMaterial({
       map: roofTex,
-      roughness: 0.62,
-      metalness: 0.24,
-      emissive: 0x1e0308,
-      emissiveIntensity: 0.45,
+      color: 0x26121a,
+      roughness: 0.46,
+      metalness: 0.38,
+      emissive: 0x1a040a,
+      emissiveIntensity: 0.35,
       side: THREE.DoubleSide,
     });
+    const crimsonAccentMat = new THREE.MeshStandardMaterial({
+      color: 0xd61a36,
+      emissive: 0x82081b,
+      emissiveIntensity: 0.95,
+      roughness: 0.28,
+      metalness: 0.32,
+    });
     const boneMat = new THREE.MeshStandardMaterial({
-      color: 0xe6ddd0,
-      roughness: 0.68,
-      metalness: 0.05,
-      emissive: 0x261014,
+      color: 0xe6dac5,
+      roughness: 0.58,
+      metalness: 0.08,
+      emissive: 0x220c10,
       emissiveIntensity: 0.25,
     });
-    const darkBoneMat = new THREE.MeshStandardMaterial({
-      color: 0xbcb0a4,
-      roughness: 0.76,
+    const stainedBoneMat = new THREE.MeshStandardMaterial({
+      color: 0xcab0a0,
+      roughness: 0.66,
       metalness: 0.06,
-      emissive: 0x1a060a,
-      emissiveIntensity: 0.28,
+      emissive: 0x2b080e,
+      emissiveIntensity: 0.32,
+    });
+    const ropeMat = new THREE.MeshStandardMaterial({
+      color: 0x2c0a12,
+      emissive: 0x440614,
+      emissiveIntensity: 0.4,
+      roughness: 0.85,
+    });
+    const shidePaperMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0f2,
+      emissive: 0xff2848,
+      emissiveIntensity: 0.55,
+      roughness: 0.4,
+      side: THREE.DoubleSide,
     });
     const lanternGlowMat = new THREE.MeshBasicMaterial({
-      color: 0xff2842,
-      fog: false,
+      color: 0xff3048,
+    });
+    const eyeGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xff1c36,
     });
 
     // =========================================================================
-    // PART A: OSSUARY SKULL MOUND & STEPPED STONE ALTAR (y = 0 .. 9.5m)
+    // PART A: MASSIVE SKULL MOUNTAIN FOUNDATION (420 Sculpted Skulls + 24 Giant Ribs!)
     // =========================================================================
-    const moundBase = new THREE.Mesh(new THREE.CylinderGeometry(16.5, 22.0, 5.2, 16), obsidianMat);
-    moundBase.position.y = 2.6;
-    this.shrineBuilding.add(moundBase);
+    const lowerMound = new THREE.Mesh(new THREE.CylinderGeometry(16.8, 25.0, 5.2, 16), darkStoneMat);
+    lowerMound.position.y = 2.6;
+    const midMound = new THREE.Mesh(new THREE.CylinderGeometry(13.2, 18.2, 5.6, 14), obsidianMat);
+    midMound.position.y = 7.4;
+    const upperDeck = new THREE.Mesh(new THREE.CylinderGeometry(12.4, 13.8, 2.2, 10), crimsonAccentMat);
+    upperDeck.position.y = 10.6;
+    this.shrineBuilding.add(lowerMound, midMound, upperDeck);
 
-    const altarStep1 = new THREE.Mesh(new THREE.BoxGeometry(26, 2.6, 26), obsidianMat);
-    altarStep1.position.y = 5.6;
-    const altarStep2 = new THREE.Mesh(new THREE.BoxGeometry(21, 2.4, 21), lacquerWoodMat);
-    altarStep2.position.y = 8.0;
-    this.shrineBuilding.add(altarStep1, altarStep2);
-
-    // Crimson altar perimeter trim glowing along the stepped platform
-    const altarTrim = new THREE.Mesh(new THREE.BoxGeometry(21.6, 0.55, 21.6), crimsonAccentMat);
-    altarTrim.position.y = 9.25;
-    this.shrineBuilding.add(altarTrim);
-
-    // 148 INSTANCED SCULPTED SKULLS piled organically around the base mound!
+    // 420 Instanced Sculpted Human Skulls piling organically into a terrifying Shibuya skull hill!
     const skullGeo = buildSculptedSkullGeometry();
-    const skullCount = 148;
-    const skullInst = new THREE.InstancedMesh(skullGeo, darkBoneMat, skullCount);
+    const skullCount = 420;
+    const skullInst = new THREE.InstancedMesh(skullGeo, boneMat, skullCount);
     const dummy = new THREE.Object3D();
+    const tmpCol = new THREE.Color();
     for (let i = 0; i < skullCount; i++) {
-      // Arrange in 4 organic concentric tiers hugging the obsidian mound!
-      const tier = i < 56 ? 0 : i < 104 ? 1 : i < 134 ? 2 : 3;
-      const tCount = tier === 0 ? 56 : tier === 1 ? 48 : tier === 2 ? 30 : 14;
-      const idxInTier = tier === 0 ? i : tier === 1 ? i - 56 : tier === 2 ? i - 104 : i - 134;
-      const ang = (idxInTier / tCount) * Math.PI * 2 + tier * 0.41 + (Math.sin(i * 12.7) * 0.08);
-      const rad = (tier === 0 ? 18.8 : tier === 1 ? 16.0 : tier === 2 ? 13.4 : 11.2) + Math.sin(i * 7.3) * 1.1;
-      const y = (tier === 0 ? 0.9 : tier === 1 ? 2.8 : tier === 2 ? 4.8 : 6.5) + Math.abs(Math.cos(i * 4.9)) * 0.65;
-      dummy.position.set(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
+      const layer = i / skullCount;
+      const tierY = 0.8 + Math.pow(layer, 0.86) * 10.4;
+      const radiusBand = 24.4 * (1 - layer * 0.49) + Math.sin(i * 3.7) * 1.15;
+      const angle = i * 2.39996 + Math.sin(i * 0.85) * 0.16; // Golden angle distribution
+      const s = 0.85 + ((i * 37) % 100) / 100 * 1.05;
+
+      dummy.position.set(Math.cos(angle) * radiusBand, tierY, Math.sin(angle) * radiusBand);
       dummy.rotation.set(
-        (Math.sin(i * 3.1) - 0.15) * 0.42,
-        -ang + Math.PI * 0.5 + Math.cos(i * 5.7) * 0.35,
-        Math.sin(i * 9.2) * 0.25
+        ((i % 7) - 3) * 0.17,
+        angle + Math.PI * 0.5 + ((i % 5) - 2) * 0.24,
+        ((i % 9) - 4) * 0.12
       );
-      const sc = 1.35 + (i % 5) * 0.22;
-      dummy.scale.setScalar(sc);
+      dummy.scale.setScalar(s);
       dummy.updateMatrix();
       skullInst.setMatrixAt(i, dummy.matrix);
+
+      // Subtle bone-to-bloodstained hue variation per skull
+      tmpCol.setHSL(0.06 - (i % 5) * 0.012, 0.28 + (i % 4) * 0.09, 0.66 + (i % 6) * 0.045);
+      skullInst.setColorAt(i, tmpCol);
     }
     skullInst.instanceMatrix.needsUpdate = true;
+    if (skullInst.instanceColor) skullInst.instanceColor.needsUpdate = true;
     this.shrineBuilding.add(skullInst);
 
-    // 16 GIANT CURVED RIBCAGE BONE SPIKES erupting out of the skull mound!
-    for (let r = 0; r < 16; r++) {
-      const ang = (r / 16) * Math.PI * 2 + 0.18;
-      const isMajor = r % 2 === 0;
-      const radStart = isMajor ? 14.5 : 16.2;
-      const ribPts = [
-        new THREE.Vector3(Math.cos(ang) * radStart, 0.5, Math.sin(ang) * radStart),
-        new THREE.Vector3(Math.cos(ang) * (radStart + 5.8), isMajor ? 7.5 : 5.2, Math.sin(ang) * (radStart + 5.8)),
-        new THREE.Vector3(Math.cos(ang) * (radStart + 4.0), isMajor ? 14.8 : 10.6, Math.sin(ang) * (radStart + 4.0)),
-        new THREE.Vector3(Math.cos(ang) * (radStart - 0.8), isMajor ? 18.2 : 13.2, Math.sin(ang) * (radStart - 0.8)),
-      ];
-      const ribCurve = new THREE.CatmullRomCurve3(ribPts);
-      const ribGeo = new THREE.TubeGeometry(ribCurve, 12, isMajor ? 0.68 : 0.46, 6, false);
-      const ribMesh = new THREE.Mesh(ribGeo, boneMat);
+    // 24 Monumental Curved Ribcage Bones erupting around the skull mountain to cradle the demon mouth!
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2;
+      const isMajor = i % 2 === 0;
+      const ribCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(Math.cos(ang) * 14.5, 4.0, Math.sin(ang) * 14.5),
+        new THREE.Vector3(Math.cos(ang) * (isMajor ? 22.8 : 19.6), isMajor ? 10.5 : 8.5, Math.sin(ang) * (isMajor ? 22.8 : 19.6)),
+        new THREE.Vector3(Math.cos(ang) * (isMajor ? 20.4 : 17.5), isMajor ? 19.8 : 16.0, Math.sin(ang) * (isMajor ? 20.4 : 17.5)),
+        new THREE.Vector3(Math.cos(ang) * (isMajor ? 14.8 : 13.6), isMajor ? 26.8 : 21.8, Math.sin(ang) * (isMajor ? 14.8 : 13.6)),
+      ]);
+      const ribGeo = new THREE.TubeGeometry(ribCurve, 14, isMajor ? 0.86 : 0.62, 7, false);
+      const ribMesh = new THREE.Mesh(ribGeo, isMajor ? boneMat : stainedBoneMat);
       this.shrineBuilding.add(ribMesh);
     }
 
     // =========================================================================
-    // PART B: FOUR-FACED DEMON MAW SANCTUM (y = 9.5m .. 25.5m)
+    // PART B: 4-FACED DEMON MAW (96 Double-Row Fangs + Glowing Eyes + Shimenawa!)
     // =========================================================================
-    // Inner pulsing blood-abyss heart visible through all 4 open fanged mouths!
-    const coreChamber = new THREE.Mesh(new THREE.CylinderGeometry(6.2, 7.6, 15.0, 14), this.mawCoreMat);
-    coreChamber.position.y = 17.0;
-    this.shrineBuilding.add(coreChamber);
+    const mawCore = new THREE.Mesh(new THREE.CylinderGeometry(8.4, 9.2, 16.0, 18), this.mawCoreMat);
+    mawCore.position.y = 18.8;
+    this.shrineBuilding.add(mawCore);
 
-    // 4 Monumental Corner Pillars with Japanese bracket capitals (tokyō)
-    const pillarOffsets = [
-      [-8.4, -8.4],
-      [8.4, -8.4],
-      [8.4, 8.4],
-      [-8.4, 8.4],
-    ];
-    for (const [px, pz] of pillarOffsets) {
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.65, 16.8, 10), lacquerWoodMat);
-      pillar.position.set(px, 17.5, pz);
-      this.shrineBuilding.add(pillar);
-
-      // Decorative crimson bands & bracket blocks near capital
-      for (const bandY of [11.2, 22.8, 24.4]) {
-        const band = new THREE.Mesh(new THREE.CylinderGeometry(1.72, 1.72, 0.72, 10), crimsonAccentMat);
-        band.position.set(px, bandY, pz);
-        this.shrineBuilding.add(band);
-      }
-      const bracket = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.6, 4.4), obsidianMat);
-      bracket.position.set(px, 25.1, pz);
-      this.shrineBuilding.add(bracket);
+    // 4 Corner Blood-Lacquered Obsidian Pillars with carved capitals
+    for (let c = 0; c < 4; c++) {
+      const ca = (c * Math.PI) / 2 + Math.PI / 4;
+      const dist = 12.6;
+      const px = Math.cos(ca) * dist;
+      const pz = Math.sin(ca) * dist;
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.95, 17.5, 10), lacquerWoodMat);
+      pillar.position.set(px, 19.2, pz);
+      const bandMid = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.34, 8, 14), crimsonAccentMat);
+      bandMid.rotation.x = Math.PI / 2;
+      bandMid.position.set(px, 19.2, pz);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.8, 4.2), obsidianMat);
+      cap.position.set(px, 27.6, pz);
+      this.shrineBuilding.add(pillar, bandMid, cap);
     }
 
-    // FOUR-FACED GAPING DEMON MOUTHS (North, South, East, West) — 64 Sharp Curved Fangs!
-    const fangGeo = new THREE.ConeGeometry(0.46, 3.4, 6);
+    // 4 Demon Maw Faces: Thick Crimson Gums, 96 Double-Row Curved Fangs, Twin Demon Eyes, & Shimenawa!
+    const fangOuterGeo = new THREE.ConeGeometry(0.68, 4.2, 6);
+    const fangInnerGeo = new THREE.ConeGeometry(0.42, 2.8, 5);
     for (let side = 0; side < 4; side++) {
-      const sideGroup = new THREE.Group();
-      sideGroup.rotation.y = (side * Math.PI) / 2;
+      const faceGroup = new THREE.Group();
+      faceGroup.rotation.y = (side * Math.PI) / 2;
 
-      // Upper sculpted curved jaw arch
-      const upperJawCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-7.6, 21.8, 8.6),
-        new THREE.Vector3(-4.2, 24.2, 9.6),
-        new THREE.Vector3(0, 24.8, 10.2),
-        new THREE.Vector3(4.2, 24.2, 9.6),
-        new THREE.Vector3(7.6, 21.8, 8.6),
+      // Upper & lower curved jaw arches
+      const upperJaw = new THREE.Mesh(new THREE.BoxGeometry(16.8, 2.4, 3.0), obsidianMat);
+      upperJaw.position.set(0, 26.8, 9.8);
+      const upperGum = new THREE.Mesh(new THREE.BoxGeometry(15.6, 1.1, 2.8), crimsonAccentMat);
+      upperGum.position.set(0, 25.4, 10.1);
+      const lowerJaw = new THREE.Mesh(new THREE.BoxGeometry(16.6, 2.1, 3.0), obsidianMat);
+      lowerJaw.position.set(0, 11.4, 9.8);
+      const lowerGum = new THREE.Mesh(new THREE.BoxGeometry(15.4, 1.0, 2.7), crimsonAccentMat);
+      lowerGum.position.set(0, 12.6, 10.0);
+      faceGroup.add(upperJaw, upperGum, lowerJaw, lowerGum);
+
+      // Outer row: 7 upper + 7 lower giant fangs per face (56 outer fangs)
+      for (let f = 0; f < 7; f++) {
+        const t = (f / 6) * 2 - 1;
+        const fx = t * 6.5;
+        const fScale = 1.25 - Math.abs(t) * 0.25 + (f === 1 || f === 5 ? 0.35 : 0); // Extra-long canines!
+
+        const topF = new THREE.Mesh(fangOuterGeo, boneMat);
+        topF.position.set(fx, 23.6, 10.7);
+        topF.rotation.x = Math.PI - 0.16;
+        topF.scale.set(1.0, fScale, 1.0);
+
+        const botF = new THREE.Mesh(fangOuterGeo, stainedBoneMat);
+        botF.position.set(fx, 14.3, 10.5);
+        botF.rotation.x = 0.16;
+        botF.scale.set(0.95, fScale * 0.88, 0.95);
+        faceGroup.add(topF, botF);
+      }
+
+      // Inner row: 5 upper + 5 lower serrated razor fangs per face (40 inner fangs -> 96 total!)
+      for (let f = 0; f < 5; f++) {
+        const t = (f / 4) * 2 - 1;
+        const fx = t * 5.0;
+        const inTop = new THREE.Mesh(fangInnerGeo, stainedBoneMat);
+        inTop.position.set(fx, 24.1, 8.9);
+        inTop.rotation.x = Math.PI + 0.12;
+        const inBot = new THREE.Mesh(fangInnerGeo, stainedBoneMat);
+        inBot.position.set(fx, 13.8, 8.8);
+        inBot.rotation.x = -0.12;
+        faceGroup.add(inTop, inBot);
+      }
+
+      // Twin Slanted Glowing Demon Eyes peering menacingly above each Maw!
+      for (const es of [-1, 1]) {
+        const eyeFrame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.2, 0.8), obsidianMat);
+        eyeFrame.position.set(es * 4.4, 28.4, 10.9);
+        eyeFrame.rotation.z = -es * 0.22;
+        const eyeIris = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.56, 0.92), eyeGlowMat);
+        eyeIris.position.set(es * 4.4, 28.4, 11.0);
+        eyeIris.rotation.z = -es * 0.22;
+        faceGroup.add(eyeFrame, eyeIris);
+      }
+
+      // Cursed Shimenawa (Sacred Twisted Rope + 5 Glowing Shide Paper Talismans!) draped across each face
+      const ropeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-8.8, 27.2, 11.8),
+        new THREE.Vector3(-4.2, 25.4, 12.3),
+        new THREE.Vector3(0, 24.8, 12.5),
+        new THREE.Vector3(4.2, 25.4, 12.3),
+        new THREE.Vector3(8.8, 27.2, 11.8),
       ]);
-      const upperJaw = new THREE.Mesh(new THREE.TubeGeometry(upperJawCurve, 14, 1.15, 7, false), obsidianMat);
-      sideGroup.add(upperJaw);
-
-      // Lower sculpted jaw ridge
-      const lowerJawCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-7.4, 11.4, 8.6),
-        new THREE.Vector3(-3.8, 9.8, 9.6),
-        new THREE.Vector3(0, 9.5, 10.1),
-        new THREE.Vector3(3.8, 9.8, 9.6),
-        new THREE.Vector3(7.4, 11.4, 8.6),
-      ]);
-      const lowerJaw = new THREE.Mesh(new THREE.TubeGeometry(lowerJawCurve, 14, 1.05, 7, false), obsidianMat);
-      sideGroup.add(lowerJaw);
-
-      // 8 Upper Fangs pointing viciously DOWNWARD (longer canine fangs near outer edges!)
-      for (let f = 0; f < 8; f++) {
-        const u = (f / 7) * 2 - 1; // -1..+1
-        const isCanine = f === 1 || f === 6;
-        const fang = new THREE.Mesh(fangGeo, boneMat);
-        const fx = u * 6.0;
-        const fy = 23.6 - u * u * 1.45;
-        const fz = 9.75 - u * u * 0.75;
-        fang.position.set(fx, fy - (isCanine ? 1.55 : 1.05), fz);
-        fang.rotation.x = Math.PI + 0.16; // Curve slightly inward into the maw
-        fang.rotation.z = -u * 0.14;
-        fang.scale.set(isCanine ? 1.35 : 0.92, isCanine ? 1.48 : 0.96, isCanine ? 1.35 : 0.92);
-        sideGroup.add(fang);
+      const ropeMesh = new THREE.Mesh(new THREE.TubeGeometry(ropeCurve, 14, 0.62, 7, false), ropeMat);
+      faceGroup.add(ropeMesh);
+      for (let s = -2; s <= 2; s++) {
+        const pt = ropeCurve.getPoint((s + 2.5) / 5);
+        const shide = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.8), shidePaperMat);
+        shide.position.set(pt.x, pt.y - 1.65, pt.z + 0.15);
+        shide.rotation.z = s * 0.08;
+        faceGroup.add(shide);
       }
 
-      // 8 Lower Fangs jutting viciously UPWARD!
-      for (let f = 0; f < 8; f++) {
-        const u = (f / 7) * 2 - 1;
-        const isCanine = f === 1 || f === 6;
-        const fang = new THREE.Mesh(fangGeo, boneMat);
-        const fx = u * 5.7;
-        const fy = 10.15 + u * u * 1.0;
-        const fz = 9.65 - u * u * 0.7;
-        fang.position.set(fx, fy + (isCanine ? 1.35 : 0.92), fz);
-        fang.rotation.x = -0.18;
-        fang.rotation.z = u * 0.12;
-        fang.scale.set(isCanine ? 1.25 : 0.86, isCanine ? 1.32 : 0.88, isCanine ? 1.25 : 0.86);
-        sideGroup.add(fang);
-      }
-
-      this.shrineBuilding.add(sideGroup);
+      this.shrineBuilding.add(faceGroup);
     }
 
     // =========================================================================
-    // PART C: DOUBLE-TIER CURVED JAPANESE IRIMOYA PAGODA ROOFS (y = 24.5m .. 48m)
+    // PART C: DOUBLE-TIER CURVED IRIMOYA PAGODA ROOFS + 8 SWAYING BLOOD LANTERNS
     // =========================================================================
-    // Tier 1 Main Sweeping Pagoda Roof (38m wide eaves with sharp upturned corners!)
-    const roof1Geo = buildCurvedPagodaRoofGeometry(19.5, 9.2, 9.4, 4.8, 1.55);
-    const roof1 = new THREE.Mesh(roof1Geo, roofMat);
-    roof1.position.y = 24.6;
-    this.shrineBuilding.add(roof1);
+    const lowerRoofGeo = buildCurvedPagodaRoofGeometry(23.5, 11.2, 9.6, 4.8, 18);
+    const lowerRoof = new THREE.Mesh(lowerRoofGeo, roofTileMat);
+    lowerRoof.position.y = 27.2;
+    this.shrineBuilding.add(lowerRoof);
 
-    // Tier 1 Crimson Ridge Beams sweeping to all 4 upturned corners!
-    for (let c = 0; c < 4; c++) {
-      const ang = (c * Math.PI) / 2 + Math.PI / 4;
-      const cos = Math.cos(ang);
-      const sin = Math.sin(ang);
-      const ridgePts = [
-        new THREE.Vector3(cos * 12.6, 34.1, sin * 12.6),
-        new THREE.Vector3(cos * 21.5, 29.5, sin * 21.5),
-        new THREE.Vector3(cos * 33.4, 29.8, sin * 33.4),
-      ];
-      const ridgeMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ridgePts), 12, 0.56, 6, false),
-        crimsonAccentMat
-      );
-      this.shrineBuilding.add(ridgeMesh);
+    // Glowing Crimson Eave Rim + Decorative Rafter Beams under Tier-1 Roof
+    const lowerTrim = new THREE.Mesh(new THREE.BoxGeometry(22.4, 1.35, 22.4), crimsonAccentMat);
+    lowerTrim.position.y = 27.8;
+    const midWall = new THREE.Mesh(new THREE.BoxGeometry(15.6, 8.2, 15.6), lacquerWoodMat);
+    midWall.position.y = 39.2;
+    const midBand = new THREE.Mesh(new THREE.BoxGeometry(16.8, 1.4, 16.8), obsidianMat);
+    midBand.position.y = 43.0;
+    this.shrineBuilding.add(lowerTrim, midWall, midBand);
 
-      // Hanging Skull-Chain & Glowing Blood Lantern under each of the 4 Tier-1 eaves!
-      const lanternPivot = new THREE.Group();
-      lanternPivot.position.set(cos * 29.5, 28.4, sin * 29.5);
-      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 3.6, 5), obsidianMat);
-      chain.position.y = -1.8;
-      const lanternCapTop = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 0.45, 8), obsidianMat);
-      lanternCapTop.position.y = -3.7;
-      const lanternBody = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 0.85, 2.3, 8), lanternGlowMat);
-      lanternBody.position.y = -5.0;
-      const lanternCapBot = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.45, 0.5, 8), obsidianMat);
-      lanternCapBot.position.y = -6.3;
-      lanternPivot.add(chain, lanternCapTop, lanternBody, lanternCapBot);
-      this.shrineBuilding.add(lanternPivot);
-      this.hangingLanterns.push({ pivot: lanternPivot, phase: c * 1.57 });
-    }
+    // Tier-2 Upper Sweeping Curved Roof
+    const upperRoofGeo = buildCurvedPagodaRoofGeometry(18.6, 5.2, 9.2, 4.4, 16);
+    const upperRoof = new THREE.Mesh(upperRoofGeo, roofTileMat);
+    upperRoof.position.y = 43.2;
+    this.shrineBuilding.add(upperRoof);
 
-    // Upper Sanctuary Story (between Tier 1 & Tier 2 Roofs, y = 33.5 .. 39.2m)
-    const upperBox = new THREE.Mesh(new THREE.BoxGeometry(14.8, 5.8, 14.8), lacquerWoodMat);
-    upperBox.position.y = 36.4;
-    const upperCoreGlow = new THREE.Mesh(new THREE.BoxGeometry(15.2, 2.8, 15.2), this.mawCoreMat);
-    upperCoreGlow.position.y = 36.2;
-    this.shrineBuilding.add(upperBox, upperCoreGlow);
-
-    // Vertical dark lattice bars framing the glowing upper story
-    for (let s = 0; s < 4; s++) {
-      const g = new THREE.Group();
-      g.rotation.y = (s * Math.PI) / 2;
-      for (let b = -3; b <= 3; b++) {
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.52, 5.8, 0.52), obsidianMat);
-        bar.position.set(b * 2.1, 36.4, 7.65);
-        g.add(bar);
-      }
-      this.shrineBuilding.add(g);
-    }
-
-    // Tier 2 Crown Pagoda Roof (25m wide sweeping eaves + dramatic horned ridge!)
-    const roof2Geo = buildCurvedPagodaRoofGeometry(13.2, 4.6, 8.2, 4.4, 1.2);
-    const roof2 = new THREE.Mesh(roof2Geo, roofMat);
-    roof2.position.y = 38.6;
-    this.shrineBuilding.add(roof2);
-
-    // Tier 2 Corner Ridge Beams + 4 Upper Blood Lanterns
-    for (let c = 0; c < 4; c++) {
-      const ang = (c * Math.PI) / 2 + Math.PI / 4;
-      const cos = Math.cos(ang);
-      const sin = Math.sin(ang);
-      const ridgePts = [
-        new THREE.Vector3(cos * 6.2, 46.8, sin * 6.2),
-        new THREE.Vector3(cos * 14.2, 42.6, sin * 14.2),
-        new THREE.Vector3(cos * 22.8, 43.3, sin * 22.8),
-      ];
-      const ridgeMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ridgePts), 12, 0.46, 6, false),
-        crimsonAccentMat
-      );
-      this.shrineBuilding.add(ridgeMesh);
-
-      const lanternPivot = new THREE.Group();
-      lanternPivot.position.set(cos * 19.6, 42.0, sin * 19.6);
-      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.5, 5), obsidianMat);
-      chain.position.y = -1.25;
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.6, 1.7, 8), lanternGlowMat);
-      body.position.y = -3.1;
-      lanternPivot.add(chain, body);
-      this.shrineBuilding.add(lanternPivot);
-      this.hangingLanterns.push({ pivot: lanternPivot, phase: c * 1.57 + 0.8 });
+    // 8 Ornate Blood Lanterns hanging from all 4 corners of both roof tiers (swaying dynamically!)
+    const lanternPositions: [number, number, number][] = [
+      [-23.0, 31.2, -23.0],
+      [23.0, 31.2, -23.0],
+      [-23.0, 31.2, 23.0],
+      [23.0, 31.2, 23.0],
+      [-17.8, 46.8, -17.8],
+      [17.8, 46.8, -17.8],
+      [-17.8, 46.8, 17.8],
+      [17.8, 46.8, 17.8],
+    ];
+    for (const [lx, ly, lz] of lanternPositions) {
+      const pivot = new THREE.Group();
+      pivot.position.set(lx, ly, lz);
+      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.0, 6), obsidianMat);
+      chain.position.y = -1.5;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.72, 2.6, 8), lanternGlowMat);
+      body.position.y = -3.8;
+      const capTop = new THREE.Mesh(new THREE.ConeGeometry(1.18, 0.9, 8), obsidianMat);
+      capTop.position.y = -2.25;
+      const capBot = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.4, 0.65, 8), obsidianMat);
+      capBot.position.y = -5.25;
+      pivot.add(chain, body, capTop, capBot);
+      this.lanterns.push(pivot);
+      this.shrineBuilding.add(pivot);
     }
 
     // =========================================================================
-    // PART D: ICONIC BULL-SKULL CREST & SWEEPING 20m DEMON HORNS (y = 45m .. 56m)
+    // PART D: DUAL OX-SKULL CRESTS WITH 40M-SPAN SWEEPING DEMON HORNS + FINIAL SPIRE
     // =========================================================================
-    // Grand Top Ridge Beam (ōmune) + Spired Finial
-    const topRidge = new THREE.Mesh(new THREE.BoxGeometry(10.8, 1.8, 2.4), crimsonAccentMat);
-    topRidge.position.y = 47.4;
-    const crownSpire = new THREE.Mesh(new THREE.ConeGeometry(1.6, 6.2, 6), obsidianMat);
-    crownSpire.position.y = 51.2;
+    const topRidge = new THREE.Mesh(new THREE.BoxGeometry(12.2, 2.2, 2.8), crimsonAccentMat);
+    topRidge.position.y = 52.6;
+    const crownSpire = new THREE.Mesh(new THREE.ConeGeometry(1.9, 7.6, 6), obsidianMat);
+    crownSpire.position.y = 57.2;
     this.shrineBuilding.add(topRidge, crownSpire);
 
-    // Sculpted Ox/Bull Skulls mounted on BOTH front (+Z) & back (-Z) gables with sweeping 3D Demon Horns!
     for (const faceSign of [1, -1]) {
       const crest = new THREE.Group();
-      crest.position.set(0, 45.8, faceSign * 5.6);
+      crest.position.set(0, 50.8, faceSign * 6.2);
       if (faceSign < 0) crest.rotation.y = Math.PI;
 
-      // Elongated horned bull-skull cranium + snout
-      const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(2.45, 1), boneMat);
-      cranium.scale.set(1.05, 1.15, 0.95);
-      const snout = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.75, 3.8, 7), boneMat);
-      snout.position.set(0, -2.5, 0.8);
+      const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(2.85, 1), boneMat);
+      cranium.scale.set(1.08, 1.18, 0.96);
+      const snout = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 2.0, 4.4, 7), boneMat);
+      snout.position.set(0, -2.9, 0.9);
       snout.rotation.x = 0.25;
-      // Glowing blood-crimson eye sockets on the bull skull!
-      const eyeGeo = new THREE.SphereGeometry(0.52, 8, 8);
-      const eyeL = new THREE.Mesh(eyeGeo, lanternGlowMat);
-      eyeL.position.set(-1.15, -0.35, 1.9);
-      const eyeR = new THREE.Mesh(eyeGeo, lanternGlowMat);
-      eyeR.position.set(1.15, -0.35, 1.9);
+
+      const eyeGeo = new THREE.SphereGeometry(0.62, 8, 8);
+      const eyeL = new THREE.Mesh(eyeGeo, eyeGlowMat);
+      eyeL.position.set(-1.35, -0.4, 2.2);
+      const eyeR = new THREE.Mesh(eyeGeo, eyeGlowMat);
+      eyeR.position.set(1.35, -0.4, 2.2);
       crest.add(cranium, snout, eyeL, eyeR);
 
-      // Pair of MASSIVE Sweeping Curved Demon Horns (total span ~21m!)
+      // Sweeping Giant Demon Horns (at 1.85x scale = ~44m horn span!)
       for (const hSign of [-1, 1]) {
         const hornCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(hSign * 1.8, 0.9, 0.2),
-          new THREE.Vector3(hSign * 5.6, 2.8, 0.6),
-          new THREE.Vector3(hSign * 9.4, 6.2, 1.4),
-          new THREE.Vector3(hSign * 10.8, 10.6, 2.2),
+          new THREE.Vector3(hSign * 2.1, 1.0, 0.2),
+          new THREE.Vector3(hSign * 6.6, 3.2, 0.7),
+          new THREE.Vector3(hSign * 11.2, 7.4, 1.6),
+          new THREE.Vector3(hSign * 12.6, 13.0, 2.6),
         ]);
-        const hornMesh = new THREE.Mesh(new THREE.TubeGeometry(hornCurve, 16, 0.68, 7, false), boneMat);
-        // Taper horn tip sharply
-        const hornTip = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.8, 7), boneMat);
-        hornTip.position.set(hSign * 11.1, 11.8, 2.35);
+        const hornMesh = new THREE.Mesh(new THREE.TubeGeometry(hornCurve, 16, 0.82, 7, false), boneMat);
+        const hornTip = new THREE.Mesh(new THREE.ConeGeometry(0.82, 3.4, 7), boneMat);
+        hornTip.position.set(hSign * 12.9, 14.5, 2.8);
         hornTip.rotation.z = -hSign * 0.28;
-        hornTip.rotation.x = 0.2;
+        hornTip.rotation.x = 0.22;
         crest.add(hornMesh, hornTip);
       }
       this.shrineBuilding.add(crest);
     }
 
     // =========================================================================
-    // PART E: FOUR BLOOD-LACQUERED TORII GATES FLANKING THE SHRINE (25m out!)
+    // PART E: 8 BLOOD-LACQUERED TORII GATES (Inner Sanctum + Outer Processional Ring!)
     // =========================================================================
-    for (let side = 0; side < 4; side++) {
-      const torii = new THREE.Group();
-      torii.rotation.y = (side * Math.PI) / 2;
-      const dist = 25.5;
+    const toriiConfigs = [
+      { dist: 27.5, scale: 1.0, offsetAngle: 0 },
+      { dist: 44.0, scale: 1.28, offsetAngle: Math.PI / 4 },
+    ];
+    for (const cfg of toriiConfigs) {
+      for (let side = 0; side < 4; side++) {
+        const torii = new THREE.Group();
+        torii.rotation.y = (side * Math.PI) / 2 + cfg.offsetAngle;
+        const dist = cfg.dist;
+        const sc = cfg.scale;
 
-      // Twin Torii columns leaning subtly inward (authentic Japanese Torii proportion!)
-      for (const s of [-1, 1]) {
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.88, 15.5, 10), lacquerWoodMat);
-        col.position.set(s * 5.2, 7.6, dist);
-        col.rotation.z = s * 0.045;
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 2.0, 10), obsidianMat);
-        base.position.set(s * 5.45, 1.0, dist);
-        torii.add(col, base);
+        for (const s of [-1, 1]) {
+          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.72 * sc, 0.95 * sc, 16.0 * sc, 10), lacquerWoodMat);
+          col.position.set(s * 5.4 * sc, 7.9 * sc, dist);
+          col.rotation.z = s * 0.045;
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(1.22 * sc, 1.44 * sc, 2.1 * sc, 10), obsidianMat);
+          base.position.set(s * 5.65 * sc, 1.05 * sc, dist);
+          torii.add(col, base);
+        }
+
+        const nuki = new THREE.Mesh(new THREE.BoxGeometry(14.4 * sc, 1.0 * sc, 1.0 * sc), crimsonAccentMat);
+        nuki.position.set(0, 12.6 * sc, dist);
+        torii.add(nuki);
+
+        const kasagiCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-8.8 * sc, 17.0 * sc, dist),
+          new THREE.Vector3(-4.4 * sc, 15.6 * sc, dist),
+          new THREE.Vector3(0, 15.4 * sc, dist),
+          new THREE.Vector3(4.4 * sc, 15.6 * sc, dist),
+          new THREE.Vector3(8.8 * sc, 17.0 * sc, dist),
+        ]);
+        const kasagi = new THREE.Mesh(new THREE.TubeGeometry(kasagiCurve, 14, 0.9 * sc, 6, false), obsidianMat);
+        const kasagiTrim = new THREE.Mesh(new THREE.TubeGeometry(kasagiCurve, 14, 0.6 * sc, 6, false), crimsonAccentMat);
+        kasagiTrim.position.y = -0.62 * sc;
+        const tablet = new THREE.Mesh(new THREE.BoxGeometry(1.85 * sc, 3.0 * sc, 0.78 * sc), obsidianMat);
+        tablet.position.set(0, 14.0 * sc, dist);
+        const tabletGlow = new THREE.Mesh(new THREE.BoxGeometry(1.18 * sc, 2.2 * sc, 0.88 * sc), lanternGlowMat);
+        tabletGlow.position.set(0, 14.0 * sc, dist);
+
+        torii.add(kasagi, kasagiTrim, tablet, tabletGlow);
+        this.shrineBuilding.add(torii);
       }
-
-      // Lower tie-beam (nuki)
-      const nuki = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.95, 0.95), crimsonAccentMat);
-      nuki.position.set(0, 12.2, dist);
-      torii.add(nuki);
-
-      // Upper sweeping curved lintel (kasagi) with upturned tips!
-      const kasagiCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-8.4, 16.4, dist),
-        new THREE.Vector3(-4.2, 15.2, dist),
-        new THREE.Vector3(0, 15.0, dist),
-        new THREE.Vector3(4.2, 15.2, dist),
-        new THREE.Vector3(8.4, 16.4, dist),
-      ]);
-      const kasagi = new THREE.Mesh(new THREE.TubeGeometry(kasagiCurve, 14, 0.85, 6, false), obsidianMat);
-      const kasagiTrim = new THREE.Mesh(new THREE.TubeGeometry(kasagiCurve, 14, 0.56, 6, false), crimsonAccentMat);
-      kasagiTrim.position.y = -0.58;
-      // Central seal tablet (gakuzuka)
-      const tablet = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.9, 0.72), obsidianMat);
-      tablet.position.set(0, 13.6, dist);
-      const tabletGlow = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.82), lanternGlowMat);
-      tabletGlow.position.set(0, 13.6, dist);
-
-      torii.add(kasagi, kasagiTrim, tablet, tabletGlow);
-      this.shrineBuilding.add(torii);
     }
   }
 
   /**
-   * Summons the Monumental Malevolent Shrine grounded firmly at y = 0 behind/beside the caster!
+   * Unfolds Malevolent Shrine at ground level (y = 0) behind the caster, facing forward!
    */
-  public activate(anchorPos: THREE.Vector3, facingYaw: number, duration = 10.0): void {
-    this.active = true;
-    this.collapsing = false;
-    this.age = 0;
-    this.collapseAge = 0;
-    this.duration = duration;
-    this.slashPulse = 1.0;
-
-    // ALWAYS grounded at y = 0.0! Place shrine ~26m behind caster facing forward along caster's gaze
-    // so you stand heroically in front of the Torii gate & 54m Demon Maw Temple (canon Shibuya/Shinjuku shot!)
+  public activate(anchorPos: THREE.Vector3, facingYaw: number, duration = 14.0): void {
     const fwdX = -Math.sin(facingYaw);
     const fwdZ = -Math.cos(facingYaw);
-    this.center.set(anchorPos.x - fwdX * 26.0, 0.0, anchorPos.z - fwdZ * 26.0);
-
+    // Grounded 58m behind caster so the towering 108m Shrine looms right behind you in epic Shibuya framing!
+    this.center.set(anchorPos.x - fwdX * 58.0, 0.0, anchorPos.z - fwdZ * 58.0);
     this.rootGroup.position.copy(this.center);
-    this.rootGroup.rotation.y = facingYaw;
-    this.shrineBuilding.position.y = -54.0;
-    this.shrineBuilding.scale.setScalar(1.0);
+    this.shrineBuilding.rotation.y = facingYaw + Math.PI;
+    this.shrineBuilding.position.y = -76.0; // Erupts violently out of the shattered earth!
+
+    this.active = true;
+    this.elapsed = 0;
+    this.duration = duration;
+    this.animTime = 0;
+    this.pulseGlow = 1.65;
+    this.stormSpawnAccum = 0;
+    this.collapseSoundFired = false;
     this.rootGroup.visible = true;
 
-    this.floorMat.uniforms.uExpand.value = 0.05;
-    this.floorMat.uniforms.uFade.value = 1.0;
-
-    // Immediate opening crimson slash storm burst!
-    for (let i = 0; i < 14; i++) {
-      this.spawnStormSlash(this.center, 45);
+    // Immediate cataclysmic shockwave rings + 28 initial slashes across the domain!
+    this.spawnHeartbeatRing(260, 0.88, 0xff1c36);
+    this.spawnHeartbeatRing(190, 0.65, 0xffffff);
+    for (let i = 0; i < 28; i++) {
+      this.spawnStormSlash(this.center, 140, i % 3 === 0);
     }
   }
 
   public isPointInside(pos: THREE.Vector3): boolean {
-    if (!this.active || this.collapsing) return false;
+    if (!this.active) return false;
     const dx = pos.x - this.center.x;
     const dz = pos.z - this.center.z;
     return dx * dx + dz * dz <= this.radius * this.radius;
   }
 
   public getRemainingRatio(): number {
-    if (!this.active || this.collapsing) return 0;
-    return THREE.MathUtils.clamp(1 - this.age / Math.max(0.1, this.duration), 0, 1);
+    if (!this.active) return 0;
+    return Math.max(0, 1 - this.elapsed / Math.max(0.1, this.duration));
   }
 
   public getRemainingSeconds(): number {
-    if (!this.active || this.collapsing) return 0;
-    return Math.max(0, this.duration - this.age);
+    if (!this.active) return 0;
+    return Math.max(0, this.duration - this.elapsed);
   }
 
-  /**
-   * Pulses the Shrine's Demon Maw core whenever a Sure-Hit Boss/Monolith slash fires!
-   */
+  /** Triggers an intense Domain Heartbeat pulse (expanding crimson shockwave + violent slash barrage!) */
   public pulseSlashHeartbeat(focusPos?: THREE.Vector3): void {
-    this.slashPulse = 1.0;
-    if (focusPos) {
-      for (let i = 0; i < 6; i++) {
-        this.spawnStormSlash(focusPos, 18);
-      }
+    if (!this.active) return;
+    this.pulseGlow = 1.45;
+    this.spawnHeartbeatRing(245, 0.72, 0xff1e3a);
+    const target = focusPos ?? this.center;
+    const count = focusPos ? 16 : 12;
+    for (let i = 0; i < count; i++) {
+      this.spawnStormSlash(target, focusPos ? 26 : 120, i % 2 === 0);
     }
   }
 
-  /**
-   * Spawns a razor-sharp anime slash streak randomly inside the Domain (or focused around a target)!
-   */
-  public spawnStormSlash(aroundPos: THREE.Vector3, spreadRadius: number): void {
-    const isDark = Math.random() < 0.34;
-    const isWhite = !isDark && Math.random() < 0.45;
+  /** Spawns an expanding ground-hugging crimson/white shockwave ring from the Shrine */
+  private spawnHeartbeatRing(maxScale: number, life: number, colorHex: number): void {
+    if (this.pulseRings.length > 10) return;
     const mat = new THREE.MeshBasicMaterial({
-      color: isDark ? 0x090208 : isWhite ? 0xffffff : 0xff1634,
+      color: colorHex,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
-      blending: isDark ? THREE.NormalBlending : THREE.AdditiveBlending,
-      fog: false,
+      side: THREE.DoubleSide,
     });
-    const mesh = new THREE.Mesh(this.slashGeo, mat);
-    const ang = Math.random() * Math.PI * 2;
-    const rad = Math.sqrt(Math.random()) * spreadRadius;
-    mesh.position.set(
-      aroundPos.x + Math.cos(ang) * rad,
-      Math.max(1.2, aroundPos.y + (Math.random() - 0.35) * Math.min(60, spreadRadius * 0.65)),
-      aroundPos.z + Math.sin(ang) * rad
-    );
-    mesh.rotation.set(
-      (Math.random() - 0.5) * Math.PI,
-      (Math.random() - 0.5) * Math.PI,
-      (Math.random() - 0.5) * Math.PI
-    );
-    const startLen = 14 + Math.random() * 24;
-    const endLen = startLen * 1.9;
-    mesh.scale.set(1.25, 1.0, startLen);
-    mesh.renderOrder = isDark ? 17 : 16;
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.position.set(this.center.x, 1.2 + Math.random() * 1.4, this.center.z);
+    mesh.scale.setScalar(18);
     this.scene.add(mesh);
-
-    this.slashStreaks.push({
-      mesh,
-      mat,
-      age: 0,
-      maxAge: 0.16 + Math.random() * 0.14,
-      startLen,
-      endLen,
-    });
+    this.pulseRings.push({ mesh, mat, age: 0, life, maxScale });
   }
 
-  private spawnAltarMist(): void {
-    const isEmber = Math.random() < 0.38;
+  /** Spawns a razor-sharp 3D Shibuya storm slash (white-black Cleave arc or giant crimson X-Cross!) */
+  public spawnStormSlash(aroundPos: THREE.Vector3, spreadRadius = 75, forceCross = false): void {
+    if (this.stormSlashes.length > 260) return;
+    const isCross = forceCross || Math.random() < 0.34;
+    const isWhiteCore = Math.random() < 0.42;
+
     const mat = new THREE.MeshBasicMaterial({
-      color: isEmber ? 0xff1c3c : 0x16040a,
+      color: isWhiteCore ? 0xffffff : Math.random() < 0.72 ? 0xff1632 : 0x0a0206,
       transparent: true,
-      opacity: isEmber ? 0.72 : 0.48,
+      opacity: 0.96,
+      blending: isWhiteCore || !isCross ? THREE.AdditiveBlending : THREE.NormalBlending,
       depthWrite: false,
-      blending: isEmber ? THREE.AdditiveBlending : THREE.NormalBlending,
-      fog: false,
+      side: THREE.DoubleSide,
     });
-    const mesh = new THREE.Mesh(this.mistGeo, mat);
+    const mesh = new THREE.Mesh(isCross ? this.crossSlashGeo : this.slashGeo, mat);
+
     const ang = Math.random() * Math.PI * 2;
-    const rad = 6 + Math.random() * 24;
-    mesh.position.set(
-      this.center.x + Math.cos(ang) * rad,
-      1.5 + Math.random() * 14,
-      this.center.z + Math.sin(ang) * rad
+    const r = Math.pow(Math.random(), 0.7) * spreadRadius;
+    const h = 1.5 + Math.random() * 56.0;
+    mesh.position.set(aroundPos.x + Math.cos(ang) * r, h, aroundPos.z + Math.sin(ang) * r);
+    mesh.rotation.set(
+      (Math.random() - 0.5) * Math.PI * 0.85,
+      Math.random() * Math.PI * 2,
+      (Math.random() - 0.5) * Math.PI
     );
-    mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-    mesh.renderOrder = 12;
+
+    const sx = isCross ? 14 + Math.random() * 24 : 18 + Math.random() * 44;
+    const sy = isCross ? sx : 0.36 + Math.random() * 0.95;
+    mesh.scale.set(sx, sy, 1);
     this.scene.add(mesh);
 
-    this.mistParticles.push({
+    const vel = new THREE.Vector3(
+      (Math.random() - 0.5) * 42,
+      (Math.random() - 0.5) * 26,
+      (Math.random() - 0.5) * 42
+    );
+    this.stormSlashes.push({
       mesh,
       mat,
-      vel: new THREE.Vector3((Math.random() - 0.5) * 6, 8 + Math.random() * 12, (Math.random() - 0.5) * 6),
       age: 0,
-      maxAge: 0.9 + Math.random() * 0.65,
-      startScale: isEmber ? 0.35 : 1.4,
-      endScale: isEmber ? 0.1 : 4.8,
+      life: isCross ? 0.19 + Math.random() * 0.14 : 0.12 + Math.random() * 0.12,
+      startScaleX: sx,
+      startScaleY: sy,
+      vel,
+      spinZ: (Math.random() - 0.5) * 3.8,
     });
   }
 
   public update(dt: number, playerPos: THREE.Vector3, onCollapseStart?: () => void): void {
-    this.globalTime += dt;
-    this.slashPulse = Math.max(0, this.slashPulse - dt * 3.8);
+    this.animTime += dt;
 
-    if (this.active) {
-      this.floorMat.uniforms.uTime.value = this.globalTime;
-      this.mawCoreMat.uniforms.uTime.value = this.globalTime;
-      this.mawCoreMat.uniforms.uPulse.value = this.slashPulse;
-
-      // Gently sway all 8 hanging blood lanterns in cursed wind!
-      for (const l of this.hangingLanterns) {
-        l.pivot.rotation.z = Math.sin(this.globalTime * 2.4 + l.phase) * 0.14;
-        l.pivot.rotation.x = Math.cos(this.globalTime * 1.9 + l.phase) * 0.1;
-      }
-
-      if (!this.collapsing) {
-        this.age += dt;
-        // 0.0s .. 0.65s: Monumental eruption rising smoothly out of the earth!
-        const riseT = THREE.MathUtils.clamp(this.age / 0.65, 0, 1);
-        const easedRise = 1 - Math.pow(1 - riseT, 3.2);
-        this.shrineBuilding.position.y = THREE.MathUtils.lerp(-54.0, 0.0, easedRise);
-        // Open-Barrier Ground Seal sweeps explosively out to 200m!
-        const expandT = THREE.MathUtils.clamp(this.age / 0.72, 0, 1);
-        this.floorMat.uniforms.uExpand.value = 1 - Math.pow(1 - expandT, 2.8);
-        this.floorMat.uniforms.uFade.value = 1.0;
-        this.shrineLight.intensity = 10.0 + Math.sin(this.globalTime * 5.2) * 3.0 + this.slashPulse * 8.0;
-
-        // Continuous Sure-Hit Cleave & Dismantle ambient slash storm across the Domain!
-        this.stormTimer -= dt;
-        if (this.stormTimer <= 0) {
-          this.stormTimer = 0.065;
-          // Mix slashes around Shrine, around Player's viewport area, and wide across the 200m arena!
-          this.spawnStormSlash(this.center, 150);
-          if (this.isPointInside(playerPos)) {
-            this.spawnStormSlash(playerPos, 55);
-          }
-        }
-
-        // Rising dark crimson mist & embers around the temple base
-        this.mistTimer -= dt;
-        if (this.mistTimer <= 0) {
-          this.mistTimer = 0.075;
-          this.spawnAltarMist();
-        }
-
-        if (this.age >= this.duration) {
-          this.collapsing = true;
-          this.collapseAge = 0;
-          onCollapseStart?.();
-        }
-      } else {
-        // Dramatic ash-dissolve & tectonic sink collapse over 1.35s
-        this.collapseAge += dt;
-        const ct = THREE.MathUtils.clamp(this.collapseAge / this.collapseDur, 0, 1);
-        this.shrineBuilding.position.y = -Math.pow(ct, 2.2) * 56.0;
-        this.floorMat.uniforms.uFade.value = 1 - ct;
-        this.shrineLight.intensity = (1 - ct) * 10.0;
-        if (Math.random() < 0.65) {
-          this.spawnAltarMist();
-        }
-        if (ct >= 1) {
-          this.active = false;
-          this.collapsing = false;
-          this.rootGroup.visible = false;
-          this.shrineLight.intensity = 0;
-        }
-      }
-    }
-
-    // Update transient Domain slash streaks
-    for (let i = this.slashStreaks.length - 1; i >= 0; i--) {
-      const s = this.slashStreaks[i];
+    // Update active storm slashes (independent of active flag so trailing blades finish cleanly!)
+    for (let i = this.stormSlashes.length - 1; i >= 0; i--) {
+      const s = this.stormSlashes[i];
       s.age += dt;
-      const t = s.age / s.maxAge;
-      if (t >= 1) {
+      if (s.age >= s.life) {
         this.scene.remove(s.mesh);
         s.mat.dispose();
-        this.slashStreaks.splice(i, 1);
+        this.stormSlashes.splice(i, 1);
         continue;
       }
-      const len = THREE.MathUtils.lerp(s.startLen, s.endLen, t);
-      s.mesh.scale.set(1.25 * (1 - t * 0.55), 1.0, len);
-      s.mat.opacity = (1 - t) * 0.96;
+      const t = s.age / s.life;
+      s.mesh.position.addScaledVector(s.vel, dt);
+      s.mesh.rotation.z += s.spinZ * dt;
+      const stretch = 1 + t * 0.65;
+      const thin = Math.max(0.05, 1 - t * 0.82);
+      s.mesh.scale.set(s.startScaleX * stretch, s.startScaleY * thin, 1);
+      s.mat.opacity = (1 - t) * (1 - t * 0.4);
     }
 
-    // Update rising cursed mist & blood embers
-    for (let i = this.mistParticles.length - 1; i >= 0; i--) {
-      const m = this.mistParticles[i];
-      m.age += dt;
-      const t = m.age / m.maxAge;
-      if (t >= 1) {
-        this.scene.remove(m.mesh);
-        m.mat.dispose();
-        this.mistParticles.splice(i, 1);
+    // Update expanding heartbeat shockwave rings
+    for (let i = this.pulseRings.length - 1; i >= 0; i--) {
+      const pr = this.pulseRings[i];
+      pr.age += dt;
+      if (pr.age >= pr.life) {
+        this.scene.remove(pr.mesh);
+        pr.mat.dispose();
+        this.pulseRings.splice(i, 1);
         continue;
       }
-      m.mesh.position.addScaledVector(m.vel, dt);
-      const sc = THREE.MathUtils.lerp(m.startScale, m.endScale, t);
-      m.mesh.scale.setScalar(sc);
-      m.mat.opacity = (1 - t) * (1 - t) * 0.6;
+      const t = pr.age / pr.life;
+      const ease = 1 - Math.pow(1 - t, 2.4);
+      pr.mesh.scale.setScalar(18 + ease * pr.maxScale);
+      pr.mat.opacity = (1 - t) * (1 - t) * 0.88;
+    }
+
+    if (!this.active) return;
+
+    this.elapsed += dt;
+    this.pulseGlow = Math.max(0, this.pulseGlow - dt * 2.4);
+
+    // Eruption (0..0.55s) -> Full Reign -> Collapse (last 0.95s)
+    const riseT = Math.min(1, this.elapsed / 0.55);
+    const riseEase = 1 - Math.pow(1 - riseT, 3.2);
+    const rem = this.duration - this.elapsed;
+
+    let collapseFade = 1.0;
+    if (rem <= 0.95) {
+      if (!this.collapseSoundFired) {
+        this.collapseSoundFired = true;
+        onCollapseStart?.();
+      }
+      collapseFade = Math.max(0, rem / 0.95);
+    }
+
+    if (this.elapsed >= this.duration) {
+      this.active = false;
+      this.rootGroup.visible = false;
+      this.shrineLight.intensity = 0;
+      this.rimLight.intensity = 0;
+      return;
+    }
+
+    // Smooth monumental rise & dramatic crumble-sink at domain end
+    const baseY = (1 - riseEase) * -76.0 - (1 - collapseFade) * 62.0;
+    const rumble = riseT < 1 ? Math.sin(this.animTime * 55) * 0.7 * (1 - riseT) : 0;
+    this.shrineBuilding.position.set(rumble, baseY, -rumble * 0.6);
+
+    // Update shaders & dramatic lighting
+    const expandProgress = Math.min(1, this.elapsed / 0.42);
+    const vis = riseEase * collapseFade;
+    this.floorMat.uniforms.uTime.value = this.animTime;
+    this.floorMat.uniforms.uOpacity.value = vis;
+    this.floorMat.uniforms.uPulse.value = this.pulseGlow;
+    this.floorMat.uniforms.uExpand.value = expandProgress;
+
+    this.skyVortexMat.uniforms.uTime.value = this.animTime;
+    this.skyVortexMat.uniforms.uOpacity.value = vis * 0.92;
+    this.skyVortexMat.uniforms.uPulse.value = this.pulseGlow;
+    this.skyVortexMesh.rotation.y = this.animTime * 0.14;
+
+    this.mawCoreMat.uniforms.uTime.value = this.animTime;
+    this.mawCoreMat.uniforms.uPulse.value = this.pulseGlow;
+    this.mawCoreMat.uniforms.uOpacity.value = vis;
+
+    this.mistMat.uniforms.uTime.value = this.animTime;
+    this.mistMat.uniforms.uOpacity.value = vis;
+
+    this.shrineLight.intensity = (18 + this.pulseGlow * 26) * vis;
+    this.rimLight.intensity = (12 + this.pulseGlow * 18) * vis;
+
+    for (let i = 0; i < this.pillarMeshes.length; i++) {
+      const p = this.pillarMeshes[i];
+      const mat = p.material as THREE.MeshBasicMaterial;
+      mat.opacity = (0.18 + 0.12 * Math.sin(this.animTime * 4.5 + i * 1.5) + this.pulseGlow * 0.14) * vis;
+      const sx = 1.0 + Math.sin(this.animTime * 6 + i) * 0.14;
+      p.scale.set(sx, 1, sx);
+    }
+
+    // Sway the 8 hanging blood lanterns in the roaring storm winds
+    for (let i = 0; i < this.lanterns.length; i++) {
+      this.lanterns[i].rotation.z = Math.sin(this.animTime * 3.4 + i * 1.1) * 0.24;
+      this.lanterns[i].rotation.x = Math.cos(this.animTime * 2.8 + i * 0.9) * 0.18;
+    }
+
+    // CATACLYSMIC SHIBUYA SLASH STORM: Spawn 55+ violent 3D blades per second across the 260m domain!
+    if (collapseFade > 0.2) {
+      this.stormSpawnAccum += dt;
+      while (this.stormSpawnAccum >= 0.018) {
+        this.stormSpawnAccum -= 0.018;
+        // 50% storm around player for visceral immersion, 50% swirling around the Colossal Shrine!
+        if (Math.random() < 0.5) {
+          this.spawnStormSlash(playerPos, 68, false);
+        } else {
+          this.spawnStormSlash(this.center, 185, false);
+        }
+      }
     }
   }
 
   public reset(): void {
     this.active = false;
-    this.collapsing = false;
-    this.age = 0;
-    this.collapseAge = 0;
-    this.slashPulse = 0;
+    this.elapsed = 0;
+    this.pulseGlow = 0;
     this.rootGroup.visible = false;
     this.shrineLight.intensity = 0;
-    this.floorMat.uniforms.uExpand.value = 0;
-    this.floorMat.uniforms.uFade.value = 0;
-
-    for (const s of this.slashStreaks) {
+    this.rimLight.intensity = 0;
+    for (const s of this.stormSlashes) {
       this.scene.remove(s.mesh);
       s.mat.dispose();
     }
-    this.slashStreaks.length = 0;
-
-    for (const m of this.mistParticles) {
-      this.scene.remove(m.mesh);
-      m.mat.dispose();
+    this.stormSlashes.length = 0;
+    for (const pr of this.pulseRings) {
+      this.scene.remove(pr.mesh);
+      pr.mat.dispose();
     }
-    this.mistParticles.length = 0;
+    this.pulseRings.length = 0;
   }
 }

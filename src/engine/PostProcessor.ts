@@ -756,16 +756,22 @@ export class PostProcessor {
 
             // Malevolent Shrine (伏魔御廚子) Shibuya Blood-Eclipse Domain Atmosphere!
             if (uShrineDomain > 0.01) {
-              float edgeS = smoothstep(0.32, 1.18, distCenter);
+              float edgeS = smoothstep(0.24, 1.12, distCenter);
               float lumS = dot(col, vec3(0.299, 0.587, 0.114));
-              // Subtle crimson-obsidian domain color grade (keeps 3D arena & Shrine silhouette crisp & dramatic!)
-              vec3 shrineGrade = mix(vec3(lumS * 0.55, lumS * 0.20, lumS * 0.24), col * vec3(1.16, 0.78, 0.82), 0.76);
-              col = mix(col, shrineGrade, clamp(uShrineDomain * 0.58, 0.0, 0.62));
-              // Subtle drifting slash-line glint along outer screen edges
-              float slRim = abs(fract((uv.x * 11.0 - uv.y * 8.0) + floor(uTime * 14.0) * 0.29) - 0.5) * 2.0;
-              float slashFlicker = (1.0 - smoothstep(0.012, 0.038, slRim)) * edgeS * 0.34;
-              col = mix(col, vec3(0.08, 0.006, 0.016), edgeS * uShrineDomain * 0.34);
-              col += vec3(1.0, 0.10, 0.22) * (edgeS * 0.12 + slashFlicker) * uShrineDomain;
+              // Intense Shibuya blood-eclipse cinema grade (high contrast obsidian + blood-crimson highlights!)
+              vec3 darkRedInk = vec3(lumS * 0.72, lumS * 0.14, lumS * 0.18);
+              vec3 shrineGrade = mix(darkRedInk, col * vec3(1.24, 0.68, 0.72), 0.68);
+              col = mix(col, shrineGrade, clamp(uShrineDomain * 0.68, 0.0, 0.72));
+              // Dual cross-angled anime Cleave flash glints crackling across the outer screen frame!
+              float slRimA = abs(fract((uv.x * 13.0 - uv.y * 9.0) + floor(uTime * 18.0) * 0.31) - 0.5) * 2.0;
+              float slRimB = abs(fract((uv.x * 9.0 + uv.y * 12.0) - floor(uTime * 15.0) * 0.27) - 0.5) * 2.0;
+              float slashFlicker = max(
+                1.0 - smoothstep(0.010, 0.032, slRimA),
+                1.0 - smoothstep(0.010, 0.032, slRimB)
+              ) * edgeS * 0.52;
+              col = mix(col, vec3(0.06, 0.004, 0.012), edgeS * uShrineDomain * 0.44);
+              col += vec3(1.0, 0.12, 0.24) * (edgeS * 0.18 + slashFlicker) * uShrineDomain;
+              col += vec3(1.0, 0.92, 0.94) * (slashFlicker * 0.38) * uShrineDomain;
             }
           }
 

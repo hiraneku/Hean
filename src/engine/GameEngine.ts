@@ -811,13 +811,13 @@ export class GameEngine {
     // CANON SHIBUYA THERMOBARIC FURNACE: Pillar, fissures, crater & shockwaves ALWAYS erupt from the GROUND (y = 0)!
     const groundPoint = new THREE.Vector3(point.x, 0.0, point.z);
 
-    // CANON SHRINE -> FUGA COMBO: Igniting Fuga inside an active Malevolent Shrine detonates ALL Shrine Dust
-    // into a catastrophic 1.45x Shibuya Thermobaric Furnace (+40% Boss DMG, super-sized pillar)!
+    // CANON SHRINE -> FUGA COMBO: Igniting Fuga inside an active Malevolent Shrine detonates ALL 260m Shrine Dust
+    // into a catastrophic SHIBUYA THERMOBARIC APOCALYPSE (~520m+ flame pillar, +75% Boss DMG, radial monolith obliteration!)
     const shrineIgnition = this.shrineVfx.active && this.shrineVfx.isPointInside(groundPoint);
-    const effectiveStacks = shrineIgnition ? Math.max(dustStacks, 8) : dustStacks;
-    const blastRadius = (50 + effectiveStacks * 7.5) * (shrineIgnition ? 1.24 : 1.0);
+    const effectiveStacks = shrineIgnition ? Math.max(dustStacks, 12) : dustStacks;
+    const blastRadius = (50 + effectiveStacks * 8.5) * (shrineIgnition ? 1.42 : 1.0);
 
-    // 1. Colossal 315m+ (or 420m+ in Shrine Ignition!) Shibuya Thermobaric Flame Pillar anchored strictly on the ground!
+    // 1. Colossal 315m+ (or 520m+ in Shibuya Thermobaric Apocalypse!) Flame Pillar strictly on the ground!
     this.fugaVfx.spawnThermobaricPillar({
       point: groundPoint,
       dustStacks: effectiveStacks,
@@ -826,7 +826,7 @@ export class GameEngine {
         const horizDist = Math.hypot(this.boss.pos.x - center.x, this.boss.pos.z - center.z);
         if (horizDist <= rad + this.boss.radius && this.boss.pos.y <= center.y + height) {
           this.boss.takeFugaHit(
-            Math.round((26 + effectiveStacks * 4) * (shrineIgnition ? 1.35 : 1.0)),
+            Math.round((28 + effectiveStacks * 5) * (shrineIgnition ? 1.55 : 1.0)),
             new THREE.Vector3(0, 1, 0),
             true
           );
@@ -834,10 +834,30 @@ export class GameEngine {
       },
     });
 
-    // 2. Vaporize all enemy projectiles inside both the ground blast and upper impact column!
-    this.projectiles.deflectEnemyProjectilesInSphere(groundPoint, shrineIgnition ? 175 : 110);
+    // 2. Vaporize all enemy projectiles inside the thermobaric blast & entire 260m Shrine domain!
+    this.projectiles.deflectEnemyProjectilesInSphere(groundPoint, shrineIgnition ? 260 : 110);
     if (point.y > 8) {
-      this.projectiles.deflectEnemyProjectilesInSphere(point, shrineIgnition ? 140 : 90);
+      this.projectiles.deflectEnemyProjectilesInSphere(point, shrineIgnition ? 200 : 90);
+    }
+
+    // 2b. SHIBUYA APOCALYPSE SHOCKWAVE: Shatter & slice surrounding monoliths around the thermobaric ignition!
+    if (shrineIgnition) {
+      for (let k = 0; k < 4; k++) {
+        const ang = (k * Math.PI) / 4;
+        const bDir = new THREE.Vector3(Math.cos(ang), 0.08, Math.sin(ang)).normalize();
+        const bNorm = new THREE.Vector3(-Math.sin(ang) * 0.4, 0.88, Math.cos(ang) * 0.4).normalize();
+        const origin = groundPoint.clone().addScaledVector(bDir, -110);
+        origin.y = 14;
+        this.monolithSlicer.sliceObstaclesAlongBlade(
+          this.world.obstacles,
+          origin,
+          bDir,
+          bNorm,
+          220,
+          36,
+          4
+        );
+      }
     }
 
     // 3. Direct Boss Thermobaric Blast Damage & Launch (cylindrical column check so airborne Boss gets blasted too!)
@@ -848,36 +868,36 @@ export class GameEngine {
       if (horizBoss <= blastRadius + this.boss.radius || dist3DBoss <= blastRadius + this.boss.radius) {
         const blastDir = this.boss.pos.clone().sub(groundPoint);
         if (blastDir.lengthSq() < 0.01) blastDir.set(0, 1, 0);
-        const dmg = Math.round(215 * (1 + effectiveStacks * 0.09) * (shrineIgnition ? 1.4 : 1.0));
+        const dmg = Math.round(215 * (1 + effectiveStacks * 0.1) * (shrineIgnition ? 1.75 : 1.0));
         hitBoss = this.boss.takeFugaHit(dmg, blastDir, false);
       }
     }
 
     // 4. Grounded Scorched Crater + Explosive Molten Stone Cubes + Fireball Burst (ALWAYS on the ground!)
-    this.destruction.spawnCrater(groundPoint, new THREE.Vector3(0, 1, 0), 14.0 + effectiveStacks * 1.8);
-    this.cleaveVfx.spawnCubeShatter(groundPoint, new THREE.Vector3(0, 1, 0), true, shrineIgnition ? 46 : 36);
-    this.explosions.spawn(groundPoint, 30 + effectiveStacks * 4.4, shrineIgnition ? 1.75 : 1.45, 'classic');
+    this.destruction.spawnCrater(groundPoint, new THREE.Vector3(0, 1, 0), 14.0 + effectiveStacks * 2.1);
+    this.cleaveVfx.spawnCubeShatter(groundPoint, new THREE.Vector3(0, 1, 0), true, shrineIgnition ? 56 : 36);
+    this.explosions.spawn(groundPoint, 30 + effectiveStacks * 5.2, shrineIgnition ? 2.05 : 1.45, 'classic');
     if (point.y > 10) {
       // Secondary mid-air contact burst at the exact arrow impact point while the pillar erupts up from the floor!
-      this.explosions.spawn(point, 20 + effectiveStacks * 2.5, 1.15, 'classic');
+      this.explosions.spawn(point, 22 + effectiveStacks * 2.8, 1.25, 'classic');
     }
 
     // 5. Shibuya Sakuga Thermal Impact Frame + Hitstop + Monster Sub-Bass Audio!
     if (this.sandbox.impactFrames) {
       this.post.triggerFugaImpact(groundPoint, this.camera);
     } else {
-      this.post.addChromaPunch(1.85);
-      this.post.addFlash(0.36);
+      this.post.addChromaPunch(2.1);
+      this.post.addFlash(0.42);
     }
-    this.triggerHitstop(shrineIgnition ? 0.145 : 0.115);
-    this.addCameraShake(2.55);
+    this.triggerHitstop(shrineIgnition ? 0.175 : 0.115);
+    this.addCameraShake(2.6);
     this.audio.playFugaDetonate(effectiveStacks);
 
     if (shrineIgnition) {
       this.pushEpicNotice(
-        '「竈 開」 SHRINE THERMOBARIC IGNITION · DIVINE FURNACE!',
+        '「竈 開 · 伏魔御廚子」 SHIBUYA THERMOBARIC APOCALYPSE!',
         'gold',
-        2.5
+        2.8
       );
     } else if (dustStacks >= 3) {
       this.pushEpicNotice(
@@ -1128,48 +1148,84 @@ export class GameEngine {
   }
 
   /**
-   * Executes UTILITY #1: MALEVOLENT SHRINE (領域展開 · 伏魔御廚子 — Open-Barrier Domain Expansion!):
-   * - Erupts the 54m Procedural Sculpted Demon Temple at ground level (y = 0) behind the caster,
-   *   unfolding a 200m Open-Barrier Sure-Hit Domain that shreds Boss, monoliths, and enemy projectiles
-   *   for 10.0s, grants King's Presence (+80% Mana Regen, 1.45x CD speed, Overcharge), fills 5/5 Dust,
-   *   and primes the canon SHRINE -> FUGA Thermobaric Ignition combo!
+   * Executes UTILITY #1: MALEVOLENT SHRINE v2 (領域展開 · 伏魔御廚子 — Shibuya Colossal Open Domain!):
+   * - Erupts the ~108m Procedural Sculpted Demon Monument at ground level (y = 0) behind the caster,
+   *   unfolding a 260m Open-Barrier Cataclysm for 14.0s!
+   * - Initial Eruption immediately bisects up to 14 monoliths in a 360° radial cataclysm, wipes all
+   *   projectiles within 280m, and slams the Boss with 115 TRUE DMG + Instant Stagger Break!
+   * - Grants King's Supreme Presence (+140% Mana Regen, 2.0x CD speed, +8 HP/s Heal, -35% DMG Taken, Overcharge),
+   *   saturates 5/5 Dust, and primes the SHIBUYA THERMOBARIC APOCALYPSE (Shrine -> Fuga) combo!
    */
   private executeMalevolentShrine(anchorPos: THREE.Vector3, facingYaw: number): void {
     this.shrineSlowMoTimer = 0;
-    this.shrineVfx.activate(anchorPos, facingYaw, 10.0);
-    this.shrineBossTickTimer = 0.25;
-    this.shrineMonolithTickTimer = 0.45;
+    this.shrineVfx.activate(anchorPos, facingYaw, 14.0);
+    this.shrineBossTickTimer = 0.22;
+    this.shrineMonolithTickTimer = 0.25;
     this.shrineInterceptTimer = 0.0;
     this.shrineDustStacks = 5; // Instantly saturate air with cursed dust for Shrine -> Fuga!
 
-    // Clear nearby enemy projectiles immediately on eruption!
-    this.projectiles.deflectEnemyProjectilesInSphere(this.shrineVfx.center, 120);
+    // 1. ABSOLUTE INITIAL ERUPTION: Wipe ALL enemy projectiles within 280m immediately!
+    this.projectiles.deflectEnemyProjectilesInSphere(this.shrineVfx.center, 280);
 
-    // Massive cracked ground crater & stone debris around the erupting Shrine foundation!
+    // 2. INITIAL 360° RADIAL MONOLITH CATACLYSM: Immediately cleave up to 14 monoliths across the 260m domain!
     const shrineFloor = new THREE.Vector3(this.shrineVfx.center.x, 0, this.shrineVfx.center.z);
-    this.destruction.spawnCrater(shrineFloor, new THREE.Vector3(0, 1, 0), 22.0);
-    this.cleaveVfx.spawnCubeShatter(shrineFloor, new THREE.Vector3(0, 1, 0), true, 24);
-
-    // 4-stage Malevolent Shrine Manga Impact Frame + Freeze Hitstop + Heavy Sub-Bass Audio!
-    if (this.sandbox.impactFrames) {
-      this.post.triggerShrineImpact(0.30);
-    } else {
-      this.post.addChromaPunch(1.9);
-      this.post.addFlash(0.32);
+    for (let k = 0; k < 4; k++) {
+      const ang = (k * Math.PI) / 4;
+      const bDir = new THREE.Vector3(Math.cos(ang), 0.05, Math.sin(ang)).normalize();
+      const bNorm = new THREE.Vector3(
+        -Math.sin(ang) * 0.45,
+        0.82,
+        Math.cos(ang) * 0.45
+      ).normalize();
+      const origin = shrineFloor.clone().addScaledVector(bDir, -230);
+      origin.y = 14 + (k % 2) * 10;
+      const initSlice = this.monolithSlicer.sliceObstaclesAlongBlade(
+        this.world.obstacles,
+        origin,
+        bDir,
+        bNorm,
+        460,
+        46,
+        4
+      );
+      for (const pt of initSlice.slicePoints.slice(0, 6)) {
+        this.cleaveVfx.spawnCubeShatter(pt, new THREE.Vector3(0, 1, 0), true, 12);
+      }
     }
-    this.triggerHitstop(0.13);
-    this.addCameraShake(2.15);
-    this.blinkFovPunch = Math.max(this.blinkFovPunch, 22);
+
+    // 3. INITIAL BOSS ERUPTION SLAM: 115 TRUE DMG + Instant Stagger Break if inside 260m!
+    if (!this.boss.isDefeated() && this.shrineVfx.isPointInside(this.boss.pos)) {
+      const slashDir = this.boss.pos.clone().sub(this.shrineVfx.center).normalize();
+      this.boss.takeCleaveHit(115, slashDir, true, true);
+      this.cleaveVfx.spawnMalevolentSlashBurst(this.boss.pos.clone(), 34.0, true, 12);
+      this.shrineVfx.pulseSlashHeartbeat(this.boss.pos);
+    }
+
+    // 4. Massive cracked ground crater & stone debris around the erupting 108m Shrine foundation!
+    this.destruction.spawnCrater(shrineFloor, new THREE.Vector3(0, 1, 0), 34.0);
+    this.cleaveVfx.spawnCubeShatter(shrineFloor, new THREE.Vector3(0, 1, 0), true, 38);
+
+    // 5. 4-stage Malevolent Shrine Manga Impact Frame + Freeze Hitstop + Heavy Bonshō Audio!
+    if (this.sandbox.impactFrames) {
+      this.post.triggerShrineImpact(0.36);
+    } else {
+      this.post.addChromaPunch(2.1);
+      this.post.addFlash(0.38);
+    }
+    this.triggerHitstop(0.155);
+    this.addCameraShake(2.45);
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, 26);
     this.audio.playShrineExpand();
-    this.pushEpicNotice('「伏魔御廚子」 MALEVOLENT SHRINE · 200M OPEN DOMAIN!', 'crimson', 2.6);
+    this.pushEpicNotice('「伏魔御廚子」 MALEVOLENT SHRINE · 260M SHIBUYA DOMAIN!', 'crimson', 2.8);
   }
 
   /**
-   * Active Malevolent Shrine simulation tick (every frame during the 10.0s Open-Barrier Domain):
-   * 1. Auto-Intercept Zone: erases all enemy projectiles inside 200m radius.
-   * 2. Sure-Hit Relentless Boss Shredding: guaranteed Cleave & Dismantle every 0.45s.
-   * 3. Real Monolith Slicing: periodically bisects real arena monoliths inside 200m into falling slabs!
-   * 4. King's Presence Buff + Shibuya Blood-Eclipse Atmosphere Tint.
+   * Active Malevolent Shrine v2 simulation tick (every frame during the 14.0s Shibuya Cataclysm):
+   * 1. Absolute Auto-Intercept Zone (0.07s): erases ALL enemy projectiles inside 260m radius.
+   * 2. Relentless Sure-Hit Boss Blender (0.24s): 38 TRUE DMG (~158 DPS) + Domain Pressure Slow
+   *    + Instant Execution Dismemberment if Boss HP <= 18% inside the Domain!
+   * 3. Mass Shibuya Monolith Annihilation (0.32s): slices 2-4 real monoliths simultaneously into rubble!
+   * 4. King's Supreme Presence Buff + Shibuya Blood-Eclipse Atmosphere Grading.
    */
   private stepMalevolentShrine(dt: number): void {
     const insidePlayer = this.shrineVfx.active && this.shrineVfx.isPointInside(this.player.pos);
@@ -1180,96 +1236,118 @@ export class GameEngine {
       return;
     }
 
-    // Keep Shrine Dust topped up at 5/5 while the Open-Barrier Domain rains slashes!
+    // Keep Shrine Dust permanently maxed at 5/5 while the Open-Barrier Domain rains slashes!
     this.shrineDustStacks = 5;
 
-    // Atmosphere Blood-Eclipse grading smoothly ramps in & out
+    // Atmosphere Shibuya Blood-Eclipse grading smoothly ramps in & out
     const remRatio = this.shrineVfx.getRemainingRatio();
-    const domainIntensity = insidePlayer ? 0.92 : 0.48;
-    const fadeTail = Math.min(1, remRatio * 6.5);
+    const domainIntensity = insidePlayer ? 1.0 : 0.62;
+    const fadeTail = Math.min(1, remRatio * 7.0);
     this.post.setShrineDomainTint(domainIntensity * fadeTail);
 
-    // 1. AUTO-INTERCEPT ZONE (200m radius): Enemy bolts/beams are shredded by unseen Dismantle curtains!
+    // Domain Pressure Slow: crush Boss velocity while trapped inside the 260m hurricane of blades!
+    if (!this.boss.isDefeated() && this.shrineVfx.isPointInside(this.boss.pos)) {
+      this.boss.vel.multiplyScalar(Math.pow(0.42, dt));
+    }
+
+    // 1. ABSOLUTE AUTO-INTERCEPT ZONE (every 0.07s across 260m!): Zero enemy projectiles survive!
     this.shrineInterceptTimer -= dt;
     if (this.shrineInterceptTimer <= 0) {
-      this.shrineInterceptTimer = 0.11;
+      this.shrineInterceptTimer = 0.07;
       const erased = this.projectiles.deflectEnemyProjectilesInSphere(
         this.shrineVfx.center,
         this.shrineVfx.radius
       );
       if (erased > 0) {
-        this.shrineVfx.spawnStormSlash(this.player.pos, 18);
+        this.shrineVfx.spawnStormSlash(this.player.pos, 26, true);
       }
     }
 
-    // 2. SURE-HIT BOSS SHREDDING (every 0.45s inside 200m radius!)
+    // 2. RELENTLESS SURE-HIT BOSS BLENDER (every 0.24s -> ~158 TRUE DPS + <=18% EXECUTION!)
     this.shrineBossTickTimer -= dt;
     if (this.shrineBossTickTimer <= 0) {
-      this.shrineBossTickTimer = 0.45;
+      this.shrineBossTickTimer = 0.24;
       if (!this.boss.isDefeated() && this.shrineVfx.isPointInside(this.boss.pos)) {
         const slashDir = this.boss.pos.clone().sub(this.shrineVfx.center).normalize();
-        const res = this.boss.takeCleaveHit(28, slashDir, true, false);
-        if (res.hit) {
+        const hpRatio = this.boss.hp / Math.max(1, this.boss.maxHp);
+
+        if (hpRatio <= 0.18) {
+          // CANON MALEVOLENT EXECUTION: Boss below 18% HP inside the Domain is utterly dismembered!
+          this.boss.takeCleaveHit(this.boss.hp + 999, slashDir, true, true);
           this.shrineVfx.pulseSlashHeartbeat(this.boss.pos);
-          this.cleaveVfx.spawnMalevolentSlashBurst(this.boss.pos.clone(), 22.0, true, 7);
-          this.audio.playShrineSlashPulse();
-          this.addCameraShake(res.staggered ? 0.92 : 0.36);
-          if (res.staggered) {
-            this.post.addChromaPunch(0.95);
-            this.pushEpicNotice('「伏魔御廚子」 SURE-HIT STAGGER BREAK!', 'crimson', 1.45);
+          this.cleaveVfx.spawnMalevolentSlashBurst(this.boss.pos.clone(), 42.0, true, 14);
+          this.cleaveVfx.spawnCubeShatter(this.boss.pos.clone(), new THREE.Vector3(0, 1, 0), true, 32);
+          this.audio.playShrineSlashPulse(true);
+          if (this.sandbox.impactFrames) {
+            this.post.triggerShrineImpact(0.32);
+          }
+          this.triggerHitstop(0.15);
+          this.addCameraShake(2.3);
+          this.pushEpicNotice('「伏魔御廚子 · 完全解体」 MALEVOLENT EXECUTION!', 'crimson', 2.6);
+        } else {
+          const res = this.boss.takeCleaveHit(38, slashDir, true, false);
+          if (res.hit) {
+            this.shrineVfx.pulseSlashHeartbeat(this.boss.pos);
+            this.cleaveVfx.spawnMalevolentSlashBurst(this.boss.pos.clone(), 28.0, true, 9);
+            this.audio.playShrineSlashPulse(true);
+            this.addCameraShake(res.staggered ? 1.15 : 0.44);
+            if (res.staggered) {
+              this.post.addChromaPunch(1.1);
+              this.pushEpicNotice('「伏魔御廚子」 SURE-HIT STAGGER BREAK!', 'crimson', 1.45);
+            }
           }
         }
       } else {
-        // Still pulse relentless ambient storm heartbeat around the Shrine even if Boss is outside!
+        // Relentless ambient storm heartbeat around the Colossal Shrine even if Boss flees outside!
         this.shrineVfx.pulseSlashHeartbeat();
-        this.audio.playShrineSlashPulse();
+        this.audio.playShrineSlashPulse(false);
       }
     }
 
-    // 3. REAL MONOLITH DESTRUCTION (every 0.85s, slice a real arena rock/monolith inside 200m!)
+    // 3. MASS SHIBUYA MONOLITH ANNIHILATION (every 0.32s: slice 2-4 real arena monoliths into dust!)
     this.shrineMonolithTickTimer -= dt;
     if (this.shrineMonolithTickTimer <= 0) {
-      this.shrineMonolithTickTimer = 0.85;
-      // Pick an active obstacle inside the 200m Domain (outside 36m shrine footprint so the temple stays clear)
-      let chosenPos: THREE.Vector3 | null = null;
-      let bestScore = Infinity;
+      this.shrineMonolithTickTimer = 0.32;
+      const candidates: { pos: THREE.Vector3; score: number }[] = [];
       for (const obs of this.world.obstacles) {
         if (obs.intact === false || !obs.mesh.visible) continue;
         const dx = obs.center.x - this.shrineVfx.center.x;
         const dz = obs.center.z - this.shrineVfx.center.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < 36 || dist > this.shrineVfx.radius - 8) continue;
-        // Favor obstacles visible near player/boss with slight randomness so slicing sweeps across the domain
-        const score = dist * (0.65 + Math.random() * 0.7);
-        if (score < bestScore) {
-          bestScore = score;
-          chosenPos = obs.center.clone();
-        }
+        // Keep a clean 64m clearing directly around the 108m Shrine + inner Torii gates
+        if (dist < 64 || dist > this.shrineVfx.radius - 6) continue;
+        candidates.push({ pos: obs.center.clone(), score: dist * (0.55 + Math.random() * 0.9) });
       }
+      candidates.sort((a, b) => a.score - b.score);
 
-      if (chosenPos) {
+      const targets = candidates.slice(0, 2);
+      for (const target of targets) {
         const randYaw = Math.random() * Math.PI * 2;
-        const bladeDir = new THREE.Vector3(Math.cos(randYaw), (Math.random() - 0.5) * 0.35, Math.sin(randYaw)).normalize();
+        const bladeDir = new THREE.Vector3(
+          Math.cos(randYaw),
+          (Math.random() - 0.5) * 0.42,
+          Math.sin(randYaw)
+        ).normalize();
         const bladeNorm = new THREE.Vector3(
           Math.random() - 0.5,
-          0.6 + Math.random() * 0.6,
+          0.55 + Math.random() * 0.65,
           Math.random() - 0.5
         ).normalize();
-        const origin = chosenPos.clone().addScaledVector(bladeDir, -28);
-        origin.y = Math.max(4, chosenPos.y * 0.5 + 4);
+        const origin = target.pos.clone().addScaledVector(bladeDir, -34);
+        origin.y = Math.max(4, target.pos.y * 0.5 + 4);
         const sliceRes = this.monolithSlicer.sliceObstaclesAlongBlade(
           this.world.obstacles,
           origin,
           bladeDir,
           bladeNorm,
-          64,
-          18,
-          2
+          78,
+          24,
+          3
         );
         if (sliceRes.slicedCount > 0) {
           for (const pt of sliceRes.slicePoints) {
-            this.cleaveVfx.spawnCubeShatter(pt, new THREE.Vector3(0, 1, 0), true, 12);
-            this.shrineVfx.spawnStormSlash(pt, 14);
+            this.cleaveVfx.spawnCubeShatter(pt, new THREE.Vector3(0, 1, 0), true, 16);
+            this.shrineVfx.spawnStormSlash(pt, 22, true);
           }
         }
       }
@@ -1535,7 +1613,7 @@ export class GameEngine {
       airStepCooldownRatio: this.player.getAirStepCooldownRatio(),
       chainsawActive: this.player.isChainsawActive(),
       shrineActiveTimer: this.shrineVfx.getRemainingSeconds(),
-      shrineMaxDuration: 10.0,
+      shrineMaxDuration: 14.0,
       shrineCooldownRatio: this.player.getShrineCooldownRatio(),
       inShrineDomain: this.shrineVfx.active && this.shrineVfx.isPointInside(this.player.pos),
       isFlying: this.player.isFlying(),

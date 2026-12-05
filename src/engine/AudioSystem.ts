@@ -1562,66 +1562,82 @@ export class AudioSystem {
   }
 
   /**
-   * Malevolent Shrine (領域展開): Low eerie temple-bell resonance & rising cursed pressure!
+   * Malevolent Shrine (領域展開): Deep ominous sub-drone, Taiko war-drum strike & eerie temple bell!
    */
   public playShrineChant(): void {
     if (!this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
 
-    for (const freq of [146.83, 207.65, 293.66]) {
+    // 1. Deep Taiko war-drum sub-thump
+    const drum = this.ctx.createOscillator();
+    const drumG = this.ctx.createGain();
+    drum.type = 'sine';
+    drum.frequency.setValueAtTime(118, t);
+    drum.frequency.exponentialRampToValueAtTime(34, t + 0.42);
+    drumG.gain.setValueAtTime(0.001, t);
+    drumG.gain.linearRampToValueAtTime(0.68, t + 0.018);
+    drumG.gain.exponentialRampToValueAtTime(0.001, t + 0.56);
+    drum.connect(drumG);
+    drumG.connect(this.masterGain);
+    drum.start(t);
+    drum.stop(t + 0.58);
+
+    // 2. Dissonant dark temple chant chords
+    for (const freq of [110.0, 146.83, 207.65, 311.13]) {
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.94, t + 0.72);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.92, t + 0.78);
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.18, t + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.76);
+      g.gain.linearRampToValueAtTime(0.16, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.82);
       osc.connect(g);
       g.connect(this.masterGain);
       osc.start(t);
-      osc.stop(t + 0.8);
+      osc.stop(t + 0.86);
     }
   }
 
   /**
-   * Malevolent Shrine (伏魔御廚子) Full Expansion:
-   * - Colossal dark Japanese bronze temple bell toll (dissonant tritone harmonics)
-   * - Tectonic 22Hz abyssal eruption as the 54m Demon Shrine tears out of the earth!
+   * Malevolent Shrine (伏魔御廚子) Colossal Shibuya Expansion:
+   * - Massive 18Hz tectonic earthquake drop
+   * - Thunderous Japanese bronze Bonshō bell toll (dissonant tritone harmonics)
+   * - Stone-eruption roar + immediate 5-blade hurricane slash choir!
    */
   public playShrineExpand(): void {
     if (!this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
 
-    // 1. Massive 22Hz tectonic earthquake drop
+    // 1. Colossal 18Hz abyssal tectonic drop
     const sub = this.ctx.createOscillator();
     const subG = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(115, t);
-    sub.frequency.exponentialRampToValueAtTime(22, t + 1.8);
+    sub.frequency.setValueAtTime(132, t);
+    sub.frequency.exponentialRampToValueAtTime(18, t + 2.15);
     subG.gain.setValueAtTime(0.001, t);
-    subG.gain.linearRampToValueAtTime(0.92, t + 0.03);
-    subG.gain.exponentialRampToValueAtTime(0.001, t + 2.2);
+    subG.gain.linearRampToValueAtTime(1.0, t + 0.025);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + 2.55);
     sub.connect(subG);
     subG.connect(this.masterGain);
     sub.start(t);
-    sub.stop(t + 2.25);
+    sub.stop(t + 2.6);
 
-    // 2. Ominous Japanese Temple Bell Toll (bonshō with eerie metallic overtones!)
-    const bellPartials = [110, 219.5, 311.1, 466.2, 698.5];
+    // 2. Thunderous dark Japanese Bonshō temple bell toll
+    const bellPartials = [92.5, 185.0, 261.6, 392.0, 587.3, 830.6];
     bellPartials.forEach((hz, idx) => {
       const osc = this.ctx!.createOscillator();
       const g = this.ctx!.createGain();
-      osc.type = idx === 0 ? 'sine' : 'triangle';
-      osc.frequency.setValueAtTime(hz, t + 0.02);
-      osc.frequency.exponentialRampToValueAtTime(hz * 0.97, t + 2.1);
+      osc.type = idx < 2 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(hz, t + 0.015);
+      osc.frequency.exponentialRampToValueAtTime(hz * 0.96, t + 2.45);
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.24 / (idx + 1), t + 0.045);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 2.15 - idx * 0.25);
+      g.gain.linearRampToValueAtTime(0.28 / (idx * 0.7 + 1), t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 2.5 - idx * 0.22);
       osc.connect(g);
       g.connect(this.masterGain!);
-      osc.start(t + 0.02);
-      osc.stop(t + 2.2);
+      osc.start(t + 0.015);
+      osc.stop(t + 2.55);
     });
 
     // 3. Stone eruption rumble & initial hurricane of slashes
@@ -1630,44 +1646,70 @@ export class AudioSystem {
       src.buffer = this.noiseBuffer;
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(1400, t);
-      lp.frequency.exponentialRampToValueAtTime(130, t + 1.65);
+      lp.frequency.setValueAtTime(1850, t);
+      lp.frequency.exponentialRampToValueAtTime(110, t + 1.95);
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.62, t + 0.05);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 1.75);
+      g.gain.linearRampToValueAtTime(0.75, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 2.05);
       src.connect(lp);
       lp.connect(g);
       g.connect(this.masterGain);
       src.start(t);
-      src.stop(t + 1.8);
+      src.stop(t + 2.1);
+    }
+
+    // 4. Immediate 5-blade cascading razor hurricane burst!
+    for (let k = 0; k < 5; k++) {
+      const st = t + 0.06 + k * 0.055;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(3200 - k * 240, st);
+      osc.frequency.exponentialRampToValueAtTime(240, st + 0.16);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2200, st);
+      bp.Q.value = 2.8;
+      g.gain.setValueAtTime(0.001, st);
+      g.gain.linearRampToValueAtTime(0.18, st + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.17);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      osc.start(st);
+      osc.stop(st + 0.18);
     }
   }
 
   /**
-   * Subtle crisp metallic slash-storm pulse inside active Malevolent Shrine!
+   * Rapid-fire Shibuya Anime Slash-Blender pulse inside active Malevolent Shrine!
    */
-  public playShrineSlashPulse(): void {
+  public playShrineSlashPulse(bossHit = false): void {
     if (!this.ctx || !this.masterGain) return;
     const t = this.ctx.currentTime;
+    const blades = bossHit ? 3 : 2;
 
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(2400 + Math.random() * 900, t);
-    osc.frequency.exponentialRampToValueAtTime(220, t + 0.14);
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1900, t);
-    bp.Q.value = 3.0;
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.linearRampToValueAtTime(0.11, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
-    osc.connect(bp);
-    bp.connect(g);
-    g.connect(this.masterGain);
-    osc.start(t);
-    osc.stop(t + 0.16);
+    for (let i = 0; i < blades; i++) {
+      const st = t + i * 0.032;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(2600 + Math.random() * 1400, st);
+      osc.frequency.exponentialRampToValueAtTime(190, st + 0.12);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2100 + i * 350, st);
+      bp.Q.value = 3.2;
+      g.gain.setValueAtTime(0.001, st);
+      g.gain.linearRampToValueAtTime(bossHit ? 0.15 : 0.095, st + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.13);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      osc.start(st);
+      osc.stop(st + 0.14);
+    }
   }
 
   /**

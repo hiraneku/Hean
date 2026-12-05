@@ -956,7 +956,7 @@ export class PlayerController {
       }
     }
 
-    const cdMult = (this.zoneTimer > 0 ? 1.35 : 1.0) * (this.inShrineDomain ? 1.45 : 1.0);
+    const cdMult = (this.zoneTimer > 0 ? 1.35 : 1.0) * (this.inShrineDomain ? 2.0 : 1.0);
     this.dashCooldown = Math.max(0, this.dashCooldown - dt * cdMult);
     this.dashBurstTimer = Math.max(0, this.dashBurstTimer - dt);
     this.boltFireTimer = Math.max(0, this.boltFireTimer - dt);
@@ -1503,12 +1503,12 @@ export class PlayerController {
     );
 
     // =========================================================================
-    // UTILITY #1: MALEVOLENT SHRINE (領域展開 · 伏魔御廚子 — Open-Barrier Domain!)
+    // UTILITY #1: MALEVOLENT SHRINE v2 (領域展開 · 伏魔御廚子 — Shibuya Open Domain!)
     // - 0.56s cinematic Domain Expansion ritual (uses rawDt so slow-mo stays snappy!)
-    // - Summons 54m Sculpted Demon Temple at y = 0 + 200m Open-Barrier Sure-Hit Storm (10.0s)!
-    // - Per-deck independent 16.0s cooldown (32 Mana).
+    // - Summons 108m Colossal Sculpted Demon Temple at y = 0 + 260m Sure-Hit Cataclysm (14.0s)!
+    // - Per-deck independent 18.0s cooldown (30 Mana).
     // =========================================================================
-    const shrineManaCost = 32;
+    const shrineManaCost = 30;
     const canStartShrine =
       utilitySpell === 'malevolent_shrine' &&
       !inBeamClash &&
@@ -1530,12 +1530,12 @@ export class PlayerController {
         this.ragdollAngVel.set(0, 0, 0);
         this.vel.multiplyScalar(0.35);
       }
-      this.hurtInvuln = Math.max(this.hurtInvuln, 0.72);
+      this.hurtInvuln = Math.max(this.hurtInvuln, 0.95);
       this.energyStripFlash = 1.0;
       this.audio.playShrineChant();
       this.hooks.onShrineRitualStart();
-      this.hooks.onCameraShake(0.38);
-      this.hooks.onChroma(0.65);
+      this.hooks.onCameraShake(0.45);
+      this.hooks.onChroma(0.75);
       this.hooks.onEpicNotice('「領域展開」 DOMAIN EXPANSION...', 'crimson');
     } else if (this.isExpandingShrine) {
       if (utilitySpell !== 'malevolent_shrine' || inBeamClash) {
@@ -1546,10 +1546,10 @@ export class PlayerController {
         if (this.shrineRitualTimer >= this.shrineRitualDur) {
           this.isExpandingShrine = false;
           this.shrineRitualTimer = 0;
-          cd.shrineCurrentMaxCd = 16.0;
-          cd.shrineCooldown = 16.0;
-          this.fpRightRecoil = 1.85;
-          this.fpPitchKick = Math.min(0.09, this.fpPitchKick + 0.055);
+          cd.shrineCurrentMaxCd = 18.0;
+          cd.shrineCooldown = 18.0;
+          this.fpRightRecoil = 1.95;
+          this.fpPitchKick = Math.min(0.095, this.fpPitchKick + 0.06);
           this.hooks.onExecuteMalevolentShrine(this.pos.clone(), this.yaw);
         }
       }
@@ -2049,14 +2049,18 @@ export class PlayerController {
       }
     }
 
-    // 3. Barrier Mana Regeneration (+50% Grounded, +65% ZONE 120%, +80% Inside Malevolent Shrine!)
+    // 3. Barrier Mana Regeneration (+50% Grounded, +65% ZONE 120%, +140% King's Presence inside Malevolent Shrine!)
     if (sandbox.infiniteMana) {
       this.mana = this.maxMana;
     } else {
       const baseRegen = this.movementMode === 'ground' && this.isGrounded ? 27 : 18;
       const regenRate =
-        baseRegen * (this.zoneTimer > 0 ? 1.65 : 1.0) * (this.inShrineDomain ? 1.8 : 1.0);
+        baseRegen * (this.zoneTimer > 0 ? 1.65 : 1.0) * (this.inShrineDomain ? 2.4 : 1.0);
       this.mana = Math.min(this.maxMana, this.mana + regenRate * dt);
+    }
+    // King's Supreme Presence: Passive Reverse Cursed Technique +8 HP/s regeneration inside Malevolent Shrine!
+    if (this.inShrineDomain && this.hp > 0 && this.hp < this.maxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + 8.0 * dt);
     }
 
     // 4. AUTO-DEFENSE HEX SHIELD & DAMAGE/LAUNCH PROCESSING
@@ -3131,7 +3135,8 @@ export class PlayerController {
   ): void {
     if (this.hurtInvuln > 0) return;
     if (!sandbox.godMode) {
-      this.hp = Math.max(0, this.hp - damage);
+      const effDmg = this.inShrineDomain ? damage * 0.65 : damage;
+      this.hp = Math.max(0, this.hp - effDmg);
     }
     this.hurtInvuln = heavy ? 0.65 : 0.35;
     this.launchTimer = Math.max(this.launchTimer, stunDuration);

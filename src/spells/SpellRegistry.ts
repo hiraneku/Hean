@@ -411,9 +411,9 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     shortLabel: 'SHRINE',
     slot: 'utility',
     element: 'Abyssal Blood',
-    castType: 'DOMAIN EXPANSION · 10s',
-    manaCostLabel: '32 MANA (+80% REGEN)',
-    cooldownLabel: '16.0s CD (PER DECK)',
+    castType: 'DOMAIN EXPANSION · 14s',
+    manaCostLabel: '30 MANA (+140% REGEN)',
+    cooldownLabel: '18.0s CD (PER DECK)',
     colorHex: '#ff1430',
     accentHex: '#ffe4e8',
     sigilPalette: 'crimson',
@@ -425,17 +425,17 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       impact: 100,
     },
     summary:
-      '「領域展開 · 伏魔御廚子」 Membuka Open-Barrier Domain raksasa beradius 200m dan memunculkan Kuil Iblis bertingkat 54m (gundukan tengkorak, 4 mulut bertaring, 4 gerbang Torii, & tanduk kerbau) langsung dari tanah! Selama 10 detik: mencincang peluru Boss, membelah monolit & Boss tanpa henti, memberi King’s Presence Buff, dan menyalakan kombo canon SHRINE → FUGA THERMOBARIC!',
+      '「領域展開 · 伏魔御廚子」 Membuka Open-Barrier Domain kolosal beradius 260m & membangkitkan Monumen Kuil Iblis ~108m (420 tengkorak, 24 tulang rusuk, 96 taring, tali Shimenawa, 8 gerbang Torii, tanduk 44m, & pusaran langit merah darah)! Selama 14 detik: langsung membabat 14 monolit saat erupsi, mencincang Boss tanpa henti (~158 DPS + Eksekusi ≤18% HP!), melumat seluruh proyektil musuh, dan menyalakan kombo dewa SHRINE → FUGA APOCALYPSE!',
     guide: {
-      pc: 'Tekan X (atau 2 / B) untuk memicu ritual 「領域展開 · 伏魔御廚子」 (0.58s) — Kuil Iblis 54m muncul dari tanah di belakangmu dan melahap radius 200m dalam badai Cleave & Dismantle selama 10 detik!',
-      mobile: 'Tap tombol SHRINE untuk membangkitkan Malevolent Shrine 54m dari permukaan tanah — seluruh peluru Boss di radius 200m dicincang otomatis sambil membelah monolit & Boss!',
+      pc: 'Tekan X (atau 2 / B) untuk memicu ritual 「領域展開 · 伏魔御廚子」 (0.56s) — Monumen Kuil Iblis 108m muncul dari bumi dan melahap radius 260m dalam badai Cleave & Dismantle selama 14 detik!',
+      mobile: 'Tap tombol SHRINE untuk membangkitkan Malevolent Shrine 108m dari tanah — melumat seluruh peluru Boss, membelah monolit jadi debu Shibuya, dan mencincang Boss tanpa henti di radius 260m!',
       mechanics: [
-        'OPEN-BARRIER SURE-HIT STORM (200m · 10s): Hujan tebasan Cleave & Dismantle tanpa henti secara otomatis menghancurkan seluruh proyektil Boss yang masuk, mengiris monolit secara nyata, dan mencincang Boss terus-menerus!',
-        'KING’S PRESENCE BUFF: Selama berada di dalam radius 200m Kuil: Regenerasi Mana +80%, Cooldown skill 1.45× lebih cepat, dan Overcharge aktif untuk seluruh tebasan!',
-        'KOMBO CANON SHIBUYA (SHRINE → FUGA): Begitu Shrine aktif, Shrine Dust langsung PENUH 5/5 — melepaskan Fuga · Divine Flame saat Shrine menyala memicu SHRINE THERMOBARIC IGNITION (Pilar Api 1.45× lebih kolosal + +40% Damage Boss)!',
+        'SHIBUYA CATACLYSM (260m · 14s): Saat erupsi langsung mengiris hingga 14 monolit + 115 DMG Stagger Break! Selama 14 detik: Sure-Hit Blender 38 TRUE DMG tiap 0.24s (~158 DPS) + memperlambat Boss + EKSEKUSI INSTAN jika HP Boss ≤ 18%, memusnahkan SEMUA proyektil musuh, dan meratakan monolit arena tiap 0.32s!',
+        'KING’S SUPREME PRESENCE: Di dalam radius 260m Kuil: Regenerasi Mana +140% (2.4×), Cooldown 2.0× lebih cepat, Auto-Heal RCT +8 HP/dtk, Pengurangan Damage -35%, dan Overcharge permanen!',
+        'KOMBO DEWA SHIBUYA (SHRINE → FUGA APOCALYPSE): Shrine Dust otomatis penuh 5/5 — melepaskan Fuga · Divine Flame di dalam 260m Shrine memicu SHIBUYA THERMOBARIC APOCALYPSE (Pilar Api 520m+ raksasa, +75% Bonus Boss DMG, & gelombang pembelah monolit)!',
       ],
       proTip:
-        'Buka Malevolent Shrine (X) untuk melumat peluru Boss & mengisi penuh 5/5 Shrine Dust, lalu segera tembakkan Fuga · Divine Flame (E) atau World-Cutting Slash saat Boss terkunci di dalam badai tebasan!',
+        'Buka Malevolent Shrine (X) untuk mengunci Boss di dalam blender sayatan 260m, lalu segera lepas Fuga · Divine Flame (E) atau spam World-Cutting Slash dengan Cooldown 2× lebih cepat untuk menghapus Boss dalam hitungan detik!',
     },
   },
 };
