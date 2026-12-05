@@ -757,7 +757,7 @@ function setupMobileTouchControls(): void {
   touchLookZone.addEventListener('pointerup', endLook);
   touchLookZone.addEventListener('pointercancel', endLook);
 
-  // 3. FIRE Button (continuous spells hold; Gate of Babylon casts one staged relic per tap)
+  // 3. FIRE Button (continuous spells hold; Gate of Babylon opens one staged relic per tap)
   let firePointerId: number | null = null;
   let fireLastX = 0;
   let fireLastY = 0;

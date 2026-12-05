@@ -15,8 +15,7 @@ import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
-const ROYAL_RING_WEAPON_COUNT = 5;
-const ROYAL_FORMATION_ORBIT_STEP = 2.399963229728653;
+const ROYAL_GATE_TAP_COOLDOWN = 0.24;
 
 export interface DismantleCastPayload {
   origin: THREE.Vector3;
@@ -185,7 +184,7 @@ export class PlayerController {
   private readonly dashMaxCooldown = 0.72;
   private dashBurstTimer = 0;
   private boltFireTimer = 0;
-  private gateFormationSequence = 0;
+  private gateShotSequence = 0;
   private gateTapQueue = 0;
 
   // Per-Deck Independent Cooldowns & Charges (Deck A & Deck B NEVER block each other's cooldowns!)
@@ -527,7 +526,7 @@ export class PlayerController {
     this.dashCooldown = 0;
     this.dashBurstTimer = 0;
     this.boltFireTimer = 0;
-    this.gateFormationSequence = 0;
+    this.gateShotSequence = 0;
     this.gateTapQueue = 0;
     this.gateOfBabylonVfx.reset();
     for (const id of ['A', 'B'] as const) {
@@ -2414,9 +2413,10 @@ export class PlayerController {
       canCast &&
       !this.isChargingBeam &&
       !this.isChargingDismantle &&
+      !input.isBeamChargeHeld() &&
       input.wasFirePressed()
     ) {
-      // Preserve quick repeated taps across the short anti-overlap interval, capped to avoid a long deferred queue.
+      // Each press edge queues exactly one Gate; holding FIRE does not create additional taps.
       this.gateTapQueue = Math.min(8, this.gateTapQueue + 1);
     }
 
@@ -2453,12 +2453,21 @@ export class PlayerController {
       this.gateTapQueue > 0 &&
       !this.isChargingBeam &&
       !this.isChargingDismantle &&
+      !input.isBeamChargeHeld() &&
       this.boltFireTimer <= 0
     ) {
       this.gateTapQueue--;
-      this.boltFireTimer = 0.24;
-
-      this.spawnRoyalRingFormation(camera, eyePos, forward, right, upDir, aimPoint, sandbox.targetLock);
+      this.boltFireTimer = ROYAL_GATE_TAP_COOLDOWN;
+      this.spawnRoyalGateShot(
+        camera,
+        eyePos,
+        forward,
+        right,
+        upDir,
+        aimPoint,
+        sandbox.targetLock,
+        this.gateShotSequence++
+      );
     } else if (
       primarySpell === 'zoltraak_rapid' &&
       canCast &&
@@ -2894,112 +2903,100 @@ export class PlayerController {
     this.audio.updateWind(speedNow);
   }
 
-  private spawnRoyalRingFormation(
+  private spawnRoyalGateShot(
     camera: THREE.PerspectiveCamera,
     eyePos: THREE.Vector3,
     forward: THREE.Vector3,
     right: THREE.Vector3,
     upDir: THREE.Vector3,
     aimPoint: THREE.Vector3,
-    targetLock: boolean
+    targetLock: boolean,
+    gateIndex: number
   ): void {
-    // Rotate and gently orbit successive formations so repeated taps layer visibly without breaking the ring.
     const portraitView = camera.aspect < 0.95;
-    const formationIndex = this.gateFormationSequence++;
-    const orbitPhase = formationIndex * ROYAL_FORMATION_ORBIT_STEP;
-    const ringPhase = formationIndex * 0.31 - Math.PI / 2;
-    const formationCenter = this.fpVisualActive
-      ? eyePos.clone().addScaledVector(forward, 3.6)
-      : this.pos.clone().addScaledVector(forward, 2.2).addScaledVector(upDir, 3.1);
-    const centerOrbitRadius = this.fpVisualActive
-      ? (portraitView ? 0.08 : 0.18)
-      : (portraitView ? 0.24 : 0.38);
-    formationCenter
-      .addScaledVector(right, Math.cos(orbitPhase) * centerOrbitRadius)
-      .addScaledVector(upDir, Math.sin(orbitPhase) * centerOrbitRadius * 0.58)
-      .addScaledVector(forward, Math.sin(orbitPhase * 0.73) * 0.12);
+    const side = Math.random() < 0.5 ? -1 : 1;
+    let gateOrigin: THREE.Vector3;
+    let portalScale: number;
 
-    const viewHalfHeight =
-      Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) *
-      Math.max(1, camera.position.distanceTo(formationCenter));
-    const narrowViewHalfExtent = Math.min(viewHalfHeight, viewHalfHeight * camera.aspect);
-    const firstPersonPortalScale = THREE.MathUtils.clamp(narrowViewHalfExtent * 0.24, 0.38, 0.72);
-    const firstPersonRingRadius = Math.min(
-      THREE.MathUtils.clamp(narrowViewHalfExtent * 0.58, 0.55, 1.42),
-      Math.max(0.25, narrowViewHalfExtent * 0.88 - firstPersonPortalScale * 1.28 - centerOrbitRadius)
-    );
-    const ringRadius = this.fpVisualActive
-      ? firstPersonRingRadius
-      : (portraitView ? 1.68 : 2.05);
-    const portalScale = this.fpVisualActive
-      ? firstPersonPortalScale
-      : (portraitView ? 0.82 : 0.98);
-    const weaponTypes = ['sword', 'spear', 'axe'] as const;
-
-    for (let i = 0; i < ROYAL_RING_WEAPON_COUNT; i++) {
-      const angle = ringPhase + (i / ROYAL_RING_WEAPON_COUNT) * Math.PI * 2;
-      const gateOrigin = formationCenter
+    if (this.fpVisualActive) {
+      const aimDepth = Math.max(0.8, aimPoint.clone().sub(eyePos).dot(forward));
+      const gateDepth = Math.min(2.85, Math.max(0.78, aimDepth * 0.54)) + Math.random() * 0.12;
+      const viewHalfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * gateDepth;
+      const narrowViewHalfExtent = Math.min(viewHalfHeight, viewHalfHeight * camera.aspect);
+      const sideOffset = narrowViewHalfExtent * (0.5 + Math.random() * 0.1);
+      const heightOffset = (Math.random() - 0.5) * 0.65;
+      portalScale = THREE.MathUtils.clamp(narrowViewHalfExtent * 0.2, 0.32, 0.75);
+      gateOrigin = eyePos
         .clone()
-        .addScaledVector(right, Math.cos(angle) * ringRadius)
-        .addScaledVector(upDir, Math.sin(angle) * ringRadius);
-      const launchDir = aimPoint.clone().sub(gateOrigin);
-      if (launchDir.lengthSq() < 1e-5) launchDir.copy(forward);
-      else launchDir.normalize();
-
-      const portalHandle = this.gateOfBabylonVfx.openPortal(
-        gateOrigin,
-        launchDir,
-        this.fpVisualActive,
-        formationIndex * ROYAL_RING_WEAPON_COUNT + i,
-        { scale: portalScale }
-      );
-      const weaponVariant = weaponTypes[(formationIndex + i) % weaponTypes.length];
-
-      this.projectiles.spawnBolt({
-        team: 'player',
-        style: 'royal_weapon',
-        weaponVariant,
-        origin: gateOrigin,
-        direction: launchDir,
-        speed: 200,
-        damage: 7.5,
-        knockbackForce: 34,
-        radius: 0.42,
-        visualScale: 0.9,
-        homingStrength: targetLock ? 0.55 : 0,
-        explosiveScale: 1.55,
-        maxAge: 7.5,
-        withTrail: true,
-        trailAge: 0.5,
-        trailWidth: 0.42,
-        colorGlow: 0xffc344,
-        royalReveal: {
-          revealDelay: 0.1 + i * 0.034,
-          slideDuration: 0.21,
-          holdDuration: 0.1,
-          revealDistance: 0.58,
-          launchOffset: 0.16,
-          onLaunch: () => {
-            this.gateOfBabylonVfx.pulsePortal(portalHandle);
-            this.energyStripFlash = Math.max(this.energyStripFlash, 0.95);
-            this.fpRightRecoil = Math.min(1.4, this.fpRightRecoil + (i === 0 ? 0.28 : 0.07));
-            this.fpPitchKick = Math.min(0.07, this.fpPitchKick + (i === 0 ? 0.008 : 0.0015));
-            if (i === 0) {
-              this.hooks.onCameraShake(0.13);
-              this.hooks.onFlash(0.12);
-              this.hooks.onFovPunch(3.8);
-              this.hooks.onChroma(0.18);
-            } else {
-              this.hooks.onCameraShake(0.018);
-              this.hooks.onFlash(0.014);
-            }
-          },
-        },
-      });
+        .addScaledVector(forward, gateDepth)
+        .addScaledVector(right, side * sideOffset)
+        .addScaledVector(upDir, heightOffset);
+    } else {
+      const sideOffset = 2.45 + Math.random() * 0.75;
+      const heightOffset = 1.65 + Math.random() * 0.72;
+      const depthOffset = -0.4 + Math.random() * 0.3;
+      gateOrigin = this.pos
+        .clone()
+        .addScaledVector(right, side * sideOffset)
+        .addScaledVector(upDir, heightOffset)
+        .addScaledVector(forward, depthOffset);
+      portalScale = portraitView ? 0.76 : 0.92;
     }
 
+    const launchDir = aimPoint.clone().sub(gateOrigin);
+    if (launchDir.lengthSq() < 1e-5) launchDir.copy(forward);
+    else launchDir.normalize();
+
+    const portalHandle = this.gateOfBabylonVfx.openPortal(
+      gateOrigin,
+      launchDir,
+      this.fpVisualActive,
+      gateIndex,
+      { scale: portalScale }
+    );
+    const weaponTypes = ['sword', 'spear', 'axe'] as const;
+    const weaponVariant = weaponTypes[gateIndex % weaponTypes.length];
+
+    this.projectiles.spawnBolt({
+      team: 'player',
+      style: 'royal_weapon',
+      weaponVariant,
+      origin: gateOrigin,
+      direction: launchDir,
+      speed: 200,
+      damage: 7.5,
+      knockbackForce: 34,
+      radius: 0.42,
+      visualScale: 0.9,
+      homingStrength: targetLock ? 0.55 : 0,
+      explosiveScale: 1.55,
+      maxAge: 7.5,
+      withTrail: true,
+      trailAge: 0.5,
+      trailWidth: 0.42,
+      colorGlow: 0xffc344,
+      royalReveal: {
+        revealDelay: 0.1,
+        slideDuration: 0.21,
+        holdDuration: 0.1,
+        revealDistance: 0.58,
+        launchOffset: 0.16,
+        onLaunch: () => {
+          this.gateOfBabylonVfx.pulsePortal(portalHandle);
+          this.energyStripFlash = Math.max(this.energyStripFlash, 0.95);
+          this.fpRightRecoil = Math.min(1.4, this.fpRightRecoil + 0.28);
+          this.fpPitchKick = Math.min(0.07, this.fpPitchKick + 0.008);
+          this.hooks.onCameraShake(0.13);
+          this.hooks.onFlash(0.12);
+          this.hooks.onFovPunch(3.8);
+          this.hooks.onChroma(0.18);
+        },
+      },
+    });
+
+    // Every FIRE edge opens one Gate at a randomized, moderate left/right flank position.
     this.audio.playGateOfBabylonOpen();
-    this.energyStripFlash = 0.66;
+    this.energyStripFlash = Math.max(this.energyStripFlash, 0.66);
     this.fpRightRecoil = Math.min(1.35, this.fpRightRecoil + 0.22);
     this.fpPitchKick = Math.min(0.065, this.fpPitchKick + 0.005);
     this.hooks.onCameraShake(0.045);

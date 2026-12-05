@@ -164,7 +164,7 @@ export class AudioSystem {
     osc2.stop(t + 0.16);
   }
 
-  /** A royal chord, low spatial thump, and rising vacuum sweep announce one five-Gate ring opening. */
+  /** A royal chord, low spatial thump, and rising vacuum sweep announce one Gate opening. */
   public playGateOfBabylonOpen(): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const t = this.ctx.currentTime;

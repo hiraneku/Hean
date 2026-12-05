@@ -79,8 +79,8 @@ const GATE_PORTAL_FRAG = /* glsl */ `
 `;
 
 /**
- * Gilgamesh's golden spatial apertures. A reusable pool lets per-tap Gates overlap during a fast
- * royal barrage without allocating geometry, materials, or shader programs while firing.
+ * Gilgamesh's golden spatial apertures. A reusable pool lets Gates from repeated FIRE taps overlap
+ * during a royal barrage without allocating geometry, materials, or shader programs while firing.
  */
 export class GateOfBabylonVFX {
   private readonly scene: THREE.Scene;
@@ -175,7 +175,7 @@ export class GateOfBabylonVFX {
         continue;
       }
 
-      // Gates unfold together, hold through the staged relic reveal, then leave a short incandescent afterimage.
+      // Each Gate unfolds on its own beat, holds through its staged relic reveal, then leaves a short afterimage.
       const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
       const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
       const opacity = open * close;

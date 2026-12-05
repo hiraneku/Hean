@@ -90,14 +90,14 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
 
   gate_of_babylon: {
     id: 'gate_of_babylon',
-    name: 'Gate of Babylon · Royal Ring',
+    name: 'Gate of Babylon · Royal Armory',
     arcaneTitle: '王の財宝 · GATE OF BABYLON · KING’S TREASURY',
     shortLabel: 'BABYLON',
     slot: 'primary',
     element: 'Treasury Gold',
-    castType: 'TAP · ROYAL RING',
+    castType: 'TAP · SINGLE GATE',
     manaCostLabel: '0 MANA',
-    cooldownLabel: '0.24s · 5 RELIK',
+    cooldownLabel: '0.24s · 1 RELIK',
     colorHex: '#f6c452',
     accentHex: '#fff1b1',
     sigilPalette: 'gold',
@@ -109,18 +109,18 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       impact: 72,
     },
     summary:
-      '「王の財宝」 Satu tap membuka lima Gate emas dalam formasi cincin. Pedang, tombak, dan kapak kerajaan muncul setengah dari aperture, tertahan dalam jeda singkat, lalu melesat beruntun dengan hentakan sinematik. Tap berikutnya menambah cincin baru; menahan FIRE tidak mengulang.',
+      '「王の財宝」 Setiap tap membuka satu Gate emas pada posisi acak di sisi kiri atau kanan Gilgamesh, dengan jarak sedang. Satu relik kerajaan muncul sebagian dari aperture, tertahan sejenak dalam cahaya emas, lalu melesat dengan hentakan sinematik. Tap berikutnya membuka Gate berikutnya; menahan FIRE tidak mengulang.',
     guide: {
-      pc: 'KLIK KIRI sekali untuk satu formasi cincin berisi lima Gate dan lima relik. Senjata muncul setengah, tertahan sejenak, lalu melesat beruntun. Lepas lalu tap lagi untuk cincin tambahan; menahan klik tidak mengulang. TARGET LOCK membantu koreksi bidikan.',
-      mobile: 'TAP FIRE untuk satu cincin lima Gate. Senjata muncul setengah, jeda sinematik, lalu melesat beruntun. Lepas lalu tap lagi untuk formasi berikutnya; menahan FIRE tidak mengulang. Geser jempol saat menekan untuk membidik.',
+      pc: 'KLIK KIRI sekali untuk membuka satu Gate di sisi kiri atau kanan Gilgamesh. Senjata muncul sebagian, tertahan sejenak, lalu melesat. Lepas dan tap lagi untuk Gate berikutnya; menahan klik tidak mengulang. TARGET LOCK membantu koreksi bidikan.',
+      mobile: 'TAP FIRE untuk membuka satu Gate di sisi kiri atau kanan player, dengan jarak sedang. Relik muncul setengah, tertahan sejenak, lalu melesat. Tap lagi untuk Gate berikutnya; menahan FIRE tidak mengulang. Geser jempol saat menekan untuk membidik.',
       mechanics: [
-        'ONE TAP, ONE RING: Satu edge input membuka lima portal yang tersusun merata dalam satu cincin; tap berikutnya menambah cincin utuh, bukan satu Gate satu per satu.',
-        'ROYAL REVEAL: Kelima relik muncul sebagian dari aperture, mengambang dalam jeda dramatis, lalu diluncurkan dalam kaskade rapat dengan wake keemasan.',
-        'WEAPON DESIGN 3D: Pedang, tombak, dan kapak punya profil berbeda, siluet tajam, ornamen kerajaan, permata merah, serta kilau logam emissive.',
-        'DISCRETE TAP-SPAM: Tanpa Mana; satu tap menghasilkan lima proyektil. Tap cepat dapat diantrikan, tetapi menahan FIRE tidak membuat formasi baru otomatis.',
+        'ONE TAP, ONE GATE: Satu edge input membuka satu aperture dengan satu relik; tap berikutnya membuka Gate berikutnya, bukan lima portal sekaligus.',
+        'FLANK SPAWNS: Posisi Gate diacak di sisi kanan atau kiri dengan jarak sedang, bukan tepat di depan player dan bukan menempel pada tubuh.',
+        'ROYAL REVEAL: Relik muncul sebagian dari aperture, mengambang dalam jeda dramatis, lalu menyentak keluar dengan wake keemasan sebelum Gate menutup.',
+        'DISCRETE TAP: Tanpa Mana; tiap tap yang berbeda membuka tepat satu Gate. Tap cepat dapat diantrikan, tetapi menahan FIRE tidak membuat Gate baru otomatis.',
       ],
       proTip:
-        'Arahkan crosshair ke Boss, lalu ketuk FIRE berulang. Setiap tap adalah satu cincin lengkap; lepaskan tombol di antara tap agar input berikutnya terbaca.',
+        'Arahkan crosshair ke Boss lalu tap FIRE untuk satu relik. Lepas tombol, lalu tap lagi untuk membuka Gate berikutnya; TARGET LOCK membantu koreksi bidikan.',
     },
   },
 
@@ -557,24 +557,10 @@ export function renderSpellSigilSvg(
       <circle cx="50" cy="50" r="29" fill="none" stroke="${colorHex}" stroke-width="1.8"/>
       <ellipse cx="50" cy="50" rx="19" ry="33" fill="none" stroke="${accentHex}" stroke-width="1.5" transform="rotate(35 50 50)"/>
       <ellipse cx="50" cy="50" rx="19" ry="33" fill="none" stroke="${colorHex}" stroke-width="1.5" transform="rotate(-35 50 50)"/>
-      <!-- Five jeweled relics arranged as one circular formation per tap -->
-      <g fill="${accentHex}" stroke="${colorHex}" stroke-width="1.1">
-        <path d="M50 11 L54 25 L52 30 L50 28 L48 30 L46 25 Z"/>
-        <path d="M46 31 Q50 29 54 31 L53 34 Q50 33 47 34 Z" fill="${colorHex}" stroke="${accentHex}"/>
-        <path d="M48 35 L52 35 L51 40 L50 43 L49 40 Z" fill="${colorHex}" stroke-width="0.8"/>
-        <path d="M50 11 L54 25 L52 30 L50 28 L48 30 L46 25 Z" transform="rotate(72 50 50)"/>
-        <path d="M46 31 Q50 29 54 31 L53 34 Q50 33 47 34 Z" fill="${colorHex}" stroke="${accentHex}" transform="rotate(72 50 50)"/>
-        <path d="M48 35 L52 35 L51 40 L50 43 L49 40 Z" fill="${colorHex}" stroke-width="0.8" transform="rotate(72 50 50)"/>
-        <path d="M50 11 L54 25 L52 30 L50 28 L48 30 L46 25 Z" transform="rotate(144 50 50)"/>
-        <path d="M46 31 Q50 29 54 31 L53 34 Q50 33 47 34 Z" fill="${colorHex}" stroke="${accentHex}" transform="rotate(144 50 50)"/>
-        <path d="M48 35 L52 35 L51 40 L50 43 L49 40 Z" fill="${colorHex}" stroke-width="0.8" transform="rotate(144 50 50)"/>
-        <path d="M50 11 L54 25 L52 30 L50 28 L48 30 L46 25 Z" transform="rotate(216 50 50)"/>
-        <path d="M46 31 Q50 29 54 31 L53 34 Q50 33 47 34 Z" fill="${colorHex}" stroke="${accentHex}" transform="rotate(216 50 50)"/>
-        <path d="M48 35 L52 35 L51 40 L50 43 L49 40 Z" fill="${colorHex}" stroke-width="0.8" transform="rotate(216 50 50)"/>
-        <path d="M50 11 L54 25 L52 30 L50 28 L48 30 L46 25 Z" transform="rotate(288 50 50)"/>
-        <path d="M46 31 Q50 29 54 31 L53 34 Q50 33 47 34 Z" fill="${colorHex}" stroke="${accentHex}" transform="rotate(288 50 50)"/>
-        <path d="M48 35 L52 35 L51 40 L50 43 L49 40 Z" fill="${colorHex}" stroke-width="0.8" transform="rotate(288 50 50)"/>
-      </g>
+      <!-- One jeweled royal relic framed by its Gate -->
+      <path d="M50 13 L56 38 L53 47 L50 44 L47 47 L44 38 Z" fill="${accentHex}" stroke="${colorHex}" stroke-width="1.2"/>
+      <path d="M39 49 Q50 45 61 49 L57 54 Q50 51 43 54 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="1.1"/>
+      <path d="M47 54 L53 54 L52 73 L50 82 L48 73 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="0.9"/>
       <circle cx="50" cy="50" r="5.5" fill="#fff7d1" stroke="${colorHex}" stroke-width="1.5"/>
       <circle cx="50" cy="50" r="3.1" fill="#ff5b4a" stroke="${accentHex}" stroke-width="0.9"/>
       <circle cx="50" cy="7" r="2.4" fill="${accentHex}"/>
