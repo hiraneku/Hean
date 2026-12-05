@@ -16,7 +16,8 @@ export type SpellId =
   | 'world_cutting_slash'
   | 'arcane_blink'
   | 'rct_domain_amp'
-  | 'cursed_air_step';
+  | 'cursed_air_step'
+  | 'malevolent_shrine';
 
 export interface SpellStats {
   power: number; // 0..100
@@ -55,7 +56,8 @@ export interface SpellDefinition {
     | 'wcs'
     | 'blink'
     | 'rct_amp'
-    | 'air_step';
+    | 'air_step'
+    | 'shrine';
   stats: SpellStats;
   summary: string;
   guide: SpellGuide;

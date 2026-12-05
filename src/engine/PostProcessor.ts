@@ -43,9 +43,10 @@ export class PostProcessor {
   private wcsChantActive = 0;
   private wcsAftermathTimer = 0;
   private readonly wcsAftermathDur = 3.8;
-  // Black Flash Zone State (120%) & Domain Amplification rim tint
+  // Black Flash Zone State (120%) & Domain Amplification rim tint + Malevolent Shrine Domain Eclipse
   private zoneAuraTint = 0;
   private domainAmpTint = 0;
+  private shrineDomainTint = 0;
   private elapsedTime = 0;
   private bloomScale: number;
 
@@ -161,7 +162,8 @@ export class PostProcessor {
         uWcsAftermath: { value: 0 },
         uZoneAura: { value: 0 },
         uDomainAmpTint: { value: 0 },
-        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash!
+        uShrineDomain: { value: 0 },
+        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash, 51-54=Shrine!
         uImpactFade: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
         uImpactSeed: { value: 0 },
@@ -186,6 +188,7 @@ export class PostProcessor {
         uniform float uWcsAftermath;
         uniform float uZoneAura;
         uniform float uDomainAmpTint;
+        uniform float uShrineDomain;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform vec2 uImpactCenter;
@@ -509,6 +512,41 @@ export class PostProcessor {
               col = mix(col, ghostCol, uImpactFade);
             }
             // =======================================================================
+            // MALEVOLENT SHRINE (伏魔御廚子) 4-STAGE DOMAIN EXPANSION MANGA IMPACT FRAME
+            // =======================================================================
+            else if (uImpactMode >= 51) {
+              float darkGeo = sampleDarkGeo(uv);
+              float inkSil = smoothstep(0.32, 0.72, darkGeo);
+              // Criss-crossing Cleave & Dismantle slash grid ripping across the screen!
+              float slA = abs(fract((uv.x * 7.5 + uv.y * 5.2) + uImpactSeed * 0.21) - 0.5) * 2.0;
+              float slB = abs(fract((uv.x * 6.2 - uv.y * 6.8) - uImpactSeed * 0.37) - 0.5) * 2.0;
+              float cutGrid = max(1.0 - smoothstep(0.014, 0.045, slA), 1.0 - smoothstep(0.014, 0.045, slB));
+              float domainRing = 1.0 - smoothstep(0.008, 0.030, abs(distCenter - 0.42));
+
+              // STAGE S1 (51): BLOOD-CRIMSON WOODBLOCK PANEL + PITCH-BLACK SILHOUETTES!
+              if (uImpactMode == 51) {
+                vec3 bloodSky = mix(vec3(0.86, 0.04, 0.12), vec3(0.26, 0.01, 0.05), smoothstep(0.18, 0.95, distCenter));
+                col = mix(bloodSky, vec3(0.012, 0.004, 0.010), inkSil * 0.95);
+                col = mix(col, vec3(1.0, 0.92, 0.94), clamp(domainRing * 0.95 + cutGrid * 0.35, 0.0, 1.0));
+              }
+              // STAGE S2 (52): PITCH-BLACK DOMAIN ECLIPSE + RAZOR WHITE & CRIMSON SLASH STORM!
+              else if (uImpactMode == 52) {
+                col = vec3(0.008, 0.002, 0.008);
+                col += vec3(1.0, 0.06, 0.16) * clamp(cutGrid * 1.1 + domainRing * 0.9, 0.0, 1.2);
+                col = mix(col, vec3(1.0), clamp(pow(cutGrid, 2.2) * 0.85, 0.0, 1.0));
+              }
+              // STAGE S3 (53): STARK MANGA WHITE FLASH + BLACK INK SLASH LATTICE!
+              else if (uImpactMode == 53) {
+                vec3 paper = mix(vec3(1.0), vec3(0.95, 0.05, 0.16), clamp(domainRing * 0.9, 0.0, 1.0));
+                col = mix(paper, vec3(0.012, 0.004, 0.010), clamp(inkSil * 0.78 + cutGrid * 0.92, 0.0, 1.0));
+              }
+              // STAGE S4 (54): SNAP DISSOLVE INTO OPEN-BARRIER BLOOD-ECLIPSE DOMAIN!
+              else {
+                vec3 ghost = mix(vec3(0.75, 0.04, 0.12), vec3(0.015, 0.004, 0.010), inkSil);
+                col = mix(col, ghost, clamp(uImpactFade * 0.84, 0.0, 1.0));
+              }
+            }
+            // =======================================================================
             // BLACK FLASH (黒閃 · KOKUSEN!) 4-STAGE SPATIAL LIGHTNING IMPACT FRAME
             // =======================================================================
             else if (uImpactMode >= 41) {
@@ -715,6 +753,20 @@ export class PostProcessor {
                 col += vec3(1.0, 0.08, 0.22) * (edgeMask * 0.18 + sparkRim * 0.58) * uZoneAura;
               }
             }
+
+            // Malevolent Shrine (伏魔御廚子) Shibuya Blood-Eclipse Domain Atmosphere!
+            if (uShrineDomain > 0.01) {
+              float edgeS = smoothstep(0.32, 1.18, distCenter);
+              float lumS = dot(col, vec3(0.299, 0.587, 0.114));
+              // Subtle crimson-obsidian domain color grade (keeps 3D arena & Shrine silhouette crisp & dramatic!)
+              vec3 shrineGrade = mix(vec3(lumS * 0.55, lumS * 0.20, lumS * 0.24), col * vec3(1.16, 0.78, 0.82), 0.76);
+              col = mix(col, shrineGrade, clamp(uShrineDomain * 0.58, 0.0, 0.62));
+              // Subtle drifting slash-line glint along outer screen edges
+              float slRim = abs(fract((uv.x * 11.0 - uv.y * 8.0) + floor(uTime * 14.0) * 0.29) - 0.5) * 2.0;
+              float slashFlicker = (1.0 - smoothstep(0.012, 0.038, slRim)) * edgeS * 0.34;
+              col = mix(col, vec3(0.08, 0.006, 0.016), edgeS * uShrineDomain * 0.34);
+              col += vec3(1.0, 0.10, 0.22) * (edgeS * 0.12 + slashFlicker) * uShrineDomain;
+            }
           }
 
           gl_FragColor = vec4(col, 1.0);
@@ -813,6 +865,21 @@ export class PostProcessor {
 
   public setDomainAmpTint(amount: number): void {
     this.domainAmpTint = THREE.MathUtils.clamp(amount, 0, 1);
+  }
+
+  public triggerShrineImpact(duration = 0.32): void {
+    this.impactStyle = 'shrine';
+    this.impactDuration = Math.max(0.24, duration);
+    this.impactTimer = this.impactDuration;
+    this.impactSeed = Math.random() * 100;
+    this.impactCenter.set(0.5, 0.5);
+    this.spaceWarpTimer = this.spaceWarpDur + this.impactDuration * 0.85;
+    this.chromaStrength = Math.max(this.chromaStrength, 2.0);
+    this.flashStrength = Math.max(this.flashStrength, 0.36);
+  }
+
+  public setShrineDomainTint(amount: number): void {
+    this.shrineDomainTint = THREE.MathUtils.clamp(amount, 0, 1);
   }
 
   public triggerBlinkWarp(): void {
@@ -941,6 +1008,7 @@ export class PostProcessor {
         : 0;
     u.uZoneAura.value = this.zoneAuraTint;
     u.uDomainAmpTint.value = this.domainAmpTint;
+    u.uShrineDomain.value = this.shrineDomainTint;
     u.uImpactCenter.value.copy(this.impactCenter);
 
     // Exact 4-stage hard-cut anime sakuga Impact Frame choreography!
@@ -951,7 +1019,22 @@ export class PostProcessor {
     if (this.impactTimer > 0 && this.impactStyle !== 'none') {
       const progress = 1 - this.impactTimer / Math.max(0.001, this.impactDuration);
 
-      if (this.impactStyle === 'black_flash') {
+      if (this.impactStyle === 'shrine') {
+        // Malevolent Shrine 4-Stage Domain Expansion Impact Frame:
+        // Blood-Crimson Woodblock (51) -> Pitch-Black Slash Storm (52) -> White Ink Lattice (53) -> Dissolve (54)!
+        if (progress < 0.24) {
+          mode = 51;
+        } else if (progress < 0.56) {
+          mode = 52;
+          frameSeed += progress > 0.40 ? 9.4 : 4.1;
+        } else if (progress < 0.80) {
+          mode = 53;
+          frameSeed += 13.7;
+        } else {
+          mode = 54;
+          fade = 1.0 - (progress - 0.80) / 0.20;
+        }
+      } else if (this.impactStyle === 'black_flash') {
         // Iconic JJK BLACK FLASH (黒閃) 4-Stage Choreography:
         // Spatial Distortion Snap (41) -> Blood-White Manga Flash (42) -> Pitch-Black Lightning Abyss (43) -> Dissolve (44)!
         if (progress < 0.22) {

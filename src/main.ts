@@ -159,13 +159,19 @@ function updateHud(state: HudState): void {
       : 'TERHEMPAS — TEKAN DASH UNTUK RECOVERY!';
   }
 
+  const showShrineBanner = state.shrineActiveTimer > 0;
   const showOverBadge =
-    (state.zoneTimer > 0 || state.perfectDodgeTimer > 0) &&
+    (showShrineBanner || state.zoneTimer > 0 || state.perfectDodgeTimer > 0) &&
     !state.beamClashActive &&
     state.matchStatus === 'playing';
   perfectDodgeBadgeEl.classList.toggle('hidden', !showOverBadge);
-  perfectDodgeBadgeEl.classList.toggle('zone-mode', state.zoneTimer > 0);
-  if (state.zoneTimer > 0) {
+  perfectDodgeBadgeEl.classList.toggle('shrine-domain-mode', showShrineBanner);
+  perfectDodgeBadgeEl.classList.toggle('zone-mode', !showShrineBanner && state.zoneTimer > 0);
+  if (showShrineBanner) {
+    perfectDodgeBadgeEl.textContent = state.inShrineDomain
+      ? `「伏魔御廚子」 MALEVOLENT SHRINE · ${state.shrineActiveTimer.toFixed(1)}s · KING'S PRESENCE`
+      : `「伏魔御廚子」 MALEVOLENT SHRINE · ${state.shrineActiveTimer.toFixed(1)}s`;
+  } else if (state.zoneTimer > 0) {
     perfectDodgeBadgeEl.textContent = `「黒閃」 ZONE 120% · ${state.zoneTimer.toFixed(1)}s`;
   } else {
     perfectDodgeBadgeEl.textContent = 'PERFECT DODGE · INSTANT OVERCHARGE!';
@@ -299,16 +305,37 @@ function updateHud(state: HudState): void {
   const utilEquipped = gHud.slots.utility.equipped;
   const isRctUtil = gHud.slots.utility.spellId === 'rct_domain_amp';
   const isAirStepUtil = gHud.slots.utility.spellId === 'cursed_air_step';
+  const isShrineUtil = gHud.slots.utility.spellId === 'malevolent_shrine';
   tbtnBlink.classList.toggle('sealed', !utilEquipped);
   tbtnBlink.classList.toggle('rct-mode', isRctUtil);
   tbtnBlink.classList.toggle('active-amp', isRctUtil && state.domainAmpActive);
   tbtnBlink.classList.toggle('airstep-mode', isAirStepUtil);
   tbtnBlink.classList.toggle('active-saw', isAirStepUtil && state.chainsawActive);
+  tbtnBlink.classList.toggle('shrine-mode', isShrineUtil);
+  tbtnBlink.classList.toggle('active-shrine', isShrineUtil && state.shrineActiveTimer > 0);
   if (!utilEquipped) {
     gdockStatBlink.textContent = '--';
     gdockStatBlink.className = 'gdock-badge on-cd';
     tbtnBlink.classList.remove('cooldown');
     tbtnBlinkLabel.textContent = 'SEALED';
+  } else if (isShrineUtil) {
+    if (state.shrineActiveTimer > 0) {
+      gdockStatBlink.textContent = `${state.shrineActiveTimer.toFixed(1)}s`;
+      gdockStatBlink.className = 'gdock-badge active-hot';
+      tbtnBlink.classList.remove('cooldown');
+      tbtnBlinkLabel.textContent = `${state.shrineActiveTimer.toFixed(1)}s`;
+    } else if (state.shrineCooldownRatio <= 0.01) {
+      gdockStatBlink.textContent = 'RDY';
+      gdockStatBlink.className = 'gdock-badge';
+      tbtnBlink.classList.remove('cooldown');
+      tbtnBlinkLabel.textContent = gHud.slots.utility.shortLabel;
+    } else {
+      const pctShrine = Math.round((1 - state.shrineCooldownRatio) * 100);
+      gdockStatBlink.textContent = `${pctShrine}%`;
+      gdockStatBlink.className = 'gdock-badge on-cd';
+      tbtnBlink.classList.add('cooldown');
+      tbtnBlinkLabel.textContent = `${pctShrine}%`;
+    }
   } else if (isRctUtil) {
     if (state.domainAmpActive) {
       gdockStatBlink.textContent = state.domainAmpAbsorbs > 0 ? `AMP×${state.domainAmpAbsorbs}` : 'AMP!';

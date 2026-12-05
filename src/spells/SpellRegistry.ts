@@ -403,6 +403,41 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
         'Rangkai 3× Air-Step (X → X → X) ke arah Boss di depan deretan monolit: Step I memotong peluru, Step II menghujani 3 bilah kipas, dan Step III SKY-BREAKER langsung membelah Boss sekaligus monolit di belakangnya!',
     },
   },
+
+  malevolent_shrine: {
+    id: 'malevolent_shrine',
+    name: 'Malevolent Shrine',
+    arcaneTitle: '領域展開 · 伏魔御廚子 — OPEN-BARRIER DOMAIN & SURE-HIT STORM',
+    shortLabel: 'SHRINE',
+    slot: 'utility',
+    element: 'Abyssal Blood',
+    castType: 'DOMAIN EXPANSION · 10s',
+    manaCostLabel: '32 MANA (+80% REGEN)',
+    cooldownLabel: '16.0s CD (PER DECK)',
+    colorHex: '#ff1430',
+    accentHex: '#ffe4e8',
+    sigilPalette: 'crimson',
+    sigilVariant: 'shrine',
+    stats: {
+      power: 100,
+      speed: 86,
+      control: 100,
+      impact: 100,
+    },
+    summary:
+      '「領域展開 · 伏魔御廚子」 Membuka Open-Barrier Domain raksasa beradius 200m dan memunculkan Kuil Iblis bertingkat 54m (gundukan tengkorak, 4 mulut bertaring, 4 gerbang Torii, & tanduk kerbau) langsung dari tanah! Selama 10 detik: mencincang peluru Boss, membelah monolit & Boss tanpa henti, memberi King’s Presence Buff, dan menyalakan kombo canon SHRINE → FUGA THERMOBARIC!',
+    guide: {
+      pc: 'Tekan X (atau 2 / B) untuk memicu ritual 「領域展開 · 伏魔御廚子」 (0.58s) — Kuil Iblis 54m muncul dari tanah di belakangmu dan melahap radius 200m dalam badai Cleave & Dismantle selama 10 detik!',
+      mobile: 'Tap tombol SHRINE untuk membangkitkan Malevolent Shrine 54m dari permukaan tanah — seluruh peluru Boss di radius 200m dicincang otomatis sambil membelah monolit & Boss!',
+      mechanics: [
+        'OPEN-BARRIER SURE-HIT STORM (200m · 10s): Hujan tebasan Cleave & Dismantle tanpa henti secara otomatis menghancurkan seluruh proyektil Boss yang masuk, mengiris monolit secara nyata, dan mencincang Boss terus-menerus!',
+        'KING’S PRESENCE BUFF: Selama berada di dalam radius 200m Kuil: Regenerasi Mana +80%, Cooldown skill 1.45× lebih cepat, dan Overcharge aktif untuk seluruh tebasan!',
+        'KOMBO CANON SHIBUYA (SHRINE → FUGA): Begitu Shrine aktif, Shrine Dust langsung PENUH 5/5 — melepaskan Fuga · Divine Flame saat Shrine menyala memicu SHRINE THERMOBARIC IGNITION (Pilar Api 1.45× lebih kolosal + +40% Damage Boss)!',
+      ],
+      proTip:
+        'Buka Malevolent Shrine (X) untuk melumat peluru Boss & mengisi penuh 5/5 Shrine Dust, lalu segera tembakkan Fuga · Divine Flame (E) atau World-Cutting Slash saat Boss terkunci di dalam badai tebasan!',
+    },
+  },
 };
 
 export const SPELL_LIST: SpellDefinition[] = [
@@ -416,6 +451,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.arcane_blink,
   SPELL_CATALOG.rct_domain_amp,
   SPELL_CATALOG.cursed_air_step,
+  SPELL_CATALOG.malevolent_shrine,
 ];
 
 export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
@@ -436,14 +472,14 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
     B: {
       id: 'B',
       name: 'DECK B · SHRINE',
-      subtitle: 'Cleave + Dismantle + WCS + Air-Step (Fuga & RCT·DA di Grimoire)',
+      subtitle: 'Cleave + Dismantle + WCS + Malevolent Shrine (Fuga/Air-Step/RCT di Grimoire)',
       accentHex: '#ff5248',
       sigilPalette: 'violet',
       slots: {
         primary: 'cleave',
         heavy: 'dismantle',
         signature: 'world_cutting_slash',
-        utility: 'cursed_air_step',
+        utility: 'malevolent_shrine',
       },
     },
   };
@@ -606,6 +642,30 @@ export function renderSpellSigilSvg(
       <line x1="22" y1="78" x2="80" y2="20" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
       <polygon points="86,14 63,22 73,27 78,37" fill="${colorHex}"/>
       <polygon points="84,16 68,23 74,26 77,32" fill="#ffffff"/>
+    </svg>`;
+  }
+
+  if (variant === 'shrine') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <!-- Open-Barrier 200m Domain Outer Ring -->
+      <circle cx="50" cy="50" r="46" fill="rgba(22,3,8,0.65)" stroke="${colorHex}" stroke-width="2.0" stroke-dasharray="14 4"/>
+      <!-- Sweeping Demon Horns crowning the Shrine -->
+      <path d="M 38 24 Q 24 14 18 6" fill="none" stroke="${accentHex}" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M 62 24 Q 76 14 82 6" fill="none" stroke="${accentHex}" stroke-width="2.4" stroke-linecap="round"/>
+      <!-- Double-Tier Swept Pagoda Roof (upturned eaves!) -->
+      <path d="M 22 36 Q 50 25 78 36 Q 50 32 22 36 Z" fill="${colorHex}" stroke="#ffffff" stroke-width="0.9"/>
+      <path d="M 14 50 Q 50 37 86 50 Q 50 45 14 50 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="1.1"/>
+      <!-- Torii Pillars & Gaping Demon Maw Sanctum -->
+      <rect x="27" y="50" width="5" height="28" fill="${colorHex}"/>
+      <rect x="68" y="50" width="5" height="28" fill="${colorHex}"/>
+      <ellipse cx="50" cy="64" rx="15" ry="11" fill="#090208" stroke="${colorHex}" stroke-width="1.6"/>
+      <!-- Upper & Lower White Fangs inside Demon Maw -->
+      <polygon points="39,56 42,63 45,56 48,62 51,56 54,62 57,56 60,63 61,56" fill="#ffffff"/>
+      <polygon points="41,72 44,66 47,72 50,67 53,72 56,66 59,72" fill="#ffffff"/>
+      <!-- Ossuary Base & Criss-Crossing Sure-Hit Slash Lines -->
+      <line x1="16" y1="80" x2="84" y2="80" stroke="${accentHex}" stroke-width="2.0"/>
+      <line x1="12" y1="22" x2="88" y2="78" stroke="#ffffff" stroke-width="1.1" opacity="0.62"/>
+      <line x1="88" y1="22" x2="12" y2="78" stroke="${colorHex}" stroke-width="1.1" opacity="0.72"/>
     </svg>`;
   }
 

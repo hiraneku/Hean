@@ -133,6 +133,8 @@ export interface PlayerCombatHooks {
   onChainsawShredProjectile: (impactPos: THREE.Vector3) => void;
   onChainsawMonolithGraze: (hitPos: THREE.Vector3, hitNormal: THREE.Vector3) => void;
   onChainsawBossDriveBy: (hitPos: THREE.Vector3, slashDir: THREE.Vector3) => void;
+  onShrineRitualStart: () => void;
+  onExecuteMalevolentShrine: (anchorPos: THREE.Vector3, facingYaw: number) => void;
 }
 
 interface DeckCooldownState {
@@ -144,6 +146,8 @@ interface DeckCooldownState {
   rctCurrentMaxCd: number;
   airStepCharges: number;
   airStepRechargeTimer: number;
+  shrineCooldown: number;
+  shrineCurrentMaxCd: number;
 }
 
 export class PlayerController {
@@ -185,6 +189,8 @@ export class PlayerController {
       rctCurrentMaxCd: 5.5,
       airStepCharges: 3,
       airStepRechargeTimer: 0,
+      shrineCooldown: 0,
+      shrineCurrentMaxCd: 16.0,
     },
     B: {
       salvoCooldown: 0,
@@ -195,6 +201,8 @@ export class PlayerController {
       rctCurrentMaxCd: 5.5,
       airStepCharges: 3,
       airStepRechargeTimer: 0,
+      shrineCooldown: 0,
+      shrineCurrentMaxCd: 16.0,
     },
   };
 
@@ -238,6 +246,12 @@ export class PlayerController {
   private airStepWakeInterval = 0;
   private readonly airStepWakeDir = new THREE.Vector3(0, 0, -1);
   private airStepActiveStage: 1 | 2 | 3 = 1;
+
+  // Utility #1: Malevolent Shrine (伏魔御廚子 — Open-Barrier Domain Expansion!)
+  private isExpandingShrine = false;
+  private shrineRitualTimer = 0;
+  private readonly shrineRitualDur = 0.56;
+  private inShrineDomain = false;
 
   // Hybrid Ground + Flight Locomotion State (Walk / Super-Sprint / Arcane Leap / Wall-Jump / Power Slide / Double-Tap Take-Off!)
   public movementMode: 'ground' | 'flight' = 'ground';
@@ -505,6 +519,8 @@ export class PlayerController {
       this.deckCd[id].rctCurrentMaxCd = 5.5;
       this.deckCd[id].airStepCharges = this.airStepMaxCharges;
       this.deckCd[id].airStepRechargeTimer = 0;
+      this.deckCd[id].shrineCooldown = 0;
+      this.deckCd[id].shrineCurrentMaxCd = 16.0;
     }
     this.salvoShotsLeft = 0;
     this.salvoShotIndex = 0;
@@ -575,6 +591,9 @@ export class PlayerController {
     this.airStepWakeRingsLeft = 0;
     this.airStepWakeInterval = 0;
     this.airStepActiveStage = 1;
+    this.isExpandingShrine = false;
+    this.shrineRitualTimer = 0;
+    this.inShrineDomain = false;
     this.grimoireSwapTimer = 0;
     this.grimoireSwapSigil.setOpacity(0);
     this.grimoireSwapSigil.mesh.visible = false;
@@ -761,6 +780,19 @@ export class PlayerController {
     return this.chainsawTimer > 0;
   }
 
+  public getShrineCooldownRatio(): number {
+    const cd = this.activeCd;
+    return Math.max(0, Math.min(1, cd.shrineCooldown / Math.max(0.1, cd.shrineCurrentMaxCd)));
+  }
+
+  public isExpandingShrineNow(): boolean {
+    return this.isExpandingShrine;
+  }
+
+  public setInShrineDomain(inside: boolean): void {
+    this.inShrineDomain = inside;
+  }
+
   public isFlying(): boolean {
     return this.movementMode === 'flight';
   }
@@ -924,7 +956,7 @@ export class PlayerController {
       }
     }
 
-    const cdMult = this.zoneTimer > 0 ? 1.35 : 1.0;
+    const cdMult = (this.zoneTimer > 0 ? 1.35 : 1.0) * (this.inShrineDomain ? 1.45 : 1.0);
     this.dashCooldown = Math.max(0, this.dashCooldown - dt * cdMult);
     this.dashBurstTimer = Math.max(0, this.dashBurstTimer - dt);
     this.boltFireTimer = Math.max(0, this.boltFireTimer - dt);
@@ -956,6 +988,7 @@ export class PlayerController {
       const cd = this.deckCd[id];
       cd.salvoCooldown = Math.max(0, cd.salvoCooldown - dt * cdMult);
       cd.rctCooldown = Math.max(0, cd.rctCooldown - dt * cdMult);
+      cd.shrineCooldown = Math.max(0, cd.shrineCooldown - dt * cdMult);
       if (cd.blinkCharges < this.blinkMaxCharges) {
         cd.blinkRechargeTimer -= dt * cdMult;
         if (cd.blinkRechargeTimer <= 0) {
@@ -1469,6 +1502,59 @@ export class PlayerController {
       dt
     );
 
+    // =========================================================================
+    // UTILITY #1: MALEVOLENT SHRINE (領域展開 · 伏魔御廚子 — Open-Barrier Domain!)
+    // - 0.56s cinematic Domain Expansion ritual (uses rawDt so slow-mo stays snappy!)
+    // - Summons 54m Sculpted Demon Temple at y = 0 + 200m Open-Barrier Sure-Hit Storm (10.0s)!
+    // - Per-deck independent 16.0s cooldown (32 Mana).
+    // =========================================================================
+    const shrineManaCost = 32;
+    const canStartShrine =
+      utilitySpell === 'malevolent_shrine' &&
+      !inBeamClash &&
+      !this.isExpandingShrine &&
+      cd.shrineCooldown <= 0 &&
+      (this.mana >= shrineManaCost || sandbox.infiniteMana);
+
+    if (canStartShrine && blinkPressed) {
+      this.isExpandingShrine = true;
+      this.shrineRitualTimer = 0;
+      if (!sandbox.infiniteMana) {
+        this.mana = Math.max(0, this.mana - shrineManaCost);
+      }
+      // Cancel knockback cleanly as King of Curses unfolds his Domain!
+      if (this.launchTimer > 0) {
+        this.launchTimer = 0;
+        this.wasWallSlammed = false;
+        this.ragdollBlend = 0;
+        this.ragdollAngVel.set(0, 0, 0);
+        this.vel.multiplyScalar(0.35);
+      }
+      this.hurtInvuln = Math.max(this.hurtInvuln, 0.72);
+      this.energyStripFlash = 1.0;
+      this.audio.playShrineChant();
+      this.hooks.onShrineRitualStart();
+      this.hooks.onCameraShake(0.38);
+      this.hooks.onChroma(0.65);
+      this.hooks.onEpicNotice('「領域展開」 DOMAIN EXPANSION...', 'crimson');
+    } else if (this.isExpandingShrine) {
+      if (utilitySpell !== 'malevolent_shrine' || inBeamClash) {
+        this.isExpandingShrine = false;
+        this.shrineRitualTimer = 0;
+      } else {
+        this.shrineRitualTimer += rawDt;
+        if (this.shrineRitualTimer >= this.shrineRitualDur) {
+          this.isExpandingShrine = false;
+          this.shrineRitualTimer = 0;
+          cd.shrineCurrentMaxCd = 16.0;
+          cd.shrineCooldown = 16.0;
+          this.fpRightRecoil = 1.85;
+          this.fpPitchKick = Math.min(0.09, this.fpPitchKick + 0.055);
+          this.hooks.onExecuteMalevolentShrine(this.pos.clone(), this.yaw);
+        }
+      }
+    }
+
     // 2. Movement Physics: BEAM CLASH STABILIZE / KNOCKBACK LAUNCH / SILKY ARCING ANIME FLIGHT
     if (inBeamClash) {
       // Lock cleanly hovering facing Boss during dramatic Mid-Air Beam Clash tug-of-war!
@@ -1963,12 +2049,13 @@ export class PlayerController {
       }
     }
 
-    // 3. Barrier Mana Regeneration (+50% faster Grounded Bonus, +65% ZONE 120% Bonus!)
+    // 3. Barrier Mana Regeneration (+50% Grounded, +65% ZONE 120%, +80% Inside Malevolent Shrine!)
     if (sandbox.infiniteMana) {
       this.mana = this.maxMana;
     } else {
       const baseRegen = this.movementMode === 'ground' && this.isGrounded ? 27 : 18;
-      const regenRate = baseRegen * (this.zoneTimer > 0 ? 1.65 : 1.0);
+      const regenRate =
+        baseRegen * (this.zoneTimer > 0 ? 1.65 : 1.0) * (this.inShrineDomain ? 1.8 : 1.0);
       this.mana = Math.min(this.maxMana, this.mana + regenRate * dt);
     }
 
@@ -2123,7 +2210,7 @@ export class PlayerController {
         // Auto-unleash at full 3-chant completion (0.96s) — or quick-release right after Twin Meteors (>=0.68s)!
         const quickRelease = input.wasSalvoPressed() && this.wcsChantTimer >= 0.68;
         if (this.wcsChantTimer >= this.wcsChantDuration || quickRelease) {
-          const isOvercharge = this.perfectDodgeTimer > 0 || this.zoneTimer > 0;
+          const isOvercharge = this.perfectDodgeTimer > 0 || this.zoneTimer > 0 || this.inShrineDomain;
           this.isChantingWcs = false;
           this.wcsChantTimer = 0;
           this.wcsChantStage = 0;
@@ -2289,7 +2376,11 @@ export class PlayerController {
       !this.isChargingDismantle &&
       this.boltFireTimer <= 0
     ) {
-      const cleaveOver = this.perfectDodgeTimer > 0 || this.blinkCleaveBoostTimer > 0 || this.zoneTimer > 0;
+      const cleaveOver =
+        this.perfectDodgeTimer > 0 ||
+        this.blinkCleaveBoostTimer > 0 ||
+        this.zoneTimer > 0 ||
+        this.inShrineDomain;
       const wasTrueCleave = this.hooks.onExecuteCleave({
         origin: castOrigin,
         direction: aimDir,

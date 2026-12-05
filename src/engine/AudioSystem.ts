@@ -1562,6 +1562,137 @@ export class AudioSystem {
   }
 
   /**
+   * Malevolent Shrine (領域展開): Low eerie temple-bell resonance & rising cursed pressure!
+   */
+  public playShrineChant(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    for (const freq of [146.83, 207.65, 293.66]) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.94, t + 0.72);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.18, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.76);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.8);
+    }
+  }
+
+  /**
+   * Malevolent Shrine (伏魔御廚子) Full Expansion:
+   * - Colossal dark Japanese bronze temple bell toll (dissonant tritone harmonics)
+   * - Tectonic 22Hz abyssal eruption as the 54m Demon Shrine tears out of the earth!
+   */
+  public playShrineExpand(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    // 1. Massive 22Hz tectonic earthquake drop
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(115, t);
+    sub.frequency.exponentialRampToValueAtTime(22, t + 1.8);
+    subG.gain.setValueAtTime(0.001, t);
+    subG.gain.linearRampToValueAtTime(0.92, t + 0.03);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + 2.2);
+    sub.connect(subG);
+    subG.connect(this.masterGain);
+    sub.start(t);
+    sub.stop(t + 2.25);
+
+    // 2. Ominous Japanese Temple Bell Toll (bonshō with eerie metallic overtones!)
+    const bellPartials = [110, 219.5, 311.1, 466.2, 698.5];
+    bellPartials.forEach((hz, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(hz, t + 0.02);
+      osc.frequency.exponentialRampToValueAtTime(hz * 0.97, t + 2.1);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.24 / (idx + 1), t + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 2.15 - idx * 0.25);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(t + 0.02);
+      osc.stop(t + 2.2);
+    });
+
+    // 3. Stone eruption rumble & initial hurricane of slashes
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1400, t);
+      lp.frequency.exponentialRampToValueAtTime(130, t + 1.65);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.62, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.75);
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain);
+      src.start(t);
+      src.stop(t + 1.8);
+    }
+  }
+
+  /**
+   * Subtle crisp metallic slash-storm pulse inside active Malevolent Shrine!
+   */
+  public playShrineSlashPulse(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(2400 + Math.random() * 900, t);
+    osc.frequency.exponentialRampToValueAtTime(220, t + 0.14);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1900, t);
+    bp.Q.value = 3.0;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.11, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    osc.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.16);
+  }
+
+  /**
+   * Malevolent Shrine Collapse: Deep crumbling ash dissolution!
+   */
+  public playShrineCollapse(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(620, t);
+    lp.frequency.exponentialRampToValueAtTime(80, t + 1.15);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.32, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterGain);
+    src.start(t);
+    src.stop(t + 1.25);
+  }
+
+  /**
    * Heavy rumble when a sliced upper monolith half slams onto the arena floor!
    */
   public playBuildingCollapse(intensity = 0.75): void {

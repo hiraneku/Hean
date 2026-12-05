@@ -3,7 +3,7 @@ import type { ActiveGrimoireHud } from '../spells/SpellTypes';
 
 export type Team = 'player' | 'boss';
 
-export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette' | 'dismantle' | 'wcs' | 'black_flash';
+export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette' | 'dismantle' | 'wcs' | 'black_flash' | 'shrine';
 
 export type BossDifficulty = 'zen' | 'normal' | 'hyper';
 
@@ -87,6 +87,10 @@ export interface HudState {
   airStepMaxCharges: number;
   airStepCooldownRatio: number;
   chainsawActive: boolean;
+  shrineActiveTimer: number;
+  shrineMaxDuration: number;
+  shrineCooldownRatio: number;
+  inShrineDomain: boolean;
   isFlying: boolean;
   isSliding: boolean;
   beamChargeRatio: number; // 0..1
