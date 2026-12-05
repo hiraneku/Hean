@@ -2,10 +2,10 @@ import * as THREE from 'three';
 
 export class RibbonTrail {
   private readonly maxPoints: number;
-  private baseWidth: number;
+  private readonly baseWidth: number;
   private points: THREE.Vector3[] = [];
   private ages: number[] = [];
-  private maxAge: number;
+  private readonly maxAge: number;
 
   private geometry: THREE.BufferGeometry;
   private positions: Float32Array;
@@ -186,19 +186,6 @@ export class RibbonTrail {
     this.ages.length = 0;
     this.hasEmitted = false;
     this.geometry.setDrawRange(0, 0);
-  }
-
-  /**
-   * Re-arm a pooled trail with new dimensions without rebuilding its geometry or
-   * shader program. Used by the Gate of Babylon trail pool so held FIRE never
-   * triggers a GC hitch on mobile.
-   */
-  public reset(width: number, maxAge: number): void {
-    this.clear();
-    this.baseWidth = width;
-    this.maxAge = maxAge;
-    this.material.uniforms.uFade.value = 1;
-    this.mesh.visible = true;
   }
 
   public dispose(scene: THREE.Scene): void {

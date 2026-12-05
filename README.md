@@ -6,7 +6,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 
 - **High-Speed 3D Free Flight & Air-Dash (`Shift`)**: Terbang bebas di arena monolith dengan *white ribbon trail*, *sonic boom air-break shockwave ring*, *dynamic FOV kick*, *anime speed lines*, dan *ground-skim debris trench*.
 - **Auto-Defense Hexagonal Magic Shield**: Klaster perisai heksagonal biru-cyan menyala (*custom GLSL honeycomb shader*) muncul otomatis tepat di lintasan serangan musuh yang hampir mengenai pemain untuk memblokir dan membelokkan proyektil. Tahan **Klik Kanan (RMB)** untuk mengaktifkan *Overguard Reflect* dan memantulkan serangan langsung kembali ke Boss.
-- **Gate of Babylon · Royal Armory**: Primary 0 mana dengan empat siluet relik, pembukaan aperture bertahap, **Cascade** konvergen pada cast ke-8 dan **Fan** menyebar pada cast ke-16 (berulang). HUD menunjukkan `NEXT`, bantuan bidik, dan durasi Treasury. Enam hit tubuh memicu detonasi; Hex Guard maupun monolith tetap bisa menghentikan relik.
+- **Gate of Babylon · Royal Armory**: Primary 0 mana dengan portal riak emas, empat siluet relik berukir, dan trail serat cahaya. Relik otomatis mengejar boss dalam 160 m saat cast, tanpa Camera LOCK; di luar jarak itu bidikan manual. **Cascade** konvergen pada cast ke-8 dan **Fan** menyebar pada cast ke-16 (berulang). HUD menunjukkan `NEXT`, `HOMING`/`FREE`, dan durasi Treasury. Enam hit tubuh memicu detonasi; Hex Guard maupun monolith tetap bisa menghentikan relik.
 - **Zoltraak Offensive Magic**: Tembakan cepat *magic bolts* (**Klik Kiri**) dan *Charged Giant Piercing Beam* (**Tahan `F` / `Q`**) dari lingkaran sihir berputar (*rotating ornate arcane sigil shader*).
 - **Anime "Sakuga" VFX Pipeline**:
   - **2 Gaya Impact Frames** (*Radial Halftone B&W Manga Burst* & *High-Contrast Black Silhouette Flash*) + *Hitstop freeze-frames*.
@@ -45,7 +45,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 ```bash
 npm install
 npm run dev      # Dev server lokal
-npm test         # Regresi orbit, formasi, bidikan, dan kontak Gate (Node 22+)
+npm test         # Regresi orbit, formasi, homing, kontak, dan VFX Gate (Node 22+)
 npm run build    # Typecheck + build produksi ke dist/
 ```
 

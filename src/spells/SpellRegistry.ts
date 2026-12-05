@@ -96,7 +96,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     shortLabel: 'BABYLON',
     slot: 'primary',
     element: 'Treasury Gold',
-    castType: 'TAP / HOLD · ROYAL VOLLEY',
+    castType: 'TAP / HOLD · HOMING RELICS',
     manaCostLabel: '0 MANA',
     cooldownLabel: `${gate.fireInterval}s · ROYAL DRAW`,
     colorHex: '#f6c452',
@@ -112,17 +112,18 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     summary:
       `Buka perbendaharaan Raja Pahlawan dan luncurkan relik fisik dari aperture emas. Tap untuk satu relik, tahan FIRE untuk mengulang tiap ${gate.fireInterval} detik. Royal Cascade dan Royal Fan bergantian setiap ${gate.formationEvery} aksi tembak yang diterima.`,
     guide: {
-      pc: 'Klik kiri saat ring siap. FREE menyimpan titik di garis crosshair; LOCK mengikuti boss yang terlihat dengan koreksi terbatas saat peluncuran. Lihat NEXT untuk menahan formasi sampai ada celah.',
-      mobile: 'Tap BABYLON atau tahan sambil menggeser untuk membidik. Pada FREE, menahan tombol membantu memilih boss yang terlihat di sekitar bidikan. TRACK di HUD berarti LOCK sedang mengikuti target.',
+      pc: `Klik kiri saat ring siap. HOMING aktif jika boss dalam ${gate.guidance.acquireRange} m dari caster, meski kamera tidak menghadap boss. Di luar jarak itu, FREE mengikuti titik di crosshair.`,
+      mobile: 'Tap atau tahan BABYLON. Saat HUD menunjukkan HOMING, kamu bisa fokus menghindar; relik mengejar boss sendiri. Pada FREE, geser layar untuk membidik.',
       mechanics: [
         `ARMORY: Sword seimbang; Spear paling cepat; Axe memberi stagger lebih besar. Royal Treasure (${ROYAL_VARIANT_SPECS.royal.weight}% dari bag) punya siluet mahkota dan ${ROYAL_VARIANT_SPECS.royal.damage} damage dasar. Semua relik dapat diblokir Hex Guard.`,
-        `FORMASI: Aksi ke-${gate.formationEvery} membuka CASCADE (${gate.cascadeShots} relik konvergen, selang lepas ${Math.round(gate.cascadeDelay * 1000)} ms); aksi ke-${gate.formationEvery * 2} membuka FAN (${gate.fanShots} jalur menyebar). Lalu pola berulang.`,
+        `FORMASI: Aksi ke-${gate.formationEvery} membuka CASCADE (${gate.cascadeShots} relik, selang lepas ${Math.round(gate.cascadeDelay * 1000)} ms). Aksi ke-${gate.formationEvery * 2} membuka FAN (${gate.fanShots} jalur melebar sebelum berbelok pada mode HOMING). Lalu pola berulang.`,
+        `HOMING: Akuisisi target saat cast. Relik memprediksi gerak boss, tetapi Hex Guard dan monolith tetap bisa menghentikannya. Relik kehilangan panduan jika boss tumbang atau berjarak lebih dari ${gate.guidance.pursuitRange} m dari relik.`,
         `TREASURY: Hit tubuh mengisi satu mark. Mark hilang sekaligus setelah ${gate.treasury.stackDuration} detik tanpa hit. Hit ke-${gate.treasury.maxStacks} langsung memberi +${gate.treasury.burstDamage} damage dan mengosongkan meter. Blok dan tumbukan dinding tidak dihitung.`,
         `SURROUND: Tiap aperture yang sudah terbuka saat cast memberi +${gate.surroundBonusPerGate * 100}% damage relik, hingga +${gate.surroundBonusMax * 100}%.`,
         'ROYAL DRAW: Relik mengintip dari aperture, menarik balik, lalu meluncur. Berbeda dengan Rapid Lance yang langsung lepas, bidik celah sebelum terbuka. Tap saat cooldown tidak masuk antrean.',
       ],
       proTip:
-        'Jangan habiskan Cascade ke Hex Guard. Simpan hingga boss mulai menyerang, lalu arahkan Fan ke jalur mengelaknya. Saat Treasury menyisakan satu pip, cari satu hit bersih sebelum meter habis.',
+        'Gunakan HOMING untuk menembak sambil menghindar. Tunggu celah di antara Hex Guard dan monolith sebelum memicu formasi. Saat Treasury menyisakan satu pip, cari satu hit bersih sebelum meter habis.',
     },
   },
 

@@ -116,6 +116,7 @@ const joyKnob = document.getElementById('joy-knob')!;
 
 const tbtnFire = document.getElementById('tbtn-fire') as HTMLButtonElement;
 const tbtnFireLabel = document.getElementById('tbtn-fire-label')!;
+const tbtnFireHint = document.getElementById('tbtn-fire-hint')!;
 const tbtnDash = document.getElementById('tbtn-dash') as HTMLButtonElement;
 const tbtnDashLabel = document.getElementById('tbtn-dash-label')!;
 const tbtnSalvo = document.getElementById('tbtn-salvo') as HTMLButtonElement;
@@ -226,10 +227,11 @@ function updateHud(state: HudState): void {
   reticleChargeEl.setAttribute('stroke-dashoffset', dashOff.toFixed(1));
 
   const gateEquipped = state.grimoire.slots.primary.spellId === 'gate_of_babylon';
+  const homing = gateEquipped && state.gateAimMode === 'homing';
   const showGate = gateEquipped && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
   reticleEl.classList.toggle('gate-equipped', showGate);
   reticleEl.classList.toggle('gate-ready', showGate && state.gateReadyRatio >= 0.999);
-  reticleEl.classList.toggle('gate-aiming', showGate && state.gateAimMode !== 'free');
+  reticleEl.classList.toggle('gate-aiming', showGate && homing);
   treasuryHudEl.classList.toggle('hidden', !showGate);
   if (showGate) {
     reticleGateEl.setAttribute('stroke-dashoffset', (GATE_RING_CIRCUMFERENCE * (1 - state.gateReadyRatio)).toFixed(1));
@@ -253,7 +255,8 @@ function updateHud(state: HudState): void {
     }
     const marksLabel = `${marks} of ${max} Treasury marks`;
     if (treasuryPipsEl.getAttribute('aria-label') !== marksLabel) treasuryPipsEl.setAttribute('aria-label', marksLabel);
-    const aim = state.gateAimMode === 'locked' ? 'Track' : state.gateAimMode === 'assisted' ? 'Assist' : 'Free';
+    const aim = homing ? 'Homing' : 'Free';
+    gateAimEl.classList.toggle('homing', homing);
     if (gateAimEl.textContent !== aim) gateAimEl.textContent = aim;
     const { name, remaining } = state.gateNextFormation;
     const next = name === 'cascade' ? 'Cascade' : 'Fan';
@@ -320,8 +323,10 @@ function updateHud(state: HudState): void {
 
   tbtnFire.classList.toggle('sealed', !gHud.slots.primary.equipped);
   tbtnFire.classList.toggle('cleave-mode', gHud.slots.primary.spellId === 'cleave');
-  tbtnFire.classList.toggle('gate-ready', gHud.slots.primary.spellId === 'gate_of_babylon' && state.gateReadyRatio >= 0.999);
+  tbtnFire.classList.toggle('gate-ready', gateEquipped && state.gateReadyRatio >= 0.999);
   tbtnFireLabel.textContent = gHud.slots.primary.shortLabel;
+  const fireHint = homing ? 'AUTO' : 'AIM';
+  if (tbtnFireHint.textContent !== fireHint) tbtnFireHint.textContent = fireHint;
   tbtnBeam.classList.toggle('sealed', !gHud.slots.heavy.equipped);
   tbtnBeam.classList.toggle('dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');
   tbtnBeamLabel.textContent = gHud.slots.heavy.shortLabel;

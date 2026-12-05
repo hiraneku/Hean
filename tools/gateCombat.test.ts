@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS as variants } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
 import { buildCascadeFormation, buildFanFormation, sampleRevealPose } from '../src/spells/gateOfBabylon/GateOrbitMath.ts';
 import { formationForTrigger, nextRoyalFormation, planRoyalReleases, royalContactWindow, sphereEntryFraction } from '../src/spells/gateOfBabylon/RoyalVolleyMath.ts';
-import { apertureReadability, gateLayoutCost, limitAimTurn, projectGateFootprint } from '../src/spells/gateOfBabylon/GateView.ts';
+import { apertureReadability, gateLayoutCost, projectGateFootprint } from '../src/spells/gateOfBabylon/GateView.ts';
 
 const near = (a: number, b: number, epsilon = 1e-8) => assert.ok(Math.abs(a - b) < epsilon, `${a} ≠ ${b}`);
 
@@ -132,14 +132,4 @@ test('projection uses the actual camera matrix, including camera roll and portra
   near(footprint.y, ndc.y);
   near(footprint.radiusY / footprint.radiusX, camera.aspect);
   assert.equal(projectGateFootprint(camera, new THREE.Vector3(0, 0, 3).applyMatrix4(camera.matrixWorld), 1), null);
-});
-
-test('LOCK correction is bounded and leaves an already aligned direction unchanged', () => {
-  const forward = new THREE.Vector3(0, 0, -1);
-  const side = new THREE.Vector3(1, 0, 0);
-  const turn = limitAimTurn(forward.clone(), side, gate.aim.lockReleaseCorrection);
-  near(turn.angleTo(forward), gate.aim.lockReleaseCorrection);
-  near(turn.length(), 1);
-  assert.ok(turn.x > 0);
-  assert.ok(limitAimTurn(forward.clone(), forward.clone(), gate.aim.lockReleaseCorrection).equals(forward));
 });

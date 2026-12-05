@@ -34,18 +34,18 @@ import type { FormationShot, RevealTimeline } from '../spells/gateOfBabylon/Gate
 import type { RoyalWeaponVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { formationForTrigger, nextRoyalFormation, planRoyalReleases } from '../spells/gateOfBabylon/RoyalVolleyMath';
 import {
-  FIRST_PERSON_GATE_LANES, GATE_LENS_EXTENT, gateLayoutCost, limitAimTurn, projectGateFootprint,
+  FIRST_PERSON_GATE_LANES, GATE_LENS_EXTENT, gateLayoutCost, projectGateFootprint,
 } from '../spells/gateOfBabylon/GateView';
+import { canAcquireRoyalTarget, canPursueRoyalTarget, royalLaunchHeading } from '../spells/gateOfBabylon/RoyalGuidance';
+import type { RoyalAimMode } from '../spells/gateOfBabylon/RoyalGuidance';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
 
-type RoyalAimMode = 'free' | 'assisted' | 'locked';
 interface RoyalAimSnapshot {
   point: THREE.Vector3;
-  tracking: THREE.Vector3 | null;
   mode: RoyalAimMode;
 }
 
@@ -2531,10 +2531,8 @@ export class PlayerController {
       }
     }
 
-    const royalAim = primarySpell === 'gate_of_babylon'
-      ? this.computeRoyalAim(camera, bossPos, bossAlive, sandbox.targetLock, input.isTouchMode && input.isFireHeld())
-      : null;
-    this.gateAimMode = royalAim?.mode ?? 'free';
+    const royalGateEquipped = primarySpell === 'gate_of_babylon';
+    this.gateAimMode = royalGateEquipped && canAcquireRoyalTarget(this.pos, bossPos, bossAlive) ? 'homing' : 'free';
 
     // Rapid Zoltraak Bolts OR Hybrid Adaptive CLEAVE (LMB / Mobile FIRE) — data-driven via Grimoire Primary slot!
     if (
@@ -2564,7 +2562,7 @@ export class PlayerController {
       this.castSigil.setOpacity(wasTrueCleave ? 0.92 : 0.62);
       this.castSigil.mesh.scale.setScalar(wasTrueCleave ? 1.15 : 0.72);
     } else if (
-      royalAim &&
+      royalGateEquipped &&
       canCast &&
       (input.wasFirePressed() || input.isFireHeld()) &&
       !this.isChargingBeam &&
@@ -2574,7 +2572,7 @@ export class PlayerController {
     ) {
       // Fire immediately when ready; held FIRE repeats on cooldown, while taps during cooldown are dropped.
       this.gateFireTimer = ROYAL_GATE_FIRE_INTERVAL;
-      this.fireRoyalVolley(camera, forward, royalAim);
+      this.fireRoyalVolley(camera, forward, this.computeRoyalAim(camera, bossPos, bossAlive));
     } else if (
       primarySpell === 'zoltraak_rapid' &&
       canCast &&
@@ -3027,31 +3025,22 @@ export class PlayerController {
     this.audio.updateWind(speedNow);
   }
 
-  /** Pure free aim keeps the camera ray. Touch assist snapshots the target;
-   * only a visible LOCK can keep turning the still-drawn relic. */
-  private computeRoyalAim(
-    camera: THREE.PerspectiveCamera,
-    bossPos: THREE.Vector3,
-    bossAlive: boolean,
-    targetLock: boolean,
-    touchFiring: boolean
-  ): RoyalAimSnapshot {
+  /** Decide acquisition at cast, retaining a camera-ray snapshot for an unguided release. */
+  private computeRoyalAim(camera: THREE.PerspectiveCamera, bossPos: THREE.Vector3, bossAlive: boolean): RoyalAimSnapshot {
     const cfg = GATE_OF_BABYLON.aim;
     const forward = camera.getWorldDirection(new THREE.Vector3());
     const cover = this.world.raycast(camera.position, forward, cfg.range);
     const toBoss = bossPos.clone().sub(camera.position);
     const depth = toBoss.dot(forward);
     const distance = toBoss.length();
-    const nearAim = bossAlive && distance > 3 && distance < cfg.range;
-    const alignment = nearAim ? depth / distance : 0;
-    const cone = targetLock ? cfg.lockCone : touchFiring ? cfg.touchCone : 0;
-    if (cone > 0 && alignment > Math.cos(cone) && !this.world.raycast(camera.position, toBoss.divideScalar(distance), distance - 0.5)) {
-      return { point: bossPos.clone(), tracking: targetLock ? bossPos : null, mode: targetLock ? 'locked' : 'assisted' };
-    }
-    // Aim at the indicated pixel at the boss's depth when it's near the ray.
-    // This fixes close-range parallax without snapping FREE to its centre or overriding nearer cover.
-    const rayDepth = alignment > Math.cos(cfg.lockCone) ? Math.min(cover?.distance ?? Infinity, depth) : cover?.distance ?? cfg.fallbackRange;
-    return { point: camera.position.clone().addScaledVector(forward, rayDepth), tracking: null, mode: 'free' };
+    // Outside acquisition range, use the indicated pixel at the boss's depth when
+    // it is near the ray. This fixes parallax without snapping to its centre.
+    const nearRay = bossAlive && distance > 3 && distance < cfg.range && depth / distance > Math.cos(cfg.depthAssistCone);
+    const rayDepth = nearRay ? Math.min(cover?.distance ?? Infinity, depth) : cover?.distance ?? cfg.fallbackRange;
+    return {
+      point: camera.position.clone().addScaledVector(forward, rayDepth),
+      mode: canAcquireRoyalTarget(this.pos, bossPos, bossAlive) ? 'homing' : 'free',
+    };
   }
 
   /** The trigger count, HUD forecast and Codex all use the same formation rule. */
@@ -3142,7 +3131,7 @@ export class PlayerController {
         }).angle;
     const radius = Math.min(tp.maxRadius,
       (tp.radiusMin + this.gateRng() * tp.radiusVariance) * (portrait ? tp.portraitRadiusScale : 1) * (formation?.radiusScale ?? 1));
-    const tier = formation ? (index < 2 ? tp.heightJitter * 1.6 : -tp.heightJitter * 0.75) : (this.gateShotSequence % 2) * tp.heightJitter;
+    const tier = formation ? (index < 2 ? tp.heightJitter * 3.6 : -tp.heightJitter * 0.95) : (this.gateShotSequence % 2) * tp.heightJitter;
     const height = tp.heightMin + this.gateRng() * tp.heightVariance + tier;
     const scale = (portrait ? tp.portraitScale : tp.scale) * (formation?.scaleMultiplier ?? 1)
       * THREE.MathUtils.clamp(radius / tp.radiusMin, 1, tp.ringScaleGainMax);
@@ -3202,29 +3191,36 @@ export class PlayerController {
     const delay = formation?.delay ?? 0;
     const variant = spec.id;
     const firstPerson = this.fpVisualActive;
-    const aimOffset = new THREE.Vector3();
-    if (formation && formation.converge < 1) {
-      const bracketing = Math.tan(formation.angleOffset) * (1 - formation.converge);
-      const distance = this.pos.distanceTo(aim.point);
-      aimOffset.copy(this.getCameraRight()).multiplyScalar(THREE.MathUtils.clamp(distance * bracketing, -12, 12));
-    }
-    const snapshot = aim.point.clone().add(aimOffset);
-    const facingAt = (point: THREE.Vector3, direction: THREE.Vector3): THREE.Vector3 => {
-      const toCamera = camera.position.clone().sub(point).normalize();
-      const facing = tiltGateNormal(direction, toCamera, cfg.cameraTilt);
-      return new THREE.Vector3(facing.x, facing.y, facing.z);
-    };
-    const aimFrom = (point: THREE.Vector3): THREE.Vector3 => {
-      const dir = snapshot.clone().sub(point);
-      if (dir.lengthSq() < 1e-5) return forward.clone();
-      dir.normalize();
-      if (!aim.tracking) return dir;
-      const corrected = aim.tracking.clone().add(aimOffset).sub(point);
-      return corrected.lengthSq() > 1e-5 ? limitAimTurn(dir, corrected.normalize(), cfg.aim.lockReleaseCorrection) : dir;
-    };
     const panAt = (point: THREE.Vector3): number => {
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
       return right.dot(point.clone().sub(camera.position).normalize());
+    };
+    const side = panAt(origin) < 0 ? -1 : 1;
+    const bankRight = this.getCameraRight();
+    const fan = formation && formation.converge < 1 ? formation : null;
+    const bank = fan ? fan.angleOffset * 1.20 : side * cfg.guidance.launchBank;
+    const track = aim.mode === 'homing';
+    const snapshot = aim.point.clone();
+    if (fan) {
+      const lateral = Math.tan(fan.angleOffset) * (1 - fan.converge) * this.pos.distanceTo(aim.point);
+      snapshot.addScaledVector(bankRight, THREE.MathUtils.clamp(lateral, -12, 12));
+    }
+    const facingAt = (point: THREE.Vector3, direction: THREE.Vector3): THREE.Vector3 => {
+      const toCamera = camera.position.clone().sub(point).normalize();
+      // Double-sided disc: choose the camera-facing hemisphere that keeps the
+      // visible clipping plane pointing out along the shot, even for off-screen locks.
+      const alignment = toCamera.dot(direction);
+      if (alignment < 0) toCamera.negate();
+      // Fade the bias out through edge-on so crossing it cannot flip the plane.
+      const tilt = cfg.cameraTilt * THREE.MathUtils.smoothstep(Math.abs(alignment), 0, 0.27);
+      const facing = tiltGateNormal(direction, toCamera, tilt);
+      return new THREE.Vector3(facing.x, facing.y, facing.z);
+    };
+    const aimFrom = (point: THREE.Vector3): THREE.Vector3 => {
+      const target = track ? this.projectiles.royalTarget?.() ?? null : null;
+      if (canPursueRoyalTarget(point, target)) return royalLaunchHeading(point, target, spec.speed, bank, bankRight, forward);
+      const dir = snapshot.clone().sub(point);
+      return dir.lengthSq() > 1e-5 ? dir.normalize() : forward.clone();
     };
     const launchDir = aimFrom(origin);
     const handle = this.gateOfBabylonVfx.openPortal(origin, facingAt(origin, launchDir), {
@@ -3237,8 +3233,8 @@ export class PlayerController {
       onOpen: (point) => this.audio.playGateOfBabylonOpen(gateIndex, panAt(point), index > 0),
     });
 
-    const visualScale = spec.modelScale * (firstPerson ? 0.64 : 0.95);
-    const stagedScale = firstPerson ? Math.min(visualScale, scale * 1.44) : visualScale;
+    const visualScale = spec.modelScale * (firstPerson ? 0.68 : 1.08);
+    const stagedScale = firstPerson ? Math.min(visualScale, scale * 1.48) : visualScale;
     this.projectiles.spawnBolt({
       team: 'player',
       style: 'royal_weapon',
@@ -3250,21 +3246,20 @@ export class PlayerController {
       knockbackForce: spec.knockbackForce,
       radius: spec.radius,
       visualScale: stagedScale,
-      // Side lanes should continue to bracket dodges even on LOCK.
-      homingStrength: aim.tracking && aimOffset.lengthSq() < 0.01 ? cfg.aim.flightHoming * spec.homingScale : 0,
+      royalGuided: track,
       explosiveScale: spec.explosiveScale,
       maxAge: spec.maxAge,
       withTrail: true,
       trailAge: spec.trailAge,
-      trailWidth: spec.trailWidth * (firstPerson ? 0.68 : 0.87),
+      trailWidth: spec.trailWidth * (firstPerson ? 1.28 : 1.84),
       royalReveal: {
         timeline,
-        presentationYaw: (panAt(origin) < 0 ? 1 : -1) * (firstPerson ? 0.73 : 0.77),
+        presentationYaw: side * (firstPerson ? 0.50 : -0.84),
         peekDistance: spec.peekDistance * (firstPerson ? 0.65 : 1),
         windUpPullback: spec.windUpPullback,
         hoverAmplitude: spec.hoverAmplitude,
         peekTilt: spec.peekTilt,
-        revealDistance: spec.revealDistance + stagedScale * 1.48,
+        revealDistance: spec.revealDistance,
         launchOffset: Math.max(spec.peekDistance, spec.launchOffset) * (firstPerson ? Math.min(1, stagedScale) : 1),
         anchor: (lookback) => this.gateOfBabylonVfx.portalPosition(handle, lookback),
         aim: aimFrom,

@@ -5,7 +5,7 @@ import type { DestructionSystem } from '../world/DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
-import type { MagicBolt, ProjectileSystem } from './ProjectileSystem';
+import type { MagicBolt, ProjectileSystem, RoyalSweepContact } from './ProjectileSystem';
 import { GATE_OF_BABYLON, gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { royalContactWindow } from '../spells/gateOfBabylon/RoyalVolleyMath';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
@@ -1685,7 +1685,7 @@ export class BossAI {
     end: THREE.Vector3,
     wallDistance: number,
     startCenter: THREE.Vector3
-  ): 'body' | 'shield' | null {
+  ): RoyalSweepContact | null {
     if (this.hp <= 0 || wallDistance <= 0) return null;
     const { bodyFraction, shieldDistance } = royalContactWindow(
       bolt.pos, end, startCenter, this.pos, this.radius + bolt.radius + 1.2, wallDistance
@@ -1699,7 +1699,7 @@ export class BossAI {
       this.projectiles.absorbBoltOnShield(bolt, shield.point, shield.normal);
       this.audio.playHexDeflect(false);
       this.shieldCooldown = 0.72;
-      return 'shield';
+      return { kind: 'shield', point: shield.point };
     }
     if (bodyFraction === null) return null;
 
@@ -1736,7 +1736,7 @@ export class BossAI {
       this.hooks.onCameraShake(0.32);
       this.hooks.onFlash(0.08);
     }
-    return 'body';
+    return { kind: 'body', point: hitPoint };
   }
 
   private processIncomingHits(dt: number, playerPos: THREE.Vector3): void {

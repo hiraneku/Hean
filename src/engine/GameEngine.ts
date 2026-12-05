@@ -355,6 +355,7 @@ export class GameEngine {
       }
     );
 
+    this.projectiles.royalTarget = () => this.matchStatus === 'playing' && !this.boss.isDefeated() ? this.boss : null;
     this.projectiles.resolveRoyalContact = (bolt, end, wallDistance, stepStart) => {
       if (this.matchStatus !== 'playing') return null;
       const center = this.royalBossStepStart.clone().lerp(this.boss.pos, stepStart);
@@ -472,8 +473,9 @@ export class GameEngine {
     this.renderer.shadowMap.needsUpdate = true;
 
     this.post.setQuality(quality, Math.floor(width * dpr), Math.floor(height * dpr));
-    // Gate of Babylon: shrink the golden light budget on weaker presets.
+    // Gate aperture lights and artifact wake detail share the graphics preset.
     this.player.setGateQuality(quality);
+    this.projectiles.setRoyalQuality(quality);
     const qScale = quality === 'high' ? 1.0 : quality === 'balanced' ? 0.72 : 0.45;
     this.destruction.setQualityScale(qScale);
     this.world.setQualityScale(qScale);

@@ -25,7 +25,7 @@ export interface RoyalWeaponVariantSpec {
   knockbackForce: number;
   radius: number;
   maxAge: number;
-  /** Multiplier applied on top of the global homing strength. */
+  /** Per-relic multiplier on the guided flight turn-rate cap. */
   homingScale: number;
   /** Contact explosion size (>= 1.8 carves small craters). */
   explosiveScale: number;
@@ -277,10 +277,17 @@ export interface GateOfBabylonConfig {
   aim: {
     range: number;
     fallbackRange: number;
-    touchCone: number;
-    lockCone: number;
-    lockReleaseCorrection: number;
-    flightHoming: number;
+    depthAssistCone: number;
+  };
+  guidance: {
+    /** Acquire from the caster at the moment of cast (independent of camera direction). */
+    acquireRange: number;
+    /** A shot that started guided can follow a dodging boss up to this distance. */
+    pursuitRange: number;
+    maxLeadTime: number;
+    turnRate: number;
+    response: number;
+    launchBank: number;
   };
   /** Ring spin while a volley is live (radians/second). */
   orbitSpinSpeed: number;
@@ -320,7 +327,7 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   fanShots: 3,
   fanSpreadDeg: 17,
   formationEvery: 8,
-  cameraTilt: 0.24,
+  cameraTilt: 0.29,
   crosshairExclusion: (13 * Math.PI) / 180,
   // 46° means up to 6 gates can share the ring without ever crowding
   // (360 - 26° aim cone = 334° / 6 ≈ 55° of usable arc each).
@@ -347,16 +354,21 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   firstPerson: {
     minDepth: 3.0,
     maxDepth: 4.5,
-    screenRadius: 0.123,
-    portraitScreenRadius: 0.116,
+    screenRadius: 0.133,
+    portraitScreenRadius: 0.125,
   },
   aim: {
     range: 380,
     fallbackRange: 240,
-    touchCone: (10 * Math.PI) / 180,
-    lockCone: (17 * Math.PI) / 180,
-    lockReleaseCorrection: (10 * Math.PI) / 180,
-    flightHoming: 0.36,
+    depthAssistCone: (17 * Math.PI) / 180,
+  },
+  guidance: {
+    acquireRange: 160,
+    pursuitRange: 195,
+    maxLeadTime: 0.5,
+    turnRate: 5.8,
+    response: 10.5,
+    launchBank: (13 * Math.PI) / 180,
   },
   orbitSpinSpeed: 0.34,
   orbitRadiusBreath: 0.03,
@@ -368,8 +380,8 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
     radiusVariance: 2.8,
     heightMin: 3.5,
     heightVariance: 3.8,
-    scale: 1.62,
-    portraitScale: 1.18,
+    scale: 1.82,
+    portraitScale: 1.30,
     portraitRadiusScale: 0.78,
     maxRadius: 9.4,
     /** Alternating lift so consecutive gates sit at different heights (corkscrew). */

@@ -62,12 +62,3 @@ export const FIRST_PERSON_GATE_LANES = [
   [-0.63, 0.57], [0.63, 0.57],
   [-0.59, -0.46], [0.58, 0.04],
 ] as const;
-
-/** Direction change bounded in angle, with no component-wise axis bias. */
-export function limitAimTurn(from: THREE.Vector3, to: THREE.Vector3, maxRadians: number): THREE.Vector3 {
-  const angle = from.angleTo(to);
-  if (angle <= maxRadians || angle < 1e-6) return to;
-  const axis = new THREE.Vector3().crossVectors(from, to);
-  if (axis.lengthSq() < 1e-10) return from;
-  return from.applyAxisAngle(axis.normalize(), maxRadians);
-}

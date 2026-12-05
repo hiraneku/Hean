@@ -473,6 +473,12 @@ body,
   border-radius: 3px;
 }
 
+.treasury-aim.homing {
+  color: #201102;
+  background: #f1c36c;
+  border-color: #ffe9ad;
+}
+
 .treasury-mark-row { margin: 5px 0 4px; }
 .treasury-pips { display: flex; gap: 4px; }
 .treasury-pip {

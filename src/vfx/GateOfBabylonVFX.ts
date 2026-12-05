@@ -48,11 +48,12 @@ const VERT = /* glsl */ `
   }
 `;
 
-// One lens pass: smoked interior, refracting rim, carved dial and outgoing ripple.
-// Keep the hot pixels at the seam, not under the relic silhouette.
+// An opening in liquid gold, not a printed sigil. The broad amber caustics,
+// hot seams and closing wake all share this one depth-tested lens.
 const FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uSeed;
+  uniform float uOpen;
   uniform float uOpacity;
   uniform float uReadability;
   uniform float uGlint;
@@ -62,62 +63,79 @@ const FRAG = /* glsl */ `
   varying vec2 vUv;
 
   float band(float d, float width) {
-    return 1.0 - smoothstep(width * 0.30, width, abs(d));
+    return 1.0 - smoothstep(width * 0.21, width, abs(d));
+  }
+
+  float hash(float x) {
+    return fract(sin(x * 142.37 + 17.1) * 4538.19);
   }
 
   void main() {
     vec2 p = vUv * 2.0 - 1.0;
     float r = length(p);
-    if (r > 0.995) discard;
-    float a = atan(p.y, p.x);
-    float wobble = sin(a * 5.0 + uTime * 6.0 + uSeed) * 0.008;
-    wobble += sin(a * 9.0 - uTime * 4.2) * 0.004;
-    float d = r + wobble;
-    float sweep = pow(0.5 + 0.5 * cos(a - uTime * 5.1 + uSeed), 4.0);
+    float aa = min(0.040, fwidth(r) * 0.76);
+    if (r > 0.999) discard;
+    float a = atan(p.y, p.x + 0.00001);
+    float t = uTime;
+    // Long, irregular crests: the distortion travels round the edge instead of spinning the disc.
+    float flow = sin(a * 3.0 - 2.4 * r - t * 5.4 + uSeed) * 0.015;
+    flow += sin(a * 7.0 + 7.4 * r + t * 8.0) * 0.007;
+    float d = r + flow * smoothstep(0.01, 0.44, r);
+    float glareArc = 0.50 + 0.50 * cos(2.0 * a + t * 3.4 + uSeed);
+    float shimmer = 0.23 + 0.77 * glareArc * glareArc;
 
-    float aa = min(0.045, fwidth(r) * 0.66);
-    float contour = band(d - 0.742, 0.032 + aa);
-    float lip = band(d - 0.681, 0.013 + aa * 0.62);
-    float halo = band(d - 0.77, 0.16) * 0.24;
-    float corona = band(d - 0.867 - sin(a * 6.0 + uTime * 3.0) * 0.013, 0.019 + aa * 0.46);
-    corona *= 0.43 + sweep * 0.56;
-    float molten = band(d - 0.755, 0.014 + aa * 0.37) * pow(sweep, 1.4);
-    float edgeShade = band(d - 0.774, 0.125);
-    float wave = sin((d - uTime * 0.23) * 76.0 + sin(a * 5.0) * 1.18);
-    float lamina = band(wave, 0.45) * smoothstep(0.44, 0.57, r) * (1.0 - smoothstep(0.68, 0.72, r));
-    float glyph = 0.0;
-    if (uDetail > 0.1) {
-      float tick = abs(fract(a * (12.0 / 6.2831853) + uSeed * 0.064) - 0.5);
-      float tickMark = 1.0 - smoothstep(0.018, 0.081, tick);
-      glyph = tickMark * band(r - 0.808, 0.039 + aa * 0.33) * uDetail;
-    }
-    // Four small inlaid lozenges, visible on Lite as well.
-    float sector = abs(fract((a + 0.785398) * (4.0 / 6.2831853)) - 0.5);
-    float key = 1.0 - smoothstep(0.022, 0.044, abs(r - 0.814) + sector * 0.59);
+    float lens = 1.0 - smoothstep(0.61, 0.82, r);
+    float phase = (d * 4.75 - t * 2.45) * 6.2831853 + sin(a * 2.0 + d * 4.9 - t * 3.4 + uSeed) * 0.99;
+    float crest = 0.5 + 0.5 * cos(phase);
+    // Frequent soft amber crests break into hot arcs where two caustics overlap.
+    float lobe = 0.5 + 0.5 * cos(2.0 * a - d * 4.4 - t * 4.8 + uSeed * 0.27);
+    float caustics = smoothstep(0.18, 1.0, crest) * smoothstep(0.09, 0.24, r) * lens;
+    caustics *= 0.21 + lobe * 0.96;
+    float causticGlare = smoothstep(0.40, 0.95, caustics) * smoothstep(0.48, 1.0, lobe);
+    float seam = band(d - 0.766, 0.037 + aa * 0.79) * (0.44 + 0.81 * shimmer);
+    float echo = band(d - 0.872 - 0.012 * sin(a * 5.0 + t * 4.0), 0.026 + aa * 0.61) * (0.35 + 0.65 * lobe);
+    float lip = band(d - 0.669, 0.024 + aa * 0.66) * (0.23 + 0.72 * lobe);
+    float corona = band(d - 0.75, 0.24) * (0.27 + 0.34 * shimmer);
 
+    float opening = 1.0 - uOpen;
+    float bootWave = band(d - (0.10 + 0.80 * uOpen), 0.070 + aa) * opening;
     float release = max(0.0, uRelease);
-    float wake = band(d - (0.36 + release * 0.60), 0.036 + aa) * (1.0 - release);
-    wake *= step(0.0, uRelease);
-    float hot = contour * (0.69 + sweep * 0.39) + lip * 0.46 + key * 0.62 + wake * 0.86;
-    float light = hot + corona * 0.52 + lamina * 0.28 + halo + glyph * 0.64;
-    float glintPoint = pow(0.5 + 0.5 * cos(a - uSeed - 1.3), 14.0);
-    light += uGlint * (contour * 0.19 + glintPoint * band(d - 0.76, 0.085) * 0.71);
-    float interior = 1.0 - smoothstep(0.53, 0.72, r);
-    float smoke = 0.55 + 0.45 * sin(a * 4.0 + r * 13.0 - uTime * 1.7 + uSeed);
-    vec3 umber = mix(vec3(0.017, 0.009, 0.006), vec3(0.15, 0.063, 0.015), smoothstep(0.26, 0.73, r) * smoke);
-    vec3 gold = mix(uMetal, vec3(2.85, 1.93, 0.65), clamp(hot, 0.0, 1.0));
-    vec3 color = mix(umber, gold, clamp(light * 1.20, 0.0, 1.0));
-    color += vec3(0.83, 0.68, 0.42) * molten;
-    float alpha = min(0.98, interior * 0.43 + edgeShade * 0.26 + light * 0.83) * uOpacity * uReadability;
+    float pulse = step(0.0, uRelease) * (1.0 - release);
+    float wake = band(d - (0.25 + release * 0.75), 0.037 + aa * 0.72) * pulse;
+    float wakeEcho = band(d - (0.13 + release * 0.64), 0.026 + aa * 0.52) * pulse * 0.47;
+    float glintAngle = 0.50 + 0.50 * cos(a - 1.35 - uSeed * 0.81);
+    float glint = pow(glintAngle, 19.0) * band(d - 0.774, 0.109) * uGlint;
+    float streak = band(p.y + 0.14 * p.x, 0.028 + aa * 0.5) * (1.0 - smoothstep(0.12, 0.89, r));
+    vec2 focus = (p + 0.047 * vec2(sin(t * 6.3 + uSeed), cos(t * 5.6 + uSeed))) * vec2(1.0, 1.23);
+    float iris = 1.0 - smoothstep(0.08, 0.52, length(focus));
+    float irisFlare = iris * (0.51 + 0.52 * opening + 0.63 * pulse);
+    float molten = lens * (0.58 + 0.42 * crest);
+
+    float flecks = 0.0;
+    if (uDetail > 0.1) {
+      float cell = a * 3.82 + uSeed;
+      float seed = hash(floor(cell));
+      float distance = abs(fract(cell) - 0.5) * 0.21;
+      float emberR = 0.79 + (0.16 * fract(t * 1.4 + seed));
+      flecks = band(distance + abs(r - emberR), 0.013 + aa * 0.24) * seed * (0.42 + pulse * 0.52) * uDetail;
+    }
+    float hot = seam * 0.95 + echo * 0.66 + lip * 0.71 + causticGlare * 0.49;
+    hot += wake * 1.16 + wakeEcho + bootWave * 0.73 + glint * 0.64 + flecks;
+    float amber = molten * 0.30 + caustics * 0.77 + corona + streak * (opening * 0.46 + pulse * 0.48);
+    vec3 color = uMetal * (amber + hot * 0.14);
+    color += vec3(3.65, 2.81, 1.36) * (hot * 0.68 + caustics * caustics * 0.17);
+    color += vec3(3.67, 2.88, 1.57) * irisFlare;
+    float alpha = clamp(lens * 0.38 + amber * 0.42 + irisFlare * 0.55 + hot * 0.84, 0.0, 0.98);
+    alpha *= (1.0 - smoothstep(0.957, 1.0, r)) * uOpacity * uReadability;
     gl_FragColor = vec4(color, alpha);
   }
 `;
 
 const PALETTE: Record<RoyalWeaponVariant, [number, number, number]> = {
-  sword: [1.34, 0.63, 0.17],
-  spear: [1.55, 1.09, 0.50],
-  axe: [1.47, 0.45, 0.095],
-  royal: [1.63, 0.52, 0.24],
+  sword: [1.62, 0.69, 0.12],
+  spear: [1.53, 1.03, 0.36],
+  axe: [1.82, 0.57, 0.065],
+  royal: [1.98, 1.13, 0.27],
 };
 
 export class GateOfBabylonVFX {
@@ -202,6 +220,7 @@ export class GateOfBabylonVFX {
     portal.brightness = 0;
     const u = portal.rippleMat.uniforms;
     u.uTime.value = 0;
+    u.uOpen.value = 0;
     u.uOpacity.value = 0;
     u.uReadability.value = 1;
     u.uSeed.value = portal.seed;
@@ -293,6 +312,7 @@ export class GateOfBabylonVFX {
       p.glint = Math.max(0, p.glint - dt * 7.0);
       const u = p.rippleMat.uniforms;
       u.uTime.value = p.age;
+      u.uOpen.value = open;
       u.uOpacity.value = open * close;
       u.uGlint.value = p.glint ** 2;
       u.uRelease.value = release;
@@ -378,7 +398,7 @@ export class GateOfBabylonVFX {
       side: THREE.DoubleSide,
       forceSinglePass: true,
       uniforms: {
-        uTime: { value: 0 }, uSeed: { value: 0 }, uOpacity: { value: 0 },
+        uTime: { value: 0 }, uSeed: { value: 0 }, uOpen: { value: 0 }, uOpacity: { value: 0 },
         uReadability: { value: 1 }, uGlint: { value: 0 }, uRelease: { value: -1 },
         uDetail: { value: this.detail }, uMetal: { value: new THREE.Color() },
       },
