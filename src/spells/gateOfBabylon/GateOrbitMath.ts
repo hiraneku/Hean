@@ -603,7 +603,6 @@ export function ringRadius(radius: number, time: number, breath: number): number
   return radius * (1 + Math.sin(time * 1.7) * breath);
 }
 
-
 /**
  * Pushes a freshly placed gate away from any live gate that ended up too close
  * (formations, ring spin and the crosshair guard can all nudge angles). Returns
@@ -652,6 +651,8 @@ export function separateFromLiveGates(
   return { angle: resolved.angle, moved: Math.abs(shortestAngleDelta(angle, resolved.angle)) };
 }
 
+// ============================================================================
+// Crowding resolver
 // ============================================================================
 
 /**

@@ -342,9 +342,8 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   orbitRadiusBreath: 0.045,
   thirdPerson: {
     // A real treasury ring: wide enough to frame Gilgamesh, far enough from the
-    // third-person camera (21.5 m back) to read as an arena-scale formation.
-    // Camera sits ~21.5 m behind the player, so 6-9 m reads as a wide ring
-    // that frames Gilgamesh instead of crowding him.
+    // third-person camera (21.5 m back) to read as an arena-scale formation
+    // instead of a bracelet around his feet.
     radiusMin: 6.2,
     radiusVariance: 2.8,
     heightMin: 2.4,
