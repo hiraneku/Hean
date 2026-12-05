@@ -291,7 +291,11 @@ export interface GateOfBabylonConfig {
     portraitRadiusScale: number;
     /** Hard cap so wide rings never place a gate inside the camera. */
     maxRadius: number;
-    /** How much the debug orbit ring visual follows the widest live gate. */
+    /** Alternating lift so consecutive gates sit at different heights (corkscrew). */
+    heightJitter: number;
+    /** Caps radius-proportional portal scaling so a wide ring stays consistent. */
+    ringScaleGainMax: number;
+    /** Width of the debug orbit band, as a fraction of its radius. */
     ringThickness: number;
   };
 }
@@ -346,12 +350,16 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
     // instead of a bracelet around his feet.
     radiusMin: 6.2,
     radiusVariance: 2.8,
-    heightMin: 2.4,
-    heightVariance: 3.4,
+    heightMin: 2.0,
+    heightVariance: 3.0,
     scale: 1.2,
     portraitScale: 0.95,
     portraitRadiusScale: 0.78,
     maxRadius: 9.4,
+    /** Alternating lift so consecutive gates sit at different heights (corkscrew). */
+    heightJitter: 0.8,
+    /** Caps radius-proportional portal scaling so a wide ring stays consistent. */
+    ringScaleGainMax: 1.22,
     ringThickness: 0.12,
   },
 };

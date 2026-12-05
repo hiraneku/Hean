@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="470" viewBox="0 0 980 470"><rect width="980" height="470" fill="#0d0b07"/>
+<text x="250" y="28" text-anchor="middle" fill="#f4e0a8" font-size="15" font-family="monospace">live window (3 gates) — top-down</text>
+<circle cx="250" cy="255" r="175" fill="none" stroke="#7a5c1e" stroke-width="1.4"/>
+<circle cx="250" cy="255" r="115.42553191489361" fill="none" stroke="#5a4418" stroke-width="1" stroke-dasharray="4 5"/>
+<circle cx="250" cy="255" r="148.93617021276594" fill="none" stroke="#5a4418" stroke-width="1" stroke-dasharray="4 5"/>
+<path d="M250,255 L210.63356548982364,84.48523866258384 A105.0,105.0 0 0 1 289.36643451017636,84.48523866258384 Z" fill="#8fd8ff" fill-opacity="0.10" stroke="#4c9fc9" stroke-opacity="0.6"/>
+<text x="250" y="72" text-anchor="middle" fill="#79b6d6" font-size="11" font-family="monospace">crosshair 13°</text>
+<polygon points="241,281 259,281 250,267" fill="#e8e2d0"/>
+<circle cx="245.6" cy="392.9" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="245.6" y="396.9" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">11</text>
+<circle cx="123.8" cy="212.9" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="123.8" y="216.9" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">12</text>
+<circle cx="373.2" cy="207.8" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="373.2" y="211.8" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">13</text>
+<text x="730" y="28" text-anchor="middle" fill="#f4e0a8" font-size="15" font-family="monospace">16 volley shots — angle + radius</text>
+<circle cx="730" cy="255" r="175" fill="none" stroke="#7a5c1e" stroke-width="1.4"/>
+<circle cx="730" cy="255" r="115.42553191489361" fill="none" stroke="#5a4418" stroke-width="1" stroke-dasharray="4 5"/>
+<circle cx="730" cy="255" r="148.93617021276594" fill="none" stroke="#5a4418" stroke-width="1" stroke-dasharray="4 5"/>
+<path d="M730,255 L690.6335654898236,84.48523866258384 A105.0,105.0 0 0 1 769.3664345101764,84.48523866258384 Z" fill="#8fd8ff" fill-opacity="0.10" stroke="#4c9fc9" stroke-opacity="0.6"/>
+<text x="730" y="72" text-anchor="middle" fill="#79b6d6" font-size="11" font-family="monospace">crosshair 13°</text>
+<polygon points="721,281 739,281 730,267" fill="#e8e2d0"/>
+<circle cx="821.8" cy="141.3" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="821.8" y="145.3" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">1</text>
+<circle cx="601.2" cy="317.2" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="601.2" y="321.2" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">2</text>
+<circle cx="854.8" cy="354.1" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="854.8" y="358.1" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">3</text>
+<circle cx="674.8" cy="143.1" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="674.8" y="147.1" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">4</text>
+<circle cx="732.4" cy="401.5" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="732.4" y="405.5" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">5</text>
+<circle cx="616.5" cy="215.9" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="616.5" y="219.9" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">6</text>
+<circle cx="877.4" cy="177.1" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="877.4" y="181.1" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">7</text>
+<circle cx="619.4" cy="335.3" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="619.4" y="339.3" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">8</text>
+<circle cx="835.0" cy="313.9" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="835.0" y="317.9" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">9</text>
+<circle cx="681.8" cy="98.6" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="681.8" y="102.6" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">10</text>
+<circle cx="725.6" cy="392.9" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="725.6" y="396.9" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">11</text>
+<circle cx="603.8" cy="212.9" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="603.8" y="216.9" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">12</text>
+<circle cx="853.2" cy="207.8" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="853.2" y="211.8" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">13</text>
+<circle cx="629.4" cy="325.1" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="629.4" y="329.1" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">14</text>
+<circle cx="874.3" cy="332.4" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="874.3" y="336.4" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">15</text>
+<circle cx="681.6" cy="128.6" r="9" fill="#f6c452" fill-opacity="0.22" stroke="#f6c452" stroke-width="2"/>
+<text x="681.6" y="132.6" text-anchor="middle" fill="#1b1408" font-size="10" font-weight="bold" font-family="monospace">16</text>
+<text x="250" y="452" text-anchor="middle" fill="#9c8a5f" font-size="11" font-family="monospace">dashed = 6.2 m / 8.0 m band · solid = 9.4 m clamp</text>
+<text x="730" y="452" text-anchor="middle" fill="#9c8a5f" font-size="11" font-family="monospace">min gap 44.8° · gate scale 1.2 × radius gain</text>
+</svg>
