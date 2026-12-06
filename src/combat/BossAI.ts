@@ -1724,6 +1724,16 @@ export class BossAI {
     const variant = bolt.weaponVariant ?? 'sword';
     const spec = gateVariantSpec(variant);
     this.applyDamage(bolt.damage, false);
+    if (bolt.royalDeluge) {
+      this.projectiles.spawnDelugeContact(bolt, hitPoint, hitDir.clone().negate(), 'body');
+      if (variant === 'royal' && this.hp > 0 && this.launchTimer <= 0) {
+        // One earned finishing knockback. The rain itself can't stack breaks or freeze the duel.
+        this.launchBoss(hitDir.multiplyScalar(96).add(new THREE.Vector3(0, 10, 0)), .84);
+      } else {
+        this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * .30 : bolt.knockbackForce);
+      }
+      return { kind: 'body', point: hitPoint };
+    }
     this.staggerMeter += spec.staggerWeight;
     // Affect the launched target as well, but don't let a held volley pin it in hitstop.
     this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * 0.30 : bolt.knockbackForce);

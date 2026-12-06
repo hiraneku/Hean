@@ -372,7 +372,9 @@ export function sampleRevealPose(
 
   if (stage === 'peek') {
     const local = age - t.peekStart;
-    const envelope = Math.sin(stageProgress(age, t.peekStart, t.windupStart) * Math.PI);
+    const envelope = Number.isFinite(t.windupStart)
+      ? Math.sin(stageProgress(age, t.peekStart, t.windupStart) * Math.PI)
+      : applyEase('easeInOutSine', local / 0.11); // Deluge breathes gently while its release is on hold.
     const bob = Math.sin(local * 16) * cfg.hoverAmplitude * envelope;
     const breathe = Math.sin(local * 9) * 0.012 * envelope;
     return {

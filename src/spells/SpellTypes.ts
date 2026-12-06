@@ -12,6 +12,7 @@ export type SpellId =
   | 'cleave'
   | 'giant_zoltraak_beam'
   | 'dismantle'
+  | 'royal_deluge'
   | 'homing_zoltraak_barrage'
   | 'fuga'
   | 'world_cutting_slash'
@@ -50,6 +51,7 @@ export interface SpellDefinition {
   sigilVariant:
     | 'lance'
     | 'gate'
+    | 'deluge'
     | 'cleave'
     | 'beam'
     | 'dismantle'

@@ -1,6 +1,7 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
+import { DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
@@ -34,6 +35,12 @@ const gateAimEl = document.getElementById('gate-aim')!;
 const gateTargetRangeEl = document.getElementById('gate-target-range')!;
 const gateNextEl = document.getElementById('gate-next')!;
 const gateNextCountEl = document.getElementById('gate-next-count')!;
+const delugeHudEl = document.getElementById('deluge-hud')!;
+const delugeAimEl = document.getElementById('deluge-aim')!;
+const delugeWavesEl = document.getElementById('deluge-waves')!;
+const delugeStatusEl = document.getElementById('deluge-status')!;
+const delugeValueEl = document.getElementById('deluge-value')!;
+const delugeFillEl = document.getElementById('deluge-progress-fill')!;
 
 const sliderShake = document.getElementById('slider-shake') as HTMLInputElement;
 const valShake = document.getElementById('val-shake')!;
@@ -66,6 +73,7 @@ const gdockLabelPrimary = document.getElementById('gdock-label-primary')!;
 const gdockLabelHeavy = document.getElementById('gdock-label-heavy')!;
 const gdockLabelSignature = document.getElementById('gdock-label-signature')!;
 const gdockLabelUtility = document.getElementById('gdock-label-utility')!;
+const gdockStatHeavy = document.getElementById('gdock-stat-heavy')!;
 const gdockStatSalvo = document.getElementById('gdock-stat-salvo')!;
 const gdockStatBlink = document.getElementById('gdock-stat-blink')!;
 const gdockStatDash = document.getElementById('gdock-stat-dash')!;
@@ -128,6 +136,7 @@ const tbtnDeck = document.getElementById('tbtn-deck') as HTMLButtonElement;
 const tbtnDeckSub = document.getElementById('tbtn-deck-sub')!;
 const tbtnBeam = document.getElementById('tbtn-beam') as HTMLButtonElement;
 const tbtnBeamLabel = document.getElementById('tbtn-beam-label')!;
+const tbtnBeamHint = document.getElementById('tbtn-beam-hint')!;
 const tbtnUp = document.getElementById('tbtn-up') as HTMLButtonElement;
 const tbtnDown = document.getElementById('tbtn-down') as HTMLButtonElement;
 const tbtnUpLabel = document.getElementById('tbtn-up-label')!;
@@ -155,6 +164,47 @@ let lastEpicNoticeId = 0;
 function syncTouchUiVisibility(playing: boolean): void {
   const show = playing && engine.sandbox.showTouchControls;
   touchUi.classList.toggle('hidden', !show);
+}
+
+function updateDelugeHud(state: HudState, equipped: boolean): boolean {
+  const { charge, cooldown, wave, committed, lockedAim } = state.royalDeluge;
+  const visible = (equipped || committed) && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
+  const homing = (lockedAim ?? state.gateAimMode) === 'homing';
+  const manaReady = engine.sandbox.infiniteMana || state.playerMana >= ROYAL_DELUGE.manaCost;
+  const ready = charge >= 1;
+  const time = `${Math.ceil(cooldown)}s`;
+  const unavailable = cooldown > 0 || !manaReady;
+  const setText = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
+  delugeHudEl.classList.toggle('hidden', !visible);
+  if (visible) {
+    delugeHudEl.classList.toggle('ready', ready);
+    delugeHudEl.classList.toggle('committed', committed);
+    delugeAimEl.classList.toggle('homing', homing);
+    setText(delugeAimEl, homing ? 'Homing' : 'Free');
+    setText(delugeStatusEl, committed ? DELUGE_WAVES[wave - 1]?.name ?? 'Spear Rain' :
+      ready ? 'Siap · Lepas' : charge > 0 ? 'Membuka kanopi' : cooldown > 0 ? 'Cooldown' : manaReady ? 'Tahan Heavy' : 'Mana kurang');
+    setText(delugeValueEl, committed ? `${wave || 1}/4` : charge > 0 ? `${Math.floor(charge * 100)}%` :
+      cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${ROYAL_DELUGE.manaCost} MP`);
+    const progress = committed ? 1 : charge || (cooldown > 0 ? 1 - cooldown / ROYAL_DELUGE.cooldownSeconds : 0);
+    delugeFillEl.style.transform = `scaleX(${progress.toFixed(3)})`;
+    for (let i = 0; i < delugeWavesEl.children.length; i++) {
+      const chip = delugeWavesEl.children[i];
+      chip.classList.toggle('spent', i < wave - 1);
+      chip.classList.toggle('firing', wave > 0 && i === wave - 1);
+      chip.classList.toggle('drawn', !committed && charge >= (i + 1) / 4);
+    }
+  }
+
+  gdockStatHeavy.classList.toggle('hidden', !equipped);
+  gdockStatHeavy.classList.toggle('on-cd', unavailable);
+  gdockStatHeavy.classList.toggle('active-hot', ready || committed);
+  if (equipped) setText(gdockStatHeavy, ready ? 'LEPAS' : committed ? `${wave || 1}/4` : cooldown > 0 ? time : manaReady ? 'RDY' : 'MP');
+  tbtnBeam.classList.toggle('deluge-mode', equipped);
+  tbtnBeam.classList.toggle('deluge-charged', equipped && ready);
+  tbtnBeam.classList.toggle('deluge-cooling', equipped && unavailable && !committed);
+  tbtnBeamHint.classList.toggle('hidden', !equipped);
+  if (equipped) setText(tbtnBeamHint, ready ? 'LEPAS' : committed ? `${wave || 1} / 4` : cooldown > 0 ? time : !manaReady ? `${ROYAL_DELUGE.manaCost} MP` : homing ? 'AUTO' : 'AIM');
+  return visible && !committed && homing;
 }
 
 function updateHud(state: HudState): void {
@@ -228,11 +278,13 @@ function updateHud(state: HudState): void {
   reticleChargeEl.setAttribute('stroke-dashoffset', dashOff.toFixed(1));
 
   const gateEquipped = state.grimoire.slots.primary.spellId === 'gate_of_babylon';
+  const delugeEquipped = state.grimoire.slots.heavy.spellId === 'royal_deluge';
+  const delugeAiming = updateDelugeHud(state, delugeEquipped);
   const homing = gateEquipped && state.gateAimMode === 'homing';
   const showGate = gateEquipped && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
   reticleEl.classList.toggle('gate-equipped', showGate);
   reticleEl.classList.toggle('gate-ready', showGate && state.gateReadyRatio >= 0.999);
-  reticleEl.classList.toggle('gate-aiming', showGate && homing);
+  reticleEl.classList.toggle('gate-aiming', (showGate && homing) || delugeAiming);
   treasuryHudEl.classList.toggle('hidden', !showGate);
   if (showGate) {
     reticleGateEl.setAttribute('stroke-dashoffset', (GATE_RING_CIRCUMFERENCE * (1 - state.gateReadyRatio)).toFixed(1));
@@ -887,26 +939,44 @@ function setupMobileTouchControls(): void {
   const bindHoldButton = (
     el: HTMLButtonElement,
     onDown: () => void,
-    onUp: () => void
+    onUp: () => void,
+    onCancel = onUp,
+    onDrag?: (dx: number, dy: number) => void,
   ) => {
     let pid: number | null = null;
+    let lastX = 0;
+    let lastY = 0;
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (pid !== null) return;
       e.stopPropagation();
       engine.audio.unlock();
       safeCapture(el, e.pointerId);
       pid = e.pointerId;
+      lastX = e.clientX;
+      lastY = e.clientY;
       el.classList.add('pressed');
       onDown();
     });
+    if (onDrag) {
+      el.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== pid) return;
+        e.preventDefault();
+        onDrag(e.clientX - lastX, e.clientY - lastY);
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+    }
     const release = (e: PointerEvent) => {
       if (e.pointerId !== pid) return;
       pid = null;
       el.classList.remove('pressed');
-      onUp();
+      if (e.type === 'pointerup') onUp();
+      else onCancel();
     };
     el.addEventListener('pointerup', release);
     el.addEventListener('pointercancel', release);
+    el.addEventListener('lostpointercapture', release);
   };
 
   bindHoldButton(
@@ -917,7 +987,11 @@ function setupMobileTouchControls(): void {
     },
     () => {
       engine.input.virtualBeam = false;
-    }
+    },
+    () => engine.input.cancelVirtualBeam(),
+    (dx, dy) => {
+      if (engine.grimoire.getActiveSlotSpellId('heavy') === 'royal_deluge') engine.input.addTouchLookDelta(dx * .85, dy * .85);
+    },
   );
 
   bindHoldButton(

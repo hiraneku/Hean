@@ -40,6 +40,7 @@ export class InputManager {
   private lastClientY: number | null = null;
   private lockFallbackTimer: number | null = null;
   private canvas: HTMLCanvasElement;
+  private heavyChargeCanceled = false;
   private onActiveChange?: (active: boolean) => void;
 
   constructor(canvas: HTMLCanvasElement, onActiveChange?: (active: boolean) => void) {
@@ -211,6 +212,17 @@ export class InputManager {
 
   public wasFirePressed(): boolean {
     return this.justPressedButtons.has(0) || this.virtualFireQueued;
+  }
+
+  public cancelVirtualBeam(): void {
+    this.virtualBeam = false;
+    this.heavyChargeCanceled = true;
+  }
+
+  public consumeHeavyChargeCancel(): boolean {
+    const canceled = this.heavyChargeCanceled;
+    this.heavyChargeCanceled = false;
+    return canceled;
   }
 
   public isBeamChargeHeld(): boolean {
@@ -403,6 +415,7 @@ export class InputManager {
   };
 
   private handleBlur = (): void => {
+    this.heavyChargeCanceled = true;
     this.keys.clear();
     this.mouseButtons.clear();
     this.justPressedKeys.clear();

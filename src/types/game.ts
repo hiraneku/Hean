@@ -79,6 +79,14 @@ export interface EpicNotice {
   tone: EpicNoticeTone;
 }
 
+export interface RoyalDelugeHud {
+  charge: number;
+  cooldown: number;
+  wave: number; // 0 while the first sector draws, 1–4 while firing
+  committed: boolean;
+  lockedAim: RoyalAimMode | null;
+}
+
 export interface HudState {
   playerHp: number;
   playerMaxHp: number;
@@ -107,6 +115,7 @@ export interface HudState {
   isFlying: boolean;
   isSliding: boolean;
   beamChargeRatio: number; // 0..1
+  royalDeluge: RoyalDelugeHud;
   /** 「王の財宝」 gate readiness 0..1 and live treasury marks. */
   gateReadyRatio: number;
   gateAimMode: RoyalAimMode;

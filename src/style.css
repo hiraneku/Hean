@@ -397,6 +397,60 @@ body,
 }
 
 
+/* A four-beat score, away from the centre where the relics cross. */
+#hud { --deluge-hud-top: calc(max(10px, env(safe-area-inset-top)) + 77px); }
+.deluge-hud {
+  position: fixed;
+  z-index: 12;
+  left: max(12px, env(safe-area-inset-left));
+  top: var(--deluge-hud-top);
+  width: 166px;
+  padding: 6px 8px;
+  pointer-events: none;
+  border: 1px solid #9f6e3f;
+  border-left: 2px solid #edb767;
+  border-radius: 4px 8px 8px 4px;
+  background: linear-gradient(140deg, rgba(46, 27, 11, .96), rgba(13, 14, 19, .92) 77%);
+  box-shadow: 0 4px 14px #0e090a6b, inset 0 1px 0 #e9c38927;
+  color: #ffe7bb;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .065em;
+  font-size: 9px;
+}
+
+.deluge-heading, .deluge-readout { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.deluge-heading strong { color: #ffdfa0; letter-spacing: .1em; }
+.deluge-heading .treasury-aim, #deluge-value { margin-left: auto; }
+.deluge-mark { color: #ffc35f; font-size: 11px; line-height: 1; }
+.deluge-progress { height: 2px; margin: 5px 0; background: #7952305c; overflow: hidden; }
+.deluge-progress span {
+  display: block;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left;
+  background: linear-gradient(90deg, #be7838, #ffe098);
+}
+.deluge-wave-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.deluge-wave-row span {
+  border: 1px solid #8c6a454d;
+  border-radius: 2px;
+  text-align: center;
+  color: #d0af86;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 13px;
+  background: #edaa5d0e;
+}
+.deluge-wave-row .spent { color: #c0986c; background: #c386401e; }
+.deluge-wave-row .drawn { color: #fff0c4; border-color: #d69e62; background: #b4783b5c; }
+.deluge-wave-row .firing { color: #241506; border-color: #ffedc2; background: #ffd17e; box-shadow: 0 0 6px #ffbc6760; }
+.deluge-readout { margin-top: 4px; line-height: 12px; }
+#deluge-value { color: #ffce83; font-weight: 800; }
+.deluge-hud.ready { border-color: #ffe09e; box-shadow: 0 0 13px #cd8e4c4a; }
+.deluge-hud.ready .deluge-readout { color: #fff2cf; font-weight: 800; }
+.deluge-hud.committed .deluge-progress span { opacity: .45; }
+
 /* ==================== ROYAL ARMORY HUD ==================== */
 .gate-ring {
   fill: none;
@@ -448,6 +502,12 @@ body,
 }
 
 .treasury-hud.hidden { display: none; }
+.deluge-hud:not(.hidden) ~ .treasury-hud {
+  top: calc(var(--deluge-hud-top) + 78px);
+  left: max(12px, env(safe-area-inset-left));
+  transform: none;
+  width: 166px;
+}
 
 .treasury-heading, .treasury-mark-row, .treasury-forecast {
   display: flex;
@@ -740,6 +800,17 @@ body,
   color: #1c0c04;
   box-shadow: 0 0 24px rgba(255, 186, 62, 0.78);
 }
+
+#tbtn-beam-hint { font-size: 8px; letter-spacing: .12em; font-weight: 750; }
+.tbtn-beam.deluge-mode {
+  border-color: #f0b967;
+  color: #ffefd1;
+  background: radial-gradient(circle at 42% 28%, #bb7e3780, #241403c7 77%);
+  box-shadow: 0 0 15px #ffa83855, inset 0 0 0 2px #ffe0a332;
+}
+.tbtn-beam.deluge-mode.pressed { background: radial-gradient(circle at 40% 28%, #e09135d9, #603510e0); }
+.tbtn-beam.deluge-charged, .tbtn-beam.deluge-charged.pressed { background: #ffd489; color: #2b1a07; box-shadow: 0 0 20px #ffce8077; }
+.tbtn-beam.deluge-cooling { border-color: #a17e5d; box-shadow: none; color: #e1c5a4; }
 
 .tbtn-beam.dismantle-mode {
   border-color: rgba(255, 76, 114, 0.84);
@@ -2367,6 +2438,8 @@ body,
     width: calc(100vw - 28px);
     max-width: 360px;
   }
+
+  #hud { --deluge-hud-top: calc(max(10px, env(safe-area-inset-top)) + 124px); }
 
   .joy-base {
     width: 112px;

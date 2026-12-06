@@ -225,7 +225,7 @@ export class AudioSystem {
   }
 
   /** Individually pitched steel launch for each sword, spear, and crescent axe leaving the Gate. */
-  public playGateOfBabylonLaunch(variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0): void {
+  public playGateOfBabylonLaunch(variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0, level = 1): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
     if (t - this.lastGateLaunchTime < 0.025) return;
@@ -248,7 +248,7 @@ export class AudioSystem {
     overtone.frequency.setValueAtTime(base * 2.42, t);
     overtone.frequency.exponentialRampToValueAtTime(base * 1.14, t + 0.105);
     metalGain.gain.setValueAtTime(0.001, t);
-    metalGain.gain.linearRampToValueAtTime(0.092, t + 0.006);
+    metalGain.gain.linearRampToValueAtTime(0.092 * level, t + 0.006);
     metalGain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
     metal.connect(resonator);
     overtone.connect(resonator);
@@ -265,7 +265,7 @@ export class AudioSystem {
     launchBody.frequency.setValueAtTime(138, t);
     launchBody.frequency.exponentialRampToValueAtTime(48, t + 0.13);
     bodyGain.gain.setValueAtTime(0.001, t);
-    bodyGain.gain.linearRampToValueAtTime((variant === 'axe' || variant === 'royal' ? 0.12 : 0.077), t + 0.008);
+    bodyGain.gain.linearRampToValueAtTime((variant === 'axe' || variant === 'royal' ? 0.12 : 0.077) * level, t + 0.008);
     bodyGain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
     launchBody.connect(bodyGain);
     bodyGain.connect(out);
@@ -279,7 +279,7 @@ export class AudioSystem {
     highpass.frequency.setValueAtTime(1850, t);
     highpass.frequency.exponentialRampToValueAtTime(460, t + 0.14);
     const rushGain = this.ctx.createGain();
-    rushGain.gain.setValueAtTime(0.088, t);
+    rushGain.gain.setValueAtTime(0.088 * level, t);
     rushGain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
     rush.connect(highpass);
     highpass.connect(rushGain);
@@ -288,17 +288,72 @@ export class AudioSystem {
     rush.stop(t + 0.16);
   }
 
-  /** Gold-metal clang with a low body hit, lightly rate-limited for rapid royal tap-spam. */
-  public playGateOfBabylonImpact(variant: 'sword' | 'spear' | 'axe' | 'royal', surface: 'body' | 'stone' = 'body'): void {
+  /** Three short answers, rather than one looping charge or a chime per aperture. */
+  public playRoyalDelugeSeal(beat: 0 | 1 | 2): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const notes = beat === 0 ? [92, 369, 554] : beat === 1 ? [277, 554, 831] : [415, 831, 1108];
+    const pans = beat === 1 ? [-.55, .59, -.30] : [-.25, .32, .04];
+    notes.forEach((note, i) => {
+      this.delugeTone(t + (beat === 1 ? i * .057 : i * .022), note, note * (beat === 0 ? .76 : 1.002),
+        beat === 0 ? .36 : .25, (i === 0 ? .095 : .069), this.gatePan(pans[i]), i === 0 ? 'triangle' : 'sine');
+    });
+  }
+
+  /** One panned pressure release per sector; individual steel strikes sit above it. */
+  public playRoyalDelugeWave(wave: 0 | 1 | 2 | 3, pan: number): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
-    if (t - this.lastGateImpactTime < 0.028) return;
+    const crown = wave === 3;
+    const out = this.gatePan(pan * .58);
+    const base = [212, 167, 136, 112][wave];
+    const duration = crown ? .41 : .24;
+    this.delugeTone(t, base, base * .37, duration, crown ? .22 : .114, out, 'triangle');
+    if (crown) this.delugeTone(t + .018, 1385, 965, .42, .096, out, 'sine');
+    const sheet = this.ctx.createBufferSource();
+    sheet.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(crown ? 1900 : 2900 - 430 * wave, t);
+    filter.frequency.exponentialRampToValueAtTime(crown ? 245 : 680, t + duration);
+    filter.Q.value = .85;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(.0001, t);
+    gain.gain.linearRampToValueAtTime(crown ? .27 : .13, t + .025);
+    gain.gain.exponentialRampToValueAtTime(.0001, t + duration);
+    sheet.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    sheet.start(t);
+    sheet.stop(t + duration + .01);
+  }
+
+  private delugeTone(t: number, start: number, end: number, life: number, level: number, out: AudioNode, type: OscillatorType): void {
+    const osc = this.ctx!.createOscillator();
+    const gain = this.ctx!.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(start, t);
+    osc.frequency.exponentialRampToValueAtTime(end, t + life);
+    gain.gain.setValueAtTime(.0001, t);
+    gain.gain.linearRampToValueAtTime(level, t + .018);
+    gain.gain.exponentialRampToValueAtTime(.0001, t + life);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(t);
+    osc.stop(t + life + .01);
+  }
+
+  /** Gold-metal clang with a low body hit, lightly rate-limited for rapid royal tap-spam. */
+  public playGateOfBabylonImpact(variant: 'sword' | 'spear' | 'axe' | 'royal', surface: 'body' | 'stone' | 'hex' = 'body', level = 1): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const t = this.ctx.currentTime;
+    if (t - this.lastGateImpactTime < (level < 1 ? .055 : .028) && level <= 1) return;
     this.lastGateImpactTime = t;
 
     const stone = surface === 'stone';
-    const base = (variant === 'spear' ? 1480 : variant === 'axe' ? 680 : variant === 'royal' ? 1260 : 1040) * (stone ? 0.64 : 1);
+    const base = (variant === 'spear' ? 1480 : variant === 'axe' ? 680 : variant === 'royal' ? 1260 : 1040) * (stone ? 0.64 : surface === 'hex' ? 1.27 : 1);
     const clang = this.ctx.createOscillator();
-    const royalBell = variant === 'royal' && !stone ? this.ctx.createOscillator() : null;
+    const royalBell = variant === 'royal' && (!stone || level > 1) ? this.ctx.createOscillator() : null;
     const shimmer = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     clang.type = 'triangle';
@@ -308,7 +363,7 @@ export class AudioSystem {
     shimmer.frequency.setValueAtTime(base * 2.73, t);
     shimmer.frequency.exponentialRampToValueAtTime(base * 1.55, t + 0.24);
     gain.gain.setValueAtTime(0.001, t);
-    gain.gain.linearRampToValueAtTime(stone ? 0.049 : 0.094, t + 0.004);
+    gain.gain.linearRampToValueAtTime((stone ? 0.049 : 0.094) * level, t + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
     clang.connect(gain);
     shimmer.connect(gain);
@@ -338,7 +393,7 @@ export class AudioSystem {
     impactBody.frequency.setValueAtTime(126, t);
     impactBody.frequency.exponentialRampToValueAtTime(42, t + 0.18);
     bodyGain.gain.setValueAtTime(0.001, t);
-    bodyGain.gain.linearRampToValueAtTime(stone ? 0.075 : 0.107, t + 0.006);
+    bodyGain.gain.linearRampToValueAtTime((stone ? 0.075 : surface === 'hex' ? 0.054 : 0.107) * level, t + 0.006);
     bodyGain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
     impactBody.connect(bodyGain);
     bodyGain.connect(this.masterGain);
@@ -353,7 +408,7 @@ export class AudioSystem {
     gritFilter.frequency.exponentialRampToValueAtTime(520, t + 0.12);
     gritFilter.Q.value = 0.9;
     const gritGain = this.ctx.createGain();
-    gritGain.gain.setValueAtTime(stone ? 0.124 : 0.064, t);
+    gritGain.gain.setValueAtTime((stone ? 0.124 : 0.064) * level, t);
     gritGain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
     grit.connect(gritFilter);
     gritFilter.connect(gritGain);

@@ -177,6 +177,7 @@ export class GameEngine {
     this.grimoire = new GrimoireManager();
     this.input = new InputManager(this.renderer.domElement, (locked) => {
       if (locked) this.audio.unlock();
+      else this.player?.cancelRoyalDelugeCharge();
       this.onLockChange?.(locked);
     });
 
@@ -1557,7 +1558,7 @@ export class GameEngine {
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
           // Release against the camera view currently shown on screen. The HUD
           // samples once more after the camera moves; no extra rays while idle.
-          if (this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null)) {
+          if (this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null && !bolt.royalDeluge)) {
             this.player.refreshGateTargeting(this.camera);
           }
 
@@ -1616,8 +1617,10 @@ export class GameEngine {
 
         if (this.boss.isDefeated()) {
           this.matchStatus = 'victory';
+          this.player.abortRoyalDeluge();
         } else if (this.player.hp <= 0) {
           this.matchStatus = 'defeat';
+          this.player.abortRoyalDeluge();
           this.explosions.spawn(this.player.pos, 9.5, 1.0);
           this.audio.playExplosion(1.6);
           this.triggerImpactFrame('halftone', 0.17, this.player.pos);
@@ -1714,6 +1717,7 @@ export class GameEngine {
       isFlying: this.player.isFlying(),
       isSliding: this.player.isSliding(),
       beamChargeRatio: this.player.getHeavyChargeRatio(),
+      royalDeluge: this.player.getRoyalDelugeHud(),
       gateReadyRatio: this.player.getGateReadyRatio(),
       gateAimMode: this.player.getGateAimMode(),
       gateTargetDistance: this.player.getGateTargetDistance(),
@@ -1941,6 +1945,7 @@ export class GameEngine {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     this.input.dispose();
+    this.player.disposeRoyalDeluge();
     this.post.dispose();
     this.renderer.dispose();
   }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GraphicsQuality, SandboxConfig } from '../types/game';
+import type { GraphicsQuality, RoyalDelugeHud, SandboxConfig } from '../types/game';
 import type { InputManager } from '../engine/InputManager';
 import type { ArenaWorld } from '../world/ArenaWorld';
 import type { DestructionSystem } from '../world/DestructionSystem';
@@ -42,6 +42,8 @@ import { targetInSight } from './TargetSight';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
+import { ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import { RoyalDeluge } from './RoyalDeluge';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
 
@@ -217,6 +219,7 @@ export class PlayerController {
   private boltFireTimer = 0;
   private gateFireTimer = 0;
   private gateShotSequence = 0;
+  private readonly royalDeluge: RoyalDeluge;
   /** Deterministic cosmetic RNG for gate orbits (no wall-clock jitter). */
   private readonly gateRng = createRng(0x9e3779b9);
   /** Weighted bag: every archetype appears before the deck shuffles again. */
@@ -506,6 +509,7 @@ export class PlayerController {
     this.group.position.copy(this.pos);
     scene.add(this.group);
     this.gateOfBabylonVfx = new GateOfBabylonVFX(scene);
+    this.royalDeluge = new RoyalDeluge(scene, this.world, this.projectiles, this.audio);
     // Crisp luminous white flight ribbon trail (longer & higher resolution for sweeping curves & crisp wall-drop pivots!)
     this.ribbon = new RibbonTrail(scene, {
       maxPoints: 120,
@@ -586,6 +590,7 @@ export class PlayerController {
     this.gateTargetDistance = null;
     this.gateReadyRatio = 1;
     this.gateOfBabylonVfx.reset();
+    this.royalDeluge.reset();
     for (const id of ['A', 'B'] as const) {
       this.deckCd[id].salvoCooldown = 0;
       this.deckCd[id].salvoCurrentMaxCd = this.salvoMaxCooldown;
@@ -714,6 +719,7 @@ export class PlayerController {
     this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.72);
     // Cancel active heavy charge cleanly if the newly active deck changes heavy spell
     const newHeavy = this.grimoire.getActiveSlotSpellId('heavy');
+    this.royalDeluge.cancelCharge();
     if (this.isChargingBeam && newHeavy !== 'giant_zoltraak_beam') {
       this.isChargingBeam = false;
       this.beamCharge = 0;
@@ -727,7 +733,23 @@ export class PlayerController {
   }
 
   public getHeavyChargeRatio(): number {
-    return Math.max(this.beamCharge, this.dismantleCharge);
+    return Math.max(this.beamCharge, this.dismantleCharge, this.royalDeluge.charge);
+  }
+
+  public getRoyalDelugeHud(): RoyalDelugeHud {
+    return this.royalDeluge.hud;
+  }
+
+  public cancelRoyalDelugeCharge(): void {
+    this.royalDeluge.cancelCharge(true);
+  }
+
+  public abortRoyalDeluge(): void {
+    this.royalDeluge.abort();
+  }
+
+  public disposeRoyalDeluge(): void {
+    this.royalDeluge.dispose();
   }
 
   public isLaunched(): boolean {
@@ -894,6 +916,7 @@ export class PlayerController {
 
   public setGateQuality(quality: GraphicsQuality): void {
     this.gateOfBabylonVfx.setQuality(quality);
+    this.royalDeluge.setQuality(quality);
   }
 
   public updateGateReadability(camera: THREE.PerspectiveCamera): void {
@@ -903,7 +926,8 @@ export class PlayerController {
   /** Both HUD and staged releases read the same live acquisition state. */
   public refreshGateTargeting(camera: THREE.PerspectiveCamera): void {
     const needsSight = this.grimoire.getActiveSlotSpellId('primary') === 'gate_of_babylon' ||
-      this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null);
+      this.grimoire.getActiveSlotSpellId('heavy') === 'royal_deluge' ||
+      this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null && !bolt.royalDeluge);
     const target = needsSight ? this.projectiles.bossTarget?.() : null;
     this.gateTargetDistance = target ? this.pos.distanceTo(target.pos) : null;
     this.gateAimMode = target && targetInSight(camera, target.pos, target.radius, this.world) ? 'homing' : 'free';
@@ -2773,6 +2797,27 @@ export class PlayerController {
       this.hooks.onDismantlePreview(false, this.pos, forward, slicePlaneNormal, 0, false);
     }
 
+    // HEAVY: Deluge charge follows the aiming view; releasing commits the entire score in world space.
+    if (input.consumeHeavyChargeCancel()) this.royalDeluge.cancelCharge();
+    const committedDeluge = this.royalDeluge.update(
+      dt, cdMult, input.isBeamChargeHeld(), heavySpell === 'royal_deluge' && canCast,
+      sandbox.infiniteMana || this.mana >= ROYAL_DELUGE.manaCost, camera, this.fpVisualActive,
+      () => {
+        const target = this.projectiles.bossTarget?.();
+        if (target && targetInSight(camera, target.pos, target.radius, this.world)) {
+          return { mode: 'homing', focus: target.pos.clone() };
+        }
+        return { mode: 'free', focus: this.snapshotRoyalRay(camera, bossPos, bossAlive) };
+      },
+    );
+    if (committedDeluge) {
+      if (!sandbox.infiniteMana) this.mana -= ROYAL_DELUGE.manaCost;
+      this.energyStripFlash = Math.max(this.energyStripFlash, .84);
+      this.fpRightRecoil = Math.max(this.fpRightRecoil, .32);
+    }
+    const delugeCharge = this.royalDeluge.charge;
+    const delugeFocus = this.royalDeluge.isPresenting && !this.isChargingBeam && !this.isChargingDismantle;
+
     // 6. Update Visuals (Silky Continuous Sine Run-Bob / Elastic Jump Stretch & Land Squash / Flight Banking!)
     const horizSpdNow = Math.hypot(this.vel.x, this.vel.z);
     const runRatio = THREE.MathUtils.clamp((horizSpdNow - 2) / 24, 0, 1);
@@ -2928,7 +2973,7 @@ export class PlayerController {
     }
 
     const deckSigilPalette =
-      primarySpell === 'gate_of_babylon'
+      primarySpell === 'gate_of_babylon' || delugeFocus
         ? 'gold'
         : primarySpell === 'cleave'
           ? 'crimson'
@@ -2940,17 +2985,18 @@ export class PlayerController {
       this.castSigil.setOpacity(0);
       this.castSigil.mesh.visible = false;
 
-      const chargeT = this.isChargingBeam ? this.beamCharge : this.isChargingDismantle ? this.dismantleCharge : 0;
-      const isAnyHeavyCharge = this.isChargingBeam || this.isChargingDismantle;
+      const chargeT = this.getHeavyChargeRatio();
+      const isAnyHeavyCharge = this.isChargingBeam || this.isChargingDismantle || delugeCharge > 0;
+      const handSpan = Math.min(1, camera.aspect / .90);
       const idleBobY = Math.sin(this.energyPulseTime * 3.2) * 0.032;
       const idleBobX = Math.cos(this.energyPulseTime * 2.1) * 0.022;
       const speedNorm = THREE.MathUtils.clamp(this.vel.length() / 120, 0, 1);
 
       // Right Arcane Casting Sigil: glides inward when charging Beam or sweeps wide when drawing Dismantle!
-      const rRight = this.isChargingDismantle
-        ? THREE.MathUtils.lerp(0.96, 1.38, chargeT) + this.fpSwayX + idleBobX
-        : THREE.MathUtils.lerp(0.96, 0.04, chargeT) + this.fpSwayX + idleBobX;
-      const rUp = THREE.MathUtils.lerp(-0.56, -0.24, chargeT) + this.fpSwayY + idleBobY;
+      const rRight = (delugeFocus ? 1.16 * handSpan :
+        this.isChargingDismantle ? THREE.MathUtils.lerp(.96, 1.38, chargeT) : THREE.MathUtils.lerp(.96, .04, chargeT))
+        + this.fpSwayX + idleBobX;
+      const rUp = (delugeFocus ? -.78 : THREE.MathUtils.lerp(-.56, -.24, chargeT)) + this.fpSwayY + idleBobY;
       const rFwd = THREE.MathUtils.lerp(2.28, 2.55, chargeT) - this.fpRightRecoil * 0.28 - speedNorm * 0.14;
       const rPos = eyePos
         .clone()
@@ -2969,13 +3015,13 @@ export class PlayerController {
       this.fpRightFocusSigil.mesh.lookAt(aimPoint);
       this.fpRightFocusSigil.setPalette(fpActivePalette);
       this.fpRightFocusSigil.setOpacity(
-        isAnyHeavyCharge ? 0.95 : 0.42 + this.fpRightRecoil * 0.54 + (this.perfectDodgeTimer > 0 ? 0.22 : 0)
+        delugeFocus ? .31 + delugeCharge * .23 : isAnyHeavyCharge ? 0.95 : 0.42 + this.fpRightRecoil * 0.54 + (this.perfectDodgeTimer > 0 ? 0.22 : 0)
       );
       this.fpRightFocusSigil.setCharge(
         isAnyHeavyCharge ? chargeT : 0.22 + this.fpRightRecoil * 0.65 + (this.perfectDodgeTimer > 0 ? 0.35 : 0)
       );
       this.fpRightFocusSigil.mesh.scale.setScalar(
-        isAnyHeavyCharge
+        delugeFocus ? .24 + delugeCharge * .12 : isAnyHeavyCharge
           ? 0.92 + chargeT * (this.perfectDodgeTimer > 0 ? 1.25 : 0.95)
           : 0.76 + this.fpRightRecoil * 0.28
       );
@@ -2983,10 +3029,10 @@ export class PlayerController {
 
       // Left Arcane Casting Sigil: strictly for ACTIVE magic (beam/dismantle convergence & overdrive),
       // NEVER twitches or reacts to passive Auto-Defense Hex Shield!
-      const lRight = this.isChargingDismantle
-        ? THREE.MathUtils.lerp(-1.04, -1.38, chargeT) + this.fpSwayX * 0.85 - idleBobX
-        : THREE.MathUtils.lerp(-1.04, -0.04, chargeT) + this.fpSwayX * 0.85 - idleBobX;
-      const lUp = THREE.MathUtils.lerp(-0.66, -0.24, chargeT) + this.fpSwayY * 0.85 - idleBobY * 0.8;
+      const lRight = (delugeFocus ? -1.16 * handSpan :
+        this.isChargingDismantle ? THREE.MathUtils.lerp(-1.04, -1.38, chargeT) : THREE.MathUtils.lerp(-1.04, -.04, chargeT))
+        + this.fpSwayX * .85 - idleBobX;
+      const lUp = (delugeFocus ? -.82 : THREE.MathUtils.lerp(-.66, -.24, chargeT)) + this.fpSwayY * .85 + idleBobY * .8;
       const lFwd = THREE.MathUtils.lerp(2.18, 2.88, chargeT) - speedNorm * 0.12;
       const lPos = eyePos
         .clone()
@@ -3001,10 +3047,10 @@ export class PlayerController {
         this.fpLeftFocusSigil.mesh.position.copy(lPos);
         this.fpLeftFocusSigil.mesh.lookAt(aimPoint);
         this.fpLeftFocusSigil.setPalette(fpActivePalette);
-        this.fpLeftFocusSigil.setOpacity(isAnyHeavyCharge ? 0.84 : 0.48);
+        this.fpLeftFocusSigil.setOpacity(delugeFocus ? .28 + delugeCharge * .18 : isAnyHeavyCharge ? 0.84 : 0.48);
         this.fpLeftFocusSigil.setCharge(isAnyHeavyCharge ? chargeT * 0.9 : 0.35);
         this.fpLeftFocusSigil.mesh.scale.setScalar(
-          isAnyHeavyCharge ? 0.72 + chargeT * 0.88 : 0.68
+          delugeFocus ? .24 + delugeCharge * .12 : isAnyHeavyCharge ? 0.72 + chargeT * 0.88 : 0.68
         );
         this.fpLeftFocusSigil.update(-dt * (1.1 + chargeT * 2.0));
       }
@@ -3017,7 +3063,11 @@ export class PlayerController {
         .addScaledVector(right, this.isChargingBeam || this.isChargingDismantle ? 0 : 0.9);
       this.castSigil.mesh.position.copy(sigilPos);
       this.castSigil.mesh.lookAt(aimPoint);
-      if (
+      if (delugeCharge > 0) {
+        this.castSigil.setOpacity(.22 + delugeCharge * .16);
+        this.castSigil.setCharge(delugeCharge);
+        this.castSigil.mesh.scale.setScalar(.34 + delugeCharge * .15);
+      } else if (
         !this.isChargingBeam &&
         !this.isChargingDismantle &&
         this.boltFireTimer <= 0 &&

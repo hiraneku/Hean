@@ -42,6 +42,8 @@ export type BoltStyle =
 export interface RoyalWeaponRevealOptions {
   timeline: RevealTimeline;
   displayRotation: THREE.Quaternion;
+  /** An in-plane profile offset; it eases back to zero before the swept release. */
+  displayOffset?: THREE.Vector3;
   maxDrawSpan: number;
   revealDistance: number;
   launchOffset: number;
@@ -84,6 +86,8 @@ export interface MagicBolt {
   team: Team;
   style: BoltStyle;
   weaponVariant?: RoyalWeaponVariant;
+  /** A Deluge relic uses the same sweep, but never builds Armory Treasury. */
+  royalDeluge?: boolean;
   stagedReveal: StagedRoyalWeaponReveal | null;
   royalModel?: ForgedRelic;
   /** First trace includes the short exit from the aperture so it can't hop over cover. */
@@ -173,6 +177,7 @@ export interface BoltSpawnOptions {
   team: Team;
   style?: BoltStyle;
   weaponVariant?: RoyalWeaponVariant;
+  royalDeluge?: boolean;
   royalReveal?: RoyalWeaponRevealOptions;
   royalGuided?: boolean;
   maxAge?: number;
@@ -934,6 +939,16 @@ export class ProjectileSystem {
     this.royalImpactEffects.push(fx);
   }
 
+  /** A local bloom at the real contact; no render- or timeline-driven damage. */
+  public spawnDelugeContact(bolt: MagicBolt, point: THREE.Vector3, normal: THREE.Vector3, surface: 'body' | 'stone' | 'hex'): void {
+    const variant = bolt.weaponVariant ?? 'sword';
+    const crown = variant === 'royal';
+    const size = gateVariantSpec(variant).impactScale * (crown ? 2.05 : surface === 'hex' ? 1 : .84);
+    this.spawnRoyalImpact(point, normal, size, variant);
+    this.royalDust.burst(point, normal, crown ? 2.2 : .68);
+    this.audio.playGateOfBabylonImpact(variant, surface, crown ? 1.18 : .57);
+  }
+
   private createRoyalImpact(variant: RoyalWeaponVariant): RoyalImpactEffect {
     const group = new THREE.Group();
     group.renderOrder = 18;
@@ -1044,6 +1059,7 @@ export class ProjectileSystem {
 
     if (stage !== 'flight') {
       bolt.pos.copy(point).addScaledVector(direction, distance);
+      if (reveal.displayOffset) bolt.pos.addScaledVector(reveal.displayOffset, pose.profile);
       bolt.mesh.position.copy(bolt.pos);
       if (model) {
         model.mesh.material.uniforms.uForgeSweep.value = -0.16 + 1.34 * stageProgress(reveal.age, reveal.timeline.peekStart - 0.058, reveal.timeline.peekStart + 0.15);
@@ -1225,6 +1241,7 @@ export class ProjectileSystem {
       team: opts.team,
       style,
       weaponVariant: variant,
+      royalDeluge: opts.royalDeluge,
       royalModel,
       royalTracking: variant && opts.team === 'player' && opts.royalGuided ? 'tracking' : 'manual',
       royalDustToNext: 0,
@@ -1665,6 +1682,7 @@ export class ProjectileSystem {
     shieldNormal: THREE.Vector3
   ): void {
     if (bolt.dispersed) return;
+    if (bolt.royalDeluge) this.spawnDelugeContact(bolt, shieldPos, shieldNormal, 'hex');
     bolt.dispersed = true;
     bolt.disperseAge = 0;
     bolt.vel.set(0, 0, 0);
@@ -1800,14 +1818,19 @@ export class ProjectileSystem {
       if (envHit) {
         if (b.style === 'royal_weapon') {
           this.traceBoltTrail(b, traceStart, envHit.point, flightDt, cameraPos);
-          this.spawnRoyalImpact(envHit.point, envHit.normal, gateVariantSpec(b.weaponVariant ?? 'sword').impactScale * 0.72, b.weaponVariant);
-          this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword', 'stone');
+          if (b.royalDeluge) {
+            this.spawnDelugeContact(b, envHit.point, envHit.normal, 'stone');
+          } else {
+            this.spawnRoyalImpact(envHit.point, envHit.normal, gateVariantSpec(b.weaponVariant ?? 'sword').impactScale * 0.72, b.weaponVariant);
+            this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword', 'stone');
+          }
         }
-        this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : 0.4);
+        const crown = b.royalDeluge && b.weaponVariant === 'royal';
+        if (!b.royalDeluge || crown) this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : 0.4);
         const broken = this.world.damageBreakableNear(
           envHit.point,
           b.heavyOrb ? 10.5 : 3.2,
-          b.heavyOrb ? 140 : 28
+          b.heavyOrb ? 140 : crown ? 72 : 28
         );
         for (const p of broken) {
           this.destruction.shatterPillar(p.center, p.size);
@@ -1821,7 +1844,7 @@ export class ProjectileSystem {
         } else if (b.explosiveScale >= 1.8) {
           this.destruction.spawnCrater(envHit.point, envHit.normal, b.explosiveScale * 1.55);
           this.audio.playExplosion(0.5);
-        } else {
+        } else if (!b.royalDeluge) {
           this.destruction.spawnDust(
             envHit.point.clone().addScaledVector(envHit.normal, 0.5),
             envHit.normal.clone().multiplyScalar(4.0),

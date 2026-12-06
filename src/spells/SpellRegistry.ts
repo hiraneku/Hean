@@ -1,5 +1,6 @@
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig';
+import { DELUGE_SHOTS, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan';
 
 export const SPELL_SLOT_ORDER: readonly SpellSlot[] = [
   'primary',
@@ -195,6 +196,36 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       ],
       proTip:
         'Tunggu Boss melakukan telegraph beam raksasa, lalu lepaskan Grand Zoltraak Beam tepat ke arahnya untuk memaksa Beam Clash yang menguntungkan.',
+    },
+  },
+
+  royal_deluge: {
+    id: 'royal_deluge',
+    name: 'Gate of Babylon · Royal Deluge',
+    arcaneTitle: '王の財宝 · THE RAIN OF NOBLE PHANTASMS',
+    shortLabel: 'DELUGE',
+    slot: 'heavy',
+    element: 'Treasury Gold',
+    castType: `TAHAN ${deluge.chargeSeconds}s · LEPAS`,
+    manaCostLabel: `${deluge.manaCost} MANA`,
+    cooldownLabel: `${deluge.cooldownSeconds}s · ROYAL DELUGE`,
+    colorHex: '#ffc965',
+    accentHex: '#fff1bf',
+    sigilPalette: 'gold',
+    sigilVariant: 'deluge',
+    stats: { power: 91, speed: 88, control: 84, impact: 96 },
+    summary:
+      `Riak emas merekah dari kedua sisi hingga memenuhi langit. ${DELUGE_SHOTS.length} relik keluar utuh dari kanopi dan melesat dalam empat gelombang: Spear Rain, Sword Sweep, High Volley, lalu Royal Treasure.`,
+    guide: {
+      pc: 'Tahan KLIK KANAN / F / Q hingga indikator LEPAS. Lepas untuk menembak; lepas lebih awal untuk membatalkan tanpa biaya.',
+      mobile: 'Tahan DELUGE sampai penuh. Geser jempol di tombol untuk membidik, lalu lepas. Kamu bisa langsung terbang atau dash saat rentetan berlangsung.',
+      mechanics: [
+        'Saat tombol dilepas, formasi menetap di dunia dan mengunci HOMING jika Boss terlihat, atau FREE ke titik bidik jika tertutup / di luar layar. Tidak butuh CAM LOCK.',
+        'Sektor berpijar sebelum penembakan. Tiga rentetan bersilang diikuti Royal Treasure dari aperture yang lebih besar; semua relik tetap dapat dihentikan Hex Guard atau monolit.',
+        'Hanya relik fisik yang memberi damage. Royal Treasure bereaksi pada kontak dan Deluge tidak menambah mark Treasury milik Royal Armory.',
+        'Preset grafik mengurangi jumlah portal dekoratif dan percikan, bukan jumlah relik atau kekuatannya.',
+      ],
+      proTip: 'Tunggu garis pandang bersih tepat sebelum lepas, lalu pindah posisi. Gunakan Royal Armory atau Primary lain sambil kanopi menuntaskan gelombangnya.',
     },
   },
 
@@ -485,6 +516,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.gate_of_babylon,
   SPELL_CATALOG.cleave,
   SPELL_CATALOG.giant_zoltraak_beam,
+  SPELL_CATALOG.royal_deluge,
   SPELL_CATALOG.dismantle,
   SPELL_CATALOG.homing_zoltraak_barrage,
   SPELL_CATALOG.fuga,
@@ -570,6 +602,20 @@ export function renderSpellSigilSvg(
       <circle cx="50" cy="7" r="2.4" fill="${accentHex}"/>
       <circle cx="13" cy="50" r="2.4" fill="${accentHex}"/>
       <circle cx="87" cy="50" r="2.4" fill="${accentHex}"/>
+    </svg>`;
+  }
+
+  if (variant === 'deluge') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <path d="M7 57 Q12 17 50 8 Q88 17 93 57 M15 60 Q20 28 50 20 Q80 28 85 60" fill="none" stroke="${colorHex}" stroke-width="1.2" stroke-dasharray="2 4"/>
+      <g fill="#35200e" stroke="${colorHex}" stroke-width="2">
+        <circle cx="16" cy="50" r="7"/><circle cx="29" cy="32" r="9"/><circle cx="50" cy="38" r="17"/>
+        <circle cx="71" cy="32" r="9"/><circle cx="84" cy="50" r="7"/>
+        <circle cx="50" cy="38" r="11" fill="none" stroke="${accentHex}" stroke-dasharray="2 2"/>
+      </g>
+      <path d="M16 54l16 32 M29 38l13 39 M71 38l-13 39 M84 54L68 86" fill="none" stroke="${accentHex}" stroke-width="1.5"/>
+      <path d="M50 90l-4-10 2-27-8-2 8-3v-8h4v8l8 3-8 2 2 27Z" fill="${accentHex}" stroke="${colorHex}" stroke-width="1.1"/>
+      <circle cx="50" cy="51" r="2" fill="#e56843"/>
     </svg>`;
   }
 
