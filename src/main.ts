@@ -1,7 +1,7 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
-import { DELUGE_CROWN_DRAW_AT, DELUGE_SHOT_COUNT, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_CROWN_DRAW_AT, DELUGE_CROWN_WAVE, DELUGE_SHOT_COUNT, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
@@ -183,6 +183,7 @@ function updateDelugeHud(state: HudState, equipped: boolean): boolean {
     delugeHudEl.classList.toggle('ready', ready);
     delugeHudEl.classList.toggle('awakening', opening);
     delugeHudEl.classList.toggle('barrage', active && !opening);
+    delugeHudEl.classList.toggle('crown-draw', crownDraw);
     delugeAimEl.classList.toggle('homing', homing);
     setText(delugeAimEl, homing ? 'Homing' : 'Free');
     setText(delugeStatusEl, active ? (opening ? 'Buka Portal' : crownDraw ? 'Royal Treasure' : DELUGE_WAVES[wave - 1].name) :
@@ -201,7 +202,7 @@ function updateDelugeHud(state: HudState, equipped: boolean): boolean {
       const chip = delugeWavesEl.children[i];
       chip.classList.toggle('spent', finished || (opening ? i + 1 <= front : active && i < wave - 1));
       chip.classList.toggle('firing', active && i === wave - 1);
-      chip.classList.toggle('drawn', (opening && i === openingChip) || (crownDraw && i === 3));
+      chip.classList.toggle('drawn', (opening && i === openingChip) || (crownDraw && i === DELUGE_CROWN_WAVE));
     }
   }
 

@@ -137,3 +137,44 @@ test('gold emission is spaced along the trace and shares a fixed pool at every g
   assert.equal(dust.points.visible, false);
   assert.equal(dust.points.geometry.drawRange.count, 0);
 });
+
+
+test('the longer Deluge gets its own gold budget, sheds on the aperture rim and keeps Primary gold intact', () => {
+  const scene = new THREE.Scene();
+  const primary = new RoyalGoldDust(scene);
+  const deluge = new RoyalGoldDust(scene, 'deluge');
+  const point = new THREE.Vector3(0, 5, 0);
+  const normal = new THREE.Vector3(0, 0, -1);
+  primary.setQuality('lite');
+  primary.burst(point, normal, 1);
+  primary.update(.01);
+  const count = primary.points.geometry.drawRange.count;
+  assert.equal(count, 8);
+  deluge.setQuality('high');
+  deluge.shedRim(point, normal, 4, .5);
+  deluge.update(.01);
+  const geo = deluge.points.geometry;
+  assert.equal(geo.drawRange.count, 11);
+  assert.ok(geo.attributes.position.getX(0) !== 0);
+  const rim = geo.attributes.position;
+  for (let i = 0; i < geo.drawRange.count; i++) {
+    assert.ok(Math.hypot(rim.getX(i), rim.getY(i) - 5) > 2.6);
+  }
+  for (let i = 0; i < 160; i++) deluge.burst(point, normal, 1);
+  deluge.update(.01);
+  assert.equal(geo.drawRange.count, 1120);
+  deluge.setQuality('lite');
+  deluge.update(.01);
+  assert.equal(geo.drawRange.count, 352);
+  assert.equal(primary.points.geometry.drawRange.count, count);
+  assert.equal(scene.children.length, 2, 'one draw per bank, not one mesh per gold mote');
+  assert.equal(deluge.points.material.fragmentShader, primary.points.material.fragmentShader);
+  deluge.update(.89);
+  assert.equal(deluge.points.visible, false);
+  primary.clear();
+  deluge.clear();
+  assert.ok([primary, deluge].every(bank => !bank.points.visible && bank.points.geometry.drawRange.count === 0));
+  primary.dispose();
+  deluge.dispose();
+  assert.equal(scene.children.length, 0);
+});

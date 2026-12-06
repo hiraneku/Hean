@@ -32,6 +32,7 @@ interface GoldenGatePortal {
   age: number;
   life: number;
   launchAge: number;
+  refillAge: number;
   glint: number;
   charge: number;
   scale: number;
@@ -65,6 +66,8 @@ const FRAG = /* glsl */ `
   uniform float uRelease;
   uniform float uDetail;
   uniform float uAwaken;
+  uniform float uDeluge;
+  uniform float uRefill;
   uniform vec3 uMetal;
   varying vec2 vUv;
 
@@ -117,7 +120,10 @@ const FRAG = /* glsl */ `
     float star = band(p.x - p.y * 0.14, 0.028 + aa * 0.45) * (1.0 - smoothstep(0.08, 0.53, r)) * pulse * pulse;
     vec2 focus = (p + 0.047 * vec2(sin(t * 6.3 + uSeed), cos(t * 5.6 + uSeed))) * vec2(1.0, 1.23);
     float iris = 1.0 - smoothstep(0.08, 0.52, length(focus));
+    // The curtains breathe between hard, Primary-style launch flashes. Keep
+    // the gold rim defined instead of leaving 80 white cores on at once.
     float irisFlare = iris * (0.48 + 0.40 * opening + 0.25 * uCharge + 0.86 * pulse);
+    irisFlare *= 1.0 - uDeluge * 0.49 * uOpen * (1.0 - pulse) * (1.0 - uCharge);
     float molten = lens * (0.58 + 0.42 * crest);
 
     float flecks = 0.0;
@@ -137,6 +143,13 @@ const FRAG = /* glsl */ `
       float flash = exp(-p.y * p.y * 180.0) * (1.0 - smoothstep(0.15, 0.91, abs(p.x)));
       float crown = band(d - crestR, 0.034 + aa) * (0.60 + 0.40 * cos(a * 3.0 + uSeed));
       ignition = envelope * (crown * 1.67 + flash * 1.6 * (1.0 - uOpen) + iris * .59);
+    }
+    // Two gilded crescents race around the still-open lip on a refill.
+    if (uRefill < 1.0) {
+      float turn = a * 2.0 + uRefill * 7.0 + uSeed;
+      float gold = smoothstep(0.30, 0.93, cos(turn));
+      float refill = band(d - (0.83 - 0.31 * uRefill), 0.036 + aa) * gold;
+      ignition += (refill * 1.26 + iris * 0.26) * (1.0 - smoothstep(0.12, 1.0, uRefill));
     }
     float hot = seam * 0.95 + echo * 0.66 + lip * 0.71 + causticGlare * 0.49;
     hot += wake * 1.36 + wakeEcho + bootWave * 0.73 + glint * 0.64 + flecks + intake * 0.78 + irisSlash + star * 0.56 + ignition;
@@ -242,6 +255,7 @@ export class GateOfBabylonVFX {
     portal.age = -options.delay;
     portal.life = options.life;
     portal.launchAge = -1;
+    portal.refillAge = -1;
     portal.glint = 0;
     portal.charge = 0;
     portal.scale = options.scale;
@@ -261,6 +275,7 @@ export class GateOfBabylonVFX {
     u.uCharge.value = 0;
     u.uRelease.value = -1;
     u.uAwaken.value = bank === 'deluge' ? 0 : 1;
+    u.uRefill.value = 1;
     (u.uMetal.value as THREE.Color).setRGB(...PALETTE[options.variant]);
     return { index: portal.index, generation: portal.generation };
   }
@@ -278,9 +293,15 @@ export class GateOfBabylonVFX {
     portal.rippleMat.uniforms.uCharge.value = charge;
   }
 
-  public setPortalRelic(handle: GoldenGateHandle, variant: RoyalWeaponVariant): void {
+  public setPortalRelic(handle: GoldenGateHandle, variant: RoyalWeaponVariant, reload: boolean): void {
     const portal = this.resolve(handle);
-    if (portal) (portal.rippleMat.uniforms.uMetal.value as THREE.Color).setRGB(...PALETTE[variant]);
+    if (!portal) return;
+    const u = portal.rippleMat.uniforms;
+    (u.uMetal.value as THREE.Color).setRGB(...PALETTE[variant]);
+    if (reload && portal.bank === 'deluge') {
+      portal.refillAge = 0;
+      u.uRefill.value = 0;
+    }
   }
 
   public glintPortal(handle: GoldenGateHandle): void {
@@ -359,6 +380,9 @@ export class GateOfBabylonVFX {
       const awaken = p.bank === 'deluge' ? Math.min(1, p.age / .28) : 1;
       const squeeze = 0.56 + 0.44 * open;
       if (p.launchAge >= 0) p.launchAge += dt;
+      if (p.refillAge >= 0) p.refillAge += dt;
+      const refill = p.refillAge < 0 ? 1 : Math.min(1, p.refillAge / .23);
+      if (refill === 1) p.refillAge = -1;
       const release = p.launchAge < 0 ? -1 : Math.min(1, p.launchAge / 0.22);
       const recoil = Math.sin(Math.max(0, release) * Math.PI) * (1 - Math.max(0, release));
       const rebound = 1 + recoil * 0.16 - p.charge * 0.085;
@@ -375,7 +399,9 @@ export class GateOfBabylonVFX {
       u.uGlint.value = p.glint ** 2;
       u.uRelease.value = release;
       u.uAwaken.value = awaken;
-      p.brightness = open * close * (0.58 + 0.80 * (1 - Math.abs(release)) + 0.22 * p.glint + 0.28 * p.charge + 0.75 * (1 - awaken));
+      u.uRefill.value = refill;
+      p.brightness = open * close * (0.58 + 0.80 * (1 - Math.abs(release)) + 0.22 * p.glint +
+        0.28 * p.charge + 0.75 * (1 - awaken) + 0.19 * (1 - refill));
     }
     this.updateLights(dt);
     this.updateDebugOverlay();
@@ -459,7 +485,8 @@ export class GateOfBabylonVFX {
       uniforms: {
         uTime: { value: 0 }, uSeed: { value: 0 }, uOpen: { value: 0 }, uOpacity: { value: 0 },
         uReadability: { value: 1 }, uGlint: { value: 0 }, uCharge: { value: 0 }, uRelease: { value: -1 },
-        uDetail: { value: this.detail }, uAwaken: { value: 1 }, uMetal: { value: new THREE.Color() },
+        uDetail: { value: this.detail }, uAwaken: { value: 1 }, uRefill: { value: 1 },
+        uDeluge: { value: bank === 'deluge' ? 1 : 0 }, uMetal: { value: new THREE.Color() },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -470,7 +497,7 @@ export class GateOfBabylonVFX {
     group.add(new THREE.Mesh(this.lensGeo, rippleMat));
     this.scene.add(group);
     return {
-      index, bank, group, rippleMat, age: 0, life: 0, launchAge: -1, glint: 0, charge: 0, scale: 1,
+      index, bank, group, rippleMat, age: 0, life: 0, launchAge: -1, refillAge: -1, glint: 0, charge: 0, scale: 1,
       seed: 0, generation: 0, orbit: null, active: false, onOpen: null, brightness: 0, light: null,
     };
   }

@@ -1,23 +1,37 @@
 import * as THREE from 'three';
 import type { GraphicsQuality } from '../types/game';
 
-const DUST_BUDGET = {
-  high: { capacity: 640, burst: 19, spacing: 2.15 },
-  balanced: { capacity: 400, burst: 13, spacing: 3.2 },
-  lite: { capacity: 208, burst: 8, spacing: 5.1 },
-} as const;
-const CAPACITY = DUST_BUDGET.high.capacity;
+type GoldDustBank = 'armory' | 'deluge';
+interface DustBudget { capacity: number; burst: number; spacing: number }
+
+// Independent rings of slots: a long Deluge must never evict the gold from a
+// concurrent Primary shot. Each bank still renders all of its motes in one draw.
+const DUST_BUDGETS: Record<GoldDustBank, Record<GraphicsQuality, DustBudget>> = {
+  armory: {
+    high: { capacity: 640, burst: 19, spacing: 2.15 },
+    balanced: { capacity: 400, burst: 13, spacing: 3.2 },
+    lite: { capacity: 208, burst: 8, spacing: 5.1 },
+  },
+  deluge: {
+    high: { capacity: 1120, burst: 22, spacing: 1.9 },
+    balanced: { capacity: 704, burst: 15, spacing: 2.85 },
+    lite: { capacity: 352, burst: 9, spacing: 4.4 },
+  },
+};
+
+type GoldMote = { pos: THREE.Vector3; vel: THREE.Vector3; age: number; life: number; size: number; turn: number; flare: number };
 
 const VERTEX = /* glsl */ `
   attribute vec4 aDust;
   uniform float uViewportHeight;
+  uniform float uLift;
   varying vec3 vDust;
   void main() {
     vec4 eye = modelViewMatrix * vec4(position, 1.0);
     float pixels = aDust.x * (uViewportHeight * 0.5) * projectionMatrix[1][1] / max(0.1, -eye.z);
     gl_PointSize = clamp(pixels, 3.4, 22.0);
     gl_Position = projectionMatrix * eye;
-    vDust = vec3(aDust.y * smoothstep(0.16, 2.2, pixels), aDust.zw);
+    vDust = vec3(aDust.y * smoothstep(0.16, 2.2 - uLift, pixels), aDust.zw);
   }
 `;
 
@@ -40,31 +54,42 @@ const FRAGMENT = /* glsl */ `
   }
 `;
 
-/** World-space foil and star glints. All royal wakes share one pooled draw call. */
+/** World-space foil and star glints, with fixed visual budgets for both spells. */
 export class RoyalGoldDust {
-  private readonly motes = Array.from({ length: CAPACITY }, () => ({
-    pos: new THREE.Vector3(), vel: new THREE.Vector3(), age: 0, life: 0, size: 0, turn: 0, flare: 0,
-  }));
-  private readonly centers = new THREE.BufferAttribute(new Float32Array(CAPACITY * 3), 3).setUsage(THREE.DynamicDrawUsage);
-  private readonly looks = new THREE.BufferAttribute(new Float32Array(CAPACITY * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  private readonly motes: GoldMote[];
+  private readonly centers: THREE.BufferAttribute;
+  private readonly looks: THREE.BufferAttribute;
+  private readonly budgets: Record<GraphicsQuality, DustBudget>;
+  private readonly deluge: boolean;
   private readonly axis = new THREE.Vector3();
   private readonly across = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly radial = new THREE.Vector3();
   private readonly pathPoint = new THREE.Vector3();
   private readonly viewport = new THREE.Vector4();
-  private budget: (typeof DUST_BUDGET)[GraphicsQuality] = DUST_BUDGET.balanced;
+  private budget: DustBudget;
   private next = 0;
+  private hasMotes = false;
   private seed = 0x9c947f61;
   public readonly points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, bank: GoldDustBank = 'armory') {
+    this.budgets = DUST_BUDGETS[bank];
+    this.budget = this.budgets.balanced;
+    this.deluge = bank === 'deluge';
+    if (this.deluge) this.seed = 0x6d352afd;
+    const capacity = this.budgets.high.capacity;
+    this.motes = Array.from({ length: capacity }, () => ({
+      pos: new THREE.Vector3(), vel: new THREE.Vector3(), age: 0, life: 0, size: 0, turn: 0, flare: 0,
+    }));
+    this.centers = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.looks = new THREE.BufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', this.centers);
     geometry.setAttribute('aDust', this.looks);
     geometry.setDrawRange(0, 0);
     const material = new THREE.ShaderMaterial({
-      uniforms: { uViewportHeight: { value: 1 } },
+      uniforms: { uViewportHeight: { value: 1 }, uLift: { value: this.deluge ? 0.64 : 0 } },
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
       transparent: true,
@@ -72,7 +97,7 @@ export class RoyalGoldDust {
       blending: THREE.AdditiveBlending,
     });
     this.points = new THREE.Points(geometry, material);
-    this.points.name = 'royal-celestial-gold';
+    this.points.name = this.deluge ? 'royal-deluge-gold' : 'royal-celestial-gold';
     this.points.frustumCulled = false;
     this.points.visible = false;
     this.points.renderOrder = 6;
@@ -83,16 +108,25 @@ export class RoyalGoldDust {
   }
 
   public setQuality(quality: GraphicsQuality): void {
-    const budget = DUST_BUDGET[quality];
+    const budget = this.budgets[quality];
     for (let i = budget.capacity; i < this.budget.capacity; i++) this.motes[i].life = 0;
     this.budget = budget;
     this.next %= budget.capacity;
   }
 
-  public burst(origin: THREE.Vector3, direction: THREE.Vector3, width: number): void {
+  public burst(origin: THREE.Vector3, direction: THREE.Vector3, width: number, amount = 1): void {
     this.axis.copy(direction).normalize();
     this.makeBasis();
-    for (let i = 0; i < this.budget.burst; i++) this.emit(origin, width, true);
+    for (let i = 0; i < Math.round(this.budget.burst * amount); i++) this.emit(origin, width, true);
+  }
+
+  /** Kick a few flecks off the actual rim as liquid gold turns over in the mouth. */
+  public shedRim(origin: THREE.Vector3, normal: THREE.Vector3, radius: number, amount: number): void {
+    this.axis.copy(normal).normalize();
+    this.makeBasis();
+    const width = THREE.MathUtils.clamp(radius * .36, .13, 1.6);
+    const count = Math.round(this.budget.burst * amount);
+    for (let i = 0; i < count; i++) this.emit(origin, width, true, radius);
   }
 
   /** Emit along the actual trace so 25 Hz and 60 Hz leave the same density. */
@@ -123,25 +157,28 @@ export class RoyalGoldDust {
     return this.seed / 0x100000000;
   }
 
-  private emit(origin: THREE.Vector3, width: number, burst: boolean): void {
+  private emit(origin: THREE.Vector3, width: number, burst: boolean, rim = 0): void {
+    this.hasMotes = true;
     const mote = this.motes[this.next];
     this.next = (this.next + 1) % this.budget.capacity;
     const angle = this.random() * Math.PI * 2;
     this.radial.copy(this.across).multiplyScalar(Math.cos(angle)).addScaledVector(this.up, Math.sin(angle));
-    const spread = width * (0.32 + this.random() * (burst ? 2.0 : 1.44));
+    const spread = rim > 0 ? rim * (.68 + this.random() * .25) : width * (0.32 + this.random() * (burst ? 2.0 : 1.44));
     mote.pos.copy(origin).addScaledVector(this.radial, spread);
     if (burst) mote.pos.addScaledVector(this.axis, this.random() * width * 1.05);
     mote.vel.copy(this.radial).multiplyScalar(width * (burst ? 2.4 + this.random() * 5.2 : 0.75 + this.random() * 2.9));
     mote.vel.addScaledVector(this.axis, burst ? -3.7 + this.random() * 5.4 : this.random() * 3.8);
     mote.vel.y += 0.45 + this.random() * 1.5;
     mote.age = 0;
-    mote.life = 0.29 + this.random() * 0.36;
-    mote.flare = this.random() < (burst ? 0.40 : 0.26) ? 1 : 0;
+    mote.life = 0.29 + this.random() * 0.36 + (this.deluge ? (burst ? .12 : .16) : 0);
+    mote.flare = this.random() < (burst ? 0.40 : 0.26) + (this.deluge ? .10 : 0) ? 1 : 0;
     mote.size = Math.sqrt(width) * (mote.flare ? 0.54 + this.random() * 0.34 : 0.20 + this.random() * 0.27);
+    if (this.deluge) mote.size *= 1.37;
     mote.turn = this.random() * Math.PI * 2;
   }
 
   public update(dt: number): void {
+    if (!this.hasMotes) return;
     let count = 0;
     const drag = Math.exp(-2.8 * dt);
     for (let i = 0; i < this.budget.capacity; i++) {
@@ -158,7 +195,7 @@ export class RoyalGoldDust {
       this.looks.setXYZW(count, mote.size * (1 - 0.36 * t), fade * twinkle, mote.turn + t * 0.9, mote.flare);
       count++;
     }
-    this.points.visible = count > 0;
+    this.hasMotes = this.points.visible = count > 0;
     this.points.geometry.setDrawRange(0, count);
     if (count > 0) {
       this.centers.needsUpdate = true;
@@ -169,7 +206,13 @@ export class RoyalGoldDust {
   public clear(): void {
     for (const mote of this.motes) mote.life = 0;
     this.next = 0;
-    this.points.visible = false;
+    this.hasMotes = this.points.visible = false;
     this.points.geometry.setDrawRange(0, 0);
+  }
+
+  public dispose(): void {
+    this.points.removeFromParent();
+    this.points.geometry.dispose();
+    this.points.material.dispose();
   }
 }

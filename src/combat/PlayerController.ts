@@ -42,7 +42,7 @@ import { targetInSight } from './TargetSight';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
-import { DELUGE_SITES, ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_CROWN_WAVE, DELUGE_SITES, ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { RoyalDeluge } from './RoyalDeluge';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
@@ -510,12 +510,12 @@ export class PlayerController {
     scene.add(this.group);
     this.gateOfBabylonVfx = new GateOfBabylonVFX(scene, DELUGE_SITES.length);
     this.royalDeluge = new RoyalDeluge(scene, this.gateOfBabylonVfx, this.world, this.projectiles, this.audio, wave => {
-      // Only the four score transitions kick the camera, not every release.
-      const crown = wave === 3;
-      this.hooks.onCameraShake([.13, .22, .32, .59][wave], crown ? 'impact' : 'spam');
-      this.hooks.onFovPunch(crown ? 2.55 : wave === 0 ? 1.65 : .77 + wave * .27);
-      if (wave === 0) this.hooks.onFlash(.07);
-      this.hooks.onChroma(crown ? .44 : .14 + wave * .07);
+      // Accents mark the score without dragging the aim around on every shot.
+      const crown = wave === DELUGE_CROWN_WAVE;
+      this.hooks.onCameraShake([.13, .20, .28, .35, .59][wave], crown ? 'impact' : 'spam');
+      this.hooks.onFovPunch([1.65, 1.02, 1.29, 1.58, 2.55][wave]);
+      if (wave === 0 || crown) this.hooks.onFlash(crown ? .10 : .065);
+      this.hooks.onChroma([.14, .21, .28, .33, .44][wave]);
       this.fpRightRecoil = Math.max(this.fpRightRecoil, crown ? .67 : .25 + wave * .06);
     });
     // Crisp luminous white flight ribbon trail (longer & higher resolution for sweeping curves & crisp wall-drop pivots!)

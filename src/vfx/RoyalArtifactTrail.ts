@@ -44,66 +44,41 @@ const FRAGMENT = /* glsl */ `
     return fract(sin(x * 127.37 + 10.13) * 4227.19);
   }
 
-  // Deluge puts shape into each release: needles, sheets, red-hot hammer
-  // streaks and a split royal comet. All are painted on the swept path.
-  vec4 delugeWake(float across, float left, float phase, float aa) {
-    float kind = uDelugeProfile;
-    float needle = 1.0 - step(1.5, kind);
-    float axe = step(2.5, kind) * (1.0 - step(3.5, kind));
-    float crown = step(3.5, kind);
-    float tongue = sin(phase * .61) * (.16 + .14 * axe);
-    float strand = across + tongue * (1.0 - smoothstep(.02, .91, left)) * (1.0 - needle);
-    float keel = stroke(strand, .17 + .16 * axe + .18 * crown + aa * .79);
-    float sheet = stroke(across - tongue * .48, .56 + axe * .20 + crown * .25);
-    float edge = stroke(abs(across - tongue * .19) - (.52 + .12 * crown), .078 + aa * .22) * (1.0 - needle * .67);
-    float fluting = sin(phase * (crown > .5 ? .66 : 1.12));
-    float braid = stroke(across - fluting * .52, .077 + aa * .38) * (.67 + .33 * uDetail);
-    braid += crown * stroke(across + fluting * .57, .093 + aa * .58);
-    float slices = (1.0 - smoothstep(.10, .92, abs(across))) * smoothstep(.52, .94, sin(phase * .36 + across * 3.6)) * sheet;
-    float near = exp(-vTravel * .037) * (1.0 - smoothstep(.035, .24, uTime));
-    float flare = stroke(across, .66 + .32 * crown) * near * (.65 + .35 * cos(phase));
-    float life = smoothstep(0.0, .19, left) * (.25 + .75 * left) * uFade;
-    vec3 ember = mix(uGold * .79, vec3(2.92, .64, .064), axe * .78);
-    vec3 white = mix(vec3(3.23, 2.34, .91), vec3(3.4, 3.12, 1.98), needle * .78 + crown * .78);
-    float heat = min(1.0, keel * .99 + braid * .27 + flare * .65);
-    vec3 color = mix(ember, white, heat);
-    float alpha = (keel * (.76 + .30 * crown) + sheet * .26 + edge * .30 + braid * .34 + flare * .38 + slices * .12) * life;
-    return vec4(color, min(.99, alpha));
-  }
-
   void main() {
     float across = vUv.y * 2.0 - 1.0;
     float remaining = 1.0 - vUv.x;
     float phase = vTravel * 0.51 * uWeave - uTime * 8.4 + uSeed;
     float aa = min(0.14, fwidth(across) * 0.37);
-    if (uDelugeProfile > 0.0) {
-      vec4 wake = delugeWake(across, remaining, phase, aa);
-      if (wake.a < .009) discard;
-      gl_FragColor = wake;
-      return;
-    }
+    float deluge = step(0.5, uDelugeProfile);
+    float crown = step(3.5, uDelugeProfile);
+    float axe = step(2.5, uDelugeProfile) * (1.0 - crown);
     float twist = sin(phase);
     float neck = 0.24 + 0.76 * smoothstep(0.0, 0.35, remaining);
-    float spine = stroke(across, 0.114 + aa) * (0.80 + 0.20 * cos(phase * 1.56));
-    float mantle = stroke(across, 0.48 + aa * 0.60);
+
+    // Both banks use the same white-hot spine, braided gold and foil.
+    // Deluge's heavy variants widen the mantle without washing out its filaments.
+    float drift = deluge * (0.042 + axe * 0.055 + crown * 0.031) * sin(phase * 0.67) * (1.0 - neck * 0.6);
+    float spine = stroke(across - drift, 0.114 + aa + axe * 0.057 + crown * 0.049) * (0.80 + 0.20 * cos(phase * 1.56));
+    float mantle = stroke(across, 0.48 + aa * 0.60 + axe * 0.12 + crown * 0.16);
     float halo = stroke(across, 0.98);
     float goldThread = stroke(across - 0.52 * twist, 0.064 + aa) * (0.47 + 0.53 * neck);
+    float foilQuality = max(uDetail, deluge * 0.53);
     float detail = 0.0;
-    if (uDetail > 0.0) {
+    if (foilQuality > 0.0) {
       float pairedThread = stroke(across + 0.55 * sin(phase + 0.47), 0.058 + aa * 0.73);
-      goldThread += pairedThread * uDetail * 0.84;
-      float segment = vTravel * 0.26 + uSeed;
+      goldThread += pairedThread * foilQuality * (0.84 + crown * 0.55);
+      float segment = vTravel * (0.26 + 0.05 * deluge) + uSeed;
       float seed = hash(floor(segment));
       float acrossMote = sign(seed - 0.5) * (0.48 + 0.35 * fract(seed * 7.1));
       acrossMote += 0.097 * sin(uTime * 7.0 + seed * 14.0);
       float diamond = abs(across - acrossMote) * 1.30 + abs(fract(segment) - seed * 0.49 - 0.25) * 1.75;
-      detail = stroke(diamond, 0.124 + aa * 0.30) * seed * uDetail;
+      detail = stroke(diamond, 0.124 + aa * 0.30 + deluge * 0.055) * (seed + deluge * 0.28) * foilQuality;
     }
     float life = smoothstep(0.0, 0.26, remaining) * (0.20 + 0.80 * remaining) * uFade;
-    // The first metres light up as a broad muzzle streak before resolving into threads.
-    float ignition = (1.0 - smoothstep(0.035, 0.20, uTime)) * (1.0 - smoothstep(0.0, 12.0, vTravel));
-    float muzzle = mantle * ignition;
-    float alpha = (halo * 0.12 + mantle * 0.24 + goldThread * 0.31 + spine * 0.70 + detail * 0.65 + muzzle * 0.56) * life;
+    // The launch streak resolves into fine threads; it does not linger as a beam.
+    float ignition = (1.0 - smoothstep(0.035, 0.20 + deluge * 0.024, uTime)) * (1.0 - smoothstep(0.0, 12.0 + crown * 10.0, vTravel));
+    float muzzle = mantle * ignition * (1.0 + deluge * 0.32);
+    float alpha = (halo * 0.12 + mantle * 0.24 + goldThread * (0.31 + 0.08 * deluge) + spine * 0.70 + detail * 0.65 + muzzle * 0.56) * life;
     if (alpha < 0.009) discard;
     vec3 alloy = mix(uGold * 0.70, uGold, mantle + halo * 0.07);
     vec3 hot = mix(alloy, vec3(3.45, 2.92, 1.78), clamp(spine * 0.84 + detail * 0.68 + goldThread * 0.18 + muzzle * 0.48, 0.0, 1.0));

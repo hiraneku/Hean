@@ -1,3 +1,6 @@
+import { DELUGE_CROWN_WAVE } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import type { DelugeWave } from '../spells/gateOfBabylon/RoyalDelugePlan';
+
 type GateAudioTrack = 'armory' | 'deluge';
 
 export class AudioSystem {
@@ -229,7 +232,7 @@ export class AudioSystem {
 
   /** Individually pitched steel launch for each sword, spear, and crescent axe leaving the Gate. */
   public playGateOfBabylonLaunch(
-    variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0, level = 1, track: GateAudioTrack = 'armory',
+    variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0, level = 1, track: GateAudioTrack = 'armory', pitch = 1,
   ): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
@@ -238,7 +241,7 @@ export class AudioSystem {
     this.lastGateLaunchTime[track] = t;
     const out = this.gatePan(pan * 0.66);
 
-    const base = variant === 'spear' ? 1320 : variant === 'axe' ? 760 : variant === 'royal' ? 1480 : 1010;
+    const base = (variant === 'spear' ? 1320 : variant === 'axe' ? 760 : variant === 'royal' ? 1480 : 1010) * pitch;
     const metal = this.ctx.createOscillator();
     const overtone = this.ctx.createOscillator();
     const metalGain = this.ctx.createGain();
@@ -308,7 +311,7 @@ export class AudioSystem {
     });
   }
 
-  /** A few ascending, panned accents mark depth without playing 72 competing opening sounds. */
+  /** A few ascending, panned accents mark depth instead of sounding every portal. */
   public playRoyalDelugeRipple(progress: number, pan: number): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
@@ -320,17 +323,20 @@ export class AudioSystem {
     this.delugeTone(t + .014, frequency * 2.41, frequency * 1.76, .142, .029, out, 'sine');
   }
 
-  /** Mirrored cracks, a lateral steel rake, clustered thunder, then one low cannon. */
-  public playRoyalDelugeWave(wave: 0 | 1 | 2 | 3, pan: number): void {
+  /** Mirrored cracks, steel rake, rolling thunder, rising brass, then the finale. */
+  public playRoyalDelugeWave(wave: DelugeWave, pan: number): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
-    const crown = wave === 3;
-    const base = [218, 172, 121, 104][wave];
-    const duration = [.19, .36, .37, .53][wave];
-    const out = this.gatePan(wave === 1 ? -.83 : pan * .61);
+    const crown = wave === DELUGE_CROWN_WAVE;
+    const base = [218, 172, 121, 144, 104][wave];
+    const duration = [.19, .36, .37, .49, .53][wave];
+    const out = this.gatePan(wave === 1 ? -.83 : wave === 3 ? .84 : pan * .61);
     if (wave === 1) {
       out.pan.setValueAtTime(-.83, t);
       out.pan.linearRampToValueAtTime(.81, t + .32);
+    } else if (wave === 3) {
+      out.pan.setValueAtTime(.84, t);
+      out.pan.linearRampToValueAtTime(-.80, t + .44);
     }
     this.delugeTone(t, base, base * (crown ? .31 : .43), duration, crown ? .36 : .166, out, crown ? 'sine' : 'triangle');
     if (wave === 0) {
@@ -340,6 +346,10 @@ export class AudioSystem {
     } else if (wave === 2) {
       this.delugeTone(t + .088, 162, 52, .323, .17, this.gatePan(-pan * .67), 'triangle');
       this.delugeTone(t + .163, 173, 57, .32, .115, this.gatePan(.47), 'sine');
+    } else if (wave === 3) {
+      this.delugeTone(t + .026, 476, 688, .40, .124, out, 'triangle');
+      this.delugeTone(t + .105, 923, 1337, .33, .087, this.gatePan(.35), 'sine');
+      this.delugeTone(t + .170, 171, 56, .39, .15, this.gatePan(0), 'sine');
     } else {
       this.delugeTone(t + .012, 163, 42, .35, .24, out, 'triangle');
       this.delugeTone(t + .026, 1385, 465, .40, .126, out, 'sine');
@@ -348,8 +358,8 @@ export class AudioSystem {
     sheet.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime([3920, 2840, 1640, 2660][wave], t);
-    filter.frequency.exponentialRampToValueAtTime([1250, 820, 340, 235][wave], t + duration);
+    filter.frequency.setValueAtTime([3920, 2840, 1640, 1780, 2660][wave], t);
+    filter.frequency.exponentialRampToValueAtTime([1250, 820, 340, 3910, 235][wave], t + duration);
     filter.Q.value = wave === 1 ? 1.45 : .80;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(.0001, t);

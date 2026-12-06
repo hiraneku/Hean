@@ -41,11 +41,11 @@ interface Cast {
   fired: number;
 }
 
-/** A depth-ordered awakening and two interwoven passes, all on one cast clock. */
+/** A depth-ordered awakening and a three-pass barrage on one cast clock. */
 export class RoyalDeluge {
   private readonly gates: GateOfBabylonVFX;
   private readonly world: Pick<ArenaWorld, 'raycast' | 'checkSphereHit'>;
-  private readonly projectiles: Pick<ProjectileSystem, 'spawnBolt' | 'bossTarget' | 'removeBoltByRef' | 'spawnDelugeOpening'>;
+  private readonly projectiles: Pick<ProjectileSystem, 'spawnBolt' | 'bossTarget' | 'removeBoltByRef' | 'spawnDelugeRim'>;
   private readonly audio: Pick<AudioSystem, 'playRoyalDelugeSeal' | 'playRoyalDelugeRipple' | 'playRoyalDelugeWave' | 'playGateOfBabylonGlint' | 'playGateOfBabylonLaunch'>;
   private readonly muzzle: RoyalDelugeBurst;
   private readonly onWave?: (wave: DelugeWave) => void;
@@ -188,7 +188,7 @@ export class RoyalDeluge {
         seed: 7 + slot * 17, variant: firstRelics.get(slot)!,
         onOpen: point => {
           cast.opened++;
-          if (rank % 3 === 0 || last) this.projectiles.spawnDelugeOpening(point, anchor.normal, anchor.radius);
+          this.projectiles.spawnDelugeRim(point, anchor.normal, anchor.radius, rank % 3 === 0 || last ? .62 : .24);
           if (rank % 7 === 0 || last) this.audio.playRoyalDelugeRipple(phase, pan);
         },
       });
@@ -207,7 +207,7 @@ export class RoyalDeluge {
         return {
           mode: aim.mode,
           direction: royalLaunchHeading(
-            point, target, DELUGE_RELICS[shot.variant].speed, shot.bank, shot.wave === 2 ? frame.up : frame.right, frame.forward,
+            point, target, DELUGE_RELICS[shot.variant].speed, shot.bank, shot.pass > 0 && shot.variant !== 'royal' ? frame.up : frame.right, frame.forward,
           ),
         };
       }
@@ -224,15 +224,17 @@ export class RoyalDeluge {
     const spec = gateVariantSpec(variant);
     const tune = DELUGE_RELICS[variant];
     const beat = DELUGE_WAVES[shot.wave];
-    const crown = shot.wave === 3;
+    const crown = variant === 'royal';
     const pan = Math.tanh(site.x * 1.4);
     const side = pan < 0 ? -1 : 1;
     // Reuse the same open aperture on the next draw. Stage against the cast
     // clock so flight inherits the exact release substep at any frame rate.
-    this.gates.setPortalRelic(anchor.portal, variant);
+    const reload = shot.pass > 0;
+    this.gates.setPortalRelic(anchor.portal, variant, reload);
+    if (reload) this.projectiles.spawnDelugeRim(anchor.center, anchor.normal, anchor.radius, crown ? 1.22 : .29);
     const timeline = buildRevealTimeline({ ...beat, start: shot.drawAt - stepStart, peekHold: shot.peekHold });
     const lean = variant === 'sword' ? -.18 * side : variant === 'spear' ? .20 * side : -.09 * side;
-    const roll = crown ? -.34 : lean + Math.sin(shot.seed * 1.7) * .24;
+    const roll = crown ? -.34 : (shot.pass === 1 ? -lean : lean) + Math.sin(shot.seed * 1.7) * .27;
     const display = royalRelicDisplayRotation(frame.rotation, side, variant)
       .premultiply(this.turn.setFromAxisAngle(frame.forward, roll));
     const offset = frame.right.clone().multiplyScalar(-side * anchor.radius * (crown ? .13 : .16));
@@ -254,7 +256,7 @@ export class RoyalDeluge {
         parkAtPeek: !crown,
         revealDistance: spec.revealDistance, launchOffset: spec.launchOffset,
         peekDistance: spec.peekDistance * .72,
-        windUpPullback: spec.windUpPullback * (crown ? 2.78 : shot.wave === 2 ? 1.92 : 1.37),
+        windUpPullback: spec.windUpPullback * (crown ? 2.92 : reload ? 1.92 + .13 * (shot.pass - 1) : 1.37),
         hoverAmplitude: spec.hoverAmplitude,
         peekTilt: spec.peekTilt,
         anchor: () => anchor.center,
@@ -267,7 +269,10 @@ export class RoyalDeluge {
         },
         onPeek: () => {
           this.gates.glintPortal(anchor.portal);
-          if (shot.accent) this.audio.playGateOfBabylonGlint(variant, pan, 'deluge');
+          if (shot.accent) {
+            this.projectiles.spawnDelugeRim(anchor.center, anchor.normal, anchor.radius, crown ? .9 : .35);
+            this.audio.playGateOfBabylonGlint(variant, pan, 'deluge');
+          }
         },
         onLaunch: (point, direction) => {
           cast.drawing.delete(bolt);
@@ -278,7 +283,9 @@ export class RoyalDeluge {
             this.audio.playRoyalDelugeWave(shot.wave, pan);
             this.onWave?.(shot.wave);
           }
-          this.audio.playGateOfBabylonLaunch(variant, pan, crown ? .97 : shot.accent ? .47 : .33, 'deluge');
+          const emphasis = crown ? .97 : (shot.accent ? .48 : .32) * (shot.pass === 2 ? 1.12 : 1);
+          const pitch = crown ? 1 : .91 + .18 * ((Math.sin(shot.seed * 5.81) + 1) * .5);
+          this.audio.playGateOfBabylonLaunch(variant, pan, emphasis, 'deluge', pitch);
           if (crown) this.muzzle.ignite(point, direction, 'muzzle', anchor.radius * 1.48);
         },
       },

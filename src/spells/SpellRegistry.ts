@@ -1,6 +1,6 @@
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig';
-import { DELUGE_RELIC_COUNTS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_PASSES, DELUGE_RELIC_COUNTS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan';
 
 export const SPELL_SLOT_ORDER: readonly SpellSlot[] = [
   'primary',
@@ -221,7 +221,8 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       mobile: 'Bidik dengan geser layar, lalu ketuk DELUGE sekali. Saat portal menembak, kamu tetap bisa terbang, dash, atau pakai Primary.',
       mechanics: [
         'Saat diaktifkan, posisi portal menetap di dunia. Rentetan memilih HOMING jika Boss terlihat, atau FREE ke arah bidik jika Boss tertutup atau di luar layar. Tidak butuh CAM LOCK.',
-        `Setiap ${Math.round(deluge.fireInterval * 1000)} ms sebuah relik melesat, termasuk dari portal di luar layar. Setiap portal menembak dua kali. ${DELUGE_RELIC_COUNTS.sword} tembakan adalah pedang ilahi; Royal Treasure menjadi penutup.`,
+        `Setiap ${Math.round(deluge.fireInterval * 1000)} ms sebuah relik melesat, termasuk dari portal di luar layar. Setiap portal menembak ${DELUGE_PASSES} kali. Dari ${DELUGE_SHOT_COUNT} relik, ${DELUGE_RELIC_COUNTS.sword} adalah pedang ilahi.`,
+        'Jejak emas berpilin seperti Royal Armory, dengan serpihan emas yang tertinggal saat relik melesat. Goldfall mengantar tembakan terakhir, Royal Treasure.',
         'Hex Guard dan monolit tetap bisa menahan relik fisik. Royal Treasure punya ledakan kontak berbeda untuk Boss, Hex, dan batu. Deluge tidak mengisi mark Treasury milik Royal Armory.',
         'Semua preset memakai posisi portal dan ritme tembakan yang sama. Preset lebih ringan mengurangi detail efek, bukan jumlah relik atau kekuatannya.',
       ],

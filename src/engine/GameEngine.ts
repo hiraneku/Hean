@@ -1953,7 +1953,7 @@ export class GameEngine {
     window.removeEventListener('resize', this.handleResize);
     this.input.dispose();
     this.player.disposeGateOfBabylon();
-    this.projectiles.disposeDelugeContact();
+    this.projectiles.disposeRoyalEffects();
     this.post.dispose();
     this.renderer.dispose();
   }
