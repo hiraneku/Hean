@@ -21,6 +21,8 @@ const beamWarningEl = document.getElementById('beam-warning')!;
 const launchWarningEl = document.getElementById('launch-warning')!;
 const perfectDodgeBadgeEl = document.getElementById('perfect-dodge-badge')!;
 const epicNotifyEl = document.getElementById('epic-notify')!;
+const epicNotifyFullEl = document.getElementById('epic-notify-full')!;
+const epicNotifyCompactEl = document.getElementById('epic-notify-compact')!;
 const clashBarWrapEl = document.getElementById('clash-bar-wrap')!;
 const clashFillPlayerEl = document.getElementById('clash-fill-player')!;
 
@@ -263,8 +265,12 @@ function updateHud(state: HudState): void {
   epicNotifyEl.classList.toggle('hidden', !showEpic);
   if (state.epicNotice && state.epicNotice.id !== lastEpicNoticeId) {
     lastEpicNoticeId = state.epicNotice.id;
-    epicNotifyEl.textContent = state.epicNotice.text;
-    epicNotifyEl.className = `epic-notify tone-${state.epicNotice.tone}`;
+    const { text, tone } = state.epicNotice;
+    const compact = text.startsWith('ROYAL DELUGE · ') ? text.slice('ROYAL DELUGE · '.length) :
+      text.startsWith('ROYAL TREASURE · ') ? text.replace('ROYAL TREASURE', 'Crown') : '';
+    epicNotifyFullEl.textContent = text;
+    epicNotifyCompactEl.textContent = compact;
+    epicNotifyEl.className = `epic-notify tone-${tone}${compact ? ' has-compact' : ''}`;
   }
   tbtnBeam.classList.toggle('overcharged', state.perfectDodgeTimer > 0);
   clashBarWrapEl.classList.toggle(

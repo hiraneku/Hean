@@ -7,6 +7,8 @@ import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { MagicBolt, ProjectileSystem, PlayerSweepContact } from './ProjectileSystem';
 import { GATE_OF_BABYLON, gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
+import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
+import { DELUGE_PRESSURE, DELUGE_RELICS } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { playerBoltContactRadius, sweptContactWindow } from './FlightContact';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { RibbonTrail } from '../vfx/RibbonTrail';
@@ -126,6 +128,9 @@ export class BossAI {
   // Boss Knockback / Launch ("Terhempas") State + Queued Snap-Launch after Hitstop Freeze!
   private launchTimer = 0;
   private staggerMeter = 0;
+  private delugePressure = 0;
+  private delugeFlinch = 0;
+  private delugeStaggerRecovery = 0;
   private hasSlammedThisLaunch = false;
   private tumbleSpin = new THREE.Vector3();
   private pendingLaunchVel: THREE.Vector3 | null = null;
@@ -469,6 +474,7 @@ export class BossAI {
     this.shieldCooldown = 0;
     this.launchTimer = 0;
     this.staggerMeter = 0;
+    this.delugePressure = this.delugeFlinch = this.delugeStaggerRecovery = 0;
     this.hasSlammedThisLaunch = false;
     this.pendingLaunchVel = null;
     this.telegraphLine.visible = false;
@@ -587,6 +593,8 @@ export class BossAI {
     this.shieldCooldown = Math.max(0, this.shieldCooldown - dt);
     this.beamDamageTick = Math.max(0, this.beamDamageTick - dt);
     this.staggerMeter = Math.max(0, this.staggerMeter - 8 * dt);
+    this.delugePressure = Math.max(0, this.delugePressure - DELUGE_PRESSURE.staggerDecay * dt);
+    this.delugeStaggerRecovery = Math.max(0, this.delugeStaggerRecovery - dt);
 
     // Moving bolts resolve against the actual post-steering segment later in the sim step.
     this.processIncomingBeams(playerPos);
@@ -652,6 +660,13 @@ export class BossAI {
       this.bodyMesh.rotation.x += this.tumbleSpin.x * dt;
       this.bodyMesh.rotation.y += this.tumbleSpin.y * dt;
       this.bodyMesh.rotation.z += this.tumbleSpin.z * dt;
+    } else if (this.delugeFlinch > 0) {
+      // A brief interrupt, not a launch/slam or a freeze on every blade.
+      this.delugeFlinch = Math.max(0, this.delugeFlinch - dt);
+      this.stateLabel = this.delugeFlinch > 0 ? 'ROYAL DELUGE · STAGGERED' : 'ARCANE SOVEREIGN';
+      this.vel.multiplyScalar(Math.exp(-3.6 * dt));
+      this.pos.addScaledVector(this.vel, dt);
+      this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
     } else if (sandbox.bossActive) {
       this.repositionTimer -= dt;
       if (
@@ -1690,16 +1705,24 @@ export class BossAI {
     const { bodyFraction, shieldDistance } = sweptContactWindow(
       bolt.pos, end, startCenter, this.pos, playerBoltContactRadius(this.radius, bolt.radius), wallDistance
     );
-    if (!Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
+    if (!Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.delugeFlinch <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
       const color = bolt.style === 'royal_weapon' ? 0xffd066 : 0x76e8ff;
       this.hexShields.planDefenseForThreat(this.pos, bolt.id, bolt.pos, bolt.vel, 'boss', color);
     }
     // No panel behind a wall or the would-be body contact can consume a hit.
     const shield = this.hexShields.interceptBolt(bolt.pos, end, bolt.radius, 'boss', 'bolt', shieldDistance);
     if (shield) {
-      this.projectiles.absorbBoltOnShield(bolt, shield.point, shield.normal);
+      const relic = bolt.royalDeluge ? DELUGE_RELICS[bolt.weaponVariant ?? 'sword'] : null;
+      const shattered = !!relic && this.hexShields.stressBarrierAt(shield.barrierIndex, relic.guard / DELUGE_PRESSURE.guardCapacity);
+      // The bolt that breaks the panel still spends itself on the panel, even the Crown.
+      this.projectiles.absorbBoltOnShield(bolt, shield.point, shield.normal, shattered);
       this.audio.playHexDeflect(false);
-      this.shieldCooldown = 0.72;
+      this.shieldCooldown = Math.max(this.shieldCooldown, shattered ? DELUGE_PRESSURE.guardBreakRecovery : .72);
+      if (shattered) {
+        const crown = bolt.weaponVariant === 'royal';
+        this.hooks.onCameraShake(crown ? .76 : .30);
+        this.hooks.onEpicNotice(crown ? 'ROYAL TREASURE · HEX SHATTERED' : 'ROYAL DELUGE · HEX BREAK', 'gold');
+      }
       return { kind: 'shield', point: shield.point };
     }
     if (bodyFraction === null) return null;
@@ -1722,24 +1745,12 @@ export class BossAI {
     }
 
     const variant = bolt.weaponVariant ?? 'sword';
-    const spec = gateVariantSpec(variant);
     this.applyDamage(bolt.damage, false);
     if (bolt.royalDeluge) {
-      this.projectiles.spawnDelugeContact(bolt, hitPoint, hitDir.clone().negate(), 'body');
-      if (variant === 'royal') {
-        // One earned hit-pause and launch on body contact, never on aim or while the rain is still staging.
-        this.hooks.onImpactFrame('deluge', .155, hitPoint);
-        this.hooks.onHitstop(.062);
-        this.hooks.onCameraShake(.89);
-        this.hooks.onEpicNotice('ROYAL TREASURE · DIRECT HIT', 'gold');
-      }
-      if (variant === 'royal' && this.hp > 0 && this.launchTimer <= 0) {
-        this.launchBoss(hitDir.multiplyScalar(96).add(new THREE.Vector3(0, 10, 0)), .84, true);
-      } else {
-        this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * .30 : bolt.knockbackForce);
-      }
+      this.resolveDelugeBodyHit(bolt, variant, hitPoint, hitDir);
       return { kind: 'body', point: hitPoint };
     }
+    const spec = gateVariantSpec(variant);
     this.staggerMeter += spec.staggerWeight;
     // Affect the launched target as well, but don't let a held volley pin it in hitstop.
     this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * 0.30 : bolt.knockbackForce);
@@ -1769,6 +1780,46 @@ export class BossAI {
       this.hooks.onFlash(0.08);
     }
     return { kind: 'body', point: hitPoint };
+  }
+
+  private resolveDelugeBodyHit(bolt: MagicBolt, variant: RoyalWeaponVariant, point: THREE.Vector3, direction: THREE.Vector3): void {
+    const normal = direction.clone().negate();
+    if (variant === 'royal') {
+      this.projectiles.spawnDelugeContact(bolt, point, normal, 'body');
+      // The finisher still launches if it catches the Boss during a stagger.
+      // Never apply this hit-pause to a miss, a shield, or a staged relic.
+      this.hooks.onImpactFrame('deluge', .210, point);
+      this.hooks.onHitstop(DELUGE_PRESSURE.crownHitstop);
+      this.hooks.onCameraShake(1.38);
+      this.hooks.onEpicNotice('ROYAL TREASURE · DIRECT HIT', 'gold');
+      this.delugePressure = 0;
+      if (this.hp > 0) {
+        this.launchBoss(direction.multiplyScalar(bolt.knockbackForce).addScaledVector(this.upVec, 18), DELUGE_PRESSURE.crownLaunchSeconds, true);
+      }
+      return;
+    }
+
+    let staggered = false;
+    if (this.hp > 0 && this.launchTimer <= 0) {
+      // Short impulses, capped along the hit direction so the rapid pairs
+      // can't accelerate the Boss indefinitely or disturb a Crown launch.
+      const push = Math.min(bolt.knockbackForce, Math.max(0, 43 - this.vel.dot(direction)));
+      this.vel.addScaledVector(direction, push);
+      if (this.delugeStaggerRecovery <= 0) {
+        this.delugePressure += DELUGE_RELICS[variant].stagger;
+        if (this.delugePressure >= DELUGE_PRESSURE.staggerThreshold) {
+          this.delugePressure = 0;
+          this.delugeFlinch = DELUGE_PRESSURE.staggerSeconds;
+          this.delugeStaggerRecovery = DELUGE_PRESSURE.staggerRecovery;
+          this.interruptAttack();
+          this.vel.copy(direction).multiplyScalar(DELUGE_PRESSURE.staggerImpulse).addScaledVector(this.upVec, 6);
+          this.hooks.onCameraShake(.43);
+          this.hooks.onEpicNotice('ROYAL DELUGE · STAGGER BREAK', 'gold');
+          staggered = true;
+        }
+      }
+    }
+    this.projectiles.spawnDelugeContact(bolt, point, normal, 'body', staggered);
   }
 
   private processIncomingBeams(playerPos: THREE.Vector3): void {
@@ -1803,11 +1854,28 @@ export class BossAI {
   ): void {
     this.launchTimer = Math.max(this.launchTimer, duration);
     this.hasSlammedThisLaunch = false;
+    this.delugeFlinch = 0;
+    this.interruptAttack();
+    if (waitForHitstop) {
+      this.vel.set(0, 0, 0);
+      this.pendingLaunchVel = launchVelocity.clone();
+    } else {
+      this.vel.copy(launchVelocity);
+      this.pendingLaunchVel = null;
+    }
+    this.tumbleSpin.set(
+      (Math.random() - 0.5) * 10 + 5,
+      (Math.random() - 0.5) * 10,
+      (Math.random() - 0.5) * 10 + 5
+    );
+  }
+
+  private interruptAttack(): void {
     this.attackMode = 'idle';
     this.attackTimer = 0.9;
     this.telegraphLine.visible = false;
     this.isTelegraphingBigAttack = false;
-    // Cancel active telegraph smoothly if Boss is staggered mid-cast
+    // Cancel active telegraph smoothly if Boss is interrupted mid-cast.
     if (this.cagePhase === 'telegraph') {
       this.cagePhase = 'fade';
       this.cageTimer = this.cageFadeDur * 0.6;
@@ -1824,18 +1892,6 @@ export class BossAI {
         }
       }
     }
-    if (waitForHitstop) {
-      this.vel.set(0, 0, 0);
-      this.pendingLaunchVel = launchVelocity.clone();
-    } else {
-      this.vel.copy(launchVelocity);
-      this.pendingLaunchVel = null;
-    }
-    this.tumbleSpin.set(
-      (Math.random() - 0.5) * 10 + 5,
-      (Math.random() - 0.5) * 10,
-      (Math.random() - 0.5) * 10 + 5
-    );
   }
 
   private applyDamage(amount: number, heavy: boolean): void {

@@ -99,6 +99,7 @@ export class RoyalArtifactTrail {
   private readonly toCamera = new THREE.Vector3();
   private readonly side = new THREE.Vector3();
   private readonly previousSide = new THREE.Vector3();
+  private readonly bounds = new THREE.Box3();
   private head = -1;
   private count = 0;
   private time = 0;
@@ -141,6 +142,9 @@ export class RoyalArtifactTrail {
 
   public reset(width: number, life: number, variant: RoyalWeaponVariant, seed: number, quality: GraphicsQuality, deluge = false): void {
     this.clear();
+    // Offscreen wings still fire. Cull their far-away ribbons, not their shots.
+    this.mesh.frustumCulled = deluge;
+    if (deluge) this.geometry.boundingSphere ??= new THREE.Sphere();
     this.width = width;
     this.life = life;
     const [r, g, b, weave] = PALETTE[variant];
@@ -197,9 +201,11 @@ export class RoyalArtifactTrail {
       this.geometry.setDrawRange(0, 0);
       return;
     }
+    const bounds = this.mesh.frustumCulled ? this.bounds.makeEmpty() : null;
     for (let i = 0; i < count; i++) {
       const k = this.index(i);
       const p = this.history[k];
+      bounds?.expandByPoint(p);
       this.tangent.subVectors(this.history[this.index(Math.max(0, i - 1))], this.history[this.index(Math.min(count - 1, i + 1))]).normalize();
       this.toCamera.subVectors(cameraPos, p).normalize();
       this.side.crossVectors(this.tangent, this.toCamera);
@@ -224,6 +230,10 @@ export class RoyalArtifactTrail {
         this.uvs[vi * 2 + 1] = edge;
         this.distances[vi] = this.travels[k];
       }
+    }
+    if (bounds) {
+      const sphere = bounds.getBoundingSphere(this.geometry.boundingSphere!);
+      sphere.radius += this.width;
     }
     this.geometry.attributes.position.needsUpdate = true;
     this.geometry.attributes.uv.needsUpdate = true;

@@ -41,7 +41,7 @@ interface Cast {
   fired: number;
 }
 
-/** A depth-ordered awakening and a three-pass barrage on one cast clock. */
+/** A depth-ordered awakening and seven passes on one cast clock. */
 export class RoyalDeluge {
   private readonly gates: GateOfBabylonVFX;
   private readonly world: Pick<ArenaWorld, 'raycast' | 'checkSphereHit'>;
@@ -231,24 +231,26 @@ export class RoyalDeluge {
     // clock so flight inherits the exact release substep at any frame rate.
     const reload = shot.pass > 0;
     this.gates.setPortalRelic(anchor.portal, variant, reload);
-    if (reload) this.projectiles.spawnDelugeRim(anchor.center, anchor.normal, anchor.radius, crown ? 1.22 : .29);
+    if (reload) this.projectiles.spawnDelugeRim(anchor.center, anchor.normal, anchor.radius, crown ? 1.32 : shot.accent ? .30 : .18);
     const timeline = buildRevealTimeline({ ...beat, start: shot.drawAt - stepStart, peekHold: shot.peekHold });
     const lean = variant === 'sword' ? -.18 * side : variant === 'spear' ? .20 * side : -.09 * side;
-    const roll = crown ? -.34 : (shot.pass === 1 ? -lean : lean) + Math.sin(shot.seed * 1.7) * .27;
+    const roll = crown ? -.34 : (shot.pass % 2 ? -lean : lean) + Math.sin(shot.seed * 1.7) * .27;
     const display = royalRelicDisplayRotation(frame.rotation, side, variant)
       .premultiply(this.turn.setFromAxisAngle(frame.forward, roll));
     const offset = frame.right.clone().multiplyScalar(-side * anchor.radius * (crown ? .13 : .16));
     if (crown) {
-      offset.addScaledVector(frame.up, -.21 * anchor.radius);
+      // Present the broad blade from the lower half of its lip, clear of HUD;
+      // the displayed offset eases away during the snap back to the aperture.
+      offset.addScaledVector(frame.up, -.73 * anchor.radius);
       this.audio.playRoyalDelugeSeal(true);
     }
 
     const bolt = this.projectiles.spawnBolt({
       team: 'player', style: 'royal_weapon', weaponVariant: variant, royalDeluge: true,
       origin: anchor.center, direction: this.direction(cast, shot, anchor.center).direction, speed: tune.speed, damage: tune.damage,
-      knockbackForce: crown ? 36 : 1.6, radius: spec.radius, maxAge: spec.maxAge,
-      visualScale: spec.modelScale * (crown ? 3.85 : 2.1),
-      explosiveScale: crown ? 2.9 : 1.15,
+      knockbackForce: tune.knockback, radius: spec.radius, maxAge: ROYAL_DELUGE.maxFlightSeconds,
+      visualScale: spec.modelScale * (crown ? 4.32 : 2.1),
+      explosiveScale: crown ? 4.8 : 1.15,
       trailWidth: tune.width, trailAge: tune.trail,
       royalReveal: {
         timeline, displayRotation: display, displayOffset: offset,
@@ -256,7 +258,7 @@ export class RoyalDeluge {
         parkAtPeek: !crown,
         revealDistance: spec.revealDistance, launchOffset: spec.launchOffset,
         peekDistance: spec.peekDistance * .72,
-        windUpPullback: spec.windUpPullback * (crown ? 2.92 : reload ? 1.92 + .13 * (shot.pass - 1) : 1.37),
+        windUpPullback: spec.windUpPullback * (crown ? 2.92 : reload ? 1.82 + .085 * shot.pass : 1.37),
         hoverAmplitude: spec.hoverAmplitude,
         peekTilt: spec.peekTilt,
         anchor: () => anchor.center,
@@ -283,10 +285,12 @@ export class RoyalDeluge {
             this.audio.playRoyalDelugeWave(shot.wave, pan);
             this.onWave?.(shot.wave);
           }
-          const emphasis = crown ? .97 : (shot.accent ? .48 : .32) * (shot.pass === 2 ? 1.12 : 1);
-          const pitch = crown ? 1 : .91 + .18 * ((Math.sin(shot.seed * 5.81) + 1) * .5);
-          this.audio.playGateOfBabylonLaunch(variant, pan, emphasis, 'deluge', pitch);
-          if (crown) this.muzzle.ignite(point, direction, 'muzzle', anchor.radius * 1.48);
+          if (shot.lead) {
+            const emphasis = crown ? 1.17 : (shot.accent ? .46 : .25) * (1 + shot.pass * .014);
+            const pitch = crown ? .92 : 1 + .09 * Math.sin(shot.seed * 5.81);
+            this.audio.playGateOfBabylonLaunch(variant, pan, emphasis, 'deluge', pitch);
+          }
+          if (crown) this.muzzle.ignite(point, direction, 'muzzle', anchor.radius * 1.61);
         },
       },
     });

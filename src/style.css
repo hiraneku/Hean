@@ -83,6 +83,7 @@ body,
   color: #ffd38c;
   font-weight: 700;
   font-size: 9px;
+  white-space: nowrap;
 }
 
 .boss-state {
@@ -577,7 +578,6 @@ body,
     transform: none;
   }
 
-  #hud:has(.touch-ui:not(.hidden)) .boss-phase { white-space: nowrap; }
 }
 
 @media (max-width: 620px) and (orientation: landscape) {
@@ -1971,6 +1971,28 @@ body,
   text-shadow: 0 0 10px rgba(96, 232, 255, 0.65);
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
   animation: epicPop 0.22s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+#epic-notify-compact { display: none; }
+
+/* Keep stagger/guard notices compact so they don't cover the drawn Crown. */
+@media (max-height: 420px) and (orientation: landscape), (max-width: 420px) and (orientation: portrait) {
+  #hud:has(.touch-ui:not(.hidden)) .epic-notify.has-compact {
+    margin-top: 0;
+    padding: 3px 6px;
+    font-size: 9px;
+    line-height: 1.2;
+    letter-spacing: .08em;
+    white-space: nowrap;
+  }
+  #hud:has(.touch-ui:not(.hidden)) .has-compact #epic-notify-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #hud:has(.touch-ui:not(.hidden)) .has-compact #epic-notify-compact { display: inline; }
 }
 
 .epic-notify.tone-gold {

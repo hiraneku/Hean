@@ -237,7 +237,8 @@ export class AudioSystem {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
     // Each bank keeps its own transient when Primary fires during the barrage.
-    if (t - this.lastGateLaunchTime[track] < 0.025) return;
+    const delugeCrown = track === 'deluge' && variant === 'royal';
+    if (!delugeCrown && t - this.lastGateLaunchTime[track] < .025) return;
     this.lastGateLaunchTime[track] = t;
     const out = this.gatePan(pan * 0.66);
 
@@ -372,16 +373,17 @@ export class AudioSystem {
     sheet.stop(t + duration + .01);
   }
 
-  /** A single low punctuation on real Royal Treasure contact, not on arrival time. */
-  public playRoyalDelugeContact(surface: 'body' | 'stone' | 'hex'): void {
+  /** Crown and pressure-break cues are earned by contact, never by the score timer. */
+  public playRoyalDelugeContact(surface: 'body' | 'stone' | 'hex', crown = true): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
     const hex = surface === 'hex';
     const stone = surface === 'stone';
-    this.delugeTone(t, hex ? 427 : stone ? 114 : 155, hex ? 183 : 33, hex ? .24 : .38, hex ? .109 : .27,
+    const level = crown ? 1 : .48;
+    this.delugeTone(t, hex ? 427 : stone ? 114 : 155, hex ? 183 : 38, crown ? .42 : .22, (hex ? .15 : .32) * level,
       this.masterGain, hex ? 'triangle' : 'sine');
-    this.delugeTone(t + .025, hex ? 1390 : stone ? 220 : 553, hex ? 1040 : stone ? 68 : 209,
-      .265, .106, this.masterGain, hex ? 'sine' : 'triangle');
+    this.delugeTone(t + .025, hex ? 1390 : stone ? 220 : 553, hex ? 960 : stone ? 68 : 209,
+      crown ? .32 : .16, .115 * level, this.masterGain, hex ? 'sine' : 'triangle');
   }
 
   private delugeTone(t: number, start: number, end: number, life: number, level: number, out: AudioNode, type: OscillatorType): void {

@@ -15,6 +15,7 @@ interface HexBarrier {
   maxAge: number;
   hitFlash: number;
   hitCount: number;
+  strain: number;
   shatter: boolean;
   driftVel: THREE.Vector3;
   seed: number;
@@ -95,6 +96,7 @@ const HEX_FRAG = /* glsl */ `
   uniform float uAge;
   uniform float uMaxAge;
   uniform float uHitFlash;
+  uniform float uStrain;
   uniform float uShatter;
   uniform float uSeed;
   uniform float uPattern;
@@ -234,6 +236,12 @@ const HEX_FRAG = /* glsl */ `
       rimCol * crispRim * (1.28 + uHitFlash * 0.85) +
       haloCol * outerHalo * 0.55;
     col *= cellGlow;
+    if (uStrain > 0.0) {
+      float skew = 1.9 * (cellRand - .5);
+      float fault = 1.0 - smoothstep(.016, .063, abs(localP.y + localP.x * skew - skew * .125));
+      float stress = uStrain * smoothstep(.21, .91, uStrain + cellRand * .25);
+      col += vec3(2.55, 1.03, .16) * stress * (fault * interior + crispRim * .43);
+    }
 
     float alpha = (interior * 0.34 + crispRim * 0.98 + outerHalo * 0.32) * smoothstep(0.08, 0.24, cellScale);
     if (uShatter > 0.5) {
@@ -718,6 +726,17 @@ export class HexShieldSystem {
     this.spawnShieldHitVfx(hitPoint, hitNormal, kind);
   }
 
+  /** Add a fraction of integrity loss to a panel that intercepted the shot. */
+  public stressBarrierAt(barrierIndex: number, strain: number): boolean {
+    const b = this.barriers[barrierIndex];
+    if (!b || b.shatter || strain <= 0) return false;
+    b.strain = Math.min(1, b.strain + strain);
+    b.mat.uniforms.uStrain.value = b.strain;
+    if (b.strain < 1) return false;
+    this.shatterBarrierAt(barrierIndex);
+    return true;
+  }
+
   public shatterBarrierAt(barrierIndex: number): void {
     const b = this.barriers[barrierIndex];
     if (!b || b.shatter) return;
@@ -1015,6 +1034,7 @@ export class HexShieldSystem {
         uAge: { value: 0 },
         uMaxAge: { value: opts.duration },
         uHitFlash: { value: opts.shatter ? 1.0 : 0.26 },
+        uStrain: { value: 0 },
         uShatter: { value: opts.shatter ? 1.0 : 0.0 },
         uSeed: { value: seed },
         uPattern: { value: opts.pattern },
@@ -1044,6 +1064,7 @@ export class HexShieldSystem {
       maxAge: opts.duration,
       hitFlash: opts.shatter ? 1.0 : 0.26,
       hitCount: 0,
+      strain: 0,
       shatter: opts.shatter,
       driftVel: opts.shatter ? normal.clone().multiplyScalar(-9.5) : new THREE.Vector3(),
       seed,

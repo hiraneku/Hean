@@ -37,13 +37,13 @@ const layoutScore = (camera: THREE.PerspectiveCamera, caster = casterAt(camera))
   return { frame, anchors, openings, shots: planDelugeShots(openings) };
 };
 
-test('80 apertures awaken closest-first with no ties, and the last lens expands on the first launch beat', () => {
+test('100 apertures awaken closest-first with no ties, and the last lens expands on the first launch beat', () => {
   for (const depth of [0, 21.5, 38]) {
     const camera = setup();
     const caster = casterAt(camera, depth);
     const { anchors, openings } = layoutScore(camera, caster);
-    assert.equal(openings.length, 80);
-    assert.equal(new Set(openings.map(o => o.slot)).size, 80);
+    assert.equal(openings.length, 100);
+    assert.equal(new Set(openings.map(o => o.slot)).size, 100);
     near(openings[0].at, 0);
     near(openings.at(-1)!.at + GATE_OPEN_SECONDS, ROYAL_DELUGE.firstFireAt);
     for (let i = 1; i < openings.length; i++) {
@@ -55,7 +55,7 @@ test('80 apertures awaken closest-first with no ties, and the last lens expands 
   }
 });
 
-test('each portal hosts three relics; 240 releases hold the 56 ms rhythm through Goldfall and Crown', () => {
+test('100 portals each fire seven relics in paired beats, with a solo Crown as the last release', () => {
   const camera = setup();
   const base = layoutScore(camera).openings;
   // Also force a different readiness order (as covered sites can move inward).
@@ -65,19 +65,21 @@ test('each portal hosts three relics; 240 releases hold the 56 ms rhythm through
     const openAt = new Map(openings.map(o => [o.slot, o.at]));
     const bySlot = new Map<number, number>();
     assert.equal(shots.length, DELUGE_SHOT_COUNT);
-    assert.equal(shots.length, 240);
-    assert.deepEqual(DELUGE_WAVES.map((_, i) => shots.filter(s => s.wave === i).length), [20, 60, 80, 79, 1]);
-    near(shots[0].fireAt, 1.38);
+    assert.equal(shots.length, 700);
+    assert.deepEqual(DELUGE_WAVES.map((_, i) => shots.filter(s => s.wave === i).length), [20, 180, 200, 299, 1]);
+    near(shots[0].fireAt, 1.42);
     for (const [i, shot] of shots.entries()) {
       const beat = DELUGE_WAVES[shot.wave], previous = bySlot.get(shot.slot);
       assert.ok(shot.drawAt >= openAt.get(shot.slot)! + GATE_OPEN_SECONDS);
       if (previous !== undefined) {
         assert.ok(shot.drawAt >= previous + ROYAL_DELUGE.refillSeconds);
-        assert.ok(shot.fireAt - shot.drawAt < 3.22, 'returns are staged in a rolling window');
+        assert.ok(shot.fireAt - shot.drawAt < 1.3, 'returns are staged in a rolling window');
       }
       assert.ok(shot.peekHold + 1e-8 >= beat.peekHold);
       near(shot.drawAt + beat.drawIn + shot.peekHold + beat.windUp + beat.snap, shot.fireAt);
-      if (i > 0) near(shot.fireAt - shots[i - 1].fireAt, .056);
+      const crown = i === shots.length - 1;
+      assert.equal(shot.lead, crown || i % 2 === 0);
+      if (i > 0) near(shot.fireAt - shots[i - 1].fireAt, crown || i % 2 === 0 ? .044 : 0);
       bySlot.set(shot.slot, shot.fireAt);
     }
     const size = DELUGE_SITES.length;
@@ -90,14 +92,15 @@ test('each portal hosts three relics; 240 releases hold the 56 ms rhythm through
     assert.equal(crown.variant, 'royal');
     assert.equal(crown.wave, DELUGE_CROWN_WAVE);
     assert.equal(shots.slice(0, size).find(s => s.slot === crown.slot)!.variant, 'sword');
-    assert.notEqual(shots.slice(size, 2 * size).find(s => s.slot === crown.slot)!.variant, 'royal');
+    assert.equal(shots.filter(s => s.variant === 'royal').length, 1);
     near(crown.drawAt, DELUGE_CROWN_DRAW_AT);
-    near(crown.fireAt, 14.764);
-    assert.ok(crown.fireAt <= ROYAL_DELUGE.durationSeconds && crown.fireAt - shots[0].fireAt > 13);
+    near(crown.fireAt, 16.82);
+    near(ROYAL_DELUGE.durationSeconds, 16.828);
+    assert.ok(ROYAL_DELUGE.durationSeconds - 14.772 < 2.2, 'only a small extension over Goldfall');
     assert.ok(ROYAL_DELUGE.portalTailSeconds + ROYAL_DELUGE.closingSweepSeconds < ROYAL_DELUGE.settleSeconds);
     assert.ok(DELUGE_SITES[crown.slot].radius > Math.max(...DELUGE_SITES.slice(0, -1).map(s => s.radius)));
-    assert.deepEqual(DELUGE_RELIC_COUNTS, { spear: 31, sword: 186, axe: 22, royal: 1 });
-    near(shots.reduce((damage, s) => damage + DELUGE_RELICS[s.variant].damage, 0), 375.65);
+    assert.deepEqual(DELUGE_RELIC_COUNTS, { spear: 74, sword: 559, axe: 66, royal: 1 });
+    near(shots.reduce((damage, s) => damage + DELUGE_RELICS[s.variant].damage, 0), 1486.25);
   }
 });
 
@@ -192,6 +195,7 @@ function fixture(aspect?: number, world: World = { raycast: () => null, checkSph
   const lights = scene.children.filter(c => c instanceof THREE.PointLight) as THREE.PointLight[];
   const bolts: MagicBolt[] = [];
   const sounds: number[] = [];
+  const fireSounds: string[] = [];
   const waves: number[] = [];
   let rimCues = 0;
   const launches: { bolt: MagicBolt; time: number; point: THREE.Vector3; mode: 'homing' | 'free' }[] = [];
@@ -216,7 +220,7 @@ function fixture(aspect?: number, world: World = { raycast: () => null, checkSph
       spawnDelugeRim: () => { rimCues++; },
     },
     { playRoyalDelugeSeal: crown => sounds.push(crown ? 3 : 0), playRoyalDelugeWave: wave => sounds.push(10 + wave),
-      playRoyalDelugeRipple: () => {}, playGateOfBabylonGlint: () => {}, playGateOfBabylonLaunch: () => {} },
+      playRoyalDelugeRipple: () => {}, playGateOfBabylonGlint: () => {}, playGateOfBabylonLaunch: variant => fireSounds.push(variant) },
     wave => waves.push(wave),
   );
   function step({ pressed = false, legal = true, dt = 1 / 60, mana = true, rate = 1 } = {}) {
@@ -241,7 +245,7 @@ function fixture(aspect?: number, world: World = { raycast: () => null, checkSph
     return started;
   }
   const muzzle = scene.getObjectByName('royal-deluge-crown-muzzle')!;
-  return { scene, camera, caster, bolts, deluge, sounds, waves, launches, step, gates, armory, array, lights, muzzle, rimCues: () => rimCues,
+  return { scene, camera, caster, bolts, deluge, sounds, fireSounds, waves, launches, step, gates, armory, array, lights, muzzle, rimCues: () => rimCues,
     readTime: () => time, aimReads: () => reads, aim: (value: typeof mode) => { mode = value; },
     dispose: () => { deluge.dispose(); gates.dispose(); },
   };
@@ -361,25 +365,31 @@ test('a tap commits the same release and refill rhythm at variable dt, even afte
       assert.equal(new Set(staged.map(b => b.pos.toArray().join(','))).size, staged.length, 'one armed relic per mouth');
       if (launches.length > fired) {
         assert.ok(array.every(g => g.visible && lens(g).material.uniforms.uOpen.value > .999999));
-        const mouth = lens(mouths.get(shots[fired].slot)!);
-        assert.equal(mouth.material.uniforms.uRelease.value, 0, 'firing pulses this aperture on every pass');
+        for (const { point } of launches.slice(fired)) {
+          const mouth = lens(array.find(g => g.position.equals(point))!);
+          assert.equal(mouth.material.uniforms.uRelease.value, 0, 'firing pulses this aperture on every pass');
+        }
       }
       if (launches.length < DELUGE_SHOT_COUNT) {
         assert.equal(muzzle.visible, false, 'no muzzle during crown draw');
         assert.equal(deluge.hud.lockedAim, 'homing');
       }
     }
-    assert.ok(stagedMax > 70 && stagedMax <= DELUGE_SITES.length);
+    assert.ok(stagedMax > 90 && stagedMax <= DELUGE_SITES.length);
     assert.ok(observedRefill && f.rimCues() >= DELUGE_SITES.length * DELUGE_PASSES);
     assert.equal(f.aimReads(), 1);
     assert.equal(launches.length, DELUGE_SHOT_COUNT);
-    for (const [j, { bolt, point, mode, time }] of launches.entries()) {
-      const shot = shots[j];
+    const matched = new Set<number>();
+    for (const { bolt, point, mode, time } of launches) {
+      const index = shots.findIndex(s => Math.abs(s.fireAt - time) < 1e-8 && point.equals(mouths.get(s.slot)!.position));
+      assert.ok(index >= 0 && !matched.has(index), 'both members of a pair must fire at their assigned mouths and time');
+      matched.add(index);
       assert.equal(mode, 'homing');
-      assert.equal(bolt.weaponVariant, shot.variant);
-      near(point.distanceTo(mouths.get(shot.slot)!.position), 0);
-      near(time, shot.fireAt);
+      assert.equal(bolt.weaponVariant, shots[index].variant);
     }
+    assert.equal(launches.at(-1)!.bolt.weaponVariant, 'royal');
+    assert.equal(f.fireSounds.length, 351, 'one audio transient per beat, including Crown');
+    assert.equal(f.fireSounds.at(-1), 'royal');
     assert.ok(muzzle.visible);
     assert.deepEqual(sounds, [0, 10, 11, 12, 13, 3, 14]);
     assert.deepEqual(waves, [0, 1, 2, 3, 4]);

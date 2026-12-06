@@ -70,11 +70,21 @@ test('artifact wake quality limits history and resetting a reused trail clears i
   }
   const highDraw = geometry.drawRange.count;
   assert.ok(trail.isDrawn && highDraw > 240);
+  const frustum = new THREE.Frustum();
+  const camera = new THREE.PerspectiveCamera(70, 1, .3, 400);
+  camera.updateMatrixWorld();
+  const inView = () => frustum.setFromProjectionMatrix(camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse))
+    .intersectsObject(trail.mesh);
+  assert.ok(trail.mesh.frustumCulled && !inView(), 'the Deluge ribbon is bounded offscreen');
+  camera.lookAt(geometry.boundingSphere!.center);
+  camera.updateMatrixWorld();
+  assert.ok(inView(), 'looking back picks up the same live ribbon');
   trail.setQuality('lite');
   trail.update(0.005, eye);
   assert.ok(geometry.drawRange.count > 0 && geometry.drawRange.count < highDraw);
   trail.reset(0.5, 0.3, 'spear', 3, 'balanced');
   assert.equal(trail.mesh.material.uniforms.uDelugeProfile.value, 0, 'Armory never inherits Deluge trails from the pool');
+  assert.equal(trail.mesh.frustumCulled, false);
   assert.equal(trail.mesh.geometry, geometry);
   assert.equal(trail.isDrawn, false);
   trail.addPoint(new THREE.Vector3(3, 1, 5));

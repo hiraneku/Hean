@@ -9,7 +9,7 @@ export interface DelugeSite {
   radius: number;
 }
 
-// Seven bowed ranks frame the arena. These are angles at a reference lens,
+// Nine bowed ranks frame the arena. These are angles at a reference lens,
 // not screen positions: the high ranks and wings extend beyond the camera.
 const BANDS = [
   { lanes: [.40, .86, 1.36, 1.96],                     y: -.438, bend: .133, depth: 0,    radius: .118 },
@@ -19,6 +19,8 @@ const BANDS = [
   { lanes: [.235, .508, .78, 1.07, 1.40, 1.81],        y: .884, bend: -.115, depth: 20, radius: .079 },
   { lanes: [.23, .472, .72, .99, 1.29, 1.68],          y: 1.18, bend: -.14, depth: 28, radius: .071 },
   { lanes: [.37, .92, 1.58, 2.17],                     y: -.77, bend: .14, depth: 2.2, radius: .084 },
+  { lanes: [.28, .67, 1.18, 1.77, 2.38],               y: -1.035, bend: .123, depth: 6.3, radius: .069 },
+  { lanes: [.255, .515, .805, 1.105, 1.46],            y: 1.487, bend: -.084, depth: 38, radius: .068 },
 ] as const;
 
 const PAIRED_SITES = BANDS.flatMap(({ lanes, y, bend, depth, radius }, band) =>
@@ -38,15 +40,19 @@ const CROWN_SLOT = SUMMIT_SLOT + 1;
 export const DELUGE_SITES: readonly DelugeSite[] = [
   ...PAIRED_SITES,
   { x: 0, y: 1.431, depth: 37, radius: .073 },
-  { x: 0, y: .318, depth: 3.5, radius: .163 }, // The Crown shares its mouth with an earlier blade.
+  { x: 0, y: .318, depth: 3.5, radius: .163 }, // The Crown reuses the central blade’s mouth.
 ];
 
-export const DELUGE_PASSES = 3;
+export const DELUGE_PASSES = 7;
 export const DELUGE_SHOT_COUNT = DELUGE_SITES.length * DELUGE_PASSES;
-const PORTAL_SWEEP = 1.278;
+const PORTAL_SWEEP = 1.318;
 const FIRST_FIRE = PORTAL_SWEEP + GATE_OPEN_SECONDS;
-const FIRE_INTERVAL = .056;
-const LAST_FIRE = FIRST_FIRE + (DELUGE_SHOT_COUNT - 1) * FIRE_INTERVAL;
+const BEAT_SECONDS = .044;
+const RELICS_PER_BEAT = 2;
+// The last beat splits: its blade fires first, then the Crown gets its own beat.
+const LAST_FIRE = FIRST_FIRE + DELUGE_SHOT_COUNT / RELICS_PER_BEAT * BEAT_SECONDS;
+const FLIGHT_SECONDS = 4.6;
+export const DELUGE_DISPERSE_SECONDS = .18;
 
 export const ROYAL_DELUGE = {
   manaCost: 40,
@@ -54,12 +60,18 @@ export const ROYAL_DELUGE = {
   durationSeconds: LAST_FIRE + .008,
   openingSweepSeconds: PORTAL_SWEEP,
   firstFireAt: FIRST_FIRE,
-  fireInterval: FIRE_INTERVAL,
-  refillSeconds: .26,
-  portalTailSeconds: .36,
-  closingSweepSeconds: .46,
-  settleSeconds: 1.02,
+  beatSeconds: BEAT_SECONDS,
+  relicsPerBeat: RELICS_PER_BEAT,
+  maxFlightSeconds: FLIGHT_SECONDS,
+  refillSeconds: .18,
+  portalTailSeconds: .42,
+  closingSweepSeconds: .50,
+  settleSeconds: 1.13,
 } as const;
+
+// An independent, finite bank leaves Armory and boss bolts their original room.
+// Leave room for every relic in flight, including those dispersing on Hex.
+export const DELUGE_BOLT_BUDGET = DELUGE_SITES.length + (Math.ceil((FLIGHT_SECONDS + DELUGE_DISPERSE_SECONDS) / BEAT_SECONDS) + 1) * RELICS_PER_BEAT;
 
 export const DELUGE_WAVES = [
   { name: 'Vanguard', drawIn: .116, peekHold: .050, windUp: .061, snap: .033 },
@@ -69,14 +81,27 @@ export const DELUGE_WAVES = [
   { name: 'Royal Treasure', drawIn: .244, peekHold: .148, windUp: .203, snap: .068 },
 ] as const;
 
-// Volume comes from sustained fire, not a proportional increase in burst
-// damage. The Crown retains its full contact damage and earned hit-pause.
+export const DELUGE_PRESSURE = {
+  guardCapacity: 12,
+  guardBreakRecovery: 1.35,
+  staggerThreshold: 46,
+  staggerDecay: 17,
+  staggerSeconds: .46,
+  staggerRecovery: 2.4,
+  staggerImpulse: 45,
+  crownHitstop: .104,
+  crownLaunchSeconds: 1.4,
+} as const;
+
+// Axes crack guard/stone faster; the Crown spends its power in one real hit.
 export const DELUGE_RELICS = {
-  spear: { damage: 1.2, speed: 279, trail: .52, width: .89 },
-  sword: { damage: 1.375, speed: 230, trail: .61, width: 1.19 },
-  axe: { damage: 1.85, speed: 202, trail: .67, width: 1.45 },
-  royal: { damage: 42, speed: 297, trail: .88, width: 2.75 },
-} as const satisfies Record<RoyalWeaponVariant, { damage: number; speed: number; trail: number; width: number }>;
+  spear: { damage: 1.45, knockback: 3.1, guard: 1.65, stagger: 2.2, stone: 10, speed: 289, trail: .51, width: .87 },
+  sword: { damage: 1.85, knockback: 3.8, guard: 1.35, stagger: 2.45, stone: 15, speed: 242, trail: .58, width: 1.17 },
+  axe: { damage: 2.8, knockback: 6.2, guard: 3.6, stagger: 5.2, stone: 28, speed: 212, trail: .66, width: 1.47 },
+  royal: { damage: 160, knockback: 174, guard: DELUGE_PRESSURE.guardCapacity, stagger: 0, stone: 160, speed: 320, trail: .99, width: 3.14 },
+} as const satisfies Record<RoyalWeaponVariant, {
+  damage: number; knockback: number; guard: number; stagger: number; stone: number; speed: number; trail: number; width: number;
+}>;
 
 export const DELUGE_CROWN_WAVE = 4;
 export type DelugeWave = 0 | 1 | 2 | 3 | typeof DELUGE_CROWN_WAVE;
@@ -111,18 +136,20 @@ export interface DelugeShot {
   bank: number;
   spread: number;
   accent: boolean;
+  /** One audible transient for the pair (or for the single Crown). */
+  lead: boolean;
 }
 
 const SALVOS = [
   { count: 20, variants: ['spear', 'spear', 'sword', 'sword', 'sword'] },
-  { count: DELUGE_SITES.length - 20, variants: ['sword'] },
-  { count: DELUGE_SITES.length, variants: ['sword', 'sword', 'spear', 'sword', 'axe', 'sword', 'sword', 'spear', 'sword', 'axe', 'sword'] },
-  { count: DELUGE_SITES.length - 1, variants: ['sword', 'sword', 'sword', 'axe', 'sword', 'spear', 'sword', 'sword', 'sword', 'sword'] },
+  { count: 2 * DELUGE_SITES.length - 20, variants: ['sword'] },
+  { count: 2 * DELUGE_SITES.length, variants: ['sword', 'sword', 'spear', 'sword', 'axe', 'sword', 'sword', 'spear', 'sword', 'axe', 'sword'] },
+  { count: (DELUGE_PASSES - 4) * DELUGE_SITES.length - 1, variants: ['sword', 'sword', 'sword', 'axe', 'sword', 'spear', 'sword', 'sword', 'sword', 'sword'] },
   { count: 1, variants: ['royal'] },
 ] as const satisfies readonly { count: number; variants: readonly RoyalWeaponVariant[] }[];
 
 const SCORE = SALVOS.flatMap(({ count, variants }, wave) =>
-  Array.from({ length: count }, (_, beat) => ({ wave: wave as DelugeWave, variant: variants[beat % variants.length] })),
+  Array.from({ length: count }, (_, i) => ({ wave: wave as DelugeWave, variant: variants[i % variants.length] })),
 );
 
 export const DELUGE_RELIC_COUNTS = SCORE.reduce((counts, { variant }) => {
@@ -140,22 +167,21 @@ function gcd(a: number, b: number): number {
 
 function passOrder(pass: number): number[] {
   const pairs = PAIRED_SITES.length / 2;
-  // Braid across rows rather than emptying a whole rank offscreen. The second
-  // pass mirrors it; the last climbs from the wings toward the Crown.
-  let stride = [11, 13, 17][pass];
+  // Braid opposing lips across the ranks. Each pass rotates the routes so
+  // the screen has a new approach, even when the same mouths fire again.
+  let stride = [11, 13, 17, 19, 23, 29, 31][pass];
   while (gcd(pairs, stride) > 1) stride--;
   const order = Array.from({ length: pairs }, (_, i) => {
-    const pair = ([0, 2, 34][pass] + i * stride) % pairs;
+    const pair = ([0, 2, 23, 32, 9, 45, 19][pass] + i * stride) % pairs;
     const left = pair * 2;
-    return pass === 1 || (pass === 2 && i % 2 === 0) ? [left + 1, left] : [left, left + 1];
+    return (pass + i) % 2 === 1 ? [left + 1, left] : [left, left + 1];
   }).flat();
-  order.splice(Math.floor(order.length * .74), 0, SUMMIT_SLOT);
-  if (pass === DELUGE_PASSES - 1) order.push(CROWN_SLOT);
-  else order.splice(pass === 0 ? 28 : 18, 0, CROWN_SLOT);
+  if (pass === DELUGE_PASSES - 1) order.push(SUMMIT_SLOT, CROWN_SLOT);
+  else order.splice(pass === 0 ? 28 : 18, 0, CROWN_SLOT, SUMMIT_SLOT);
   return order;
 }
 
-/** Three visits to each aperture, with at most one relic staged in any mouth. */
+/** Seven visits to each aperture, with at most one relic staged in any mouth. */
 export function planDelugeShots(openings: readonly DelugeOpening[]): DelugeShot[] {
   const readyAt = new Array<number>(DELUGE_SITES.length);
   for (const opening of openings) readyAt[opening.slot] = opening.at + GATE_OPEN_SECONDS;
@@ -164,7 +190,8 @@ export function planDelugeShots(openings: readonly DelugeOpening[]): DelugeShot[
     const pass = Math.floor(index / DELUGE_SITES.length);
     if (index % DELUGE_SITES.length === 0) order = passOrder(pass);
     const crown = wave === DELUGE_CROWN_WAVE;
-    const fireAt = FIRST_FIRE + index * FIRE_INTERVAL;
+    const beatIndex = Math.floor(index / RELICS_PER_BEAT);
+    const fireAt = crown ? LAST_FIRE : FIRST_FIRE + beatIndex * BEAT_SECONDS;
     const beat = DELUGE_WAVES[wave];
     const motion = beat.drawIn + beat.windUp + beat.snap;
     const latestDraw = fireAt - motion - beat.peekHold;
@@ -174,10 +201,11 @@ export function planDelugeShots(openings: readonly DelugeOpening[]): DelugeShot[
       (slot !== CROWN_SLOT || crown || (pass === 0 ? wave === 1 : pass < DELUGE_PASSES - 1)));
     if (next < 0) throw new Error('Royal Deluge score has no ready aperture');
     const [slot] = order.splice(next, 1);
-    // The forming curtain starts full. On the return passes, the relics step
-    // out in windows instead of parking all 80 models for another entire loop.
-    const spread = ((slot * 3 + pass) % 5) * .027;
-    const revealAt = pass === 0 ? readyAt[slot] + spread : Math.max(readyAt[slot], fireAt - 2.86 - .34 * (pass - 1) + spread);
+    // The forming curtain starts full. Returns use short, rolling draw windows
+    // to keep the seven passes legible and the number of live models bounded.
+    const jitter = ((slot * 3 + pass) % 5) * .022;
+    const window = 1.1 + pass * .028;
+    const revealAt = pass === 0 ? readyAt[slot] + jitter : Math.max(readyAt[slot], fireAt - window + jitter);
     const drawAt = crown ? DELUGE_CROWN_DRAW_AT : Math.min(latestDraw, revealAt);
     readyAt[slot] = fireAt + ROYAL_DELUGE.refillSeconds;
     const { x, y } = DELUGE_SITES[slot];
@@ -187,7 +215,8 @@ export function planDelugeShots(openings: readonly DelugeOpening[]): DelugeShot[
       seed: (slot * 1.618 + index * .51) % 9.7,
       bank: crown ? -.10 : overhead ? .11 + .12 * THREE.MathUtils.clamp(y, 0, 1) : Math.sign(x) * (wave === 0 ? .13 : .19),
       spread: crown ? 0 : ((index % 5) - 2) * (wave === 3 ? .53 : .42),
-      accent: index % 5 === 0 || crown,
+      lead: index % RELICS_PER_BEAT === 0 || crown,
+      accent: index % (RELICS_PER_BEAT * 5) === 0 || crown,
     };
   });
 }
