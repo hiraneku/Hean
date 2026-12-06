@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { AudioSystem } from '../engine/AudioSystem';
 import {
-  DELUGE_DRAW_ORDER, DELUGE_RELICS, DELUGE_SHOTS, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE,
-  delugeFrame, delugeFreeHeading, delugeSiteNormal, placeDelugeSite,
+  DELUGE_RELICS, DELUGE_SHOT_COUNT, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE,
+  delugeFrame, delugeFreeHeading, delugeSiteNormal, placeDelugeSite, planDelugeOpenings, planDelugeShots,
 } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
 import type { DelugeFrame, DelugeShot, DelugeWave } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
 import { gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig.ts';
@@ -33,18 +33,20 @@ interface Cast {
   aim: DelugeAim;
   anchors: DelugeAnchor[];
   drawing: Set<MagicBolt>;
+  drawOrder: DelugeShot[];
   age: number;
+  opened: number;
   next: number;
   wave: number;
   fired: number;
 }
 
-/** All mouths open on one beat in the Armory renderer; only the weapon draws are staggered. */
+/** A depth-ordered awakening and two interwoven passes, all on one cast clock. */
 export class RoyalDeluge {
   private readonly gates: GateOfBabylonVFX;
   private readonly world: Pick<ArenaWorld, 'raycast' | 'checkSphereHit'>;
-  private readonly projectiles: Pick<ProjectileSystem, 'spawnBolt' | 'bossTarget' | 'removeBoltByRef'>;
-  private readonly audio: Pick<AudioSystem, 'playRoyalDelugeSeal' | 'playRoyalDelugeWave' | 'playGateOfBabylonGlint' | 'playGateOfBabylonLaunch'>;
+  private readonly projectiles: Pick<ProjectileSystem, 'spawnBolt' | 'bossTarget' | 'removeBoltByRef' | 'spawnDelugeOpening'>;
+  private readonly audio: Pick<AudioSystem, 'playRoyalDelugeSeal' | 'playRoyalDelugeRipple' | 'playRoyalDelugeWave' | 'playGateOfBabylonGlint' | 'playGateOfBabylonLaunch'>;
   private readonly muzzle: RoyalDelugeBurst;
   private readonly onWave?: (wave: DelugeWave) => void;
   private readonly ray = new THREE.Vector3();
@@ -70,7 +72,7 @@ export class RoyalDeluge {
 
   /** Brief casting gesture only. The player doesn't channel with their hands for the whole rain. */
   public get opening(): number {
-    return this.cast ? 1 - THREE.MathUtils.smoothstep(this.cast.age, .15, ROYAL_DELUGE.firstFireAt) : 0;
+    return this.cast ? 1 - THREE.MathUtils.smoothstep(this.cast.age, .24, ROYAL_DELUGE.firstFireAt) : 0;
   }
 
   /** Lower the idle hand-sigil out of the portal lanes, especially in portrait. */
@@ -85,11 +87,14 @@ export class RoyalDeluge {
   public get hud(): RoyalDelugeHud {
     const cast = this.cast;
     const fired = cast?.fired ?? 0;
-    const remaining = cast && fired < DELUGE_SHOTS.length ? Math.max(0, ROYAL_DELUGE.durationSeconds - cast.age) : 0;
-    const active = remaining > 0;
+    const active = !!cast && fired < DELUGE_SHOT_COUNT;
+    const remaining = cast && active ? Math.max(0, ROYAL_DELUGE.durationSeconds - cast.age) : 0;
+    // A domain can accelerate cooldown, but the spent portals must retire
+    // before another cast can reserve this same bank.
+    const settle = cast ? ROYAL_DELUGE.durationSeconds + ROYAL_DELUGE.settleSeconds - cast.age : 0;
     return {
-      active, remaining, fired,
-      cooldown: this.cooldown, wave: cast?.wave ?? 0,
+      active, remaining, fired, opened: cast?.opened ?? 0,
+      cooldown: Math.max(this.cooldown, settle), wave: cast?.wave ?? 0,
       lockedAim: cast && active ? cast.aim.mode : null,
     };
   }
@@ -104,14 +109,14 @@ export class RoyalDeluge {
   ): boolean {
     this.cooldown = Math.max(0, this.cooldown - dt * cooldownRate);
     const started = pressed && canCast && canAfford && !this.cast && this.cooldown === 0;
-    if (started) this.start(delugeFrame(camera, caster), readAim());
+    if (started) this.start(delugeFrame(camera, caster), caster, readAim());
 
     const cast = this.cast;
     if (cast) {
       const stepStart = cast.age;
       cast.age += dt;
-      while (cast.next < DELUGE_DRAW_ORDER.length && DELUGE_DRAW_ORDER[cast.next].drawAt <= cast.age) {
-        this.drawRelic(cast, DELUGE_DRAW_ORDER[cast.next++], stepStart);
+      while (cast.next < cast.drawOrder.length && cast.drawOrder[cast.next].drawAt <= cast.age) {
+        this.drawRelic(cast, cast.drawOrder[cast.next++], stepStart);
       }
       this.muzzle.update(dt);
       if (cast.age >= ROYAL_DELUGE.durationSeconds + ROYAL_DELUGE.settleSeconds) this.abort();
@@ -139,9 +144,8 @@ export class RoyalDeluge {
     this.muzzle.dispose();
   }
 
-  private start(frame: DelugeFrame, aim: DelugeAim): void {
-    const anchors = DELUGE_SHOTS.map(({ slot, variant }) => {
-      const site = DELUGE_SITES[slot];
+  private start(frame: DelugeFrame, caster: THREE.Vector3, aim: DelugeAim): void {
+    const sites = DELUGE_SITES.map(site => {
       const center = new THREE.Vector3();
       const lensRadius = placeDelugeSite(site, frame, center);
       // Move toward the eye along the same ray to avoid stone or ground.
@@ -162,14 +166,35 @@ export class RoyalDeluge {
       const normal = delugeSiteNormal(site, frame);
       if (this.ray.subVectors(aim.focus, center).dot(normal) < 0) normal.negate();
       const radius = lensRadius * near / distance;
-      const portal = this.gates.openPortal(center, normal, {
-        bank: 'deluge', scale: radius, delay: 0,
-        life: ROYAL_DELUGE.durationSeconds + ROYAL_DELUGE.portalTailSeconds,
-        seed: 7 + slot * 17, variant,
-      });
-      return { center, normal, radius, portal };
+      return { center, normal, radius };
     });
-    this.cast = { frame, aim, anchors, drawing: new Set(), age: 0, next: 0, wave: 0, fired: 0 };
+    const openings = planDelugeOpenings(sites, caster);
+    const score = planDelugeShots(openings);
+    const firstRelics = new Map(score.slice(0, sites.length).map(({ slot, variant }) => [slot, variant]));
+    const cast: Cast = {
+      frame, aim, anchors: new Array<DelugeAnchor>(sites.length), drawing: new Set(),
+      drawOrder: score.sort((a, b) => a.drawAt - b.drawAt || a.fireAt - b.fireAt),
+      age: 0, next: 0, opened: 0, wave: 0, fired: 0,
+    };
+    // Reserve the whole bank at once, but each shared lens has its own age.
+    // The last (furthest) lip finishes expanding right on the first release.
+    for (const [rank, { slot, at, phase }] of openings.entries()) {
+      const anchor = sites[slot];
+      const pan = Math.tanh(DELUGE_SITES[slot].x * 1.4);
+      const last = rank === openings.length - 1;
+      const end = ROYAL_DELUGE.durationSeconds + ROYAL_DELUGE.portalTailSeconds + (1 - phase) * ROYAL_DELUGE.closingSweepSeconds;
+      const portal = this.gates.openPortal(anchor.center, anchor.normal, {
+        bank: 'deluge', scale: anchor.radius, delay: at, life: end - at,
+        seed: 7 + slot * 17, variant: firstRelics.get(slot)!,
+        onOpen: point => {
+          cast.opened++;
+          if (rank % 3 === 0 || last) this.projectiles.spawnDelugeOpening(point, anchor.normal, anchor.radius);
+          if (rank % 7 === 0 || last) this.audio.playRoyalDelugeRipple(phase, pan);
+        },
+      });
+      cast.anchors[slot] = { ...anchor, portal };
+    }
+    this.cast = cast;
     this.cooldown = ROYAL_DELUGE.cooldownSeconds;
     this.audio.playRoyalDelugeSeal();
   }
@@ -202,11 +227,12 @@ export class RoyalDeluge {
     const crown = shot.wave === 3;
     const pan = Math.tanh(site.x * 1.4);
     const side = pan < 0 ? -1 : 1;
-    // The portal is already open. Stage the relic on the cast clock, so flight
-    // inherits the exact launch substep even when frames aren't equally spaced.
+    // Reuse the same open aperture on the next draw. Stage against the cast
+    // clock so flight inherits the exact release substep at any frame rate.
+    this.gates.setPortalRelic(anchor.portal, variant);
     const timeline = buildRevealTimeline({ ...beat, start: shot.drawAt - stepStart, peekHold: shot.peekHold });
-    const lean = shot.wave === 0 ? .23 * side : shot.wave === 1 ? -.27 * side : -.09 * side;
-    const roll = crown ? -.34 : lean + Math.sin(shot.seed * 1.7) * .14;
+    const lean = variant === 'sword' ? -.18 * side : variant === 'spear' ? .20 * side : -.09 * side;
+    const roll = crown ? -.34 : lean + Math.sin(shot.seed * 1.7) * .24;
     const display = royalRelicDisplayRotation(frame.rotation, side, variant)
       .premultiply(this.turn.setFromAxisAngle(frame.forward, roll));
     const offset = frame.right.clone().multiplyScalar(-side * anchor.radius * (crown ? .13 : .16));
@@ -218,13 +244,13 @@ export class RoyalDeluge {
     const bolt = this.projectiles.spawnBolt({
       team: 'player', style: 'royal_weapon', weaponVariant: variant, royalDeluge: true,
       origin: anchor.center, direction: this.direction(cast, shot, anchor.center).direction, speed: tune.speed, damage: tune.damage,
-      knockbackForce: crown ? 36 : 2.5, radius: spec.radius, maxAge: spec.maxAge,
+      knockbackForce: crown ? 36 : 1.6, radius: spec.radius, maxAge: spec.maxAge,
       visualScale: spec.modelScale * (crown ? 3.85 : 2.1),
       explosiveScale: crown ? 2.9 : 1.15,
       trailWidth: tune.width, trailAge: tune.trail,
       royalReveal: {
         timeline, displayRotation: display, displayOffset: offset,
-        maxDrawSpan: anchor.radius * (crown ? 2.54 : 1.79),
+        maxDrawSpan: anchor.radius * (crown ? 2.54 : 1.77),
         parkAtPeek: !crown,
         revealDistance: spec.revealDistance, launchOffset: spec.launchOffset,
         peekDistance: spec.peekDistance * .72,
@@ -241,7 +267,7 @@ export class RoyalDeluge {
         },
         onPeek: () => {
           this.gates.glintPortal(anchor.portal);
-          if (shot.accent) this.audio.playGateOfBabylonGlint(variant, pan);
+          if (shot.accent) this.audio.playGateOfBabylonGlint(variant, pan, 'deluge');
         },
         onLaunch: (point, direction) => {
           cast.drawing.delete(bolt);
@@ -252,7 +278,7 @@ export class RoyalDeluge {
             this.audio.playRoyalDelugeWave(shot.wave, pan);
             this.onWave?.(shot.wave);
           }
-          this.audio.playGateOfBabylonLaunch(variant, pan, crown ? .97 : shot.accent ? .51 : .37, 'deluge');
+          this.audio.playGateOfBabylonLaunch(variant, pan, crown ? .97 : shot.accent ? .47 : .33, 'deluge');
           if (crown) this.muzzle.ignite(point, direction, 'muzzle', anchor.radius * 1.48);
         },
       },

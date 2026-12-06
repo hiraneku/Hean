@@ -510,10 +510,11 @@ export class PlayerController {
     scene.add(this.group);
     this.gateOfBabylonVfx = new GateOfBabylonVFX(scene, DELUGE_SITES.length);
     this.royalDeluge = new RoyalDeluge(scene, this.gateOfBabylonVfx, this.world, this.projectiles, this.audio, wave => {
-      // One recoil beat per rank. A 48-relic cast never applies 48 camera kicks.
+      // Only the four score transitions kick the camera, not every release.
       const crown = wave === 3;
       this.hooks.onCameraShake([.13, .22, .32, .59][wave], crown ? 'impact' : 'spam');
-      this.hooks.onFovPunch(crown ? 2.35 : .77 + wave * .27);
+      this.hooks.onFovPunch(crown ? 2.55 : wave === 0 ? 1.65 : .77 + wave * .27);
+      if (wave === 0) this.hooks.onFlash(.07);
       this.hooks.onChroma(crown ? .44 : .14 + wave * .07);
       this.fpRightRecoil = Math.max(this.fpRightRecoil, crown ? .67 : .25 + wave * .06);
     });

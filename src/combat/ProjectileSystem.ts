@@ -12,7 +12,7 @@ import { RoyalDelugeBurst } from '../vfx/RoyalDelugeBurst';
 import type { DelugeSurface } from '../vfx/RoyalDelugeBurst';
 import { relicExitClearance, RoyalRelicForge } from '../vfx/RoyalRelicForge';
 import type { ForgedRelic } from '../vfx/RoyalRelicForge';
-import { DELUGE_SHOTS } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_RELIC_COUNTS, DELUGE_SITES } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { resolveRoyalFlightMode, steerRoyalVelocity } from '../spells/gateOfBabylon/RoyalGuidance';
@@ -32,9 +32,6 @@ export type { RoyalWeaponVariant };
 const RELIC_PITCH_AXIS = new THREE.Vector3(1, 0, 0);
 const revealTurn = new THREE.Quaternion();
 const revealStep = new THREE.Quaternion();
-// A full rack can be reused on the next cast without retaining unbounded FX.
-const ROYAL_MODEL_BUDGET = { sword: 0, spear: 0, axe: 0, royal: 0 };
-for (const shot of DELUGE_SHOTS) ROYAL_MODEL_BUDGET[shot.variant]++;
 
 export type BoltStyle =
   | 'fireball'
@@ -537,7 +534,8 @@ export class ProjectileSystem {
   private readonly royalWakeStart = new THREE.Vector3();
   private readonly royalTrailPool: RoyalArtifactTrail[] = [];
   private readonly fadingRoyalTrails: { trail: RoyalArtifactTrail; remaining: number }[] = [];
-  private readonly maxRoyalTrails = DELUGE_SHOTS.length + 6;
+  // Trails belong to in-flight weapons, not the entire multi-pass score.
+  private readonly maxRoyalTrails = 64;
   private royalQuality: GraphicsQuality = 'balanced';
   private royalImpactRaysGeo: THREE.BufferGeometry;
 
@@ -950,6 +948,11 @@ export class ProjectileSystem {
     this.royalImpactEffects.push(fx);
   }
 
+  /** Reuse the shared gold mote batch to mark the travelling opening front. */
+  public spawnDelugeOpening(point: THREE.Vector3, normal: THREE.Vector3, radius: number): void {
+    this.royalDust.burst(point, normal, THREE.MathUtils.clamp(radius * .38, .18, 1.65));
+  }
+
   /** A local bloom at the real contact; no render- or timeline-driven damage. */
   public spawnDelugeContact(bolt: MagicBolt, point: THREE.Vector3, normal: THREE.Vector3, surface: DelugeSurface): void {
     const variant = bolt.weaponVariant ?? 'sword';
@@ -963,7 +966,7 @@ export class ProjectileSystem {
       this.spawnRoyalImpact(point, normal, size, variant);
     }
     this.royalDust.burst(point, normal, crown ? 2.55 : .66);
-    this.audio.playGateOfBabylonImpact(variant, surface, crown ? 1.18 : .50);
+    this.audio.playGateOfBabylonImpact(variant, surface, crown ? 1.18 : .44, 'deluge');
   }
 
   private createRoyalImpact(variant: RoyalWeaponVariant): RoyalImpactEffect {
@@ -1025,7 +1028,17 @@ export class ProjectileSystem {
   private updateRoyalWeaponReveal(bolt: MagicBolt, reveal: StagedRoyalWeaponReveal, dt: number): number {
     reveal.age += dt;
     const stage = resolveRevealStage(reveal.age, reveal.timeline);
-    if (stage === 'hidden' || (stage === 'peek' && reveal.parkAtPeek && reveal.peekFired)) return 0;
+    if (stage === 'hidden') return 0;
+    if (stage === 'peek' && reveal.parkAtPeek && reveal.peekFired) {
+      // Keep the pose and collision frozen, but let a small foil glint run
+      // along the armed blades at different times as they wait for release.
+      const uniforms = bolt.royalModel?.mesh.material.uniforms;
+      if (uniforms) {
+        const glint = ((reveal.age - reveal.timeline.peekStart) * .53 + (bolt.id % 19) / 19) % 1;
+        uniforms.uForgeSweep.value = -0.18 + 1.38 * THREE.MathUtils.smoothstep(glint, .69, .98);
+      }
+      return 0;
+    }
 
     const flightDt = stage === 'flight' ? Math.min(dt, reveal.age - reveal.timeline.launchAt) : 0;
     const point = reveal.anchor(flightDt) ?? reveal.origin;
@@ -1857,7 +1870,7 @@ export class ProjectileSystem {
         const broken = this.world.damageBreakableNear(
           envHit.point,
           b.heavyOrb ? 10.5 : 3.2,
-          b.heavyOrb ? 140 : crown ? 72 : b.royalDeluge ? 12 : 28
+          b.heavyOrb ? 140 : crown ? 72 : b.royalDeluge ? 6 : 28
         );
         for (const p of broken) {
           this.destruction.shatterPillar(p.center, p.size);
@@ -2000,7 +2013,8 @@ export class ProjectileSystem {
       const model = b.royalModel;
       model.mesh.removeFromParent();
       const pool = this.royalModelPool.get(b.weaponVariant) ?? [];
-      if (pool.length < Math.max(10, ROYAL_MODEL_BUDGET[b.weaponVariant])) {
+      const reserve = Math.max(10, Math.min(DELUGE_SITES.length, DELUGE_RELIC_COUNTS[b.weaponVariant]));
+      if (pool.length < reserve) {
         pool.push(model);
         this.royalModelPool.set(b.weaponVariant, pool);
       } else {

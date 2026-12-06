@@ -453,6 +453,8 @@ body,
 #deluge-value { color: #ffce83; font-weight: 800; }
 .deluge-hud.ready { border-color: #ffe09e; box-shadow: 0 0 13px #cd8e4c4a; }
 .deluge-hud.ready .deluge-readout { color: #fff2cf; font-weight: 800; }
+.deluge-hud.awakening .deluge-progress span { background: linear-gradient(90deg, #a95e26, #ffd382 69%, #fff6dc); }
+.deluge-hud.awakening .deluge-rounds { color: #ffe9bd; }
 .deluge-hud.barrage .deluge-progress span { background: linear-gradient(90deg, #d68d48, #ffeabb); }
 
 /* ==================== ROYAL ARMORY HUD ==================== */
@@ -2481,7 +2483,7 @@ body,
   .deluge-hud { width: min(166px, calc(50vw - 15px)); padding: 5px 7px; }
   .deluge-progress { margin-block: 4px; }
   .deluge-wave-row span { line-height: 11px; }
-  .deluge-readout { margin-top: 3px; }
+  .deluge-readout { margin-top: 3px; gap: 3px; letter-spacing: .035em; }
 
   .deluge-hud:not(.hidden) ~ .treasury-hud {
     top: var(--deluge-hud-top);

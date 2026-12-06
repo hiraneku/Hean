@@ -3,14 +3,14 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { GateOfBabylonVFX } from '../src/vfx/GateOfBabylonVFX.ts';
 import { GATE_LENS_EXTENT } from '../src/spells/gateOfBabylon/GateView.ts';
-import { GATE_OF_BABYLON, lightBudgetForQuality } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
+import { GATE_OF_BABYLON, GATE_OPEN_SECONDS, lightBudgetForQuality } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
 import { RoyalDelugeBurst } from '../src/vfx/RoyalDelugeBurst.ts';
 import { RoyalDeluge } from '../src/combat/RoyalDeluge.ts';
 import type { MagicBolt, BoltSpawnOptions } from '../src/combat/ProjectileSystem.ts';
 import { resolveRevealStage } from '../src/spells/gateOfBabylon/GateOrbitMath.ts';
 import {
-  DELUGE_CROWN, DELUGE_DRAW_ORDER, DELUGE_RELICS, DELUGE_SHOTS, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE,
-  delugeFrame, delugeFreeHeading, delugeSiteNormal, placeDelugeSite,
+  DELUGE_CROWN_DRAW_AT, DELUGE_RELIC_COUNTS, DELUGE_RELICS, DELUGE_SHOT_COUNT, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE,
+  delugeFrame, delugeFreeHeading, delugeSiteNormal, placeDelugeSite, planDelugeOpenings, planDelugeShots,
 } from '../src/spells/gateOfBabylon/RoyalDelugePlan.ts';
 
 const near = (a: number, b: number, tolerance = 1e-8) => assert.ok(Math.abs(a - b) <= tolerance, `${a} ≠ ${b}`);
@@ -26,31 +26,69 @@ const setup = (aspect = 16 / 9) => {
 const casterAt = (camera: THREE.PerspectiveCamera, distance = 21.5) =>
   camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(distance).add(camera.position);
 
-test('each of the 48 portals has a distinct relic and one release on the 64 ms score', () => {
-  assert.equal(DELUGE_SHOTS.length, 48);
-  assert.equal(DELUGE_SITES.length, 48);
-  assert.deepEqual(DELUGE_SHOTS.map(s => s.slot), DELUGE_SITES.map((_, i) => i));
-  assert.deepEqual(DELUGE_WAVES.map((_, i) => DELUGE_SHOTS.filter(s => s.wave === i).length), [12, 16, 19, 1]);
-  for (const shot of DELUGE_DRAW_ORDER) {
-    const beat = DELUGE_WAVES[shot.wave];
-    assert.ok(shot.drawAt >= 0 && shot.drawAt < shot.fireAt);
-    assert.ok(shot.peekHold >= 2 / 60, 'show the whole weapon before its release');
-    near(shot.drawAt + beat.drawIn + shot.peekHold + beat.windUp + beat.snap, shot.fireAt);
-    if (shot !== DELUGE_CROWN) {
-      assert.ok(shot.drawAt < DELUGE_SHOTS[0].fireAt, 'ordinary weapons load together rather than only at release');
+const layoutScore = (camera: THREE.PerspectiveCamera, caster = casterAt(camera)) => {
+  const frame = delugeFrame(camera, caster);
+  const anchors = DELUGE_SITES.map(site => {
+    const center = new THREE.Vector3();
+    const radius = placeDelugeSite(site, frame, center);
+    return { center, radius };
+  });
+  const openings = planDelugeOpenings(anchors, caster);
+  return { frame, anchors, openings, shots: planDelugeShots(openings) };
+};
+
+test('72 apertures awaken closest-first with no ties, and the last lens expands on the first launch beat', () => {
+  for (const depth of [0, 21.5, 38]) {
+    const camera = setup();
+    const caster = casterAt(camera, depth);
+    const { anchors, openings } = layoutScore(camera, caster);
+    assert.equal(openings.length, 72);
+    assert.equal(new Set(openings.map(o => o.slot)).size, 72);
+    near(openings[0].at, 0);
+    near(openings.at(-1)!.at + GATE_OPEN_SECONDS, ROYAL_DELUGE.firstFireAt);
+    for (let i = 1; i < openings.length; i++) {
+      const before = openings[i - 1], after = openings[i];
+      assert.ok(before.at < after.at);
+      assert.ok(anchors[before.slot].center.distanceTo(caster) <= anchors[after.slot].center.distanceTo(caster));
     }
+    assert.ok(openings[1].at > openings.at(-1)!.at - openings.at(-2)!.at, 'the wave builds pace toward the far ranks');
   }
-  assert.ok(DELUGE_SHOTS[0].fireAt > .102, 'the shared lens opens before the first release');
-  for (let i = 1; i < DELUGE_SHOTS.length; i++) near(DELUGE_SHOTS[i].fireAt - DELUGE_SHOTS[i - 1].fireAt, .064);
-  near(DELUGE_CROWN.fireAt, 3.292);
-  assert.ok(DELUGE_CROWN.fireAt <= ROYAL_DELUGE.durationSeconds && ROYAL_DELUGE.durationSeconds < 3.35);
-  assert.ok(ROYAL_DELUGE.portalTailSeconds < ROYAL_DELUGE.settleSeconds);
-  assert.equal(DELUGE_CROWN.variant, 'royal');
-  assert.ok(DELUGE_CROWN.drawAt > 2.5, 'leave the throne empty until the finale');
-  assert.ok(DELUGE_SITES[DELUGE_CROWN.slot].radius > Math.max(...DELUGE_SITES.slice(0, -1).map(s => s.radius)));
-  assert.equal(DELUGE_SHOTS.filter(s => s.variant === 'axe').length, 5);
-  assert.deepEqual(DELUGE_SHOTS.slice(0, 12).map(s => Math.sign(DELUGE_SITES[s.slot].x)), Array.from({ length: 12 }, (_, i) => i % 2 ? 1 : -1));
-  near(DELUGE_SHOTS.reduce((damage, s) => damage + DELUGE_RELICS[s.variant].damage, 0), 169.35);
+});
+
+test('every portal reloads for a second pass; 144 releases maintain a 56 ms score through the finale', () => {
+  const camera = setup();
+  const base = layoutScore(camera).openings;
+  // Also force a different readiness order (as covered sites can move inward).
+  for (const openings of [base, base.map((o, i) => ({ ...o, slot: base[base.length - 1 - i].slot })),
+    base.map((o, i) => ({ ...o, slot: (i * 17) % base.length }))]) {
+    const shots = planDelugeShots(openings);
+    const openAt = new Map(openings.map(o => [o.slot, o.at]));
+    const bySlot = new Map<number, number>();
+    assert.equal(shots.length, DELUGE_SHOT_COUNT);
+    assert.equal(shots.length, 144);
+    assert.deepEqual(DELUGE_WAVES.map((_, i) => shots.filter(s => s.wave === i).length), [18, 54, 71, 1]);
+    near(shots[0].fireAt, 1.35);
+    for (const [i, shot] of shots.entries()) {
+      const beat = DELUGE_WAVES[shot.wave], previous = bySlot.get(shot.slot);
+      assert.ok(shot.drawAt >= openAt.get(shot.slot)! + GATE_OPEN_SECONDS);
+      if (previous !== undefined) assert.ok(shot.drawAt >= previous + ROYAL_DELUGE.refillSeconds);
+      assert.ok(shot.peekHold + 1e-8 >= beat.peekHold);
+      near(shot.drawAt + beat.drawIn + shot.peekHold + beat.windUp + beat.snap, shot.fireAt);
+      if (i > 0) near(shot.fireAt - shots[i - 1].fireAt, .056);
+      bySlot.set(shot.slot, shot.fireAt);
+    }
+    for (const offset of [0, 72]) assert.equal(new Set(shots.slice(offset, offset + 72).map(s => s.slot)).size, DELUGE_SITES.length);
+    const crown = shots.at(-1)!;
+    assert.equal(crown.variant, 'royal');
+    assert.equal(shots.slice(0, 72).find(s => s.slot === crown.slot)!.variant, 'sword');
+    near(crown.drawAt, DELUGE_CROWN_DRAW_AT);
+    near(crown.fireAt, 9.358);
+    assert.ok(crown.fireAt <= ROYAL_DELUGE.durationSeconds && crown.fireAt - shots[0].fireAt > 8);
+    assert.ok(ROYAL_DELUGE.portalTailSeconds + ROYAL_DELUGE.closingSweepSeconds < ROYAL_DELUGE.settleSeconds);
+    assert.ok(DELUGE_SITES[crown.slot].radius > Math.max(...DELUGE_SITES.slice(0, -1).map(s => s.radius)));
+    assert.deepEqual(DELUGE_RELIC_COUNTS, { spear: 21, sword: 109, axe: 13, royal: 1 });
+    near(shots.reduce((damage, s) => damage + DELUGE_RELICS[s.variant].damage, 0), 241.125);
+  }
 });
 
 test('the tilted curtain stays spaced even at full recoil, with a usable aim lane and offscreen wings', () => {
@@ -86,7 +124,8 @@ test('the tilted curtain stays spaced even at full recoil, with a usable aim lan
       }
     }
     const framed = disks.filter(d => Math.abs(d.x) < aspect && Math.abs(d.y) < 1).length;
-    assert.ok(framed >= 14 && framed < DELUGE_SITES.length, `unexpected visible count ${framed} at ${aspect}, FOV ${fov}`);
+    assert.ok(framed >= 18 && framed < DELUGE_SITES.length, `unexpected visible count ${framed} at ${aspect}, FOV ${fov}`);
+    if (fov === 74) assert.ok(framed > 38, 'the new curtain is fuller even without opening the camera');
   }
 });
 
@@ -112,9 +151,9 @@ test('portrait and narrower FOV crop the same world curtain instead of moving it
 
 test('free directions cross the aimed ray from distinct lanes and do not depend on a live camera', () => {
   const camera = setup();
-  const frame = delugeFrame(camera, casterAt(camera));
+  const { frame, shots } = layoutScore(camera);
   const point = frame.eye.clone().addScaledVector(frame.forward, 120);
-  const left = DELUGE_SHOTS[0], right = DELUGE_SHOTS[1];
+  const left = shots[0], right = shots[1];
   const a = new THREE.Vector3(), b = new THREE.Vector3();
   placeDelugeSite(DELUGE_SITES[left.slot], frame, a);
   placeDelugeSite(DELUGE_SITES[right.slot], frame, b);
@@ -124,7 +163,7 @@ test('free directions cross the aimed ray from distinct lanes and do not depend 
   camera.position.addScalar(80);
   camera.rotation.y += Math.PI;
   assert.deepEqual(delugeFreeHeading(a, point, frame, left).toArray(), headingA.toArray());
-  const crown = DELUGE_SHOTS.at(-1)!;
+  const crown = shots.at(-1)!;
   placeDelugeSite(DELUGE_SITES[crown.slot], frame, b);
   near(delugeFreeHeading(b, point, frame, crown).dot(point.clone().sub(b).normalize()), 1);
 });
@@ -163,9 +202,10 @@ function fixture(aspect?: number, world: World = { raycast: () => null, checkSph
       },
       removeBoltByRef: bolt => { const i = bolts.indexOf(bolt); if (i >= 0) bolts.splice(i, 1); },
       bossTarget: () => target,
+      spawnDelugeOpening: () => {},
     },
     { playRoyalDelugeSeal: crown => sounds.push(crown ? 3 : 0), playRoyalDelugeWave: wave => sounds.push(10 + wave),
-      playGateOfBabylonGlint: () => {}, playGateOfBabylonLaunch: () => {} },
+      playRoyalDelugeRipple: () => {}, playGateOfBabylonGlint: () => {}, playGateOfBabylonLaunch: () => {} },
     wave => waves.push(wave),
   );
   function step({ pressed = false, legal = true, dt = 1 / 60, mana = true, rate = 1 } = {}) {
@@ -196,10 +236,10 @@ function fixture(aspect?: number, world: World = { raycast: () => null, checkSph
   };
 }
 
-test('all mouths use the Primary lens and spawn on one tick without taking Armory slots or lights', () => {
+test('the staggered bank uses the Primary lens, does not consume Armory slots, and shares the light budget', () => {
   const f = fixture();
   const { gates, array, armory, lights, step, deluge, bolts } = f;
-  const opening = { scale: 1.2, delay: 0, life: 2, seed: 5, variant: 'spear' as const };
+  const opening = { scale: 1.2, delay: 0, life: 3, seed: 5, variant: 'spear' as const };
   const normal = new THREE.Vector3(0, 0, 1);
   const primaries = Array.from({ length: GATE_OF_BABYLON.portalPool }, (_, i) => {
     const center = new THREE.Vector3(i * 3, 20, 0);
@@ -208,7 +248,8 @@ test('all mouths use the Primary lens and spawn on one tick without taking Armor
   assert.ok(step({ pressed: true }));
   assert.equal(bolts.length, 0);
   assert.equal(gates.countActivePortals(), GATE_OF_BABYLON.portalPool);
-  assert.equal(gates.countActivePortals('deluge'), DELUGE_SITES.length);
+  assert.equal(gates.countActivePortals('deluge'), 1);
+  assert.equal(deluge.hud.opened, 1);
   assert.equal(gates.getPlacementSamples().length, GATE_OF_BABYLON.portalPool + DELUGE_SITES.length);
   const primary = lens(armory[0]);
   for (const gate of array) {
@@ -218,25 +259,32 @@ test('all mouths use the Primary lens and spawn on one tick without taking Armor
     assert.equal(material.vertexShader, primary.material.vertexShader);
     assert.equal(material.depthTest, primary.material.depthTest);
     assert.equal(material.blending, primary.material.blending);
-    assert.ok(material.uniforms.uOpacity.value > 0);
-    near(material.uniforms.uOpen.value, primary.material.uniforms.uOpen.value);
-    near(material.uniforms.uTime.value, 1 / 60);
   }
+  assert.equal(primary.material.uniforms.uAwaken.value, 1, 'Armory lens has no Deluge ignition');
+  assert.ok(lens(array[0]).material.uniforms.uAwaken.value < 1);
+  near(lens(array[0]).material.uniforms.uOpen.value, primary.material.uniforms.uOpen.value);
   for (const { center, handle } of primaries) assert.ok(gates.portalPosition(handle, 0)?.equals(center));
   const centers = array.map(g => g.position.clone());
+  const distances = centers.map(p => p.distanceTo(f.caster));
+  assert.deepEqual(distances, distances.slice().sort((a, b) => a - b));
   gates.openPortal(new THREE.Vector3(0, 24, 4), normal, opening);
-  for (const quality of ['high', 'balanced', 'lite'] as const) {
+  for (const [i, quality] of (['high', 'balanced', 'lite'] as const).entries()) {
     gates.setQuality(quality);
-    for (let i = 0; i < 2; i++) step();
+    for (let j = 0; j < 24; j++) step();
     assert.ok(lights.filter(l => l.visible && l.intensity > 0).length <= lightBudgetForQuality(quality));
-    assert.equal(gates.countActivePortals('deluge'), DELUGE_SITES.length);
-    assert.ok(array.every((g, i) => g.position.equals(centers[i])));
+    assert.ok(array.every((g, j) => g.position.equals(centers[j])));
+    assert.equal(gates.countActivePortals('deluge'), deluge.hud.opened);
+    assert.ok(deluge.hud.opened > 14 * (i + 1) && deluge.hud.opened < DELUGE_SITES.length);
+    assert.ok(array.slice(0, deluge.hud.opened).every(g => g.visible));
+    assert.ok(array.slice(deluge.hud.opened).every(g => !g.visible));
   }
-  assert.ok(array.every(g => lens(g).material.uniforms.uOpen.value === 1));
-  assert.equal(f.launches.length, 0, 'show the whole array before firing');
+  assert.equal(f.launches.length, 0, 'opening ends before the first launch');
   deluge.abort();
   assert.equal(gates.countActivePortals('deluge'), 0);
   assert.equal(gates.countActivePortals(), GATE_OF_BABYLON.portalPool);
+  assert.equal(bolts.length, 0, 'abort during opening drops the armed weapons as well');
+  step({ dt: .04 });
+  assert.equal(gates.getPlacementSamples().length, GATE_OF_BABYLON.portalPool, 'even unopened reservations are freed');
   f.dispose();
   assert.equal(f.scene.children.length, 0);
 });
@@ -250,62 +298,70 @@ test('moving a mouth to the near side of cover keeps its projected center and ra
   const frame = delugeFrame(f.camera, f.caster);
   assert.ok(f.step({ pressed: true }));
   const samples = f.gates.getPlacementSamples();
-  DELUGE_SITES.forEach((site, i) => {
+  const correctedDistances = samples.map(({ position }) => position.distanceToSquared(f.caster));
+  assert.deepEqual(correctedDistances, correctedDistances.slice().sort((a, b) => a - b));
+  DELUGE_SITES.forEach(site => {
     const original = new THREE.Vector3();
     const radius = placeDelugeSite(site, frame, original);
-    const { position: nearer, scale } = samples[i];
+    const expected = original.clone().project(f.camera);
+    const match = samples.find(sample => {
+      const proj = sample.position.clone().project(f.camera);
+      return Math.hypot(proj.x - expected.x, proj.y - expected.y) < 1e-8;
+    });
+    assert.ok(match);
+    const { position: nearer, scale } = match;
     assert.ok(nearer.distanceTo(frame.eye) < 8);
     near(nearer.distanceTo(frame.eye) / original.distanceTo(frame.eye), scale / radius);
-    const proj = nearer.clone().project(f.camera), expected = original.project(f.camera);
-    near(proj.x, expected.x);
-    near(proj.y, expected.y);
   });
   f.dispose();
 });
 
-test('one press commits 48 staggered releases on the cast clock at constant and variable frame rates', () => {
+test('a tap commits the same release and refill rhythm at variable dt, even after looking away', () => {
   for (const times of [[1 / 60], [1 / 25], [.006, .04, .018, .031]]) {
     const f = fixture(390 / 680);
-    const { camera, deluge, bolts, step, gates, array, muzzle, launches, sounds, waves } = f;
+    const { camera, deluge, bolts, step, array, muzzle, launches, sounds, waves } = f;
+    const { openings, shots } = layoutScore(camera, f.caster);
+    const mouths = new Map(openings.map(({ slot }, index) => [slot, array[index]]));
     assert.ok(step({ pressed: true, dt: times[0] }));
-    assert.equal(deluge.hud.cooldown, 9);
+    assert.equal(deluge.hud.cooldown, ROYAL_DELUGE.cooldownSeconds);
     assert.ok(deluge.hud.active);
     assert.equal(launches.length, 0);
     assert.equal(bolts.length, 0, 'no mass staging at activation');
-    assert.ok(array.every(g => g.visible));
+    assert.ok(deluge.hud.opened > 0 && deluge.hud.opened < 4);
     const centers = array.map(g => g.position.clone());
     camera.rotation.y += Math.PI;
     camera.position.x += 250;
-    f.aim('free'); // Changing view (or unequipping the heavy slot) does not cancel the rain.
+    f.aim('free');
     let i = 0;
     let stagedMax = 0;
-    while (f.readTime() < ROYAL_DELUGE.durationSeconds + .05) {
+    while (f.readTime() < ROYAL_DELUGE.durationSeconds + .04) {
       const quality = (['high', 'balanced', 'lite'] as const)[i % 3];
-      gates.setQuality(quality);
+      f.gates.setQuality(quality);
       deluge.setQuality(quality);
       const fired = launches.length;
       assert.equal(step({ legal: false, mana: false, dt: times[i++ % times.length] }), false);
-      assert.ok(array.every((g, j) => g.visible && g.position.equals(centers[j])));
-      stagedMax = Math.max(stagedMax, bolts.filter(b => b.stagedReveal).length);
+      assert.ok(array.every((g, j) => g.position.equals(centers[j])));
+      const staged = bolts.filter(b => b.stagedReveal);
+      stagedMax = Math.max(stagedMax, staged.length);
+      assert.equal(new Set(staged.map(b => b.pos.toArray().join(','))).size, staged.length, 'one armed relic per mouth');
       if (launches.length > fired) {
-        const mouth = lens(array[DELUGE_SHOTS[fired].slot]);
-        assert.equal(mouth.material.uniforms.uOpen.value, 1);
-        assert.equal(mouth.material.uniforms.uRelease.value, 0, 'only the firing aperture receives a fresh recoil cue');
+        assert.ok(array.every(g => g.visible && lens(g).material.uniforms.uOpen.value > .999999));
+        const mouth = lens(mouths.get(shots[fired].slot)!);
+        assert.equal(mouth.material.uniforms.uRelease.value, 0, 'firing pulses this aperture, including on its second use');
       }
-      if (launches.length < 48) {
+      if (launches.length < DELUGE_SHOT_COUNT) {
         assert.equal(muzzle.visible, false, 'no muzzle during crown draw');
         assert.equal(deluge.hud.lockedAim, 'homing');
       }
     }
-    assert.equal(stagedMax, DELUGE_SHOTS.length - 1, 'ordinary relics wait at the aperture without flight or collision');
+    assert.ok(stagedMax > 60 && stagedMax <= DELUGE_SITES.length);
     assert.equal(f.aimReads(), 1);
-    assert.equal(launches.length, 48);
-    for (let j = 0; j < launches.length; j++) {
-      const { bolt, point, mode, time } = launches[j];
-      const shot = DELUGE_SHOTS[j];
+    assert.equal(launches.length, DELUGE_SHOT_COUNT);
+    for (const [j, { bolt, point, mode, time }] of launches.entries()) {
+      const shot = shots[j];
       assert.equal(mode, 'homing');
       assert.equal(bolt.weaponVariant, shot.variant);
-      near(point.distanceTo(centers[shot.slot]), 0);
+      near(point.distanceTo(mouths.get(shot.slot)!.position), 0);
       near(time, shot.fireAt);
     }
     assert.ok(muzzle.visible);
@@ -313,8 +369,10 @@ test('one press commits 48 staggered releases on the cast clock at constant and 
     assert.deepEqual(waves, [0, 1, 2, 3]);
     assert.equal(deluge.hud.active, false);
     assert.equal(deluge.hud.remaining, 0);
-    while (f.readTime() < 9.05) step();
-    assert.equal(launches.length, 48, 'no edge, no automatic re-cast when cooldown expires');
+    while (f.readTime() < ROYAL_DELUGE.durationSeconds + ROYAL_DELUGE.portalTailSeconds + .08) step();
+    assert.ok(array[0].visible && !array.at(-1)!.visible, 'after the finale the far mouths retire first');
+    while (f.readTime() < ROYAL_DELUGE.cooldownSeconds + .05) step();
+    assert.equal(launches.length, DELUGE_SHOT_COUNT, 'no edge, no automatic re-cast when cooldown expires');
     assert.equal(deluge.hud.cooldown, 0);
     assert.ok(array.every(g => !g.visible));
     assert.equal(muzzle.visible, false);
@@ -332,7 +390,7 @@ test('insufficient mana and cooldown reject presses, abort removes only pending 
   assert.equal(deluge.hud.cooldown, 0);
   assert.deepEqual(bolts, []);
   assert.ok(step({ pressed: true }));
-  for (let i = 0; i < 50; i++) step({ pressed: i % 4 === 0 });
+  for (let i = 0; i < 175; i++) step({ pressed: i % 4 === 0 });
   assert.equal(aimReads(), 1);
   assert.ok(launches.length > 0 && bolts.some(b => b.stagedReveal));
   deluge.abort();
@@ -348,10 +406,28 @@ test('insufficient mana and cooldown reject presses, abort removes only pending 
   assert.equal(step(), false);
   assert.ok(step({ pressed: true }));
   step();
-  assert.equal(gates.countActivePortals('deluge'), DELUGE_SITES.length);
+  assert.ok(gates.countActivePortals('deluge') > 0 && gates.countActivePortals('deluge') < 4);
   f.dispose();
   assert.equal(scene.children.length, 0);
   assert.equal(bolts.length, launches.length);
+});
+
+test('accelerated cooldown still waits for the last portals to retire before reusing the bank', () => {
+  const f = fixture();
+  assert.ok(f.step({ pressed: true }));
+  while (f.readTime() < ROYAL_DELUGE.durationSeconds + .05) {
+    assert.equal(f.step({ dt: .025, rate: 3, pressed: true }), false);
+  }
+  assert.equal(f.launches.length, DELUGE_SHOT_COUNT);
+  assert.equal(f.deluge.hud.active, false);
+  assert.ok(f.deluge.hud.cooldown > 0);
+  assert.ok(f.gates.countActivePortals('deluge') > 0);
+  while (f.readTime() < ROYAL_DELUGE.durationSeconds + ROYAL_DELUGE.settleSeconds + .04) f.step({ dt: .025, rate: 3 });
+  assert.equal(f.deluge.hud.cooldown, 0);
+  assert.equal(f.gates.countActivePortals('deluge'), 0);
+  assert.ok(f.step({ pressed: true }));
+  assert.equal(f.aimReads(), 2);
+  f.dispose();
 });
 
 test('crown pressure fronts and light are reusable, contact-aligned, and clear cleanly', () => {

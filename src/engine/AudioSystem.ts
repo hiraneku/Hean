@@ -1,3 +1,5 @@
+type GateAudioTrack = 'armory' | 'deluge';
+
 export class AudioSystem {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -9,11 +11,12 @@ export class AudioSystem {
   private muted = false;
   private deflectPitchIndex = 0;
   private lastGateOpenTime = -Infinity;
-  private lastGateGlintTime = -Infinity;
+  private readonly lastGateGlintTime = { armory: -Infinity, deluge: -Infinity };
   private lastDeflectTime = 0;
   private lastBoltTime = 0;
   private readonly lastGateLaunchTime = { armory: -Infinity, deluge: -Infinity };
-  private lastGateImpactTime = -Infinity;
+  private readonly lastGateImpactTime = { armory: -Infinity, deluge: -Infinity };
+  private lastDelugeRippleTime = -Infinity;
 
   // Pentatonic harmonic scale ratios for anime hex-shield parry chimes
   private readonly chimeScale = [1.0, 1.125, 1.25, 1.5, 1.667, 2.0, 2.25];
@@ -203,11 +206,11 @@ export class AudioSystem {
    * Small metallic glint when the full relic clears the gate. Keep it quiet
    * enough to mark the display beat without competing with the launch.
    */
-  public playGateOfBabylonGlint(variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0): void {
+  public playGateOfBabylonGlint(variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0, track: GateAudioTrack = 'armory'): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
-    if (t - this.lastGateGlintTime < 0.05) return;
-    this.lastGateGlintTime = t;
+    if (t - this.lastGateGlintTime[track] < 0.05) return;
+    this.lastGateGlintTime[track] = t;
 
     const base = variant === 'spear' ? 2480 : variant === 'axe' ? 1520 : variant === 'royal' ? 3120 : 1980;
     const osc = this.ctx.createOscillator();
@@ -226,7 +229,7 @@ export class AudioSystem {
 
   /** Individually pitched steel launch for each sword, spear, and crescent axe leaving the Gate. */
   public playGateOfBabylonLaunch(
-    variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0, level = 1, track: 'armory' | 'deluge' = 'armory',
+    variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0, level = 1, track: GateAudioTrack = 'armory',
   ): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
@@ -291,7 +294,7 @@ export class AudioSystem {
     rush.stop(t + 0.16);
   }
 
-  /** One stereo chord for the whole array, not a stack of thirteen open sounds. */
+  /** One grounded chord before the high answering notes travel across the curtain. */
   public playRoyalDelugeSeal(crown = false): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
@@ -303,6 +306,18 @@ export class AudioSystem {
       this.delugeTone(start, note, end, i === 0 || crown ? .36 : .25, i === 0 ? .154 : .071,
         this.gatePan(pans[i]), i === 0 ? 'sine' : 'triangle');
     });
+  }
+
+  /** A few ascending, panned accents mark depth without playing 72 competing opening sounds. */
+  public playRoyalDelugeRipple(progress: number, pan: number): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    if (t - this.lastDelugeRippleTime < .045) return;
+    this.lastDelugeRippleTime = t;
+    const frequency = 362 * 2 ** (progress * 1.24);
+    const out = this.gatePan(pan * .73);
+    this.delugeTone(t, frequency, frequency * .82, .172, .067 - progress * .024, out, 'triangle');
+    this.delugeTone(t + .014, frequency * 2.41, frequency * 1.76, .142, .029, out, 'sine');
   }
 
   /** Mirrored cracks, a lateral steel rake, clustered thunder, then one low cannon. */
@@ -375,11 +390,13 @@ export class AudioSystem {
   }
 
   /** Gold-metal clang with a low body hit, lightly rate-limited for rapid royal tap-spam. */
-  public playGateOfBabylonImpact(variant: 'sword' | 'spear' | 'axe' | 'royal', surface: 'body' | 'stone' | 'hex' = 'body', level = 1): void {
+  public playGateOfBabylonImpact(
+    variant: 'sword' | 'spear' | 'axe' | 'royal', surface: 'body' | 'stone' | 'hex' = 'body', level = 1, track: GateAudioTrack = 'armory',
+  ): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
-    if (t - this.lastGateImpactTime < (level < 1 ? .055 : .028) && level <= 1) return;
-    this.lastGateImpactTime = t;
+    if (t - this.lastGateImpactTime[track] < (level < 1 ? .055 : .028) && level <= 1) return;
+    this.lastGateImpactTime[track] = t;
 
     const stone = surface === 'stone';
     const base = (variant === 'spear' ? 1480 : variant === 'axe' ? 680 : variant === 'royal' ? 1260 : 1040) * (stone ? 0.64 : surface === 'hex' ? 1.27 : 1);

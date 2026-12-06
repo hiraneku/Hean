@@ -310,6 +310,9 @@ export interface GateOfBabylonConfig {
   };
 }
 
+/** Length of the liquid-gold aperture's expansion, shared by the renderer and score. */
+export const GATE_OPEN_SECONDS = .102;
+
 export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   fireInterval: 0.24,
   royalRevealDelay: 0.062,

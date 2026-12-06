@@ -1,7 +1,7 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
-import { DELUGE_CROWN, DELUGE_SHOTS, DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_CROWN_DRAW_AT, DELUGE_SHOT_COUNT, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
@@ -168,46 +168,52 @@ function syncTouchUiVisibility(playing: boolean): void {
 }
 
 function updateDelugeHud(state: HudState, equipped: boolean): boolean {
-  const { active, remaining, cooldown, wave, fired, lockedAim } = state.royalDeluge;
+  const { active, remaining, cooldown, wave, fired, opened, lockedAim } = state.royalDeluge;
+  const opening = active && wave === 0;
   const visible = (equipped || active) && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
   const homing = (lockedAim ?? state.gateAimMode) === 'homing';
   const manaReady = engine.sandbox.infiniteMana || state.playerMana >= ROYAL_DELUGE.manaCost;
   const ready = !active && cooldown <= 0 && manaReady;
-  const crownDraw = active && remaining <= ROYAL_DELUGE.durationSeconds - DELUGE_CROWN.drawAt;
+  const crownDraw = active && remaining <= ROYAL_DELUGE.durationSeconds - DELUGE_CROWN_DRAW_AT;
   const countdown = `${(Math.ceil(remaining * 10) / 10).toFixed(1)}s`;
   const time = `${Math.ceil(cooldown)}s`;
   const setText = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
   delugeHudEl.classList.toggle('hidden', !visible);
   if (visible) {
     delugeHudEl.classList.toggle('ready', ready);
-    delugeHudEl.classList.toggle('barrage', active);
+    delugeHudEl.classList.toggle('awakening', opening);
+    delugeHudEl.classList.toggle('barrage', active && !opening);
     delugeAimEl.classList.toggle('homing', homing);
     setText(delugeAimEl, homing ? 'Homing' : 'Free');
-    setText(delugeStatusEl, active ? (crownDraw ? 'Royal Treasure' : DELUGE_WAVES[wave - 1]?.name ?? 'Portal Aktif') :
+    setText(delugeStatusEl, active ? (opening ? 'Buka Portal' : crownDraw ? 'Royal Treasure' : DELUGE_WAVES[wave - 1].name) :
       cooldown > 0 ? 'Cooldown' : manaReady ? 'Tekan Heavy' : 'Mana kurang');
     setText(delugeValueEl, active ? countdown : cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${ROYAL_DELUGE.manaCost} MP`);
-    const finished = fired === DELUGE_SHOTS.length;
+    const finished = fired === DELUGE_SHOT_COUNT;
     delugeRoundsEl.classList.toggle('hidden', !active && !finished);
-    if (active || finished) setText(delugeRoundsEl, `${fired}/${DELUGE_SHOTS.length}`);
-    const progress = active ? remaining / ROYAL_DELUGE.durationSeconds : cooldown > 0 ? 1 - cooldown / ROYAL_DELUGE.cooldownSeconds : Number(ready);
+    const openedRatio = opened / DELUGE_SITES.length;
+    if (active || finished) setText(delugeRoundsEl, opening ? `${opened}/${DELUGE_SITES.length}` : `${fired}/${DELUGE_SHOT_COUNT}`);
+    const progress = opening ? openedRatio : active ? remaining / (ROYAL_DELUGE.durationSeconds - ROYAL_DELUGE.firstFireAt) :
+      cooldown > 0 ? 1 - cooldown / ROYAL_DELUGE.cooldownSeconds : Number(ready);
     delugeFillEl.style.transform = `scaleX(${progress.toFixed(3)})`;
+    const front = openedRatio * delugeWavesEl.children.length;
+    const openingChip = Math.min(delugeWavesEl.children.length - 1, Math.floor(front));
     for (let i = 0; i < delugeWavesEl.children.length; i++) {
       const chip = delugeWavesEl.children[i];
-      chip.classList.toggle('spent', finished || (active && i < wave - 1));
+      chip.classList.toggle('spent', finished || (opening ? i + 1 <= front : active && i < wave - 1));
       chip.classList.toggle('firing', active && i === wave - 1);
-      chip.classList.toggle('drawn', (active && wave === 0 && i === 0) || (crownDraw && i === 3));
+      chip.classList.toggle('drawn', (opening && i === openingChip) || (crownDraw && i === 3));
     }
   }
 
   gdockStatHeavy.classList.toggle('hidden', !equipped);
   gdockStatHeavy.classList.toggle('on-cd', !active && !ready);
   gdockStatHeavy.classList.toggle('active-hot', active);
-  if (equipped) setText(gdockStatHeavy, active ? countdown : cooldown > 0 ? time : ready ? 'RDY' : 'MP');
+  if (equipped) setText(gdockStatHeavy, opening ? 'BUKA' : active ? countdown : cooldown > 0 ? time : ready ? 'RDY' : 'MP');
   tbtnBeam.classList.toggle('deluge-mode', equipped);
   tbtnBeam.classList.toggle('deluge-firing', equipped && active);
   tbtnBeam.classList.toggle('deluge-cooling', equipped && !active && !ready);
   tbtnBeamHint.classList.toggle('hidden', !equipped);
-  if (equipped) setText(tbtnBeamHint, active ? countdown : cooldown > 0 ? time : ready ? 'KETUK' : `${ROYAL_DELUGE.manaCost} MP`);
+  if (equipped) setText(tbtnBeamHint, opening ? 'BUKA' : active ? countdown : cooldown > 0 ? time : ready ? 'KETUK' : `${ROYAL_DELUGE.manaCost} MP`);
   return visible && !active && homing;
 }
 

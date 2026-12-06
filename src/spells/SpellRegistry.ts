@@ -1,6 +1,6 @@
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig';
-import { DELUGE_SHOTS, DELUGE_SITES, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_RELIC_COUNTS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan';
 
 export const SPELL_SLOT_ORDER: readonly SpellSlot[] = [
   'primary',
@@ -206,7 +206,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     shortLabel: 'DELUGE',
     slot: 'heavy',
     element: 'Treasury Gold',
-    castType: `SEKALI TEKAN · ${deluge.durationSeconds}s`,
+    castType: `SEKALI TEKAN · ${deluge.durationSeconds.toFixed(1)}s`,
     manaCostLabel: `${deluge.manaCost} MANA`,
     cooldownLabel: `${deluge.cooldownSeconds}s · ROYAL DELUGE`,
     colorHex: '#ffc965',
@@ -215,13 +215,13 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'deluge',
     stats: { power: 91, speed: 88, control: 84, impact: 96 },
     summary:
-      `${DELUGE_SITES.length} portal riak emas Royal Armory terbuka serentak, membentuk tabir berlapis yang membentang melampaui layar. Setiap portal membawa satu relik ilahi.`,
+      `${DELUGE_SITES.length} riak emas terbuka dari dekat ke jauh. Begitu portal terakhir terbentuk, rentetan ${DELUGE_SHOT_COUNT} relik memenuhi arena. Portal tetap terbuka untuk mengisi ulang dan menembak lagi.`,
     guide: {
-      pc: 'Bidik, lalu tekan KLIK KANAN / F / Q sekali. Semua portal langsung terbuka dan menembakkan relik otomatis tanpa perlu menahan tombol.',
+      pc: 'Bidik, lalu tekan KLIK KANAN / F / Q sekali. Gelombang portal membuka dari dekat ke jauh, lalu langsung menembak otomatis. Tidak perlu ditahan.',
       mobile: 'Bidik dengan geser layar, lalu ketuk DELUGE sekali. Saat portal menembak, kamu tetap bisa terbang, dash, atau pakai Primary.',
       mechanics: [
         'Saat diaktifkan, posisi portal menetap di dunia. Rentetan memilih HOMING jika Boss terlihat, atau FREE ke arah bidik jika Boss tertutup atau di luar layar. Tidak butuh CAM LOCK.',
-        `Relik menunggu di mulut portal, lalu ${DELUGE_SHOTS.length} tembakan melesat satu per satu tiap ${Math.round(deluge.fireInterval * 1000)} ms. Portal di luar layar tetap menembak. Royal Treasure menyusul paling akhir.`,
+        `Setiap ${Math.round(deluge.fireInterval * 1000)} ms sebuah relik melesat, termasuk dari portal di luar layar. Setiap portal menembak dua kali. ${DELUGE_RELIC_COUNTS.sword} tembakan adalah pedang ilahi; Royal Treasure menjadi penutup.`,
         'Hex Guard dan monolit tetap bisa menahan relik fisik. Royal Treasure punya ledakan kontak berbeda untuk Boss, Hex, dan batu. Deluge tidak mengisi mark Treasury milik Royal Armory.',
         'Semua preset memakai posisi portal dan ritme tembakan yang sama. Preset lebih ringan mengurangi detail efek, bukan jumlah relik atau kekuatannya.',
       ],

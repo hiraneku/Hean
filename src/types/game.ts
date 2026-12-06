@@ -83,7 +83,8 @@ export interface RoyalDelugeHud {
   active: boolean;
   remaining: number;
   cooldown: number;
-  wave: number; // 0 before the first launch, then 1–4
+  wave: number; // 0 during the opening sweep, then 1–4
+  opened: number;
   fired: number;
   lockedAim: RoyalAimMode | null;
 }
