@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { FUGA_ARROW_SPEED, FUGA_HOMING, steerHomingVelocity } from '../combat/HomingFlight';
-import type { HomingTarget } from '../combat/HomingFlight';
+import { FUGA_ARROW_SPEED, steerFugaVelocity } from '../combat/FugaFlight';
+import type { FlightTarget } from '../combat/HomingFlight';
 
 interface FugaArrow {
   group: THREE.Group;
@@ -13,7 +13,7 @@ interface FugaArrow {
   cones: THREE.Mesh[];
   fletchMats: THREE.Material[];
   emberTimer: number;
-  homingTarget?: () => HomingTarget | null;
+  homingTarget?: () => FlightTarget | null;
   onTickFlight: (pos: THREE.Vector3, prevPos: THREE.Vector3, dustStacks: number) => boolean;
 }
 
@@ -804,7 +804,7 @@ export class FugaVFX {
     origin: THREE.Vector3;
     direction: THREE.Vector3;
     dustStacks: number;
-    homingTarget?: () => HomingTarget | null;
+    homingTarget?: () => FlightTarget | null;
     onTickFlight: (pos: THREE.Vector3, prevPos: THREE.Vector3, dustStacks: number) => boolean;
   }): void {
     const group = new THREE.Group();
@@ -1243,7 +1243,7 @@ export class FugaVFX {
       a.sheathMat.uniforms.uTime.value += dt;
 
       const target = a.homingTarget?.();
-      if (target) steerHomingVelocity(a.vel, a.pos, target, FUGA_ARROW_SPEED, dt, FUGA_HOMING);
+      if (target) steerFugaVelocity(a.vel, a.pos, target, dt);
 
       const prevPos = a.pos.clone();
       a.pos.addScaledVector(a.vel, dt);

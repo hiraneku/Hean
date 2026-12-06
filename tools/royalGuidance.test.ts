@@ -5,7 +5,8 @@ import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS as variants } from '../src
 import {
   resolveRoyalFlightMode, royalLaunchHeading, steerRoyalVelocity,
 } from '../src/spells/gateOfBabylon/RoyalGuidance.ts';
-import { sweptContactWindow } from '../src/combat/FlightContact.ts';
+import { playerBoltContactRadius, sweptContactWindow } from '../src/combat/FlightContact.ts';
+import { correctHomingApproach } from '../src/combat/HomingFlight.ts';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const near = (a: number, b: number, epsilon = 1e-8) => assert.ok(Math.abs(a - b) < epsilon, `${a} ≠ ${b}`);
@@ -56,10 +57,12 @@ test('guided relics catch a lateral dodge at 25 and 60 Hz without altering the b
         const old = target.pos.clone();
         if (sim >= 0.28) target.vel.set(-33, -8, 0);
         steerRoyalVelocity(velocity, pos, target, spec.speed, spec.homingScale, dt);
+        const radius = playerBoltContactRadius(3.2, spec.radius);
+        correctHomingApproach(velocity, pos, target, spec.speed, radius, dt);
         target.pos.addScaledVector(target.vel, dt);
         bent = Math.max(bent, velocity.angleTo(initial));
         const end = pos.clone().addScaledVector(velocity, dt);
-        const { bodyFraction } = sweptContactWindow(pos, end, old, target.pos, 4.4 + spec.radius, Infinity);
+        const { bodyFraction } = sweptContactWindow(pos, end, old, target.pos, radius, Infinity);
         if (bodyFraction !== null) {
           hit = true;
           break;

@@ -7,7 +7,7 @@ import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { MagicBolt, ProjectileSystem, PlayerSweepContact } from './ProjectileSystem';
 import { GATE_OF_BABYLON, gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
-import { sweptContactWindow } from './FlightContact';
+import { playerBoltContactRadius, sweptContactWindow } from './FlightContact';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 
@@ -1688,7 +1688,7 @@ export class BossAI {
   ): PlayerSweepContact | null {
     if (this.hp <= 0 || wallDistance <= 0) return null;
     const { bodyFraction, shieldDistance } = sweptContactWindow(
-      bolt.pos, end, startCenter, this.pos, this.radius + bolt.radius + 1.2, wallDistance
+      bolt.pos, end, startCenter, this.pos, playerBoltContactRadius(this.radius, bolt.radius), wallDistance
     );
     if (!Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
       const color = bolt.style === 'royal_weapon' ? 0xffd066 : 0x76e8ff;

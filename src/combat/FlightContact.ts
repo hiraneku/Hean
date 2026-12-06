@@ -2,6 +2,10 @@ import type { Vector3 } from 'three';
 
 type Vec3Like = Pick<Vector3, 'x' | 'y' | 'z'>;
 
+export function playerBoltContactRadius(bodyRadius: number, boltRadius: number): number {
+  return bodyRadius + boltRadius + 1.2;
+}
+
 /** First contact along [from, to] with a sphere already inflated by the projectile radius. */
 export function sphereEntryFraction(from: Vec3Like, to: Vec3Like, center: Vec3Like, radius: number): number | null {
   const x = from.x - center.x;

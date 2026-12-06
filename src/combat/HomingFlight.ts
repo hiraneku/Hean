@@ -6,6 +6,10 @@ export interface HomingTarget {
   readonly vel: THREE.Vector3;
 }
 
+export interface FlightTarget extends HomingTarget {
+  readonly radius: number;
+}
+
 export interface HomingTuning {
   readonly maxLeadTime: number;
   readonly leadFraction: number;
@@ -13,10 +17,10 @@ export interface HomingTuning {
   readonly response: number;
 }
 
-export const FUGA_ARROW_SPEED = 295;
-export const FUGA_HOMING: HomingTuning = { maxLeadTime: 0.32, leadFraction: 0.72, turnRate: 5.6, response: 5.2 };
-export const ARCANE_BOLT_HOMING: HomingTuning = { maxLeadTime: 0.28, leadFraction: 0.68, turnRate: 6, response: 4 };
-
+const APPROACH_TIME = 0.22;
+const MAX_CROSSING_BONUS = 0.24;
+const approachOffset = new THREE.Vector3();
+const relativeVelocity = new THREE.Vector3();
 const desired = new THREE.Vector3();
 const heading = new THREE.Vector3();
 const axis = new THREE.Vector3();
@@ -32,7 +36,6 @@ export function interceptTime(relative: THREE.Vector3, velocity: THREE.Vector3, 
   if (Math.abs(a) < 1e-6) return halfB < 0 ? -c / (2 * halfB) : 0;
   const disc = halfB * halfB - a * c;
   if (disc < 0) return 0;
-  // Stable form of the positive root, including near-equal closing speeds.
   const root = Math.sqrt(disc);
   const q = -halfB - (halfB < 0 ? -root : root);
   const t1 = q / a;
@@ -41,46 +44,87 @@ export function interceptTime(relative: THREE.Vector3, velocity: THREE.Vector3, 
 }
 
 export function homingAimVector(
-  out: THREE.Vector3, from: THREE.Vector3, target: HomingTarget, speed: number, tuning: HomingTuning, terminal = 0
+  out: THREE.Vector3, from: THREE.Vector3, target: HomingTarget, speed: number, tuning: HomingTuning, sampleAfter = 0
 ): THREE.Vector3 {
-  out.subVectors(target.pos, from);
-  // Small lead at long range, an actual short intercept on final approach.
-  const lead = interceptTime(out, target.vel, speed) * THREE.MathUtils.lerp(tuning.leadFraction, 1, terminal);
+  out.subVectors(target.pos, from).addScaledVector(target.vel, sampleAfter);
+  const lead = interceptTime(out, target.vel, speed) * tuning.leadFraction;
   return out.addScaledVector(target.vel, Math.min(tuning.maxLeadTime, lead));
 }
 
-/** Keep the wide flight arc, but tighten it before a fast crossing reaches the hitbox. */
-export function steerHomingVelocity(
-  velocity: THREE.Vector3,
-  from: THREE.Vector3,
-  target: HomingTarget,
-  speed: number,
-  dt: number,
-  tuning: HomingTuning,
-  turnScale = 1,
-  response = tuning.response
+/** Preserve the light curved pull of an arcane bolt or the flame arrow. */
+export function steerSoftHoming(
+  velocity: THREE.Vector3, from: THREE.Vector3, target: HomingTarget, speed: number, dt: number, response: number,
+  minAlignment = -Infinity
 ): void {
   if (dt <= 0 || speed <= 0) return;
-  // Scale the approach window by flight speed so Fuga starts correcting early
-  // enough too. Use a finite angular turn, including if the target crosses behind.
-  const terminal = 1 - THREE.MathUtils.smoothstep(from.distanceTo(target.pos) / speed, 0.07, 0.30);
-  homingAimVector(desired, from, target, speed, tuning, terminal);
+  // The original arc aims at the boss as it appears this frame, without lead.
+  desired.subVectors(target.pos, from).addScaledVector(target.vel, dt);
   if (desired.lengthSq() < 1e-8) return;
-  desired.normalize();
   heading.copy(velocity).normalize();
+  desired.normalize();
+  if (heading.dot(desired) <= minAlignment) return;
+  velocity.copy(heading.lerp(desired, 1 - Math.exp(-response * dt))).setLength(speed);
+}
+
+/** Apply a bounded angular turn with no position jump or speed change. */
+export function turnHomingVelocity(
+  velocity: THREE.Vector3, aim: THREE.Vector3, speed: number, dt: number, turnRate: number, response: number
+): void {
+  if (dt <= 0 || speed <= 0 || aim.lengthSq() < 1e-8) return;
+  heading.copy(velocity).normalize();
+  desired.copy(aim).normalize();
   if (heading.lengthSq() < 1e-8) {
     velocity.copy(desired).multiplyScalar(speed);
     return;
   }
   const error = heading.angleTo(desired);
-  const baseRate = tuning.turnRate * turnScale;
-  const rate = THREE.MathUtils.lerp(baseRate, 20 + turnScale * 2, terminal);
-  const gain = THREE.MathUtils.lerp(response, 38, terminal);
-  const step = Math.min(error * (1 - Math.exp(-gain * dt)), rate * dt);
+  const step = Math.min(error * (1 - Math.exp(-response * dt)), turnRate * dt);
   if (step > 1e-6) {
     axis.crossVectors(heading, desired);
     if (axis.lengthSq() < 1e-10) axis.crossVectors(heading, Math.abs(heading.y) < 0.95 ? up : across);
     heading.applyAxisAngle(axis.normalize(), step);
   }
   velocity.copy(heading).multiplyScalar(speed);
+}
+
+/** Nudge a near miss without replacing the opening arc or forcing a second pass. */
+export function correctHomingApproach(
+  velocity: THREE.Vector3, from: THREE.Vector3, target: HomingTarget, speed: number, contactRadius: number, dt: number
+): void {
+  if (dt <= 0 || speed <= 0) return;
+  approachOffset.subVectors(target.pos, from);
+  const distanceSq = approachOffset.lengthSq();
+  const radiusSq = contactRadius * contactRadius;
+  if (distanceSq <= radiusSq) return;
+
+  // Project the usual arc's current heading in the boss's moving frame.
+  // Leave clean approaches and shots already moving away alone.
+  relativeVelocity.subVectors(velocity, target.vel);
+  const closing = approachOffset.dot(relativeVelocity);
+  if (closing <= 0) return;
+  const relativeSpeedSq = relativeVelocity.lengthSq();
+  const closestTime = closing / relativeSpeedSq;
+  const missSq = distanceSq - closing * closestTime;
+  const risk = THREE.MathUtils.smoothstep(missSq, radiusSq * 0.72, radiusSq * 1.28);
+  if (risk <= 0) return;
+  // A graze in a later step may fall outside as the arc turns again, but never
+  // redirect a segment that already hits this frame. The hitbox stays unchanged.
+  if (missSq <= radiusSq && closestTime - Math.sqrt((radiusSq - missSq) / relativeSpeedSq) <= dt) return;
+
+  // Fast lateral crossings need a little more notice: waiting for a fixed
+  // distance can turn a closing pass into a long chase behind the boss.
+  const distance = Math.sqrt(distanceSq);
+  const radialSpeed = approachOffset.dot(target.vel) / distance;
+  const lateralSpeed = Math.sqrt(Math.max(0, target.vel.lengthSq() - radialSpeed * radialSpeed));
+  const bonus = MAX_CROSSING_BONUS * THREE.MathUtils.smoothstep(lateralSpeed / speed, 0.35, 0.85);
+  const horizon = APPROACH_TIME + bonus;
+  const time = (distance - contactRadius) / Math.max(speed, Math.sqrt(relativeSpeedSq));
+  if (time >= horizon) return;
+
+  const near = 1 - THREE.MathUtils.smoothstep(time, 0.045 + bonus / 3, horizon);
+  const amount = near * risk;
+  const lead = Math.min(horizon, interceptTime(approachOffset, target.vel, speed));
+  approachOffset.addScaledVector(target.vel, lead);
+  if (approachOffset.dot(velocity) <= 0) return;
+  turnHomingVelocity(velocity, approachOffset, speed, dt, 12 * amount, 33 * amount);
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { homingAimVector, steerHomingVelocity } from '../../combat/HomingFlight.ts';
+import { homingAimVector, turnHomingVelocity } from '../../combat/HomingFlight.ts';
 import type { HomingTarget } from '../../combat/HomingFlight.ts';
 import { GATE_OF_BABYLON } from './GateOfBabylonConfig.ts';
 
@@ -15,6 +15,7 @@ const guidance = GATE_OF_BABYLON.guidance;
 const up = new THREE.Vector3(0, 1, 0);
 const across = new THREE.Vector3(1, 0, 0);
 const axis = new THREE.Vector3();
+const aim = new THREE.Vector3();
 
 /** Once released, a guided relic keeps its target even if the player looks away. */
 export function resolveRoyalFlightMode(previous: RoyalFlightMode, target: HomingTarget | null): RoyalFlightMode {
@@ -48,5 +49,9 @@ export function steerRoyalVelocity(
   turnScale: number,
   dt: number
 ): void {
-  steerHomingVelocity(velocity, from, target, flightSpeed, dt, guidance, turnScale);
+  // Keep the relic's original bank and flight response. The shared approach
+  // correction runs separately, after it would otherwise draw this arc.
+  const near = 1 - THREE.MathUtils.smoothstep(aim.subVectors(target.pos, from).addScaledVector(target.vel, dt).length(), 10, 32);
+  homingAimVector(aim, from, target, flightSpeed, guidance, dt);
+  turnHomingVelocity(velocity, aim, flightSpeed, dt, guidance.turnRate * turnScale * (1 + near * 1.25), guidance.response * (1 + near * 0.9));
 }

@@ -358,7 +358,7 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
     depthAssistCone: (17 * Math.PI) / 180,
   },
   guidance: {
-    maxLeadTime: 0.38,
+    maxLeadTime: 0.5,
     leadFraction: 0.78,
     turnRate: 5.8,
     response: 10.5,

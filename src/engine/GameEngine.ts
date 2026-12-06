@@ -26,8 +26,8 @@ import { RctDomainAmpVFX } from '../vfx/RctDomainAmpVFX';
 import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
-import type { HomingTarget } from '../combat/HomingFlight';
-import { sweptContactWindow } from '../combat/FlightContact';
+import type { FlightTarget } from '../combat/HomingFlight';
+import { FUGA_WALL_REACH, resolveFugaImpact } from '../combat/FugaFlight';
 import { targetInSight } from '../combat/TargetSight';
 import {
   PlayerController,
@@ -41,7 +41,7 @@ import { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
 export class GameEngine {
-  private readonly bossFlight: HomingTarget = { pos: new THREE.Vector3(), vel: new THREE.Vector3() };
+  private readonly bossFlight: FlightTarget;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
@@ -358,6 +358,7 @@ export class GameEngine {
       }
     );
 
+    this.bossFlight = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), radius: this.boss.radius };
     this.projectiles.bossTarget = () => this.matchStatus === 'playing' && !this.boss.isDefeated() ? this.boss : null;
     this.projectiles.resolvePlayerContact = (bolt, end, wallDistance, stepStart) => {
       if (this.matchStatus !== 'playing') return null;
@@ -847,24 +848,20 @@ export class GameEngine {
       onTickFlight: (pos, prevPos, stacks) => {
         const segment = pos.clone().sub(prevPos);
         const length = segment.length();
-        const wall = length > 1e-6 ? this.world.raycast(prevPos, segment.divideScalar(length), length + 2.5) : null;
-        const wallDistance = wall ? Math.max(0, wall.distance - 2.5) : Infinity;
-        const fraction = this.boss.isDefeated() ? null : sweptContactWindow(
-          prevPos, pos, this.bossFlight.pos, this.boss.pos, this.boss.radius + 7.5, wallDistance
-        ).bodyFraction;
-        // Detonate at the first actual contact, not at an endpoint beyond the boss or wall.
-        const impact = fraction !== null ? prevPos.clone().lerp(pos, fraction) : wall?.point;
-        this.projectiles.deflectEnemyProjectilesInSphere(impact ?? pos, 13.5);
+        const wall = length > 1e-6 ? this.world.raycast(prevPos, segment.divideScalar(length), length + FUGA_WALL_REACH) : null;
+        const targetMotion = this.boss.isDefeated() ? null : this.bossFlight;
+        const impact = resolveFugaImpact(prevPos, pos, targetMotion, this.boss.pos, wall);
+        this.projectiles.deflectEnemyProjectilesInSphere(impact?.point ?? pos, 13.5);
         if (!impact) return false;
-        this.detonateFuga(impact, stacks);
+        this.detonateFuga(impact.point, stacks, impact.pillarAnchor);
         return true;
       },
     });
   }
 
-  private detonateFuga(point: THREE.Vector3, dustStacks: number): void {
+  private detonateFuga(point: THREE.Vector3, dustStacks: number, pillarAnchor: THREE.Vector3): void {
     // CANON SHIBUYA THERMOBARIC FURNACE: Pillar, fissures, crater & shockwaves ALWAYS erupt from the GROUND (y = 0)!
-    const groundPoint = new THREE.Vector3(point.x, 0.0, point.z);
+    const groundPoint = new THREE.Vector3(pillarAnchor.x, 0, pillarAnchor.z);
 
     // CANON SHRINE -> FUGA COMBO: Igniting Fuga inside an active Malevolent Shrine detonates ALL 260m Shrine Dust
     // into a catastrophic SHIBUYA THERMOBARIC APOCALYPSE (~520m+ flame pillar, +75% Boss DMG, radial monolith obliteration!)

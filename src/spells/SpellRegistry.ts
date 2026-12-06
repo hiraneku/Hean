@@ -259,7 +259,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       pc: 'Tekan E (atau tombol angka 3) kapan saja saat terbang bebas untuk langsung memanggil 8 lingkaran sihir.',
       mobile: 'Tap tombol SALVO di busur kanan. Kamu tetap bebas terbang, dash, dan menghindar selagi ke-12 tombak meluncur.',
       mechanics: [
-        'Setiap tombak melesat melebar sebelum berbelok mengejar Boss. Mendekati sasaran, koreksinya lebih rapat untuk mengikuti perubahan arah Boss.',
+        'Setiap tombak melesat melebar sebelum berbelok mengejar Boss. Koreksi kecil hanya terjadi di ujung lintasan jika tombak hampir meleset.',
         'Tetap menembak otomatis walaupun kamu terus bermanuver mengelilingi monolit atau menghindar.',
         'Biaya Mana dipotong setengah (12 Mana) bila diaktifkan dalam kondisi Perfect Dodge Overcharge.',
       ],
@@ -295,7 +295,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       mobile: 'Tap tombol FUGA lalu arahkan bidikan saat bola api memanjang menjadi Anak Panah Api Ilahi — begitu menghantam target, Pilar Api Thermobaric meledak menjulang dari tanah ke langit!',
       mechanics: [
         'CANON DIRECT FLAME ARROW (TANPA BUSUR): Membuka Bola Api Tungku lalu langsung memanjangkan Anak Panah Api 4-Sayap berheliks plasma di antara tangan!',
-        'PELACAK: Jika Boss terlihat saat panah lepas, Fuga mengoreksi jalurnya saat Boss berbelok dan meledak pada kontak pertama. Jika Boss tidak terlihat, Fuga mengikuti bidikan.',
+        'PELACAK: Jika Boss terlihat saat panah lepas, Fuga terbang melengkung dengan koreksi singkat bila hampir meleset. Pada hit langsung, pilar meletus dari tanah tepat di bawah Boss saat benturan. Jika Boss tidak terlihat, Fuga mengikuti bidikan.',
         'LONG-RANGE IMPACT & GROUNDED INFERNO: Anak panah terus melesat sejauh 2.650m sampai menabrak Boss/monolit/tanah — dan ledakan Pilar Api 315m+, awan jamur, serta retakan lava SELALU mengakar di permukaan tanah (tidak pernah melayang)!',
         'SHRINE DUST SYNERGY (LORE JJK): Tebasan Cleave, Dismantle, & World-Cutting Slash sebelumnya mengumpulkan hingga 5 Shrine Dust Stack — memperbesar pilar api & menambah damage hingga +45%!',
       ],

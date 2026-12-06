@@ -20,8 +20,9 @@ import {
   stageProgress,
 } from '../spells/gateOfBabylon/GateOrbitMath';
 import type { RevealPose, RevealTimeline } from '../spells/gateOfBabylon/GateOrbitMath';
-import { ARCANE_BOLT_HOMING, steerHomingVelocity } from './HomingFlight';
-import type { HomingTarget } from './HomingFlight';
+import { correctHomingApproach, steerSoftHoming } from './HomingFlight';
+import type { FlightTarget } from './HomingFlight';
+import { playerBoltContactRadius } from './FlightContact';
 
 export type { RoyalWeaponVariant };
 
@@ -547,7 +548,7 @@ export class ProjectileSystem {
   private royalImpactEffects: RoyalImpactEffect[] = [];
 
   public resolvePlayerContact?: PlayerSweepResolver;
-  public bossTarget?: () => (HomingTarget & { readonly radius: number }) | null;
+  public bossTarget?: () => FlightTarget | null;
   private onBeamImpact?: BeamHitCallback['onExplosion'];
   private hexShields?: HexShieldSystem;
 
@@ -1678,7 +1679,7 @@ export class ProjectileSystem {
     dt: number,
     cameraPos: THREE.Vector3,
     playerPos: THREE.Vector3,
-    bossMotion: HomingTarget | null,
+    bossMotion: FlightTarget | null,
     decoyPos?: THREE.Vector3 | null,
     onDecoyHit?: () => void
   ): void {
@@ -1744,21 +1745,24 @@ export class ProjectileSystem {
       } else if (b.style !== 'royal_weapon' && (b.homingStrength > 0 || b.curveStrength > 0)) {
         const curveLimit = b.team === 'player' ? 0.26 : 0.75;
         if (b.curveStrength > 0 && b.age < curveLimit) {
-          // Keep the signature Barrage's outward fan, except at point-blank range.
-          const arc = b.team === 'player' && bossMotion
-            ? THREE.MathUtils.smoothstep(b.pos.distanceTo(bossMotion.pos) / b.speed, 0.06, 0.24)
-            : 1;
-          b.vel.applyAxisAngle(b.curveAxis, b.curveStrength * arc * flightDt);
+          // Preserve the outward arc at launch before applying the existing homing pull.
+          b.vel.applyAxisAngle(b.curveAxis, b.curveStrength * flightDt);
         }
         if (b.homingStrength > 0 && b.team === 'player' && bossMotion) {
           const response = b.homingStrength * (b.age > 0.16 ? 1.65 : 1);
-          steerHomingVelocity(b.vel, b.pos, bossMotion, b.speed, flightDt, ARCANE_BOLT_HOMING, 1, response);
+          steerSoftHoming(b.vel, b.pos, bossMotion, b.speed, flightDt, response);
         } else if (b.homingStrength > 0 && b.team === 'boss') {
           // Enemy patterns and Astral Afterimage bait intentionally keep their old handling.
           const bait = decoyPos && b.pos.distanceToSquared(decoyPos) < 125 * 125 ? decoyPos : playerPos;
           const desired = bait.clone().sub(b.pos).normalize();
           b.vel.normalize().lerp(desired, 1 - Math.exp(-b.homingStrength * flightDt)).setLength(b.speed);
         }
+      }
+
+      const tracksBoss = b.royalTracking === 'tracking' || (b.style !== 'royal_weapon' && b.homingStrength > 0);
+      if (b.team === 'player' && bossMotion && tracksBoss && !b.royalExit) {
+        const radius = playerBoltContactRadius(bossMotion.radius, b.radius);
+        correctHomingApproach(b.vel, b.pos, bossMotion, b.speed, radius, flightDt);
       }
 
       // Check if Boss projectile slams into our Astral Afterimage Decoy -> shatters decoy & destroys bolt!
