@@ -1,6 +1,6 @@
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig';
-import { DELUGE_SHOTS, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_SHOTS, DELUGE_SITES, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan';
 
 export const SPELL_SLOT_ORDER: readonly SpellSlot[] = [
   'primary',
@@ -215,13 +215,13 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'deluge',
     stats: { power: 91, speed: 88, control: 84, impact: 96 },
     summary:
-      `Portal emas yang berjarak membuka, menembak, lalu menutup bergiliran. Sekali aktivasi menembakkan ${DELUGE_SHOTS.length} relik fisik dalam empat gelombang: Spear Rain, Sword Sweep, High Volley, lalu Royal Treasure.`,
+      `${DELUGE_SITES.length} portal riak emas Royal Armory terbuka serentak. Dari susunan yang renggang itu melesat ${DELUGE_SHOTS.length} relik ilahi secara beruntun, ditutup satu Royal Treasure.`,
     guide: {
-      pc: 'Bidik, lalu tekan KLIK KANAN / F / Q sekali. Rentetan langsung dimulai dan berlanjut otomatis sampai timer habis.',
+      pc: 'Bidik, lalu tekan KLIK KANAN / F / Q sekali. Semua portal langsung terbuka dan menembakkan relik otomatis tanpa perlu menahan tombol.',
       mobile: 'Bidik dengan geser layar, lalu ketuk DELUGE sekali. Saat portal menembak, kamu tetap bisa terbang, dash, atau pakai Primary.',
       mechanics: [
         'Saat diaktifkan, posisi portal menetap di dunia. Rentetan memilih HOMING jika Boss terlihat, atau FREE ke arah bidik jika Boss tertutup atau di luar layar. Tidak butuh CAM LOCK.',
-        'Tombak bergantian dari dua sisi, disusul deretan pedang dan relik berat. Royal Treasure menutup rentetan. Hex Guard dan monolit tetap bisa menghentikan semua relik.',
+        `Portal tetap terbuka. Relik melesat tiap ${Math.round(deluge.fireInterval * 1000)} ms: tombak dari dua sisi, sapuan pedang, relik berat, lalu Royal Treasure. Hex Guard dan monolit tetap bisa menghentikannya.`,
         'Hanya relik fisik yang memberi damage. Royal Treasure punya ledakan kontak berbeda untuk Boss, Hex, dan batu. Deluge tidak mengisi mark Treasury milik Royal Armory.',
         'Semua preset memakai posisi portal dan ritme tembakan yang sama. Preset lebih ringan mengurangi detail efek, bukan jumlah relik atau kekuatannya.',
       ],

@@ -446,6 +446,8 @@ body,
 .deluge-wave-row .drawn { color: #fff0c4; border-color: #d69e62; background: #b4783b5c; }
 .deluge-wave-row .firing { color: #241506; border-color: #ffedc2; background: #ffd17e; box-shadow: 0 0 6px #ffbc6760; }
 .deluge-readout { margin-top: 4px; line-height: 12px; }
+.deluge-rounds { margin-left: auto; color: #ddb78a; font-size: 8px; letter-spacing: .025em; }
+.deluge-rounds:not(.hidden) + #deluge-value { margin-left: 0; }
 #deluge-value { color: #ffce83; font-weight: 800; }
 .deluge-hud.ready { border-color: #ffe09e; box-shadow: 0 0 13px #cd8e4c4a; }
 .deluge-hud.ready .deluge-readout { color: #fff2cf; font-weight: 800; }
@@ -502,11 +504,76 @@ body,
 }
 
 .treasury-hud.hidden { display: none; }
-.deluge-hud:not(.hidden) ~ .treasury-hud {
-  top: calc(var(--deluge-hud-top) + 78px);
-  left: max(12px, env(safe-area-inset-left));
-  transform: none;
-  width: 166px;
+
+/* Keep telemetry out of the upper portal bank. Touch landscape uses the
+   strip between the joystick and the action arc instead of the desktop dock. */
+@media (orientation: landscape) {
+  #hud:not(:has(.touch-ui:not(.hidden))) .deluge-hud {
+    top: auto;
+    bottom: max(20px, env(safe-area-inset-bottom));
+  }
+
+  #hud:has(.touch-ui:not(.hidden)) {
+    --deluge-strip-left: max(144px, calc(env(safe-area-inset-left) + 140px));
+    --deluge-strip-right: max(224px, calc(env(safe-area-inset-right) + 222px));
+    --deluge-strip-bottom: max(12px, env(safe-area-inset-bottom));
+    --deluge-strip-width: calc(100vw - var(--deluge-strip-left) - var(--deluge-strip-right));
+    --deluge-card-width: clamp(130px, calc(var(--deluge-strip-width) - 70px), 166px);
+  }
+
+  #hud:has(.touch-ui:not(.hidden)) .deluge-hud {
+    top: auto;
+    bottom: var(--deluge-strip-bottom);
+    left: calc(var(--deluge-strip-left) + var(--deluge-strip-width) / 2);
+    transform: translateX(-50%);
+  }
+
+  #hud:has(.touch-ui:not(.hidden)):has(.treasury-hud:not(.hidden)) .deluge-hud {
+    left: var(--deluge-strip-left);
+    width: var(--deluge-card-width);
+    transform: none;
+  }
+
+  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud {
+    top: auto;
+    bottom: var(--deluge-strip-bottom);
+    left: calc(var(--deluge-strip-left) + var(--deluge-card-width) + 6px);
+    width: min(166px, calc(var(--deluge-strip-width) - var(--deluge-card-width) - 6px));
+    transform: none;
+  }
+}
+
+@media (min-width: 901px) and (orientation: landscape) {
+  #hud:not(:has(.touch-ui:not(.hidden))) .deluge-hud {
+    bottom: max(70px, calc(env(safe-area-inset-bottom) + 64px));
+  }
+}
+
+@media (max-width: 690px) and (orientation: landscape) {
+  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud { padding: 5px; }
+  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud :is(.treasury-heading, .treasury-forecast) { flex-wrap: wrap; gap: 3px; }
+  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud :is(.treasury-range, .treasury-next-label) { display: none; }
+  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud .treasury-pips { gap: 2px; }
+  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud .treasury-pip { width: 5px; }
+
+  #hud:has(.touch-ui:not(.hidden)) .deluge-hud { padding: 5px 7px; }
+  #hud:has(.touch-ui:not(.hidden)) .deluge-heading strong { letter-spacing: .04em; }
+  #hud:has(.touch-ui:not(.hidden)) .deluge-readout { letter-spacing: .03em; }
+  #hud:has(.touch-ui:not(.hidden)) .deluge-mark { display: none; }
+
+  #hud:has(.touch-ui:not(.hidden)) .hud-top {
+    left: max(184px, calc(env(safe-area-inset-left) + 176px));
+    right: max(226px, calc(env(safe-area-inset-right) + 218px));
+    width: auto;
+    transform: none;
+  }
+
+  #hud:has(.touch-ui:not(.hidden)) .boss-phase { white-space: nowrap; }
+}
+
+@media (max-width: 620px) and (orientation: landscape) {
+  #hud:has(.touch-ui:not(.hidden)) .deluge-heading strong { font-size: 8px; }
+  #hud:has(.touch-ui:not(.hidden)) .deluge-heading .treasury-aim { font-size: 7px; padding-inline: 3px; }
 }
 
 .treasury-heading, .treasury-mark-row, .treasury-forecast {
@@ -2407,7 +2474,29 @@ body,
   }
 }
 
-/* Portrait phone layout: stack Boss Bar cleanly below top vitals & chips so ZERO overlap! */
+/* In portrait the two spell readouts share one row above the portal fan. */
+@media (orientation: portrait) {
+  .deluge-hud { width: min(166px, calc(50vw - 15px)); padding: 5px 7px; }
+  .deluge-progress { margin-block: 4px; }
+  .deluge-wave-row span { line-height: 11px; }
+  .deluge-readout { margin-top: 3px; }
+
+  .deluge-hud:not(.hidden) ~ .treasury-hud {
+    top: var(--deluge-hud-top);
+    left: auto;
+    right: max(12px, env(safe-area-inset-right));
+    width: min(166px, calc(50vw - 15px));
+    transform: none;
+  }
+}
+
+@media (max-width: 360px) and (orientation: portrait) {
+  .deluge-mark { display: none; }
+  .deluge-readout { letter-spacing: .03em; }
+  .deluge-hud:not(.hidden) ~ .treasury-hud .treasury-range { display: none; }
+}
+
+/* Portrait phone layout: stack Boss Bar below the vitals and actions. */
 @media (max-width: 640px) and (orientation: portrait) {
   .menu-grid {
     grid-template-columns: 1fr;
@@ -2453,6 +2542,8 @@ body,
     font-size: 9px;
     letter-spacing: .11em;
   }
+
+  #hud:has(.deluge-hud:not(.hidden)):has(.treasury-hud:not(.hidden)) .epic-notify { margin-top: 68px; }
 
   .joy-base {
     width: 112px;

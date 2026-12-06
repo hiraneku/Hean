@@ -12,7 +12,7 @@ export class AudioSystem {
   private lastGateGlintTime = -Infinity;
   private lastDeflectTime = 0;
   private lastBoltTime = 0;
-  private lastGateLaunchTime = -Infinity;
+  private readonly lastGateLaunchTime = { armory: -Infinity, deluge: -Infinity };
   private lastGateImpactTime = -Infinity;
 
   // Pentatonic harmonic scale ratios for anime hex-shield parry chimes
@@ -225,11 +225,14 @@ export class AudioSystem {
   }
 
   /** Individually pitched steel launch for each sword, spear, and crescent axe leaving the Gate. */
-  public playGateOfBabylonLaunch(variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0, level = 1): void {
+  public playGateOfBabylonLaunch(
+    variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0, level = 1, track: 'armory' | 'deluge' = 'armory',
+  ): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
-    if (t - this.lastGateLaunchTime < 0.025) return;
-    this.lastGateLaunchTime = t;
+    // Each bank keeps its own transient when Primary fires during the barrage.
+    if (t - this.lastGateLaunchTime[track] < 0.025) return;
+    this.lastGateLaunchTime[track] = t;
     const out = this.gatePan(pan * 0.66);
 
     const base = variant === 'spear' ? 1320 : variant === 'axe' ? 760 : variant === 'royal' ? 1480 : 1010;
@@ -288,17 +291,17 @@ export class AudioSystem {
     rush.stop(t + 0.16);
   }
 
-  /** The two flanks answer in stereo; the last seal only opens after release. */
-  public playRoyalDelugeSeal(beat: 0 | 1 | 2 | 3): void {
+  /** One stereo chord for the whole array, not a stack of thirteen open sounds. */
+  public playRoyalDelugeSeal(crown = false): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
-    const notes = [[92, 416, 624], [312, 624, 936], [415, 831, 1108], [85, 233, 699]][beat];
-    const pans = [[0, -.81, .81], [-.61, .63, -.24], [-.20, .25, 0], [.46, .55, .42]][beat];
+    const notes = crown ? [92, 276, 828] : [86, 344, 688, 1032];
+    const pans = [0, -.73, .73, .12];
     notes.forEach((note, i) => {
-      const start = t + i * (beat <= 1 ? .036 + .012 * beat : .024);
-      const end = note * (beat === 3 ? (i === 0 ? .56 : 1.32) : beat === 0 ? .89 : 1.004);
-      this.delugeTone(start, note, end, beat === 3 ? .43 : .28, i === 0 ? .126 : .081,
-        this.gatePan(pans[i]), i === 0 ? 'triangle' : 'sine');
+      const start = t + (crown ? .027 * i : 0);
+      const end = note * (i === 0 ? .53 : crown ? 1.22 : .86);
+      this.delugeTone(start, note, end, i === 0 || crown ? .36 : .25, i === 0 ? .154 : .071,
+        this.gatePan(pans[i]), i === 0 ? 'sine' : 'triangle');
     });
   }
 

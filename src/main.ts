@@ -1,7 +1,7 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
-import { DELUGE_SHOTS, DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_CROWN, DELUGE_SHOTS, DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
@@ -40,6 +40,7 @@ const delugeAimEl = document.getElementById('deluge-aim')!;
 const delugeWavesEl = document.getElementById('deluge-waves')!;
 const delugeStatusEl = document.getElementById('deluge-status')!;
 const delugeValueEl = document.getElementById('deluge-value')!;
+const delugeRoundsEl = document.getElementById('deluge-rounds')!;
 const delugeFillEl = document.getElementById('deluge-progress-fill')!;
 
 const sliderShake = document.getElementById('slider-shake') as HTMLInputElement;
@@ -172,8 +173,7 @@ function updateDelugeHud(state: HudState, equipped: boolean): boolean {
   const homing = (lockedAim ?? state.gateAimMode) === 'homing';
   const manaReady = engine.sandbox.infiniteMana || state.playerMana >= ROYAL_DELUGE.manaCost;
   const ready = !active && cooldown <= 0 && manaReady;
-  const crown = DELUGE_SHOTS[DELUGE_SHOTS.length - 1];
-  const crownDraw = active && remaining <= ROYAL_DELUGE.durationSeconds - crown.opensAt && fired < DELUGE_SHOTS.length;
+  const crownDraw = active && remaining <= ROYAL_DELUGE.durationSeconds - DELUGE_CROWN.drawAt;
   const countdown = `${(Math.ceil(remaining * 10) / 10).toFixed(1)}s`;
   const time = `${Math.ceil(cooldown)}s`;
   const setText = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
@@ -183,14 +183,17 @@ function updateDelugeHud(state: HudState, equipped: boolean): boolean {
     delugeHudEl.classList.toggle('barrage', active);
     delugeAimEl.classList.toggle('homing', homing);
     setText(delugeAimEl, homing ? 'Homing' : 'Free');
-    setText(delugeStatusEl, active ? (crownDraw ? 'Membuka Takhta' : DELUGE_WAVES[wave - 1]?.name ?? 'Memanggil Relik') :
+    setText(delugeStatusEl, active ? (crownDraw ? 'Royal Treasure' : DELUGE_WAVES[wave - 1]?.name ?? 'Portal Aktif') :
       cooldown > 0 ? 'Cooldown' : manaReady ? 'Tekan Heavy' : 'Mana kurang');
     setText(delugeValueEl, active ? countdown : cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${ROYAL_DELUGE.manaCost} MP`);
+    const finished = fired === DELUGE_SHOTS.length;
+    delugeRoundsEl.classList.toggle('hidden', !active && !finished);
+    if (active || finished) setText(delugeRoundsEl, `${fired}/${DELUGE_SHOTS.length}`);
     const progress = active ? remaining / ROYAL_DELUGE.durationSeconds : cooldown > 0 ? 1 - cooldown / ROYAL_DELUGE.cooldownSeconds : Number(ready);
     delugeFillEl.style.transform = `scaleX(${progress.toFixed(3)})`;
     for (let i = 0; i < delugeWavesEl.children.length; i++) {
       const chip = delugeWavesEl.children[i];
-      chip.classList.toggle('spent', active && i < wave - 1);
+      chip.classList.toggle('spent', finished || (active && i < wave - 1));
       chip.classList.toggle('firing', active && i === wave - 1);
       chip.classList.toggle('drawn', (active && wave === 0 && i === 0) || (crownDraw && i === 3));
     }

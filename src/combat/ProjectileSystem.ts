@@ -32,7 +32,7 @@ export type { RoyalWeaponVariant };
 const RELIC_PITCH_AXIS = new THREE.Vector3(1, 0, 0);
 const revealTurn = new THREE.Quaternion();
 const revealStep = new THREE.Quaternion();
-// A full rack can be reused on the next charge without retaining unbounded FX.
+// A full rack can be reused on the next cast without retaining unbounded FX.
 const ROYAL_MODEL_BUDGET = { sword: 0, spear: 0, axe: 0, royal: 0 };
 for (const shot of DELUGE_SHOTS) ROYAL_MODEL_BUDGET[shot.variant]++;
 

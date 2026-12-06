@@ -42,7 +42,7 @@ import { targetInSight } from './TargetSight';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
-import { ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_SITES, ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { RoyalDeluge } from './RoyalDeluge';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
@@ -508,8 +508,8 @@ export class PlayerController {
 
     this.group.position.copy(this.pos);
     scene.add(this.group);
-    this.gateOfBabylonVfx = new GateOfBabylonVFX(scene);
-    this.royalDeluge = new RoyalDeluge(scene, this.world, this.projectiles, this.audio, wave => {
+    this.gateOfBabylonVfx = new GateOfBabylonVFX(scene, DELUGE_SITES.length);
+    this.royalDeluge = new RoyalDeluge(scene, this.gateOfBabylonVfx, this.world, this.projectiles, this.audio, wave => {
       // One recoil beat per rank. A 48-relic cast never applies 48 camera kicks.
       const crown = wave === 3;
       this.hooks.onCameraShake([.13, .22, .32, .59][wave], crown ? 'impact' : 'spam');
@@ -750,8 +750,9 @@ export class PlayerController {
     this.royalDeluge.abort();
   }
 
-  public disposeRoyalDeluge(): void {
+  public disposeGateOfBabylon(): void {
     this.royalDeluge.dispose();
+    this.gateOfBabylonVfx.dispose();
   }
 
   public isLaunched(): boolean {
@@ -2804,7 +2805,8 @@ export class PlayerController {
     // firing while the caster moves, lets go, swaps decks, or uses Primary.
     const startedDeluge = this.royalDeluge.update(
       dt, cdMult, input.wasHeavyPressed(), heavySpell === 'royal_deluge' && canCast && bossAlive && this.hp > 0,
-      sandbox.infiniteMana || this.mana >= ROYAL_DELUGE.manaCost, camera, this.fpVisualActive,
+      sandbox.infiniteMana || this.mana >= ROYAL_DELUGE.manaCost,
+      { camera, firstPerson: this.fpVisualActive, touchControls: sandbox.showTouchControls },
       () => {
         const target = this.projectiles.bossTarget?.();
         if (target && targetInSight(camera, target.pos, target.radius, this.world)) {
@@ -2817,8 +2819,9 @@ export class PlayerController {
       if (!sandbox.infiniteMana) this.mana -= ROYAL_DELUGE.manaCost;
       this.energyStripFlash = Math.max(this.energyStripFlash, .84);
       this.fpRightRecoil = Math.max(this.fpRightRecoil, .32);
-      this.hooks.onFovPunch(1.05);
-      this.hooks.onFlash(.065);
+      this.hooks.onCameraShake(.18, 'spam');
+      this.hooks.onFovPunch(1.25);
+      this.hooks.onFlash(.055);
     }
     const delugeGesture = this.isChargingBeam || this.isChargingDismantle ? 0 : this.royalDeluge.opening;
 

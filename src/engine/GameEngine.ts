@@ -1952,7 +1952,7 @@ export class GameEngine {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     this.input.dispose();
-    this.player.disposeRoyalDeluge();
+    this.player.disposeGateOfBabylon();
     this.projectiles.disposeDelugeContact();
     this.post.dispose();
     this.renderer.dispose();

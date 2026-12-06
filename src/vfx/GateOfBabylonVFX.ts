@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { GATE_OF_BABYLON, lightBudgetForQuality } from '../spells/gateOfBabylon/GateOfBabylonConfig';
-import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
-import { apertureReadability, GATE_LENS_EXTENT, projectGateFootprint } from '../spells/gateOfBabylon/GateView';
+import { GATE_OF_BABYLON, lightBudgetForQuality } from '../spells/gateOfBabylon/GateOfBabylonConfig.ts';
+import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig.ts';
+import { apertureReadability, GATE_LENS_EXTENT, projectGateFootprint } from '../spells/gateOfBabylon/GateView.ts';
 import type { GraphicsQuality } from '../types/game';
 
 /** A world-space orbit, with phase relative to the frame the Gate was cast. */
@@ -15,6 +15,8 @@ export interface OrbitAnchor {
   right: THREE.Vector3;
   forward: THREE.Vector3;
 }
+
+type GateBank = 'armory' | 'deluge';
 
 export interface GoldenGateHandle {
   index: number;
@@ -144,20 +146,29 @@ const PALETTE: Record<RoyalWeaponVariant, [number, number, number]> = {
 };
 
 export class GateOfBabylonVFX {
-  private readonly portals: GoldenGatePortal[] = [];
+  private readonly scene: THREE.Scene;
+  private readonly portals: GoldenGatePortal[];
+  private readonly banks: Record<GateBank, GoldenGatePortal[]>;
   private readonly portalNormal = new THREE.Vector3(0, 0, 1);
   private readonly lensGeo = new THREE.PlaneGeometry(2, 2);
   private readonly lights: THREE.PointLight[] = [];
   private lightBudget = GATE_OF_BABYLON.lights.high;
   private detail = 1;
-  private nextPortal = 0;
+  private readonly nextPortal: Record<GateBank, number> = { armory: 0, deluge: 0 };
   private time = 0;
   private debugRing: THREE.Mesh | null = null;
   private debugSlots: THREE.InstancedMesh | null = null;
   private debugVisible = false;
 
-  constructor(private readonly scene: THREE.Scene, poolSize = GATE_OF_BABYLON.portalPool) {
-    for (let i = 0; i < poolSize; i++) this.portals.push(this.createPortal(i));
+  constructor(scene: THREE.Scene, delugeCapacity = 0) {
+    this.scene = scene;
+    const armoryCapacity = GATE_OF_BABYLON.portalPool;
+    // Separate slot budgets, but the same geometry, material, animation and light pool.
+    this.banks = {
+      armory: Array.from({ length: armoryCapacity }, (_, i) => this.createPortal(i, 'armory')),
+      deluge: Array.from({ length: delugeCapacity }, (_, i) => this.createPortal(armoryCapacity + i, 'deluge')),
+    };
+    this.portals = [...this.banks.armory, ...this.banks.deluge];
     const cfg = GATE_OF_BABYLON.lights;
     for (let i = 0; i < cfg.high; i++) {
       const light = new THREE.PointLight(cfg.color, 0, cfg.distance, cfg.decay);
@@ -200,13 +211,17 @@ export class GateOfBabylonVFX {
       seed: number;
       variant: RoyalWeaponVariant;
       orbit?: OrbitAnchor;
-      onOpen: (point: THREE.Vector3) => void;
+      bank?: GateBank;
+      onOpen?: (point: THREE.Vector3) => void;
     }
   ): GoldenGateHandle {
-    // A normal volley is well below the pool limit. Prefer free slots if a burst leaves holes.
-    const index = this.portals.findIndex((p) => !p.active);
-    const portal = this.portals[index < 0 ? this.nextPortal : index];
-    this.nextPortal = (portal.index + 1) % this.portals.length;
+    const bank = options.bank ?? 'armory';
+    const pool = this.banks[bank];
+    const free = pool.findIndex(p => !p.active);
+    const index = free < 0 ? this.nextPortal[bank] : free;
+    const portal = pool[index];
+    if (!portal) throw new Error(`No ${bank} portal slots configured`);
+    this.nextPortal[bank] = (index + 1) % pool.length;
     if (portal.active) this.close(portal);
     portal.group.position.copy(position);
     portal.group.quaternion.setFromUnitVectors(this.portalNormal, facing);
@@ -222,7 +237,7 @@ export class GateOfBabylonVFX {
     portal.active = true;
     portal.orbit = options.orbit ?? null;
     portal.generation += 1;
-    portal.onOpen = options.onOpen;
+    portal.onOpen = options.onOpen ?? null;
     portal.brightness = 0;
     const u = portal.rippleMat.uniforms;
     u.uTime.value = 0;
@@ -266,8 +281,19 @@ export class GateOfBabylonVFX {
     p.rippleMat.uniforms.uRelease.value = 0;
   }
 
-  public countActivePortals(): number {
-    return this.portals.reduce((n, p) => n + Number(p.active && p.age >= 0 && p.group.visible), 0);
+  public closePortal(handle: GoldenGateHandle): void {
+    const p = this.resolve(handle);
+    if (p) this.close(p);
+  }
+
+  public setPortalRelic(handle: GoldenGateHandle, variant: RoyalWeaponVariant): void {
+    const p = this.resolve(handle);
+    if (p) (p.rippleMat.uniforms.uMetal.value as THREE.Color).setRGB(...PALETTE[variant]);
+  }
+
+  /** The Armory surround bonus must not scale with an equipped Heavy spell. */
+  public countActivePortals(bank: GateBank = 'armory'): number {
+    return this.banks[bank].reduce((n, p) => n + Number(p.active && p.age >= 0 && p.group.visible), 0);
   }
 
   /** Both visible and reserved apertures participate in formation placement. */
@@ -382,7 +408,7 @@ export class GateOfBabylonVFX {
   }
 
   public reset(): void {
-    this.nextPortal = 0;
+    this.nextPortal.armory = this.nextPortal.deluge = 0;
     this.time = 0;
     for (const p of this.portals) this.close(p);
     for (const l of this.lights) l.intensity = 0;
@@ -409,7 +435,7 @@ export class GateOfBabylonVFX {
     this.debugSlots?.dispose();
   }
 
-  private createPortal(index: number): GoldenGatePortal {
+  private createPortal(index: number, bank: GateBank): GoldenGatePortal {
     const rippleMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -424,6 +450,7 @@ export class GateOfBabylonVFX {
       fragmentShader: FRAG,
     });
     const group = new THREE.Group();
+    group.name = `gate-of-babylon-${bank}`;
     group.visible = false;
     group.add(new THREE.Mesh(this.lensGeo, rippleMat));
     this.scene.add(group);
