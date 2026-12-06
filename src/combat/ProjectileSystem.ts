@@ -7,20 +7,24 @@ import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { RoyalArtifactTrail } from '../vfx/RoyalArtifactTrail';
-import { RoyalRelicForge } from '../vfx/RoyalRelicForge';
+import { relicExitClearance, RoyalRelicForge } from '../vfx/RoyalRelicForge';
 import type { ForgedRelic } from '../vfx/RoyalRelicForge';
 import { gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
-import { canPursueRoyalTarget, steerRoyalVelocity } from '../spells/gateOfBabylon/RoyalGuidance';
-import type { RoyalTarget } from '../spells/gateOfBabylon/RoyalGuidance';
+import { resolveRoyalFlightMode, steerRoyalVelocity } from '../spells/gateOfBabylon/RoyalGuidance';
+import type { RoyalFlightMode, RoyalLaunchPlan, RoyalTarget } from '../spells/gateOfBabylon/RoyalGuidance';
 import {
   resolveRevealStage,
   sampleRevealPose,
   stageProgress,
 } from '../spells/gateOfBabylon/GateOrbitMath';
-import type { RevealTimeline } from '../spells/gateOfBabylon/GateOrbitMath';
+import type { RevealPose, RevealTimeline } from '../spells/gateOfBabylon/GateOrbitMath';
 
 export type { RoyalWeaponVariant };
+
+const RELIC_PITCH_AXIS = new THREE.Vector3(1, 0, 0);
+const revealTurn = new THREE.Quaternion();
+const revealStep = new THREE.Quaternion();
 
 export type BoltStyle =
   | 'fireball'
@@ -33,7 +37,8 @@ export type BoltStyle =
 
 export interface RoyalWeaponRevealOptions {
   timeline: RevealTimeline;
-  presentationYaw: number;
+  displayRotation: THREE.Quaternion;
+  maxDrawSpan: number;
   revealDistance: number;
   launchOffset: number;
   peekDistance: number;
@@ -42,8 +47,8 @@ export interface RoyalWeaponRevealOptions {
   peekTilt: number;
   /** The aperture is a live world anchor, not the spawn-time snapshot. */
   anchor: (lookback: number) => THREE.Vector3 | null;
-  aim: (point: THREE.Vector3) => THREE.Vector3;
-  orientAperture: (point: THREE.Vector3, direction: THREE.Vector3) => THREE.Vector3;
+  aim: (point: THREE.Vector3) => RoyalLaunchPlan;
+  orientAperture: (point: THREE.Vector3, direction: THREE.Vector3, pose: RevealPose) => THREE.Vector3;
   onPeek: (point: THREE.Vector3) => void;
   onLaunch: (point: THREE.Vector3, direction: THREE.Vector3) => void;
 }
@@ -53,6 +58,8 @@ interface StagedRoyalWeaponReveal extends RoyalWeaponRevealOptions {
   readonly origin: THREE.Vector3;
   readonly baseScale: number;
   peekFired: boolean;
+  readonly drawDirection: THREE.Vector3;
+  readonly hoverRotation: THREE.Quaternion;
 }
 
 export interface RoyalSweepContact {
@@ -77,8 +84,8 @@ export interface MagicBolt {
   royalModel?: ForgedRelic;
   /** First trace includes the short exit from the aperture so it can't hop over cover. */
   royalExit?: THREE.Vector3;
-  /** Set on acquisition; cleared permanently for this shot if the target is lost in flight. */
-  royalGuided: boolean;
+  /** A guided relic can reacquire after a transient loss; manual stays straight. */
+  royalTracking: RoyalFlightMode;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   speed: number;
@@ -824,6 +831,8 @@ export class ProjectileSystem {
     pooled.clip.constant = 1e5;
     pooled.clipUntil = 0;
     pooled.mesh.rotation.set(0, 0, 0);
+    pooled.mesh.material.uniforms.uForgeSweep.value = -1;
+    pooled.mesh.material.uniforms.uForgeHeat.value = 0;
     return pooled;
   }
 
@@ -972,14 +981,7 @@ export class ProjectileSystem {
     }
   }
 
-  /**
-   * Sample-by-sample playback of the cinematic relic choreography.
-   *
-   * Beat order: hidden -> drawn (half-out) -> peek (hover + glint) -> wind-up
-   * (pull back) -> snap (explode forward) -> flight. Physics and collision stay
-   * frozen until the snap completes, so no phantom hits land while the sword is
-   * still hanging in its gate.
-   */
+  /** Animate the whole relic, but only give the release segment to combat. */
   private updateRoyalWeaponReveal(bolt: MagicBolt, reveal: StagedRoyalWeaponReveal, dt: number): number {
     reveal.age += dt;
     const stage = resolveRevealStage(reveal.age, reveal.timeline);
@@ -987,48 +989,74 @@ export class ProjectileSystem {
 
     const flightDt = stage === 'flight' ? Math.min(dt, reveal.age - reveal.timeline.launchAt) : 0;
     const point = reveal.anchor(flightDt) ?? reveal.origin;
-    const direction = reveal.aim(point);
-    const apertureNormal = reveal.orientAperture(point, direction);
+    const plan = reveal.aim(point);
+    // Ease the presentation when a lock changes during the draw; at the snap's
+    // endpoint the release uses the actual live aim, not an old display heading.
+    const direction = stage === 'flight' ? plan.direction : reveal.drawDirection;
+    if (stage !== 'flight') {
+      revealTurn.setFromUnitVectors(reveal.drawDirection, plan.direction);
+      revealStep.identity().slerp(revealTurn, 1 - Math.exp(-dt * (stage === 'snap' ? 48 : 17)));
+      direction.applyQuaternion(revealStep).normalize();
+    }
     const model = bolt.royalModel;
+    const size = reveal.baseScale;
+    const pose = sampleRevealPose(reveal.age, reveal.timeline, {
+      revealDistance: (reveal.revealDistance + (model?.frontReach ?? 1)) * size,
+      peekDistance: reveal.peekDistance * size,
+      windUpPullback: reveal.windUpPullback * size,
+      hoverAmplitude: reveal.hoverAmplitude * size,
+      peekTilt: reveal.peekTilt,
+      releaseDistance: reveal.launchOffset,
+    });
+    const apertureNormal = reveal.orientAperture(point, direction, pose);
     model?.clip.setFromNormalAndCoplanarPoint(apertureNormal, point);
-    const weapon = model?.mesh;
     bolt.mesh.visible = true;
-    // Catch the glance even if a long frame straddles the whole peek stage.
+    bolt.mesh.position.copy(point);
+    bolt.mesh.lookAt(point.clone().add(direction));
+    bolt.mesh.quaternion.slerp(reveal.displayRotation, pose.profile);
+    bolt.mesh.rotateX(pose.pitch);
+    bolt.mesh.scale.setScalar(size * pose.scale);
+    let clearance = 0;
+    if (model) {
+      const bounds = model.mesh.geometry.boundingBox!;
+      clearance = relicExitClearance(bounds, bolt.mesh.quaternion, apertureNormal, direction, size * pose.scale);
+      if (stage === 'windup' || stage === 'snap') {
+        // Keep the root near the presentation pose as it retracts. Let the
+        // grip sink through the lip briefly, then throw the whole relic clear.
+        const hover = relicExitClearance(bounds, reveal.hoverRotation, apertureNormal, direction, size);
+        clearance = THREE.MathUtils.lerp(hover, clearance, stage === 'windup' ? 0 : 1 - pose.charge);
+      }
+    }
+    const distance = pose.distance + pose.extraction * clearance;
+
     if (!reveal.peekFired && reveal.age >= reveal.timeline.peekStart) {
       reveal.peekFired = true;
       reveal.onPeek(point);
     }
 
     if (stage !== 'flight') {
-      const pose = sampleRevealPose(reveal.age, reveal.timeline, {
-        revealDistance: reveal.revealDistance + (model?.frontReach ?? 1) * reveal.baseScale,
-        peekDistance: reveal.peekDistance,
-        windUpPullback: reveal.windUpPullback, hoverAmplitude: reveal.hoverAmplitude,
-        peekTilt: reveal.peekTilt, releaseDistance: reveal.launchOffset,
-      });
-      bolt.pos.copy(point).addScaledVector(direction, pose.distance);
+      bolt.pos.copy(point).addScaledVector(direction, distance);
       bolt.mesh.position.copy(bolt.pos);
-      bolt.mesh.lookAt(bolt.pos.clone().add(direction));
-      const settle = 1 - stageProgress(reveal.age, reveal.timeline.snapStart, reveal.timeline.launchAt);
-      const cant = bolt.weaponVariant === 'spear' ? 0.62 : bolt.weaponVariant === 'axe' ? 1.05 : 0.85;
-      const presentationRoll = (cant + Math.sin(reveal.age * 5) * 0.09) * Math.sign(reveal.presentationYaw);
-      weapon?.rotation.set(pose.pitch - 0.33 * settle, reveal.presentationYaw * settle, presentationRoll * settle, 'YXZ');
-      bolt.mesh.scale.setScalar(reveal.baseScale * pose.scale);
+      if (model) {
+        model.mesh.material.uniforms.uForgeSweep.value = -0.16 + 1.34 * stageProgress(reveal.age, reveal.timeline.peekStart - 0.058, reveal.timeline.peekStart + 0.15);
+        model.mesh.material.uniforms.uForgeHeat.value = 0.24 * pose.profile + 0.53 * pose.charge;
+      }
       return 0;
     }
 
-    // Release physics from the live aperture on the post-aim line. The tiny
-    // forward throw is part of the first swept segment, not an unchecked jump.
+    // The visible snap ends at the same offset as the swept exit. Neither a
+    // longer grip nor a point-blank wall can make a relic skip the muzzle segment.
     bolt.stagedReveal = null;
+    bolt.royalTracking = bolt.team === 'player' && plan.mode === 'homing' ? 'tracking' : 'manual';
     bolt.pos.copy(point);
-    bolt.royalExit = point.clone().addScaledVector(direction, reveal.launchOffset);
+    bolt.royalExit = point.clone().addScaledVector(direction, distance);
     bolt.vel.copy(direction).multiplyScalar(bolt.speed);
     bolt.age = 0;
-    bolt.mesh.position.copy(point);
-    bolt.mesh.lookAt(point.clone().add(direction));
-    bolt.mesh.scale.setScalar(reveal.baseScale);
-    weapon?.rotation.set(0, 0, 0);
-    if (model) model.clipUntil = (model.rearReach + 0.28) * reveal.baseScale / bolt.speed;
+    if (model) {
+      model.clipUntil = 0.035;
+      model.mesh.material.uniforms.uForgeSweep.value = 2;
+      model.mesh.material.uniforms.uForgeHeat.value = 0.72;
+    }
     bolt.trail?.addPoint(point);
     reveal.onLaunch(point, direction);
     return flightDt;
@@ -1140,7 +1168,9 @@ export class ProjectileSystem {
     }
 
     group.position.copy(initialPosition);
-    group.scale.setScalar(opts.visualScale ?? (heavyOrb ? radius : radius / 0.62));
+    const visualScale = opts.visualScale ?? (heavyOrb ? radius : radius / 0.62);
+    const drawScale = royalReveal && royalModel ? Math.min(visualScale, royalReveal.maxDrawSpan / royalModel.span) : visualScale;
+    group.scale.setScalar(drawScale);
     group.lookAt(initialPosition.clone().add(dir));
     group.visible = !royalReveal;
     this.scene.add(group);
@@ -1184,13 +1214,15 @@ export class ProjectileSystem {
       style,
       weaponVariant: variant,
       royalModel,
-      royalGuided: !!variant && opts.team === 'player' && opts.royalGuided === true,
+      royalTracking: variant && opts.team === 'player' && opts.royalGuided ? 'tracking' : 'manual',
       stagedReveal: royalReveal ? {
         ...royalReveal,
         age: 0,
         origin: initialPosition.clone(),
         baseScale: group.scale.x,
         peekFired: false,
+        drawDirection: dir.clone(),
+        hoverRotation: royalReveal.displayRotation.clone().multiply(new THREE.Quaternion().setFromAxisAngle(RELIC_PITCH_AXIS, -royalReveal.peekTilt)),
       } : null,
       pos: initialPosition.clone(),
       vel: royalReveal ? new THREE.Vector3() : dir.clone().multiplyScalar(speed),
@@ -1691,11 +1723,10 @@ export class ProjectileSystem {
 
       // Exit and the first partial flight substep share the exact release ray.
       // Steer subsequent segments before testing cover, shield and moving body.
-      if (b.royalGuided) {
+      if (b.royalTracking !== 'manual') {
         const target = this.royalTarget?.() ?? null;
-        if (!canPursueRoyalTarget(b.pos, target)) {
-          b.royalGuided = false;
-        } else if (!b.royalExit) {
+        b.royalTracking = resolveRoyalFlightMode(b.royalTracking, b.pos, target);
+        if (target && b.royalTracking === 'tracking' && !b.royalExit) {
           const turnScale = gateVariantSpec(b.weaponVariant ?? 'sword').homingScale;
           steerRoyalVelocity(b.vel, b.pos, target, b.speed, turnScale, flightDt);
         }
@@ -1811,6 +1842,7 @@ export class ProjectileSystem {
       } else if (b.style === 'royal_weapon') {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
         if (model) {
+          model.mesh.material.uniforms.uForgeHeat.value = 0.72 * Math.exp(-b.age * 10);
           const axialRollRate =
             b.weaponVariant === 'spear'
               ? 0.4

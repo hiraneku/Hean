@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { RoyalRelicForge } from '../src/vfx/RoyalRelicForge.ts';
+import { relicExitClearance, RoyalRelicForge } from '../src/vfx/RoyalRelicForge.ts';
 import { RoyalArtifactTrail } from '../src/vfx/RoyalArtifactTrail.ts';
 
 test('forged relics batch real bevels and inlays into one reusable geometry per silhouette', () => {
@@ -14,17 +14,46 @@ test('forged relics batch real bevels and inlays into one reusable geometry per 
   assert.ok(size(spear).z > size(sword).z);
   assert.ok(size(axe).x > size(sword).x);
   assert.ok(size(crown).x > size(axe).x && size(crown).z > size(sword).z);
-  for (const { mesh, clip, frontReach, rearReach } of [sword, spear, axe, crown]) {
+  for (const { mesh, clip, frontReach, span } of [sword, spear, axe, crown]) {
     assert.ok(mesh.geometry.attributes.position.count > 300);
     assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
     assert.equal(mesh.geometry.attributes.color.count, mesh.geometry.attributes.position.count);
     assert.ok(mesh.geometry.attributes.aPolish.array.some((x) => x > 1));
-    assert.ok(frontReach > 0 && rearReach > 0);
+    assert.ok(frontReach > 0 && span > 4);
+    assert.ok(mesh.geometry.boundingBox!.min.z < -1.8);
+    const { color, aPolish: polish } = mesh.geometry.attributes;
+    for (let i = 0; i < color.count; i++) {
+      if (polish.getX(i) > 1) continue; // gemstone accents
+      assert.ok(color.getX(i) >= color.getY(i) && color.getY(i) >= color.getZ(i), 'all base metal is warm gold');
+    }
     assert.equal(mesh.material.clippingPlanes![0], clip);
   }
   const other = forge.create('sword');
   assert.equal(sword.mesh.geometry, other.mesh.geometry);
   assert.notEqual(sword.clip, other.clip);
+});
+
+test('the complete gilt hilt clears the portal plane at showcase and release angles', () => {
+  const forge = new RoyalRelicForge();
+  const direction = new THREE.Vector3(0, 0, 1);
+  const outward = new THREE.Vector3(0.35, -0.21, 0.91).normalize();
+  for (const id of ['sword', 'spear', 'axe', 'royal'] as const) {
+    const { mesh } = forge.create(id);
+    const bounds = mesh.geometry.boundingBox!;
+    for (const scale of [0.29, 1.12]) {
+      for (const rotation of [new THREE.Quaternion(), new THREE.Quaternion().setFromEuler(new THREE.Euler(1.13, 0.41, 0.34))]) {
+        const exit = relicExitClearance(bounds, rotation, outward, direction, scale);
+        for (const x of [bounds.min.x, bounds.max.x]) {
+          for (const y of [bounds.min.y, bounds.max.y]) {
+            for (const z of [bounds.min.z, bounds.max.z]) {
+              const point = new THREE.Vector3(x, y, z).applyQuaternion(rotation).multiplyScalar(scale).addScaledVector(direction, exit);
+              assert.ok(point.dot(outward) >= 0.025 - 1e-8);
+            }
+          }
+        }
+      }
+    }
+  }
 });
 
 test('artifact wake quality limits history and resetting a reused trail clears its previous path', () => {

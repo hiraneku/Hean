@@ -31,6 +31,7 @@ const treasuryPipsEl = document.getElementById('treasury-pips')!;
 const treasuryCountEl = document.getElementById('treasury-count')!;
 const treasuryTimeFillEl = document.getElementById('treasury-time-fill')!;
 const gateAimEl = document.getElementById('gate-aim')!;
+const gateTargetRangeEl = document.getElementById('gate-target-range')!;
 const gateNextEl = document.getElementById('gate-next')!;
 const gateNextCountEl = document.getElementById('gate-next-count')!;
 
@@ -258,6 +259,8 @@ function updateHud(state: HudState): void {
     const aim = homing ? 'Homing' : 'Free';
     gateAimEl.classList.toggle('homing', homing);
     if (gateAimEl.textContent !== aim) gateAimEl.textContent = aim;
+    const range = state.gateTargetDistance === null ? '—' : `${Math.round(state.gateTargetDistance)} m`;
+    if (gateTargetRangeEl.textContent !== range) gateTargetRangeEl.textContent = range;
     const { name, remaining } = state.gateNextFormation;
     const next = name === 'cascade' ? 'Cascade' : 'Fan';
     const nextCount = remaining === 1 ? 'Next cast' : `${remaining} casts`;
@@ -292,7 +295,8 @@ function updateHud(state: HudState): void {
   povThirdBtn.classList.toggle('active', !state.firstPerson);
   povFirstBtn.classList.toggle('active', state.firstPerson);
   btnHudLock.classList.toggle('active', state.targetLock);
-  btnHudLock.textContent = state.targetLock ? 'LOCK' : 'FREE';
+  const cameraMode = state.targetLock ? 'CAM LOCK' : 'CAM FREE';
+  if (btnHudLock.textContent !== cameraMode) btnHudLock.textContent = cameraMode;
   optLock.checked = state.targetLock;
 
   // Active Grimoire 2-Deck HUD Synchronization (Unified Desktop Dock & Mobile Action Buttons!)

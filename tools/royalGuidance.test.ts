@@ -3,28 +3,46 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS as variants } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
 import {
-  canAcquireRoyalTarget, canPursueRoyalTarget, royalInterceptTime, royalLaunchHeading, steerRoyalVelocity,
+  resolveRoyalAimMode, resolveRoyalFlightMode, royalInterceptTime, royalLaunchHeading, steerRoyalVelocity,
 } from '../src/spells/gateOfBabylon/RoyalGuidance.ts';
 import { royalContactWindow } from '../src/spells/gateOfBabylon/RoyalVolleyMath.ts';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const near = (a: number, b: number, epsilon = 1e-8) => assert.ok(Math.abs(a - b) < epsilon, `${a} ≠ ${b}`);
 
-test('auto-acquisition works in any direction, only on a live boss within the caster range', () => {
+test('the Gate reacquires in any direction and does not flicker between its entry and exit radii', () => {
   const caster = v(20, 60, 40);
-  const edge = gate.guidance.acquireRange;
-  assert.ok(canAcquireRoyalTarget(caster, v(20, 60, 40 + edge), true));
-  assert.ok(canAcquireRoyalTarget(caster, v(20 - edge, 60, 40), true));
-  assert.ok(canAcquireRoyalTarget(caster, v(20, 60 + edge, 40), true));
-  assert.equal(canAcquireRoyalTarget(caster, v(20 + edge + 0.01, 60, 40), true), false);
-  assert.equal(canAcquireRoyalTarget(caster, v(10, 60, 45), false), false);
+  const { acquireRange: enter, retainRange: leave } = gate.guidance;
+  const distance = (x: number, y: number, z: number) => caster.distanceTo(v(x + 20, y + 60, z + 40));
+  const margin = (enter + leave) * 0.5;
+  assert.equal(resolveRoyalAimMode('free', distance(0, 0, enter)), 'homing');
+  assert.equal(resolveRoyalAimMode('free', distance(-enter, 0, 0)), 'homing');
+  assert.equal(resolveRoyalAimMode('free', distance(0, enter, 0)), 'homing');
+  assert.equal(resolveRoyalAimMode('free', margin), 'free');
+  assert.equal(resolveRoyalAimMode('homing', margin), 'homing');
+  assert.equal(resolveRoyalAimMode('homing', leave), 'homing');
+  let mode = resolveRoyalAimMode('homing', leave + 0.01);
+  assert.equal(mode, 'free');
+  mode = resolveRoyalAimMode(mode, enter - 0.01);
+  assert.equal(mode, 'homing');
+  assert.equal(resolveRoyalAimMode(mode, null), 'free');
 });
 
-test('only a live target within pursuit distance can continue steering a guided bolt', () => {
+test('a guided relic coasts after losing its target and steers again on reentry; a manual shot never snaps', () => {
   const pos = v();
-  assert.equal(canPursueRoyalTarget(pos, null), false);
-  assert.equal(canPursueRoyalTarget(pos, { pos: v(gate.guidance.pursuitRange + 0.01), vel: v() }), false);
-  assert.ok(canPursueRoyalTarget(pos, { pos: v(gate.guidance.pursuitRange), vel: v() }));
+  const { pursuitRange, reacquireRange } = gate.guidance;
+  const target = { pos: v(pursuitRange), vel: v() };
+  assert.equal(resolveRoyalFlightMode('tracking', pos, target), 'tracking');
+  target.pos.x += 0.01;
+  const lost = resolveRoyalFlightMode('tracking', pos, target);
+  assert.equal(lost, 'seeking');
+  assert.equal(resolveRoyalFlightMode(lost, pos, null), 'seeking');
+  target.pos.x = reacquireRange + 0.01;
+  assert.equal(resolveRoyalFlightMode(lost, pos, target), 'seeking');
+  target.pos.x = reacquireRange;
+  assert.equal(resolveRoyalFlightMode(lost, pos, target), 'tracking');
+  assert.equal(resolveRoyalFlightMode('manual', pos, target), 'manual');
+  assert.equal(resolveRoyalFlightMode('tracking', pos, null), 'seeking');
 });
 
 test('intercept time leads a strafe, handles equal speeds and falls back to direct aim for an outrunning target', () => {

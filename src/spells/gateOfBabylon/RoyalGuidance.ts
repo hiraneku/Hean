@@ -7,6 +7,12 @@ export interface RoyalTarget {
 }
 
 export type RoyalAimMode = 'free' | 'homing';
+export type RoyalFlightMode = 'manual' | 'tracking' | 'seeking';
+
+export interface RoyalLaunchPlan {
+  direction: THREE.Vector3;
+  mode: RoyalAimMode;
+}
 
 const guidance = GATE_OF_BABYLON.guidance;
 const up = new THREE.Vector3(0, 1, 0);
@@ -15,13 +21,21 @@ const desired = new THREE.Vector3();
 const heading = new THREE.Vector3();
 const axis = new THREE.Vector3();
 
-/** Gate's lock is a sphere around the caster, not a crosshair cone or camera mode. */
-export function canAcquireRoyalTarget(caster: THREE.Vector3, target: THREE.Vector3, alive: boolean): boolean {
-  return alive && caster.distanceToSquared(target) <= guidance.acquireRange ** 2;
+/** Sample at every sim beat, so FREE never becomes a latched player mode. */
+export function resolveRoyalAimMode(previous: RoyalAimMode, distance: number | null): RoyalAimMode {
+  const range = previous === 'homing' ? guidance.retainRange : guidance.acquireRange;
+  return distance !== null && distance <= range ? 'homing' : 'free';
 }
 
-export function canPursueRoyalTarget(from: THREE.Vector3, target: RoyalTarget | null): target is RoyalTarget {
-  return target !== null && from.distanceToSquared(target.pos) <= guidance.pursuitRange ** 2;
+/** A manual release is deliberate; a guided relic can coast and regain lock. */
+export function resolveRoyalFlightMode(
+  previous: RoyalFlightMode,
+  from: THREE.Vector3,
+  target: RoyalTarget | null
+): RoyalFlightMode {
+  if (previous === 'manual') return 'manual';
+  const range = previous === 'tracking' ? guidance.pursuitRange : guidance.reacquireRange;
+  return target && from.distanceToSquared(target.pos) <= range ** 2 ? 'tracking' : 'seeking';
 }
 
 /** Earliest positive intercept at constant velocity; fall back to direct aim if none exists. */

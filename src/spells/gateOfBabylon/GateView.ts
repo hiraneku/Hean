@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RoyalWeaponVariant } from './GateOfBabylonConfig';
 
 export interface GateFootprint {
   x: number;
@@ -8,7 +9,7 @@ export interface GateFootprint {
 }
 
 // World-space half-width of the lens mesh; bound its ripple/recoil as well as its centre.
-export const GATE_LENS_EXTENT = 1.18;
+export const GATE_LENS_EXTENT = 1.20;
 const viewPoint = new THREE.Vector3();
 
 /** Conservative ellipse in NDC. The caller refreshes the camera matrix once per batch. */
@@ -62,3 +63,16 @@ export const FIRST_PERSON_GATE_LANES = [
   [-0.63, 0.57], [0.63, 0.57],
   [-0.59, -0.46], [0.58, 0.04],
 ] as const;
+
+/** Frame the broad face and grip of a full-size relic, not its point, during the draw. */
+export function royalRelicDisplayRotation(
+  cameraRotation: THREE.Quaternion,
+  side: number,
+  variant: RoyalWeaponVariant
+): THREE.Quaternion {
+  const spread = variant === 'spear' ? 0.54 : variant === 'royal' ? 0.36 : variant === 'axe' ? 0.59 : 0.68;
+  const tip = new THREE.Vector3(-side * spread, 0.77, -0.11).normalize();
+  const face = new THREE.Vector3(0, 0, 1).addScaledVector(tip, -tip.z).normalize().applyAxisAngle(tip, side * 0.20);
+  const right = new THREE.Vector3().crossVectors(face, tip);
+  return cameraRotation.clone().multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, face, tip)));
+}

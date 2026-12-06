@@ -37,11 +37,11 @@ export interface RoyalWeaponVariantSpec {
   // --- Royal reveal staging (cinematic draw choreography) -----------------
   /** How far behind the aperture plane the relic starts (hidden inside). */
   revealDistance: number;
-  /** Where the projectile physics takes over, in front of the aperture. */
+  /** Extra standoff after the tail clears the aperture; the exit is swept. */
   launchOffset: number;
-  /** Seconds of the eased draw from hidden to the half-out "peek" pose. */
+  /** Seconds of the eased draw from concealed tip to full-profile presentation. */
   drawIn: number;
-  /** Seconds the relic hovers half-drawn, glinting, before the wind-up. */
+  /** Seconds the whole relic is on display before the wind-up. */
   peekHold: number;
   /** Seconds of reverse tension: the relic pulls back a few centimetres. */
   windUp: number;
@@ -89,12 +89,12 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     modelScale: 1.0,
     revealDistance: 0.58,
     launchOffset: 0.16,
-    drawIn: 0.135,
-    peekHold: 0.082,
-    windUp: 0.064,
-    launch: 0.045,
-    peekDistance: 0.12,
-    windUpPullback: 0.11,
+    drawIn: 0.151,
+    peekHold: 0.126,
+    windUp: 0.072,
+    launch: 0.048,
+    peekDistance: 0.21,
+    windUpPullback: 0.29,
     hoverAmplitude: 0.028,
     peekTilt: 0.1,
     trailWidth: 0.42,
@@ -121,12 +121,12 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     modelScale: 1.02,
     revealDistance: 0.68,
     launchOffset: 0.2,
-    drawIn: 0.115,
-    peekHold: 0.058,
-    windUp: 0.053,
-    launch: 0.039,
-    peekDistance: 0.22,
-    windUpPullback: 0.13,
+    drawIn: 0.127,
+    peekHold: 0.101,
+    windUp: 0.061,
+    launch: 0.042,
+    peekDistance: 0.24,
+    windUpPullback: 0.31,
     hoverAmplitude: 0.022,
     peekTilt: 0.14,
     trailWidth: 0.3,
@@ -153,12 +153,12 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     modelScale: 1.05,
     revealDistance: 0.5,
     launchOffset: 0.12,
-    drawIn: 0.195,
-    peekHold: 0.118,
-    windUp: 0.092,
-    launch: 0.055,
-    peekDistance: 0.09,
-    windUpPullback: 0.09,
+    drawIn: 0.205,
+    peekHold: 0.142,
+    windUp: 0.100,
+    launch: 0.057,
+    peekDistance: 0.20,
+    windUpPullback: 0.32,
     hoverAmplitude: 0.036,
     peekTilt: 0.17,
     trailWidth: 0.52,
@@ -185,12 +185,12 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     modelScale: 1.42,
     revealDistance: 0.72,
     launchOffset: 0.22,
-    drawIn: 0.23,
-    peekHold: 0.138,
-    windUp: 0.1,
-    launch: 0.06,
-    peekDistance: 0.18,
-    windUpPullback: 0.15,
+    drawIn: 0.240,
+    peekHold: 0.161,
+    windUp: 0.111,
+    launch: 0.063,
+    peekDistance: 0.29,
+    windUpPullback: 0.38,
     hoverAmplitude: 0.05,
     peekTilt: 0.13,
     trailWidth: 0.66,
@@ -280,10 +280,13 @@ export interface GateOfBabylonConfig {
     depthAssistCone: number;
   };
   guidance: {
-    /** Acquire from the caster at the moment of cast (independent of camera direction). */
+    /** Acquire from the caster, independently of camera direction. */
     acquireRange: number;
-    /** A shot that started guided can follow a dodging boss up to this distance. */
+    /** Slightly wider exit range to prevent HUD and draw jitter at the boundary. */
+    retainRange: number;
+    /** Flight ranges are measured from the relic, not the caster. */
     pursuitRange: number;
+    reacquireRange: number;
     maxLeadTime: number;
     turnRate: number;
     response: number;
@@ -317,7 +320,7 @@ export interface GateOfBabylonConfig {
 
 export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   fireInterval: 0.24,
-  royalRevealDelay: 0.048,
+  royalRevealDelay: 0.062,
   portalPool: 15,
   portalLife: 0.62,
   portalLifeHeadroom: 0.21,
@@ -354,8 +357,8 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
   firstPerson: {
     minDepth: 3.0,
     maxDepth: 4.5,
-    screenRadius: 0.133,
-    portraitScreenRadius: 0.125,
+    screenRadius: 0.149,
+    portraitScreenRadius: 0.142,
   },
   aim: {
     range: 380,
@@ -363,8 +366,10 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
     depthAssistCone: (17 * Math.PI) / 180,
   },
   guidance: {
-    acquireRange: 160,
-    pursuitRange: 195,
+    acquireRange: 200,
+    retainRange: 220,
+    pursuitRange: 255,
+    reacquireRange: 225,
     maxLeadTime: 0.5,
     turnRate: 5.8,
     response: 10.5,
@@ -380,8 +385,8 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
     radiusVariance: 2.8,
     heightMin: 3.5,
     heightVariance: 3.8,
-    scale: 1.82,
-    portraitScale: 1.30,
+    scale: 2.07,
+    portraitScale: 1.47,
     portraitRadiusScale: 0.78,
     maxRadius: 9.4,
     /** Alternating lift so consecutive gates sit at different heights (corkscrew). */

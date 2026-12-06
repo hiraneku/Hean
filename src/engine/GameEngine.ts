@@ -1554,6 +1554,7 @@ export class GameEngine {
           this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox);
           this.royalBossStepStart.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
+          this.player.refreshGateTargeting();
 
           // Section 2.2: Mid-Air Beam Clash takes priority over auto-shield truncation when both beams collide!
           const clashHold = this.input.isFireHeld() || this.input.isBeamChargeHeld();
@@ -1709,6 +1710,7 @@ export class GameEngine {
       beamChargeRatio: this.player.getHeavyChargeRatio(),
       gateReadyRatio: this.player.getGateReadyRatio(),
       gateAimMode: this.player.getGateAimMode(),
+      gateTargetDistance: this.player.getGateTargetDistance(),
       gateNextFormation: this.player.getNextRoyalFormation(),
       treasuryTimeRatio: this.player.getTreasuryTimeRatio(),
       treasuryDetonating: this.player.isTreasuryBurstVisible(),

@@ -7,23 +7,26 @@ export interface ForgedRelic {
   clip: THREE.Plane;
   clipUntil: number;
   frontReach: number;
-  rearReach: number;
+  /** Conservative profile extent to keep the full weapon inside the viewport. */
+  span: number;
 }
 
 type Point = readonly [x: number, z: number];
 type Alloy = readonly [color: number, polish: number];
-const gold: Alloy = [0xeeb14c, 0.83];
-const edge: Alloy = [0xffe8ac, 1];
-const brass: Alloy = [0xa7511f, 0.62];
-const silver: Alloy = [0xbae0f0, 0.85];
-const grip: Alloy = [0x28202f, 0.11];
-const enamel: Alloy = [0x253147, 0.28];
+const gold: Alloy = [0xe5a63a, 0.82];
+const edge: Alloy = [0xffdf91, 1];
+const brass: Alloy = [0xaa6324, 0.66];
+const blade: Alloy = [0xf5b83e, 0.94];
+const handle: Alloy = [0x94531b, 0.50];
+const relief: Alloy = [0x694019, 0.33];
 const ruby: Alloy = [0xff3556, 1.72];
 const jade: Alloy = [0x38e4ca, 1.59];
 const citrine: Alloy = [0xff8b2a, 1.63];
 
 const VERTEX = /* glsl */ `
   attribute float aPolish;
+  uniform vec2 uForgeSpan;
+  varying float vAlong;
   varying vec3 vMetal;
   varying vec3 vNormal;
   varying vec3 vEye;
@@ -35,6 +38,7 @@ const VERTEX = /* glsl */ `
     vNormal = normalize(normalMatrix * normal);
     vEye = -mvPosition.xyz;
     vPolish = aPolish;
+    vAlong = (position.z - uForgeSpan.x) * uForgeSpan.y;
     #include <clipping_planes_vertex>
     gl_Position = projectionMatrix * mvPosition;
   }
@@ -43,6 +47,9 @@ const VERTEX = /* glsl */ `
 // A small virtual light rig for the alloy facets. Unlike scene lights alone,
 // this keeps the chased edges and colours readable even off-axis or on Lite.
 const FRAGMENT = /* glsl */ `
+  uniform float uForgeSweep;
+  uniform float uForgeHeat;
+  varying float vAlong;
   varying vec3 vMetal;
   varying vec3 vNormal;
   varying vec3 vEye;
@@ -60,9 +67,12 @@ const FRAGMENT = /* glsl */ `
     float foil = 1.0 - smoothstep(0.09, 0.26, abs(reflection.y + 0.34 * reflection.x - 0.23));
     float sparkle = pow(max(0.0, dot(reflection, vec3(-0.46, 0.49, 0.74))), 15.0);
     float polished = min(vPolish, 1.0);
-    vec3 color = vMetal * (0.27 + key * 0.78 + fill * 0.24 + silk * 0.24 * polished);
-    color += vec3(2.00, 1.46, 0.76) * (foil * 0.11 + sparkle * 0.63 + rim * 0.26) * polished;
-    color += vMetal * max(0.0, vPolish - 1.0) * (0.66 + key * 0.58 + rim * 0.27);
+    float sweep = 1.0 - smoothstep(0.023, 0.137, abs(vAlong - uForgeSweep));
+    vec3 goldLight = vec3(2.11, 1.24, 0.39);
+    vec3 color = vMetal * (0.29 + key * 0.86 + fill * 0.31 + silk * 0.25 * polished);
+    color += goldLight * (foil * 0.18 + sparkle * 0.83 + rim * 0.29) * polished;
+    color += goldLight * (sweep * (0.14 + 0.26 * foil) + uForgeHeat * (0.085 + 0.25 * rim)) * polished;
+    color += vMetal * max(0.0, vPolish - 1.0) * (0.65 + key * 0.59 + rim * 0.31);
     gl_FragColor = vec4(color, 1.0);
   }
 `;
@@ -124,6 +134,16 @@ class RelicBuilder {
     this.add(geo, alloy);
   }
 
+  public hilt(z: number, length: number, width: number): void {
+    this.rod(z, length, width, handle, 1.12);
+    // Raised alternating ribs are geometry so the whole grip reads in silhouette.
+    for (let i = 1; i <= 6; i++) {
+      this.rod(z + (i / 7 - 0.5) * length, length * 0.063, width * 1.16, i % 2 ? gold : brass, 0.87);
+    }
+    this.rod(z + length * 0.49, length * 0.11, width * 1.38, edge, 0.83);
+    this.rod(z - length * 0.49, length * 0.10, width * 1.32, gold, 1.05);
+  }
+
   public stone(x: number, z: number, w: number, depth: number, length: number, alloy: Alloy, y = 0): void {
     this.add(new THREE.OctahedronGeometry(1).scale(w, depth, length).translate(x, y, z), alloy);
   }
@@ -137,36 +157,36 @@ class RelicBuilder {
   }
 }
 
-/** A gold-edged blade with an indigo fuller, winged guard and garnet seal. */
+/** A broad sun-gold blade with a chased fuller, winged crossguard and a ringed hilt. */
 function forgeSword(b: RelicBuilder): void {
   b.cast([[0, 2.64], [0.29, 2.16], [0.53, 1.33], [0.57, 0.58], [0.36, 0.17], [0.29, -0.09],
-    [-0.29, -0.09], [-0.36, 0.17], [-0.57, 0.58], [-0.53, 1.33], [-0.29, 2.16]], 0.15, 0.06, silver);
+    [-0.29, -0.09], [-0.36, 0.17], [-0.57, 0.58], [-0.53, 1.33], [-0.29, 2.16]], 0.15, 0.06, blade);
   b.inlay([[0, 2.33], [0.31, 1.68], [0.43, 0.71], [0.24, 0.21], [0, 0.08],
-    [-0.24, 0.21], [-0.43, 0.71], [-0.31, 1.68]], 0.082, gold);
-  b.inlay([[0, 2.08], [0.17, 1.47], [0.23, 0.72], [0.12, 0.28], [-0.12, 0.28], [-0.23, 0.72], [-0.17, 1.47]], 0.102, enamel);
-  for (const z of [0.68, 1.14, 1.57]) b.inlay(diamond(0, z, 0.065, 0.12), 0.124, edge);
+    [-0.24, 0.21], [-0.43, 0.71], [-0.31, 1.68]], 0.121, gold);
+  b.inlay([[0, 2.08], [0.17, 1.47], [0.23, 0.72], [0.12, 0.28], [-0.12, 0.28], [-0.23, 0.72], [-0.17, 1.47]], 0.140, relief);
+  for (const z of [0.68, 1.14, 1.57]) b.inlay(diamond(0, z, 0.065, 0.12), 0.156, edge);
   b.cast([[-0.91, 0.46], [-0.60, 0.36], [-0.28, 0.11], [0, 0.22], [0.28, 0.11], [0.60, 0.36], [0.91, 0.46],
     [0.77, -0.09], [0.41, -0.29], [0, -0.22], [-0.41, -0.29], [-0.77, -0.09]], 0.22, 0.047, gold);
-  b.rod(-0.58, 0.82, 0.115, grip, 1.12);
-  for (const z of [-0.29, -0.40, -0.79, -0.91]) b.rod(z, 0.062, 0.128, brass);
-  b.stone(0, -1.05, 0.22, 0.17, 0.21, gold);
+  b.hilt(-0.87, 1.22, 0.18);
+  b.stone(0, -1.66, 0.32, 0.21, 0.29, blade);
+  b.stone(0, -1.66, 0.13, 0.224, 0.12, ruby);
   b.stone(0, 0.08, 0.19, 0.21, 0.27, ruby);
 }
 
 /** An elongated barbed sun-lance with a jade core and brass feather sockets. */
 function forgeSpear(b: RelicBuilder): void {
-  b.rod(-0.78, 2.77, 0.075, brass, 0.88);
-  b.rod(-1.31, 0.91, 0.086, grip);
-  for (const z of [-2.02, -1.70, -0.89, 0.20, 0.55]) b.rod(z, 0.10, 0.119, edge, 0.76);
+  b.rod(-0.86, 3.23, 0.11, gold, 0.84);
+  b.hilt(-1.91, 1.08, 0.139);
+  for (const z of [-0.97, 0.20, 0.55]) b.rod(z, 0.13, 0.155, edge, 0.76);
   b.cast([[0, 3.04], [0.24, 2.53], [0.39, 1.63], [0.28, 1.24], [0.46, 0.89], [0.19, 0.56], [0, 0.76],
     [-0.19, 0.56], [-0.46, 0.89], [-0.28, 1.24], [-0.39, 1.63], [-0.24, 2.53]], 0.12, 0.039, edge);
-  b.inlay([[0, 2.69], [0.23, 1.66], [0.10, 1.11], [0.25, 0.92], [0, 0.66], [-0.25, 0.92], [-0.10, 1.11], [-0.23, 1.66]], 0.071, enamel);
-  b.inlay(diamond(0, 1.75, 0.084, 0.73), 0.092, gold);
+  b.inlay([[0, 2.69], [0.23, 1.66], [0.10, 1.11], [0.25, 0.92], [0, 0.66], [-0.25, 0.92], [-0.10, 1.11], [-0.23, 1.66]], 0.095, relief);
+  b.inlay(diamond(0, 1.75, 0.084, 0.73), 0.113, gold);
   const barb: Point[] = [[0.14, 1.36], [0.64, 1.70], [0.48, 1.00], [0.22, 0.64], [0.08, 0.56], [0.23, 0.91]];
   b.cast(barb, 0.15, 0.033, gold);
   b.cast(mirror(barb), 0.15, 0.033, gold);
   b.stone(0, 0.93, 0.18, 0.16, 0.26, jade);
-  b.stone(0, -2.13, 0.10, 0.10, 0.23, gold);
+  b.stone(0, -2.59, 0.19, 0.17, 0.25, blade);
 }
 
 /** A heavy crescent with a pierced cheek, a counter-hook and amber enamel. */
@@ -192,22 +212,23 @@ function forgeAxe(b: RelicBuilder): void {
   cuttingEdge.lineTo(1.24, -0.32);
   cuttingEdge.bezierCurveTo(1.69, 0.33, 1.64, 1.31, 1.44, 1.72);
   cuttingEdge.closePath();
-  for (const y of [-0.087, 0.087]) b.plate(cuttingEdge, 0.054, 0.02, edge, y);
+  for (const y of [-0.112, 0.112]) b.plate(cuttingEdge, 0.054, 0.02, edge, y);
   b.cast([[-0.05, 1.34], [-0.48, 1.43], [-0.77, 1.72], [-0.74, 0.93], [-0.45, 0.48], [-0.07, 0.59]], 0.20, 0.048, brass);
-  b.rod(-0.54, 2.62, 0.12, grip, 1.30);
-  b.rod(0.34, 0.35, 0.23, brass, 1.16);
-  for (const z of [0.91, 0.66, -0.22, -1.52, -1.80]) b.rod(z, 0.085, 0.17, gold);
+  b.rod(-0.85, 3.27, 0.155, brass, 1.28);
+  b.hilt(-1.69, 1.47, 0.186);
+  b.rod(0.38, 0.47, 0.28, gold, 1.16);
+  for (const z of [0.76, 0.12, -0.49]) b.rod(z, 0.12, 0.216, edge, 0.88);
   b.stone(0.35, 0.60, 0.22, 0.22, 0.27, citrine);
-  b.inlay(diamond(1.60, 0.63, 0.080, 0.28), 0.137, brass);
-  b.stone(0, -1.98, 0.20, 0.18, 0.23, gold);
+  b.inlay(diamond(1.60, 0.63, 0.080, 0.28), 0.159, brass);
+  b.stone(0, -2.60, 0.33, 0.24, 0.32, blade);
 }
 
 /** A three-spired crown relic with apertures and a ruby heart. Not Ea. */
 function forgeRegalia(b: RelicBuilder): void {
   b.cast([[0, 3.07], [0.31, 2.59], [0.48, 1.72], [0.35, 1.09], [0.59, 0.56], [0.35, 0.04],
     [0, -0.21], [-0.35, 0.04], [-0.59, 0.56], [-0.35, 1.09], [-0.48, 1.72], [-0.31, 2.59]], 0.23, 0.057, gold);
-  b.inlay([[0, 2.73], [0.24, 1.78], [0.16, 1.27], [0.35, 0.65], [0, 0.27], [-0.35, 0.65], [-0.16, 1.27], [-0.24, 1.78]], 0.126, enamel);
-  b.inlay(diamond(0, 1.92, 0.10, 0.55), 0.148, edge);
+  b.inlay([[0, 2.73], [0.24, 1.78], [0.16, 1.27], [0.35, 0.65], [0, 0.27], [-0.35, 0.65], [-0.16, 1.27], [-0.24, 1.78]], 0.161, relief);
+  b.inlay(diamond(0, 1.92, 0.10, 0.55), 0.181, edge);
   const wing: Point[] = [[0.16, -0.03], [0.89, 0.05], [1.25, 0.81], [1.38, 2.15], [0.96, 1.78],
     [0.69, 1.08], [0.43, 0.73], [0.82, 0.81], [0.69, 0.43], [0.32, 0.32]];
   const hole: Point[] = diamond(1.04, 1.24, 0.083, 0.28);
@@ -215,12 +236,12 @@ function forgeRegalia(b: RelicBuilder): void {
     const wingShape = path(side ? mirror(wing) : wing);
     wingShape.holes.push(path(side ? mirror(hole) : hole));
     b.plate(wingShape, 0.17, 0.039, edge);
-    b.inlay(diamond(side ? -0.82 : 0.82, 0.43, 0.091, 0.155), 0.096, brass);
+    b.inlay(diamond(side ? -0.82 : 0.82, 0.43, 0.091, 0.155), 0.117, brass);
   }
   b.cast([[-0.75, 0.27], [-0.50, -0.29], [0, -0.46], [0.50, -0.29], [0.75, 0.27], [0, 0.12]], 0.27, 0.046, brass);
-  b.rod(-0.74, 0.80, 0.14, grip);
-  b.rod(-0.58, 0.13, 0.20, gold, 1.16);
-  b.stone(0, -1.21, 0.21, 0.17, 0.22, gold);
+  b.hilt(-0.99, 1.19, 0.205);
+  b.stone(0, -1.68, 0.36, 0.24, 0.30, blade);
+  b.stone(0, -1.69, 0.14, 0.252, 0.14, ruby);
   b.stone(0, 0.67, 0.34, 0.31, 0.52, ruby);
 }
 
@@ -238,6 +259,7 @@ export class RoyalRelicForge {
       this.geometry.set(variant, geometry);
     }
     const clip = new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e5);
+    const { min, max } = geometry.boundingBox!;
     const material = new THREE.ShaderMaterial({
       vertexColors: true,
       // Draw the opaque relic after the translucent aperture, but still depth
@@ -247,11 +269,15 @@ export class RoyalRelicForge {
       blending: THREE.NoBlending,
       clipping: true,
       clippingPlanes: [clip],
+      uniforms: {
+        uForgeSpan: { value: new THREE.Vector2(min.z, 1 / (max.z - min.z)) },
+        uForgeSweep: { value: -1 },
+        uForgeHeat: { value: 0 },
+      },
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
     });
     const mesh = new THREE.Mesh(geometry, material);
-    const { min, max } = geometry.boundingBox!;
     mesh.name = `armory-${variant}`;
     mesh.renderOrder = 3;
     const width = Math.max(Math.abs(min.x), Math.abs(max.x));
@@ -259,7 +285,25 @@ export class RoyalRelicForge {
     return {
       mesh, clip, clipUntil: 0,
       frontReach: Math.hypot(width, thickness, max.z),
-      rearReach: Math.hypot(width, thickness, min.z),
+      span: Math.hypot(max.x - min.x, max.z - min.z),
     };
   }
+}
+
+const clipLocalNormal = new THREE.Vector3();
+const inverseOrientation = new THREE.Quaternion();
+
+/** Support of the oriented box behind the aperture; include the guard and grip. */
+export function relicExitClearance(
+  bounds: THREE.Box3,
+  orientation: THREE.Quaternion,
+  planeNormal: THREE.Vector3,
+  exitDirection: THREE.Vector3,
+  scale: number
+): number {
+  const n = clipLocalNormal.copy(planeNormal).applyQuaternion(inverseOrientation.copy(orientation).invert());
+  const nearest = n.x * (n.x >= 0 ? bounds.min.x : bounds.max.x)
+    + n.y * (n.y >= 0 ? bounds.min.y : bounds.max.y)
+    + n.z * (n.z >= 0 ? bounds.min.z : bounds.max.z);
+  return (Math.max(0, -nearest) * scale + 0.025) / Math.max(0.35, planeNormal.dot(exitDirection));
 }

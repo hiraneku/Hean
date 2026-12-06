@@ -110,6 +110,7 @@ export interface HudState {
   /** 「王の財宝」 gate readiness 0..1 and live treasury marks. */
   gateReadyRatio: number;
   gateAimMode: RoyalAimMode;
+  gateTargetDistance: number | null;
   gateNextFormation: { name: RoyalFormation; remaining: number };
   treasuryTimeRatio: number;
   treasuryDetonating: boolean;

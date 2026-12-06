@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS as variants } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
 import { buildCascadeFormation, buildFanFormation, sampleRevealPose } from '../src/spells/gateOfBabylon/GateOrbitMath.ts';
 import { formationForTrigger, nextRoyalFormation, planRoyalReleases, royalContactWindow, sphereEntryFraction } from '../src/spells/gateOfBabylon/RoyalVolleyMath.ts';
-import { apertureReadability, gateLayoutCost, projectGateFootprint } from '../src/spells/gateOfBabylon/GateView.ts';
+import { apertureReadability, gateLayoutCost, projectGateFootprint, royalRelicDisplayRotation } from '../src/spells/gateOfBabylon/GateView.ts';
 
 const near = (a: number, b: number, epsilon = 1e-8) => assert.ok(Math.abs(a - b) < epsilon, `${a} ≠ ${b}`);
 
@@ -44,7 +44,7 @@ test('Fan releases together without collapsing the aim spread', () => {
 
 test('common single relics release earlier while rare releases keep a longer silhouette reveal', () => {
   const beats = Object.fromEntries(Object.entries(variants).map(([id, spec]) => [id, planRoyalReleases([{ ...spec, openDelay: 0 }], gate.royalRevealDelay, null)[0]]));
-  assert.ok(beats.spear.launchAt < beats.sword.launchAt && beats.sword.launchAt < 0.4);
+  assert.ok(beats.spear.launchAt < beats.sword.launchAt && beats.sword.launchAt < 0.48);
   assert.ok(beats.axe.launchAt > beats.sword.launchAt && beats.royal.launchAt > beats.axe.launchAt);
 });
 
@@ -52,11 +52,17 @@ test('peek, windup, snap and flight hand off without a jump in the staged pose',
   const spec = variants.sword;
   const [timeline] = planRoyalReleases([{ ...spec, openDelay: 0 }], gate.royalRevealDelay, null);
   const pose = (t: number) => sampleRevealPose(t, timeline, { ...spec, releaseDistance: spec.launchOffset });
-  for (const boundary of [timeline.peekStart, timeline.windupStart, timeline.snapStart, timeline.launchAt]) {
+  for (const boundary of [timeline.drawnStart, timeline.peekStart, timeline.windupStart, timeline.snapStart, timeline.launchAt]) {
     const a = pose(boundary - 1e-7);
     const b = pose(boundary);
-    for (const key of ['distance', 'pitch', 'scale'] as const) near(a[key], b[key], 2e-5);
+    for (const key of ['distance', 'pitch', 'scale', 'profile', 'charge', 'extraction'] as const) near(a[key], b[key], 2e-5);
   }
+  assert.equal(pose(timeline.drawnStart).extraction, 0);
+  assert.equal(pose(timeline.peekStart + 0.045).extraction, 1);
+  assert.equal(pose(timeline.peekStart + 0.045).profile, 1);
+  assert.equal(pose(timeline.snapStart).charge, 1);
+  assert.equal(pose(timeline.launchAt).profile, 0);
+  assert.equal(pose(timeline.launchAt).charge, 0);
 });
 
 test('a fast grazing Spear still contacts the boss if both sampled positions lie outside', () => {
@@ -132,4 +138,18 @@ test('projection uses the actual camera matrix, including camera roll and portra
   near(footprint.y, ndc.y);
   near(footprint.radiusY / footprint.radiusX, camera.aspect);
   assert.equal(projectGateFootprint(camera, new THREE.Vector3(0, 0, 3).applyMatrix4(camera.matrixWorld), 1), null);
+});
+
+test('the display pose frames the broad face and points diagonally inboard on either side', () => {
+  const camera = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.35, 1.4, 0.18));
+  const inverse = camera.clone().invert();
+  for (const spec of Object.values(variants)) {
+    for (const side of [-1, 1]) {
+      const orientation = royalRelicDisplayRotation(camera, side, spec.id);
+      const tip = new THREE.Vector3(0, 0, 1).applyQuaternion(orientation).applyQuaternion(inverse);
+      const front = new THREE.Vector3(0, 1, 0).applyQuaternion(orientation).applyQuaternion(inverse);
+      assert.ok(tip.y > 0.68 && tip.x * side < -0.39 && Math.abs(tip.z) < 0.18);
+      assert.ok(front.z > 0.95);
+    }
+  }
 });

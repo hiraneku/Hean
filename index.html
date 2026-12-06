@@ -73,8 +73,8 @@
         <button id="btn-hud-pov" class="hud-chip" type="button" title="Toggle First-Person vs Third-Person Camera (V)">
           3RD
         </button>
-        <button id="btn-hud-lock" class="hud-chip active" type="button" title="Toggle Cinematic Lock vs Free Fly (Tab)">
-          LOCK
+        <button id="btn-hud-lock" class="hud-chip active" type="button" title="Camera only · Toggle Lock / Free (Tab)">
+          CAM LOCK
         </button>
         <button id="btn-hud-reset" class="hud-chip hud-chip-icon" type="button" title="Reset Arena (R)">
           ↻
@@ -99,7 +99,10 @@
       <div id="treasury-hud" class="treasury-hud hidden">
         <div class="treasury-heading">
           <span class="treasury-label">Treasury</span>
-          <span class="treasury-aim" id="gate-aim">Free</span>
+          <div class="treasury-target">
+            <span class="treasury-range" id="gate-target-range">—</span>
+            <span class="treasury-aim" id="gate-aim">Free</span>
+          </div>
         </div>
         <div class="treasury-mark-row">
           <div id="treasury-pips" class="treasury-pips" role="img" aria-label="0 Treasury marks"></div>

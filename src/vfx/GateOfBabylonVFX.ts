@@ -30,6 +30,7 @@ interface GoldenGatePortal {
   life: number;
   launchAge: number;
   glint: number;
+  charge: number;
   scale: number;
   seed: number;
   generation: number;
@@ -57,6 +58,7 @@ const FRAG = /* glsl */ `
   uniform float uOpacity;
   uniform float uReadability;
   uniform float uGlint;
+  uniform float uCharge;
   uniform float uRelease;
   uniform float uDetail;
   uniform vec3 uMetal;
@@ -85,7 +87,7 @@ const FRAG = /* glsl */ `
     float shimmer = 0.23 + 0.77 * glareArc * glareArc;
 
     float lens = 1.0 - smoothstep(0.61, 0.82, r);
-    float phase = (d * 4.75 - t * 2.45) * 6.2831853 + sin(a * 2.0 + d * 4.9 - t * 3.4 + uSeed) * 0.99;
+    float phase = (d * 4.75 - t * 2.45 + uCharge * 0.72) * 6.2831853 + sin(a * 2.0 + d * 4.9 - t * 3.4 + uSeed) * 0.99;
     float crest = 0.5 + 0.5 * cos(phase);
     // Frequent soft amber crests break into hot arcs where two caustics overlap.
     float lobe = 0.5 + 0.5 * cos(2.0 * a - d * 4.4 - t * 4.8 + uSeed * 0.27);
@@ -103,12 +105,15 @@ const FRAG = /* glsl */ `
     float pulse = step(0.0, uRelease) * (1.0 - release);
     float wake = band(d - (0.25 + release * 0.75), 0.037 + aa * 0.72) * pulse;
     float wakeEcho = band(d - (0.13 + release * 0.64), 0.026 + aa * 0.52) * pulse * 0.47;
+    float intake = band(d - (0.80 - uCharge * 0.55), 0.059 + aa * 0.52) * uCharge * (0.56 + 0.44 * lobe);
     float glintAngle = 0.50 + 0.50 * cos(a - 1.35 - uSeed * 0.81);
     float glint = pow(glintAngle, 19.0) * band(d - 0.774, 0.109) * uGlint;
-    float streak = band(p.y + 0.14 * p.x, 0.028 + aa * 0.5) * (1.0 - smoothstep(0.12, 0.89, r));
+    float streak = band(p.y + 0.14 * p.x, 0.029 + aa * 0.5) * (1.0 - smoothstep(0.08, 0.94, r));
+    float irisSlash = streak * (0.82 * opening + 0.92 * pulse * pulse + 0.15 * uCharge);
+    float star = band(p.x - p.y * 0.14, 0.028 + aa * 0.45) * (1.0 - smoothstep(0.08, 0.53, r)) * pulse * pulse;
     vec2 focus = (p + 0.047 * vec2(sin(t * 6.3 + uSeed), cos(t * 5.6 + uSeed))) * vec2(1.0, 1.23);
     float iris = 1.0 - smoothstep(0.08, 0.52, length(focus));
-    float irisFlare = iris * (0.51 + 0.52 * opening + 0.63 * pulse);
+    float irisFlare = iris * (0.48 + 0.40 * opening + 0.25 * uCharge + 0.86 * pulse);
     float molten = lens * (0.58 + 0.42 * crest);
 
     float flecks = 0.0;
@@ -120,8 +125,8 @@ const FRAG = /* glsl */ `
       flecks = band(distance + abs(r - emberR), 0.013 + aa * 0.24) * seed * (0.42 + pulse * 0.52) * uDetail;
     }
     float hot = seam * 0.95 + echo * 0.66 + lip * 0.71 + causticGlare * 0.49;
-    hot += wake * 1.16 + wakeEcho + bootWave * 0.73 + glint * 0.64 + flecks;
-    float amber = molten * 0.30 + caustics * 0.77 + corona + streak * (opening * 0.46 + pulse * 0.48);
+    hot += wake * 1.36 + wakeEcho + bootWave * 0.73 + glint * 0.64 + flecks + intake * 0.78 + irisSlash + star * 0.56;
+    float amber = molten * 0.30 + caustics * 0.77 + corona + intake * 0.25;
     vec3 color = uMetal * (amber + hot * 0.14);
     color += vec3(3.65, 2.81, 1.36) * (hot * 0.68 + caustics * caustics * 0.17);
     color += vec3(3.67, 2.88, 1.57) * irisFlare;
@@ -211,6 +216,7 @@ export class GateOfBabylonVFX {
     portal.life = options.life;
     portal.launchAge = -1;
     portal.glint = 0;
+    portal.charge = 0;
     portal.scale = options.scale;
     portal.seed = (options.seed % 97) * 0.173;
     portal.active = true;
@@ -225,6 +231,7 @@ export class GateOfBabylonVFX {
     u.uReadability.value = 1;
     u.uSeed.value = portal.seed;
     u.uGlint.value = 0;
+    u.uCharge.value = 0;
     u.uRelease.value = -1;
     (u.uMetal.value as THREE.Color).setRGB(...PALETTE[options.variant]);
     return { index: portal.index, generation: portal.generation };
@@ -235,8 +242,12 @@ export class GateOfBabylonVFX {
     return p?.active && p.generation === handle.generation ? p : null;
   }
 
-  public aimPortal(handle: GoldenGateHandle, facing: THREE.Vector3): void {
-    this.resolve(handle)?.group.quaternion.setFromUnitVectors(this.portalNormal, facing);
+  public aimPortal(handle: GoldenGateHandle, facing: THREE.Vector3, charge: number): void {
+    const portal = this.resolve(handle);
+    if (!portal) return;
+    portal.group.quaternion.setFromUnitVectors(this.portalNormal, facing);
+    portal.charge = charge;
+    portal.rippleMat.uniforms.uCharge.value = charge;
   }
 
   public glintPortal(handle: GoldenGateHandle): void {
@@ -250,6 +261,8 @@ export class GateOfBabylonVFX {
     const p = this.resolve(handle);
     if (!p) return;
     p.launchAge = 0;
+    p.charge = 0;
+    p.rippleMat.uniforms.uCharge.value = 0;
     p.rippleMat.uniforms.uRelease.value = 0;
   }
 
@@ -301,22 +314,27 @@ export class GateOfBabylonVFX {
         p.onOpen = null;
       }
       p.group.visible = true;
-      const open = THREE.MathUtils.smoothstep(p.age, 0, 0.085);
+      const open = THREE.MathUtils.smoothstep(p.age, 0, 0.102);
       const closeStart = p.life - GATE_OF_BABYLON.portalLifeHeadroom;
       const close = 1 - THREE.MathUtils.smoothstep(p.age, closeStart, p.life);
-      const squeeze = 0.38 + 0.62 * open;
+      const squeeze = 0.56 + 0.44 * open;
       if (p.launchAge >= 0) p.launchAge += dt;
-      const release = p.launchAge < 0 ? -1 : Math.min(1, p.launchAge / 0.205);
-      const rebound = 1 + Math.sin(Math.max(0, release) * Math.PI) * 0.085;
-      p.group.scale.set(p.scale * squeeze * rebound, p.scale * (0.50 + 0.50 * open) * 1.10, 1);
+      const release = p.launchAge < 0 ? -1 : Math.min(1, p.launchAge / 0.22);
+      const recoil = Math.sin(Math.max(0, release) * Math.PI) * (1 - Math.max(0, release));
+      const rebound = 1 + recoil * 0.16 - p.charge * 0.085;
+      p.group.scale.set(
+        p.scale * squeeze * rebound,
+        p.scale * (0.10 + open * 0.99) * rebound * (0.77 + 0.23 * close),
+        1
+      );
       p.glint = Math.max(0, p.glint - dt * 7.0);
       const u = p.rippleMat.uniforms;
       u.uTime.value = p.age;
       u.uOpen.value = open;
-      u.uOpacity.value = open * close;
+      u.uOpacity.value = Math.max(open, THREE.MathUtils.smoothstep(p.age, 0, 0.025) * (1 - open) * 0.62) * close;
       u.uGlint.value = p.glint ** 2;
       u.uRelease.value = release;
-      p.brightness = open * close * (0.58 + 0.80 * (1 - Math.abs(release)) + 0.22 * p.glint);
+      p.brightness = open * close * (0.58 + 0.80 * (1 - Math.abs(release)) + 0.22 * p.glint + 0.28 * p.charge);
     }
     this.updateLights(dt);
     this.updateDebugOverlay();
@@ -399,7 +417,7 @@ export class GateOfBabylonVFX {
       forceSinglePass: true,
       uniforms: {
         uTime: { value: 0 }, uSeed: { value: 0 }, uOpen: { value: 0 }, uOpacity: { value: 0 },
-        uReadability: { value: 1 }, uGlint: { value: 0 }, uRelease: { value: -1 },
+        uReadability: { value: 1 }, uGlint: { value: 0 }, uCharge: { value: 0 }, uRelease: { value: -1 },
         uDetail: { value: this.detail }, uMetal: { value: new THREE.Color() },
       },
       vertexShader: VERT,
@@ -410,7 +428,7 @@ export class GateOfBabylonVFX {
     group.add(new THREE.Mesh(this.lensGeo, rippleMat));
     this.scene.add(group);
     return {
-      index, group, rippleMat, age: 0, life: 0, launchAge: -1, glint: 0, scale: 1,
+      index, group, rippleMat, age: 0, life: 0, launchAge: -1, glint: 0, charge: 0, scale: 1,
       seed: 0, generation: 0, orbit: null, active: false, onOpen: null, brightness: 0, light: null,
     };
   }

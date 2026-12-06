@@ -200,8 +200,8 @@ export class AudioSystem {
   }
 
   /**
-   * Tiny crystalline glint for the half-drawn relic: a short, high, quiet tick
-   * that marks "the sword has peeked out" without competing with the launch.
+   * Small metallic glint when the full relic clears the gate. Keep it quiet
+   * enough to mark the display beat without competing with the launch.
    */
   public playGateOfBabylonGlint(variant: 'sword' | 'spear' | 'axe' | 'royal', pan = 0): void {
     if (!this.ctx || !this.masterGain || this.muted) return;

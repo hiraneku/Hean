@@ -434,7 +434,7 @@ body,
   transform: translateX(-50%);
   z-index: 12;
   pointer-events: none;
-  width: clamp(142px, 30vw, 150px);
+  width: clamp(156px, 32vw, 168px);
   padding: 6px 8px 5px;
   border: 1px solid rgba(226, 173, 89, 0.42);
   border-radius: 7px;
@@ -461,6 +461,17 @@ body,
   letter-spacing: 0.14em;
   font-weight: 800;
   color: #ffdfa3;
+}
+
+.treasury-target {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.treasury-range {
+  color: #dbc4a5;
+  font-size: 8px;
 }
 
 .treasury-aim {

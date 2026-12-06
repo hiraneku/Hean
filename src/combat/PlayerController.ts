@@ -34,20 +34,16 @@ import type { FormationShot, RevealTimeline } from '../spells/gateOfBabylon/Gate
 import type { RoyalWeaponVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { formationForTrigger, nextRoyalFormation, planRoyalReleases } from '../spells/gateOfBabylon/RoyalVolleyMath';
 import {
-  FIRST_PERSON_GATE_LANES, GATE_LENS_EXTENT, gateLayoutCost, projectGateFootprint,
+  FIRST_PERSON_GATE_LANES, GATE_LENS_EXTENT, gateLayoutCost, projectGateFootprint, royalRelicDisplayRotation,
 } from '../spells/gateOfBabylon/GateView';
-import { canAcquireRoyalTarget, canPursueRoyalTarget, royalLaunchHeading } from '../spells/gateOfBabylon/RoyalGuidance';
-import type { RoyalAimMode } from '../spells/gateOfBabylon/RoyalGuidance';
+import { resolveRoyalAimMode, resolveRoyalFlightMode, royalLaunchHeading } from '../spells/gateOfBabylon/RoyalGuidance';
+import type { RoyalAimMode, RoyalLaunchPlan } from '../spells/gateOfBabylon/RoyalGuidance';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
 
-interface RoyalAimSnapshot {
-  point: THREE.Vector3;
-  mode: RoyalAimMode;
-}
 
 export interface DismantleCastPayload {
   origin: THREE.Vector3;
@@ -233,6 +229,7 @@ export class PlayerController {
   private treasuryTimer = 0;
   private treasuryBurstTimer = 0;
   private gateAimMode: RoyalAimMode = 'free';
+  private gateTargetDistance: number | null = null;
   /** 0..1 gate readiness for the crosshair ring. */
   private gateReadyRatio = 1;
   /** Accessibility scalars written by GameEngine from the sandbox settings. */
@@ -585,6 +582,7 @@ export class PlayerController {
     this.treasuryTimer = 0;
     this.treasuryBurstTimer = 0;
     this.gateAimMode = 'free';
+    this.gateTargetDistance = null;
     this.gateReadyRatio = 1;
     this.gateOfBabylonVfx.reset();
     for (const id of ['A', 'B'] as const) {
@@ -899,6 +897,17 @@ export class PlayerController {
 
   public updateGateReadability(camera: THREE.PerspectiveCamera): void {
     this.gateOfBabylonVfx.updateReadability(camera);
+  }
+
+  /** Both HUD and staged releases read the same live acquisition state. */
+  public refreshGateTargeting(): void {
+    const target = this.projectiles.royalTarget?.() ?? null;
+    this.gateTargetDistance = target ? this.pos.distanceTo(target.pos) : null;
+    this.gateAimMode = resolveRoyalAimMode(this.gateAimMode, this.gateTargetDistance);
+  }
+
+  public getGateTargetDistance(): number | null {
+    return this.gateTargetDistance;
   }
 
   public getGateAimMode(): RoyalAimMode {
@@ -2532,7 +2541,6 @@ export class PlayerController {
     }
 
     const royalGateEquipped = primarySpell === 'gate_of_babylon';
-    this.gateAimMode = royalGateEquipped && canAcquireRoyalTarget(this.pos, bossPos, bossAlive) ? 'homing' : 'free';
 
     // Rapid Zoltraak Bolts OR Hybrid Adaptive CLEAVE (LMB / Mobile FIRE) — data-driven via Grimoire Primary slot!
     if (
@@ -2572,7 +2580,8 @@ export class PlayerController {
     ) {
       // Fire immediately when ready; held FIRE repeats on cooldown, while taps during cooldown are dropped.
       this.gateFireTimer = ROYAL_GATE_FIRE_INTERVAL;
-      this.fireRoyalVolley(camera, forward, this.computeRoyalAim(camera, bossPos, bossAlive));
+      this.refreshGateTargeting();
+      this.fireRoyalVolley(camera, forward, this.snapshotRoyalRay(camera, bossPos, bossAlive));
     } else if (
       primarySpell === 'zoltraak_rapid' &&
       canCast &&
@@ -3025,8 +3034,8 @@ export class PlayerController {
     this.audio.updateWind(speedNow);
   }
 
-  /** Decide acquisition at cast, retaining a camera-ray snapshot for an unguided release. */
-  private computeRoyalAim(camera: THREE.PerspectiveCamera, bossPos: THREE.Vector3, bossAlive: boolean): RoyalAimSnapshot {
+  /** Preserve the aimed pixel if the relic has no lock when it actually launches. */
+  private snapshotRoyalRay(camera: THREE.PerspectiveCamera, bossPos: THREE.Vector3, bossAlive: boolean): THREE.Vector3 {
     const cfg = GATE_OF_BABYLON.aim;
     const forward = camera.getWorldDirection(new THREE.Vector3());
     const cover = this.world.raycast(camera.position, forward, cfg.range);
@@ -3037,14 +3046,11 @@ export class PlayerController {
     // it is near the ray. This fixes parallax without snapping to its centre.
     const nearRay = bossAlive && distance > 3 && distance < cfg.range && depth / distance > Math.cos(cfg.depthAssistCone);
     const rayDepth = nearRay ? Math.min(cover?.distance ?? Infinity, depth) : cover?.distance ?? cfg.fallbackRange;
-    return {
-      point: camera.position.clone().addScaledVector(forward, rayDepth),
-      mode: canAcquireRoyalTarget(this.pos, bossPos, bossAlive) ? 'homing' : 'free',
-    };
+    return camera.position.clone().addScaledVector(forward, rayDepth);
   }
 
   /** The trigger count, HUD forecast and Codex all use the same formation rule. */
-  private fireRoyalVolley(camera: THREE.PerspectiveCamera, forward: THREE.Vector3, aim: RoyalAimSnapshot): void {
+  private fireRoyalVolley(camera: THREE.PerspectiveCamera, forward: THREE.Vector3, rayPoint: THREE.Vector3): void {
     const g = GATE_OF_BABYLON;
     const name = formationForTrigger(++this.royalFormationTrigger, g.formationEvery);
     const formation = name === 'cascade'
@@ -3060,7 +3066,7 @@ export class PlayerController {
     const bonus = surroundBonus(this.gateOfBabylonVfx.countActivePortals(), g.surroundBonusPerGate, g.surroundMaxGates, g.surroundBonusMax);
     for (let i = 0; i < shots.length; i++) {
       const { shot, spec } = shots[i];
-      this.spawnRoyalGateShot(camera, forward, aim, spec, timelines[i], bonus, shot, i);
+      this.spawnRoyalGateShot(camera, forward, rayPoint, spec, timelines[i], bonus, shot, i);
     }
     this.energyStripFlash = Math.max(this.energyStripFlash, name ? 0.75 : 0.48);
     this.fpRightRecoil = Math.min(0.6, this.fpRightRecoil + 0.105);
@@ -3096,7 +3102,7 @@ export class PlayerController {
       const halfHeight = depth / camera.projectionMatrix.elements[5];
       const halfWidth = halfHeight * camera.aspect;
       const radius = 2 * (portrait ? fp.portraitScreenRadius : fp.screenRadius);
-      const scale = Math.min(0.82, radius * halfWidth / GATE_LENS_EXTENT) * (formation?.scaleMultiplier ?? 1);
+      const scale = Math.min(0.92, radius * halfWidth / GATE_LENS_EXTENT) * (formation?.scaleMultiplier ?? 1);
       const camForward = camera.getWorldDirection(new THREE.Vector3());
       const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
       const base = camera.position.clone().addScaledVector(camForward, depth);
@@ -3178,7 +3184,7 @@ export class PlayerController {
   private spawnRoyalGateShot(
     camera: THREE.PerspectiveCamera,
     forward: THREE.Vector3,
-    aim: RoyalAimSnapshot,
+    rayPoint: THREE.Vector3,
     spec: RoyalWeaponVariantSpec,
     timeline: RevealTimeline,
     bonus: number,
@@ -3199,30 +3205,29 @@ export class PlayerController {
     const bankRight = this.getCameraRight();
     const fan = formation && formation.converge < 1 ? formation : null;
     const bank = fan ? fan.angleOffset * 1.20 : side * cfg.guidance.launchBank;
-    const track = aim.mode === 'homing';
-    const snapshot = aim.point.clone();
+    const snapshot = rayPoint.clone();
     if (fan) {
-      const lateral = Math.tan(fan.angleOffset) * (1 - fan.converge) * this.pos.distanceTo(aim.point);
+      const lateral = Math.tan(fan.angleOffset) * (1 - fan.converge) * this.pos.distanceTo(rayPoint);
       snapshot.addScaledVector(bankRight, THREE.MathUtils.clamp(lateral, -12, 12));
     }
-    const facingAt = (point: THREE.Vector3, direction: THREE.Vector3): THREE.Vector3 => {
-      const toCamera = camera.position.clone().sub(point).normalize();
-      // Double-sided disc: choose the camera-facing hemisphere that keeps the
-      // visible clipping plane pointing out along the shot, even for off-screen locks.
-      const alignment = toCamera.dot(direction);
-      if (alignment < 0) toCamera.negate();
-      // Fade the bias out through edge-on so crossing it cannot flip the plane.
-      const tilt = cfg.cameraTilt * THREE.MathUtils.smoothstep(Math.abs(alignment), 0, 0.27);
-      const facing = tiltGateNormal(direction, toCamera, tilt);
+    const aimFrom = (point: THREE.Vector3): RoyalLaunchPlan => {
+      const target = this.gateAimMode === 'homing' ? this.projectiles.royalTarget?.() ?? null : null;
+      if (target && resolveRoyalFlightMode('tracking', point, target) === 'tracking') {
+        return { direction: royalLaunchHeading(point, target, spec.speed, bank, bankRight, forward), mode: 'homing' };
+      }
+      const dir = snapshot.clone().sub(point);
+      return { direction: dir.lengthSq() > 1e-5 ? dir.normalize() : forward.clone(), mode: 'free' };
+    };
+    const launchDir = aimFrom(origin).direction;
+    const displayRotation = royalRelicDisplayRotation(camera.quaternion, side, variant);
+    // Pick the visible side once. This still follows the shot but doesn't flip
+    // its clipping plane when a dodging boss passes across the portal's edge.
+    const faceSide = camera.position.clone().sub(origin).dot(launchDir) < 0 ? -1 : 1;
+    const facingAt = (point: THREE.Vector3, direction: THREE.Vector3, display = 1): THREE.Vector3 => {
+      const toCamera = camera.position.clone().sub(point).normalize().multiplyScalar(faceSide);
+      const facing = tiltGateNormal(direction, toCamera, cfg.cameraTilt + display * 0.09);
       return new THREE.Vector3(facing.x, facing.y, facing.z);
     };
-    const aimFrom = (point: THREE.Vector3): THREE.Vector3 => {
-      const target = track ? this.projectiles.royalTarget?.() ?? null : null;
-      if (canPursueRoyalTarget(point, target)) return royalLaunchHeading(point, target, spec.speed, bank, bankRight, forward);
-      const dir = snapshot.clone().sub(point);
-      return dir.lengthSq() > 1e-5 ? dir.normalize() : forward.clone();
-    };
-    const launchDir = aimFrom(origin);
     const handle = this.gateOfBabylonVfx.openPortal(origin, facingAt(origin, launchDir), {
       scale,
       delay,
@@ -3234,7 +3239,6 @@ export class PlayerController {
     });
 
     const visualScale = spec.modelScale * (firstPerson ? 0.68 : 1.08);
-    const stagedScale = firstPerson ? Math.min(visualScale, scale * 1.48) : visualScale;
     this.projectiles.spawnBolt({
       team: 'player',
       style: 'royal_weapon',
@@ -3245,8 +3249,7 @@ export class PlayerController {
       damage: spec.damage * (1 + bonus),
       knockbackForce: spec.knockbackForce,
       radius: spec.radius,
-      visualScale: stagedScale,
-      royalGuided: track,
+      visualScale,
       explosiveScale: spec.explosiveScale,
       maxAge: spec.maxAge,
       withTrail: true,
@@ -3254,18 +3257,19 @@ export class PlayerController {
       trailWidth: spec.trailWidth * (firstPerson ? 1.28 : 1.84),
       royalReveal: {
         timeline,
-        presentationYaw: side * (firstPerson ? 0.50 : -0.84),
-        peekDistance: spec.peekDistance * (firstPerson ? 0.65 : 1),
+        displayRotation,
+        maxDrawSpan: scale * (firstPerson ? 2.70 : 3.30),
+        peekDistance: spec.peekDistance,
         windUpPullback: spec.windUpPullback,
         hoverAmplitude: spec.hoverAmplitude,
         peekTilt: spec.peekTilt,
         revealDistance: spec.revealDistance,
-        launchOffset: Math.max(spec.peekDistance, spec.launchOffset) * (firstPerson ? Math.min(1, stagedScale) : 1),
+        launchOffset: spec.launchOffset * (firstPerson ? Math.min(1, scale) : 1),
         anchor: (lookback) => this.gateOfBabylonVfx.portalPosition(handle, lookback),
         aim: aimFrom,
-        orientAperture: (point, dir) => {
-          const normal = facingAt(point, dir);
-          this.gateOfBabylonVfx.aimPortal(handle, normal);
+        orientAperture: (point, dir, pose) => {
+          const normal = facingAt(point, dir, pose.profile);
+          this.gateOfBabylonVfx.aimPortal(handle, normal, pose.charge);
           return normal;
         },
         onPeek: (point) => {

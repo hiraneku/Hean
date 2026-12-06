@@ -244,9 +244,9 @@ export interface RevealTimeline {
  * Builds the staged choreography used by the Gate of Babylon.
  *
  * Narrative beats (all relative to `start`):
- *  1. drawn  — the relic eases out of the aperture until ~55% of it is visible
- *  2. peek   — it hovers half-drawn, bobbing and glinting (the anime "sword in the gate" hold)
- *  3. windup — it pulls back a few centimetres, loading the throw
+ *  1. drawn  — the tip emerges and the whole relic turns out of the aperture
+ *  2. peek   — the complete relic, including its grip, is held on display
+ *  3. windup — the portal gathers light as the relic retracts and turns to aim
  *  4. snap   — it explodes forward; physics takes over at `launchAt`
  */
 export function buildRevealTimeline(opts: {
@@ -317,6 +317,12 @@ export interface RevealPose {
   pitch: number;
   /** Uniform scale multiplier applied on top of the base relic scale. */
   scale: number;
+  /** Amount of the oriented relic's tail clearance to add (0 at the start of the draw). */
+  extraction: number;
+  /** How far to turn the relic from the shot direction towards its display pose. */
+  profile: number;
+  /** Charge shared by the relic and the portal during the windup and snap. */
+  charge: number;
   /** Whether the relic mesh should be visible at all. */
   visible: boolean;
   /** Current beat, for audio + VFX cueing. */
@@ -345,16 +351,20 @@ export function sampleRevealPose(
   const stage = resolveRevealStage(age, t);
 
   if (stage === 'hidden') {
-    return { distance: -cfg.revealDistance, pitch: 0, scale: 0.86, visible: false, stage };
+    return { distance: -cfg.revealDistance, pitch: 0, scale: 0.86, extraction: 0, profile: 0, charge: 0, visible: false, stage };
   }
 
   if (stage === 'drawn') {
-    const p = applyEase('easeOutCubic', stageProgress(age, t.drawnStart, t.peekStart));
+    const progress = stageProgress(age, t.drawnStart, t.peekStart);
+    const p = applyEase('easeOutCubic', progress);
     return {
-      // Starts hidden behind the plane, ends just in front of it (half-out).
+      // Tip-first, then the profile swings into view as the tail clears the lip.
       distance: -cfg.revealDistance + (cfg.revealDistance + cfg.peekDistance) * p,
       pitch: -cfg.peekTilt * p,
       scale: 0.86 + 0.14 * p,
+      extraction: p,
+      profile: applyEase('easeInOutSine', (progress - 0.12) / 0.88),
+      charge: 0,
       visible: true,
       stage,
     };
@@ -369,6 +379,9 @@ export function sampleRevealPose(
       distance: cfg.peekDistance + bob,
       pitch: -cfg.peekTilt + Math.sin(local * 11) * 0.018 * envelope,
       scale: 1 + breathe,
+      extraction: 1,
+      profile: 1,
+      charge: 0,
       visible: true,
       stage,
     };
@@ -381,13 +394,17 @@ export function sampleRevealPose(
       distance: cfg.peekDistance - cfg.windUpPullback * p,
       pitch: -cfg.peekTilt * (1 + p * 0.6),
       scale: 1 + p * 0.035,
+      extraction: 1,
+      profile: 1 - 0.66 * p,
+      charge: p,
       visible: true,
       stage,
     };
   }
 
   if (stage === 'snap') {
-    const p = applyEase('easeInCubic', stageProgress(age, t.snapStart, t.launchAt));
+    const progress = stageProgress(age, t.snapStart, t.launchAt);
+    const p = applyEase('easeInCubic', progress);
     // Ease out of the wind-up and land exactly on the physics release point so
     // the hand-off to flight is seamless (no one-frame teleport).
     const from = cfg.peekDistance - cfg.windUpPullback;
@@ -396,12 +413,15 @@ export function sampleRevealPose(
       distance: from + (to - from) * p,
       pitch: -cfg.peekTilt * (1 - p) * 1.6,
       scale: 1 + (1 - p) * 0.035,
+      extraction: 1,
+      profile: 0.34 * (1 - applyEase('easeOutCubic', progress)),
+      charge: 1 - p,
       visible: true,
       stage,
     };
   }
 
-  return { distance: cfg.releaseDistance, pitch: 0, scale: 1, visible: true, stage };
+  return { distance: cfg.releaseDistance, pitch: 0, scale: 1, extraction: 1, profile: 0, charge: 0, visible: true, stage };
 }
 
 

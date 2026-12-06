@@ -181,7 +181,7 @@ test('reveal stages resolve in the cinematic order', () => {
   assert.equal(resolveRevealStage(0.6, TIMELINE), 'flight');
 });
 
-test('the relic starts hidden, peeks half-out, then launches forward', () => {
+test('the relic starts hidden, holds on display, then launches forward', () => {
   const hidden = sampleRevealPose(0.05, TIMELINE, POSE_CFG);
   assert.equal(hidden.visible, false);
   assert.ok(hidden.distance < 0);

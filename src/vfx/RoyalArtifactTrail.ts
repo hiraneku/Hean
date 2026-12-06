@@ -64,10 +64,13 @@ const FRAGMENT = /* glsl */ `
       detail = stroke(diamond, 0.124 + aa * 0.30) * seed * uDetail;
     }
     float life = smoothstep(0.0, 0.26, remaining) * (0.20 + 0.80 * remaining) * uFade;
-    float alpha = (halo * 0.12 + mantle * 0.24 + goldThread * 0.31 + spine * 0.70 + detail * 0.65) * life;
+    // The first metres light up as a broad muzzle streak before resolving into threads.
+    float ignition = (1.0 - smoothstep(0.035, 0.20, uTime)) * (1.0 - smoothstep(0.0, 12.0, vTravel));
+    float muzzle = mantle * ignition;
+    float alpha = (halo * 0.12 + mantle * 0.24 + goldThread * 0.31 + spine * 0.70 + detail * 0.65 + muzzle * 0.56) * life;
     if (alpha < 0.009) discard;
     vec3 alloy = mix(uGold * 0.70, uGold, mantle + halo * 0.07);
-    vec3 hot = mix(alloy, vec3(3.45, 2.92, 1.78), clamp(spine * 0.84 + detail * 0.68 + goldThread * 0.18, 0.0, 1.0));
+    vec3 hot = mix(alloy, vec3(3.45, 2.92, 1.78), clamp(spine * 0.84 + detail * 0.68 + goldThread * 0.18 + muzzle * 0.48, 0.0, 1.0));
     gl_FragColor = vec4(hot, min(0.94, alpha));
   }
 `;
