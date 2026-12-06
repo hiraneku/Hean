@@ -26,6 +26,9 @@ import { RctDomainAmpVFX } from '../vfx/RctDomainAmpVFX';
 import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
+import type { HomingTarget } from '../combat/HomingFlight';
+import { sweptContactWindow } from '../combat/FlightContact';
+import { targetInSight } from '../combat/TargetSight';
 import {
   PlayerController,
   type CleaveCastPayload,
@@ -38,7 +41,7 @@ import { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
 export class GameEngine {
-  private readonly royalBossStepStart = new THREE.Vector3();
+  private readonly bossFlight: HomingTarget = { pos: new THREE.Vector3(), vel: new THREE.Vector3() };
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
@@ -355,11 +358,11 @@ export class GameEngine {
       }
     );
 
-    this.projectiles.royalTarget = () => this.matchStatus === 'playing' && !this.boss.isDefeated() ? this.boss : null;
-    this.projectiles.resolveRoyalContact = (bolt, end, wallDistance, stepStart) => {
+    this.projectiles.bossTarget = () => this.matchStatus === 'playing' && !this.boss.isDefeated() ? this.boss : null;
+    this.projectiles.resolvePlayerContact = (bolt, end, wallDistance, stepStart) => {
       if (this.matchStatus !== 'playing') return null;
-      const center = this.royalBossStepStart.clone().lerp(this.boss.pos, stepStart);
-      return this.boss.resolveRoyalSweep(bolt, end, wallDistance, center);
+      const center = stepStart > 0 ? this.bossFlight.pos.clone().lerp(this.boss.pos, stepStart) : this.bossFlight.pos;
+      return this.boss.resolvePlayerBoltSweep(bolt, end, wallDistance, center);
     };
 
     this.resetMatch();
@@ -419,6 +422,8 @@ export class GameEngine {
     this.projectiles.reset();
     this.player.reset();
     this.boss.reset();
+    this.bossFlight.pos.copy(this.boss.pos);
+    this.bossFlight.vel.set(0, 0, 0);
     this.currentCamDist = this.camera.aspect < 1 ? 25.0 : 21.5;
     this.currentCamPos.set(0, 13.5, this.player.pos.z + this.currentCamDist);
     this.updateCamera(0.016, false, true);
@@ -832,32 +837,27 @@ export class GameEngine {
     this.post.addChromaPunch(0.75);
     this.blinkFovPunch = Math.max(this.blinkFovPunch, 14);
 
+    const target = this.projectiles.bossTarget?.();
+    const guided = target && targetInSight(this.camera, target.pos, target.radius, this.world);
     this.fugaVfx.launchArrow({
       origin: payload.origin,
       direction: payload.direction,
       dustStacks,
-      homingTarget: () => (this.boss.isDefeated() ? null : this.boss.pos),
+      homingTarget: guided ? () => (this.projectiles.bossTarget?.() ? this.bossFlight : null) : undefined,
       onTickFlight: (pos, prevPos, stacks) => {
-        // Vaporize any enemy projectiles near the blazing arrow!
-        this.projectiles.deflectEnemyProjectilesInSphere(pos, 13.5);
-
-        // 1. Direct Boss impact check (generous fiery blast envelope)
-        if (!this.boss.isDefeated() && pos.distanceTo(this.boss.pos) <= this.boss.radius + 7.5) {
-          this.detonateFuga(this.boss.pos.clone(), stacks);
-          return true;
-        }
-
-        // 2. Solid World / Monolith / Sliced Slab / Floor collision check
-        const seg = pos.clone().sub(prevPos);
-        const segLen = seg.length();
-        if (segLen > 0.01) {
-          const hit = this.world.raycast(prevPos, seg.divideScalar(segLen), segLen + 2.5);
-          if (hit) {
-            this.detonateFuga(hit.point.clone(), stacks);
-            return true;
-          }
-        }
-        return false;
+        const segment = pos.clone().sub(prevPos);
+        const length = segment.length();
+        const wall = length > 1e-6 ? this.world.raycast(prevPos, segment.divideScalar(length), length + 2.5) : null;
+        const wallDistance = wall ? Math.max(0, wall.distance - 2.5) : Infinity;
+        const fraction = this.boss.isDefeated() ? null : sweptContactWindow(
+          prevPos, pos, this.bossFlight.pos, this.boss.pos, this.boss.radius + 7.5, wallDistance
+        ).bodyFraction;
+        // Detonate at the first actual contact, not at an endpoint beyond the boss or wall.
+        const impact = fraction !== null ? prevPos.clone().lerp(pos, fraction) : wall?.point;
+        this.projectiles.deflectEnemyProjectilesInSphere(impact ?? pos, 13.5);
+        if (!impact) return false;
+        this.detonateFuga(impact, stacks);
+        return true;
       },
     });
   }
@@ -1544,6 +1544,9 @@ export class GameEngine {
       this.world.update(simDt);
     }
 
+    // The quiet/paused path has no target movement for VFX that are still settling.
+    this.bossFlight.pos.copy(this.boss.pos);
+    this.bossFlight.vel.set(0, 0, 0);
     if (this.input.isPlayActive) {
       const fpVisualNow = this.sandbox.firstPerson && !this.projectiles.isBeamClashActive();
       this.player.setFirstPersonVisualMode(fpVisualNow);
@@ -1552,9 +1555,14 @@ export class GameEngine {
         if (simDt > 0) {
           this.stepMalevolentShrine(simDt);
           this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox);
-          this.royalBossStepStart.copy(this.boss.pos);
+          this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
-          this.player.refreshGateTargeting();
+          this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
+          // Release against the camera view currently shown on screen. The HUD
+          // samples once more after the camera moves; no extra rays while idle.
+          if (this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null)) {
+            this.player.refreshGateTargeting(this.camera);
+          }
 
           // Section 2.2: Mid-Air Beam Clash takes priority over auto-shield truncation when both beams collide!
           const clashHold = this.input.isFireHeld() || this.input.isBeamChargeHeld();
@@ -1599,7 +1607,7 @@ export class GameEngine {
             simDt,
             this.camera.position,
             this.player.pos,
-            this.boss.pos,
+            this.projectiles.bossTarget?.() ? this.bossFlight : null,
             this.blinkVfx.getActiveDecoyPosition(),
             () => {
               this.blinkVfx.shatterDecoy();
@@ -1619,7 +1627,7 @@ export class GameEngine {
         }
       } else if (simDt > 0) {
         // Keep VFX/projectiles settling smoothly after victory or defeat
-        this.projectiles.update(simDt * 0.45, this.camera.position, this.player.pos, this.boss.pos);
+        this.projectiles.update(simDt * 0.45, this.camera.position, this.player.pos, null);
         this.audio.updateWind(0);
       }
 
@@ -1675,6 +1683,7 @@ export class GameEngine {
       this.post.setSpeedLines(0);
     }
 
+    if (this.input.isPlayActive) this.player.refreshGateTargeting(this.camera);
     this.player.updateGateReadability(this.camera);
     this.post.render(this.scene, this.camera);
     this.input.endFrame();

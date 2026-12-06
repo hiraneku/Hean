@@ -5,9 +5,9 @@ import type { DestructionSystem } from '../world/DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
-import type { MagicBolt, ProjectileSystem, RoyalSweepContact } from './ProjectileSystem';
+import type { MagicBolt, ProjectileSystem, PlayerSweepContact } from './ProjectileSystem';
 import { GATE_OF_BABYLON, gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
-import { royalContactWindow } from '../spells/gateOfBabylon/RoyalVolleyMath';
+import { sweptContactWindow } from './FlightContact';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 
@@ -588,8 +588,8 @@ export class BossAI {
     this.beamDamageTick = Math.max(0, this.beamDamageTick - dt);
     this.staggerMeter = Math.max(0, this.staggerMeter - 8 * dt);
 
-    // 1. Check incoming player projectiles & beams
-    this.processIncomingHits(dt, playerPos);
+    // Moving bolts resolve against the actual post-steering segment later in the sim step.
+    this.processIncomingBeams(playerPos);
     if (this.hp <= 0) return;
 
     // Keep 3A/3B ambient fade & ground telegraph rings ticking smoothly regardless of state
@@ -1680,18 +1680,19 @@ export class BossAI {
   }
 
   /** Called from the actual flight step, after steering and world raycast. */
-  public resolveRoyalSweep(
+  public resolvePlayerBoltSweep(
     bolt: MagicBolt,
     end: THREE.Vector3,
     wallDistance: number,
     startCenter: THREE.Vector3
-  ): RoyalSweepContact | null {
+  ): PlayerSweepContact | null {
     if (this.hp <= 0 || wallDistance <= 0) return null;
-    const { bodyFraction, shieldDistance } = royalContactWindow(
+    const { bodyFraction, shieldDistance } = sweptContactWindow(
       bolt.pos, end, startCenter, this.pos, this.radius + bolt.radius + 1.2, wallDistance
     );
     if (!Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
-      this.hexShields.planDefenseForThreat(this.pos, bolt.id, bolt.pos, bolt.vel, 'boss', 0xffd066);
+      const color = bolt.style === 'royal_weapon' ? 0xffd066 : 0x76e8ff;
+      this.hexShields.planDefenseForThreat(this.pos, bolt.id, bolt.pos, bolt.vel, 'boss', color);
     }
     // No panel behind a wall or the would-be body contact can consume a hit.
     const shield = this.hexShields.interceptBolt(bolt.pos, end, bolt.radius, 'boss', 'bolt', shieldDistance);
@@ -1705,6 +1706,21 @@ export class BossAI {
 
     const hitPoint = bolt.pos.clone().lerp(end, bodyFraction);
     const hitDir = bolt.vel.clone().normalize();
+    if (bolt.style !== 'royal_weapon') {
+      this.applyDamage(bolt.damage, false);
+      this.staggerMeter += 16;
+      this.vel.addScaledVector(hitDir, 24);
+      if (this.hp > 0 && this.staggerMeter >= 52 && this.launchTimer <= 0) {
+        this.staggerMeter = 0;
+        this.hooks.onImpactFrame('silhouette', 0.145, hitPoint);
+        this.hooks.onHitstop(0.125);
+        this.launchBoss(hitDir.multiplyScalar(155).add(new THREE.Vector3(0, 14, 0)), 1.35, true);
+      }
+      this.explosions.spawn(hitPoint, 2.4, 0.42);
+      this.audio.playExplosion(0.45);
+      return { kind: 'body', point: hitPoint };
+    }
+
     const variant = bolt.weaponVariant ?? 'sword';
     const spec = gateVariantSpec(variant);
     this.applyDamage(bolt.damage, false);
@@ -1739,41 +1755,8 @@ export class BossAI {
     return { kind: 'body', point: hitPoint };
   }
 
-  private processIncomingHits(dt: number, playerPos: THREE.Vector3): void {
-    const canBossDefend = this.launchTimer <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle';
-
-    // Other player bolt styles keep their existing hit path. Royal weapons are
-    // resolved exactly once, in ProjectileSystem's swept movement step.
-    for (let i = this.projectiles.bolts.length - 1; i >= 0; i--) {
-      const b = this.projectiles.bolts[i];
-      if (!b.active || b.team !== 'player' || b.dispersed || b.style === 'royal_weapon') continue;
-      const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
-      if (canBossDefend) this.hexShields.planDefenseForThreat(this.pos, b.id, b.pos, b.vel, 'boss', 0xffd066);
-      const bossShieldHit = this.hexShields.interceptBolt(b.pos, nextPos, b.radius, 'boss');
-      if (bossShieldHit) {
-        this.projectiles.absorbBoltOnShield(b, bossShieldHit.point, bossShieldHit.normal);
-        this.audio.playHexDeflect(false);
-        this.shieldCooldown = 0.72;
-        continue;
-      }
-      if (b.pos.distanceTo(this.pos) < this.radius + b.radius + 1.2) {
-        const hitDir = b.vel.clone().normalize();
-        this.applyDamage(b.damage, false);
-        this.staggerMeter += 16;
-        this.vel.addScaledVector(hitDir, 24);
-        if (this.staggerMeter >= 52 && this.launchTimer <= 0) {
-          this.staggerMeter = 0;
-          this.hooks.onImpactFrame('silhouette', 0.145, this.pos);
-          this.hooks.onHitstop(0.125);
-          this.launchBoss(hitDir.multiplyScalar(155).add(new THREE.Vector3(0, 14, 0)), 1.35, true);
-        }
-        this.explosions.spawn(b.pos, 2.4, 0.42);
-        this.audio.playExplosion(0.45);
-        this.projectiles.removeBoltAt(i);
-      }
-    }
-
-    // 2. Player Giant Charged Beams -> Hit-pause freeze + Impact Frame + INSTANT VIOLENT SNAP-LAUNCH!
+  private processIncomingBeams(playerPos: THREE.Vector3): void {
+    // Player Giant Charged Beams -> Hit-pause freeze + Impact Frame + INSTANT VIOLENT SNAP-LAUNCH!
     for (const bm of this.projectiles.beams) {
       if (!bm.active || bm.team !== 'player' || bm.inClash) continue;
       const toB = this.pos.clone().sub(bm.origin);

@@ -224,6 +224,10 @@ export class RoyalArtifactTrail {
     return this.mesh.visible;
   }
 
+  public get emissionWidth(): number {
+    return this.width;
+  }
+
   public setFade(amount: number): void {
     this.material.uniforms.uFade.value = THREE.MathUtils.clamp(amount, 0, 1);
   }

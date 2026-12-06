@@ -112,15 +112,15 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     summary:
       `Buka perbendaharaan Raja Pahlawan dan luncurkan relik fisik dari aperture emas. Tap untuk satu relik, tahan FIRE untuk mengulang tiap ${gate.fireInterval} detik. Royal Cascade dan Royal Fan bergantian setiap ${gate.formationEvery} aksi tembak yang diterima.`,
     guide: {
-      pc: `Klik kiri saat ring siap. Gate masuk HOMING pada jarak ${gate.guidance.acquireRange} m, tanpa perlu CAM LOCK. Saat boss melewati ${gate.guidance.retainRange} m, Gate kembali FREE dan relik mengikuti bidikan saat cast.`,
+      pc: 'Klik kiri saat ring siap. Gate masuk HOMING selama Boss terlihat di layar, juga dari jauh dan tanpa CAM LOCK. Saat Boss keluar layar atau tertutup monolit, relik yang belum lepas kembali ke bidikan FREE.',
       mobile: 'Tap atau tahan BABYLON. Saat HUD menunjukkan HOMING, kamu bisa fokus menghindar; relik mengejar boss sendiri. Pada FREE, geser layar untuk membidik.',
       mechanics: [
         `ARMORY: Sword seimbang; Spear paling cepat; Axe memberi stagger lebih besar. Royal Treasure (${ROYAL_VARIANT_SPECS.royal.weight}% dari bag) punya siluet mahkota dan ${ROYAL_VARIANT_SPECS.royal.damage} damage dasar. Semua relik dapat diblokir Hex Guard.`,
         `FORMASI: Aksi ke-${gate.formationEvery} membuka CASCADE (${gate.cascadeShots} relik, selang lepas ${Math.round(gate.cascadeDelay * 1000)} ms). Aksi ke-${gate.formationEvery * 2} membuka FAN (${gate.fanShots} jalur melebar sebelum berbelok pada mode HOMING). Lalu pola berulang.`,
-        `HOMING: Jarak boss tampil di HUD Treasury. Gate mengecek jarak lagi sampai relik lepas. Relik HOMING yang sempat kehilangan boss bisa mengunci lagi dalam ${gate.guidance.reacquireRange} m dari relik. Tembakan yang sudah lepas dalam FREE tetap lurus.`,
+        'HOMING: Gate mengecek pandangan sampai relik lepas. Jarak di Treasury hanya informasi, bukan batas penguncian. Setelah lepas, relik HOMING tetap mengejar meski kamu menoleh; relik FREE tetap lurus mengikuti bidikan saat cast.',
         `TREASURY: Hit tubuh mengisi satu mark. Mark hilang sekaligus setelah ${gate.treasury.stackDuration} detik tanpa hit. Hit ke-${gate.treasury.maxStacks} langsung memberi +${gate.treasury.burstDamage} damage dan mengosongkan meter. Blok dan tumbukan dinding tidak dihitung.`,
         `SURROUND: Tiap aperture yang sudah terbuka saat cast memberi +${gate.surroundBonusPerGate * 100}% damage relik, hingga +${gate.surroundBonusMax * 100}%.`,
-        'ROYAL DRAW: Riak emas merekah, relik tampil utuh, lalu ditarik singkat sebelum melesat. Berbeda dengan Rapid Lance yang langsung lepas, antisipasi celah pertahanan. Tap saat cooldown tidak masuk antrean.',
+        'ROYAL DRAW: Riak emas merekah, relik tampil utuh, lalu ditarik singkat sebelum melesat dan meninggalkan serpihan cahaya emas. Berbeda dengan Rapid Lance yang langsung lepas, antisipasi celah pertahanan. Tap saat cooldown tidak masuk antrean.',
       ],
       proTip:
         'Gunakan HOMING untuk menembak sambil menghindar. Tunggu celah di antara Hex Guard dan monolith sebelum memicu formasi. Saat Treasury menyisakan satu pip, cari satu hit bersih sebelum meter habis.',
@@ -259,7 +259,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       pc: 'Tekan E (atau tombol angka 3) kapan saja saat terbang bebas untuk langsung memanggil 8 lingkaran sihir.',
       mobile: 'Tap tombol SALVO di busur kanan. Kamu tetap bebas terbang, dash, dan menghindar selagi ke-12 tombak meluncur.',
       mechanics: [
-        'Setiap tombak melesat melebar ke samping sebelum melengkung tajam mengejar Boss (homing 5.5x).',
+        'Setiap tombak melesat melebar sebelum berbelok mengejar Boss. Mendekati sasaran, koreksinya lebih rapat untuk mengikuti perubahan arah Boss.',
         'Tetap menembak otomatis walaupun kamu terus bermanuver mengelilingi monolit atau menghindar.',
         'Biaya Mana dipotong setengah (12 Mana) bila diaktifkan dalam kondisi Perfect Dodge Overcharge.',
       ],
@@ -295,6 +295,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       mobile: 'Tap tombol FUGA lalu arahkan bidikan saat bola api memanjang menjadi Anak Panah Api Ilahi — begitu menghantam target, Pilar Api Thermobaric meledak menjulang dari tanah ke langit!',
       mechanics: [
         'CANON DIRECT FLAME ARROW (TANPA BUSUR): Membuka Bola Api Tungku lalu langsung memanjangkan Anak Panah Api 4-Sayap berheliks plasma di antara tangan!',
+        'PELACAK: Jika Boss terlihat saat panah lepas, Fuga mengoreksi jalurnya saat Boss berbelok dan meledak pada kontak pertama. Jika Boss tidak terlihat, Fuga mengikuti bidikan.',
         'LONG-RANGE IMPACT & GROUNDED INFERNO: Anak panah terus melesat sejauh 2.650m sampai menabrak Boss/monolit/tanah — dan ledakan Pilar Api 315m+, awan jamur, serta retakan lava SELALU mengakar di permukaan tanah (tidak pernah melayang)!',
         'SHRINE DUST SYNERGY (LORE JJK): Tebasan Cleave, Dismantle, & World-Cutting Slash sebelumnya mengumpulkan hingga 5 Shrine Dust Stack — memperbesar pilar api & menambah damage hingga +45%!',
       ],

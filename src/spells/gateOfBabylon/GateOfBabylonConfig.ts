@@ -8,6 +8,7 @@
  */
 
 import type { GraphicsQuality } from '../../types/game';
+import type { HomingTuning } from '../../combat/HomingFlight';
 
 /** Physical relic archetypes drawn from the Treasury. */
 export type RoyalWeaponVariant = 'sword' | 'spear' | 'axe' | 'royal';
@@ -24,6 +25,7 @@ export interface RoyalWeaponVariantSpec {
   speed: number;
   knockbackForce: number;
   radius: number;
+  /** Flight lifetime allows a curved shot to cross the diagonal of the arena. */
   maxAge: number;
   /** Per-relic multiplier on the guided flight turn-rate cap. */
   homingScale: number;
@@ -82,7 +84,7 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     speed: 200,
     knockbackForce: 21,
     radius: 0.42,
-    maxAge: 7.5,
+    maxAge: 9.0,
     homingScale: 1.0,
     explosiveScale: 1.55,
     staggerWeight: 9,
@@ -114,7 +116,7 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     speed: 238,
     knockbackForce: 15,
     radius: 0.34,
-    maxAge: 6.5,
+    maxAge: 7.5,
     homingScale: 1.2,
     explosiveScale: 1.2,
     staggerWeight: 6,
@@ -146,7 +148,7 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     speed: 168,
     knockbackForce: 34,
     radius: 0.5,
-    maxAge: 8.0,
+    maxAge: 10.5,
     homingScale: 0.78,
     explosiveScale: 2.05,
     staggerWeight: 14,
@@ -178,7 +180,7 @@ export const ROYAL_VARIANT_SPECS: Record<RoyalWeaponVariant, RoyalWeaponVariantS
     speed: 214,
     knockbackForce: 37,
     radius: 0.56,
-    maxAge: 8.0,
+    maxAge: 8.5,
     homingScale: 1.35,
     explosiveScale: 3.1,
     staggerWeight: 16,
@@ -279,17 +281,7 @@ export interface GateOfBabylonConfig {
     fallbackRange: number;
     depthAssistCone: number;
   };
-  guidance: {
-    /** Acquire from the caster, independently of camera direction. */
-    acquireRange: number;
-    /** Slightly wider exit range to prevent HUD and draw jitter at the boundary. */
-    retainRange: number;
-    /** Flight ranges are measured from the relic, not the caster. */
-    pursuitRange: number;
-    reacquireRange: number;
-    maxLeadTime: number;
-    turnRate: number;
-    response: number;
+  guidance: HomingTuning & {
     launchBank: number;
   };
   /** Ring spin while a volley is live (radians/second). */
@@ -366,11 +358,8 @@ export const GATE_OF_BABYLON: GateOfBabylonConfig = {
     depthAssistCone: (17 * Math.PI) / 180,
   },
   guidance: {
-    acquireRange: 200,
-    retainRange: 220,
-    pursuitRange: 255,
-    reacquireRange: 225,
-    maxLeadTime: 0.5,
+    maxLeadTime: 0.38,
+    leadFraction: 0.78,
     turnRate: 5.8,
     response: 10.5,
     launchBank: (13 * Math.PI) / 180,

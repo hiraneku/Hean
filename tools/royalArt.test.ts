@@ -3,6 +3,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { relicExitClearance, RoyalRelicForge } from '../src/vfx/RoyalRelicForge.ts';
 import { RoyalArtifactTrail } from '../src/vfx/RoyalArtifactTrail.ts';
+import { RoyalGoldDust } from '../src/vfx/RoyalGoldDust.ts';
 
 test('forged relics batch real bevels and inlays into one reusable geometry per silhouette', () => {
   const forge = new RoyalRelicForge();
@@ -84,4 +85,53 @@ test('artifact wake quality limits history and resetting a reused trail clears i
   assert.equal(trail.isDrawn, false);
   trail.dispose(scene);
   assert.equal(scene.children.length, 0);
+});
+
+
+test('celestial dust spreads outside the ribbon, drifts after impact, and expires', () => {
+  const dust = new RoyalGoldDust(new THREE.Scene());
+  const { geometry } = dust.points;
+  const from = new THREE.Vector3(0, 16, 0);
+  const end = new THREE.Vector3(0, 16, -20);
+  dust.burst(from, new THREE.Vector3(0, 0, -1), 0.9);
+  dust.emitAlong(from, end, 0.9, 0);
+  dust.update(1 / 60);
+  const count = geometry.drawRange.count;
+  assert.ok(count >= 18);
+  const centers = geometry.attributes.position;
+  assert.ok(Array.from({ length: count }, (_, i) => Math.hypot(centers.getX(i), centers.getY(i) - 16)).some((r) => r > 0.9));
+  const x = centers.getX(0);
+  dust.update(1 / 60);
+  assert.ok(count === geometry.drawRange.count && x !== centers.getX(0));
+  dust.update(0.65);
+  assert.equal(dust.points.visible, false);
+  assert.equal(geometry.drawRange.count, 0);
+});
+
+test('gold emission is spaced along the trace and shares a fixed pool at every graphics quality', () => {
+  const scene = new THREE.Scene();
+  const dust = new RoyalGoldDust(scene);
+  const start = new THREE.Vector3();
+  const end = new THREE.Vector3(0, 0, -37);
+  const sample = (chunks: number) => {
+    dust.clear();
+    let next = 0;
+    for (let i = 0; i < chunks; i++) {
+      next = dust.emitAlong(start.clone().lerp(end, i / chunks), start.clone().lerp(end, (i + 1) / chunks), 0.5, next);
+    }
+    dust.update(0.01);
+    return dust.points.geometry.drawRange.count;
+  };
+  dust.setQuality('high');
+  const high = sample(1);
+  assert.equal(sample(11), high);
+  dust.setQuality('lite');
+  assert.ok(sample(11) < high);
+  for (let i = 0; i < 1000; i++) dust.burst(start, new THREE.Vector3(0, 0, -1), 0.5);
+  dust.update(0.01);
+  assert.ok(dust.points.geometry.drawRange.count <= 208);
+  assert.equal(scene.children.length, 1);
+  dust.clear();
+  assert.equal(dust.points.visible, false);
+  assert.equal(dust.points.geometry.drawRange.count, 0);
 });

@@ -3,53 +3,21 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS as variants } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
 import {
-  resolveRoyalAimMode, resolveRoyalFlightMode, royalInterceptTime, royalLaunchHeading, steerRoyalVelocity,
+  resolveRoyalFlightMode, royalLaunchHeading, steerRoyalVelocity,
 } from '../src/spells/gateOfBabylon/RoyalGuidance.ts';
-import { royalContactWindow } from '../src/spells/gateOfBabylon/RoyalVolleyMath.ts';
+import { sweptContactWindow } from '../src/combat/FlightContact.ts';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const near = (a: number, b: number, epsilon = 1e-8) => assert.ok(Math.abs(a - b) < epsilon, `${a} ≠ ${b}`);
 
-test('the Gate reacquires in any direction and does not flicker between its entry and exit radii', () => {
-  const caster = v(20, 60, 40);
-  const { acquireRange: enter, retainRange: leave } = gate.guidance;
-  const distance = (x: number, y: number, z: number) => caster.distanceTo(v(x + 20, y + 60, z + 40));
-  const margin = (enter + leave) * 0.5;
-  assert.equal(resolveRoyalAimMode('free', distance(0, 0, enter)), 'homing');
-  assert.equal(resolveRoyalAimMode('free', distance(-enter, 0, 0)), 'homing');
-  assert.equal(resolveRoyalAimMode('free', distance(0, enter, 0)), 'homing');
-  assert.equal(resolveRoyalAimMode('free', margin), 'free');
-  assert.equal(resolveRoyalAimMode('homing', margin), 'homing');
-  assert.equal(resolveRoyalAimMode('homing', leave), 'homing');
-  let mode = resolveRoyalAimMode('homing', leave + 0.01);
-  assert.equal(mode, 'free');
-  mode = resolveRoyalAimMode(mode, enter - 0.01);
-  assert.equal(mode, 'homing');
-  assert.equal(resolveRoyalAimMode(mode, null), 'free');
-});
-
-test('a guided relic coasts after losing its target and steers again on reentry; a manual shot never snaps', () => {
-  const pos = v();
-  const { pursuitRange, reacquireRange } = gate.guidance;
-  const target = { pos: v(pursuitRange), vel: v() };
-  assert.equal(resolveRoyalFlightMode('tracking', pos, target), 'tracking');
-  target.pos.x += 0.01;
-  const lost = resolveRoyalFlightMode('tracking', pos, target);
+test('an acquired relic can stay locked at long range or reacquire, while manual stays straight', () => {
+  const target = { pos: v(700, 80, -500), vel: v() };
+  assert.equal(resolveRoyalFlightMode('tracking', target), 'tracking');
+  const lost = resolveRoyalFlightMode('tracking', null);
   assert.equal(lost, 'seeking');
-  assert.equal(resolveRoyalFlightMode(lost, pos, null), 'seeking');
-  target.pos.x = reacquireRange + 0.01;
-  assert.equal(resolveRoyalFlightMode(lost, pos, target), 'seeking');
-  target.pos.x = reacquireRange;
-  assert.equal(resolveRoyalFlightMode(lost, pos, target), 'tracking');
-  assert.equal(resolveRoyalFlightMode('manual', pos, target), 'manual');
-  assert.equal(resolveRoyalFlightMode('tracking', pos, null), 'seeking');
-});
-
-test('intercept time leads a strafe, handles equal speeds and falls back to direct aim for an outrunning target', () => {
-  near(royalInterceptTime(v(0, 0, -80), v(60), 100), 1);
-  near(royalInterceptTime(v(0, 0, -80), v(0, 0, 100), 100), 0.4);
-  assert.equal(royalInterceptTime(v(0, 0, -80), v(0, 0, -120), 100), 0);
-  assert.equal(royalInterceptTime(v(), v(0, 0, 21), 100), 0);
+  assert.equal(resolveRoyalFlightMode(lost, null), 'seeking');
+  assert.equal(resolveRoyalFlightMode(lost, target), 'tracking');
+  assert.equal(resolveRoyalFlightMode('manual', target), 'manual');
 });
 
 test('guided Fan leaves different angles and the launch bank vanishes point-blank', () => {
@@ -87,11 +55,11 @@ test('guided relics catch a lateral dodge at 25 and 60 Hz without altering the b
       for (let sim = 0; sim < 1.6; sim += dt) {
         const old = target.pos.clone();
         if (sim >= 0.28) target.vel.set(-33, -8, 0);
-        target.pos.addScaledVector(target.vel, dt);
         steerRoyalVelocity(velocity, pos, target, spec.speed, spec.homingScale, dt);
+        target.pos.addScaledVector(target.vel, dt);
         bent = Math.max(bent, velocity.angleTo(initial));
         const end = pos.clone().addScaledVector(velocity, dt);
-        const { bodyFraction } = royalContactWindow(pos, end, old, target.pos, 4.4 + spec.radius, Infinity);
+        const { bodyFraction } = sweptContactWindow(pos, end, old, target.pos, 4.4 + spec.radius, Infinity);
         if (bodyFraction !== null) {
           hit = true;
           break;

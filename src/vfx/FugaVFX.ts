@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { FUGA_ARROW_SPEED, FUGA_HOMING, steerHomingVelocity } from '../combat/HomingFlight';
+import type { HomingTarget } from '../combat/HomingFlight';
 
 interface FugaArrow {
   group: THREE.Group;
@@ -11,7 +13,7 @@ interface FugaArrow {
   cones: THREE.Mesh[];
   fletchMats: THREE.Material[];
   emberTimer: number;
-  homingTarget?: () => THREE.Vector3 | null;
+  homingTarget?: () => HomingTarget | null;
   onTickFlight: (pos: THREE.Vector3, prevPos: THREE.Vector3, dustStacks: number) => boolean;
 }
 
@@ -802,7 +804,7 @@ export class FugaVFX {
     origin: THREE.Vector3;
     direction: THREE.Vector3;
     dustStacks: number;
-    homingTarget?: () => THREE.Vector3 | null;
+    homingTarget?: () => HomingTarget | null;
     onTickFlight: (pos: THREE.Vector3, prevPos: THREE.Vector3, dustStacks: number) => boolean;
   }): void {
     const group = new THREE.Group();
@@ -908,12 +910,11 @@ export class FugaVFX {
     group.scale.setScalar(stackScale);
     this.scene.add(group);
 
-    // Ultra-long flight range (~2,650m at 295 m/s) so the Fuga Arrow NEVER vanishes mid-air prematurely
-    // — it keeps blazing until it impacts Boss, monolith, floor, or extreme far horizon!
+    // Keep the flame arrow alive across the arena, unless its traced path hits first.
     this.arrows.push({
       group,
       pos: opts.origin.clone(),
-      vel: dir.multiplyScalar(295),
+      vel: dir.multiplyScalar(FUGA_ARROW_SPEED),
       age: 0,
       maxAge: 9.0,
       dustStacks: opts.dustStacks,
@@ -1241,24 +1242,21 @@ export class FugaVFX {
       a.age += dt;
       a.sheathMat.uniforms.uTime.value += dt;
 
-      if (a.homingTarget) {
-        const tgt = a.homingTarget();
-        if (tgt) {
-          const toTgt = tgt.clone().sub(a.pos);
-          if (toTgt.lengthSq() > 4) {
-            const spd = a.vel.length();
-            const curDir = a.vel.clone().divideScalar(spd);
-            const desiredDir = toTgt.normalize();
-            if (curDir.dot(desiredDir) > 0.35) {
-              curDir.lerp(desiredDir, 1 - Math.exp(-3.6 * dt)).normalize();
-              a.vel.copy(curDir).multiplyScalar(spd);
-            }
-          }
-        }
-      }
+      const target = a.homingTarget?.();
+      if (target) steerHomingVelocity(a.vel, a.pos, target, FUGA_ARROW_SPEED, dt, FUGA_HOMING);
 
       const prevPos = a.pos.clone();
       a.pos.addScaledVector(a.vel, dt);
+      const hit = a.onTickFlight(a.pos, prevPos, a.dustStacks);
+      if (hit || a.age >= a.maxAge) {
+        this.scene.remove(a.group);
+        a.sheathMat.dispose();
+        for (const c of a.cones) (c.material as THREE.Material).dispose();
+        for (const m of a.fletchMats) m.dispose();
+        this.arrows.splice(i, 1);
+        continue;
+      }
+
       a.group.position.copy(a.pos);
       const dir = a.vel.clone().normalize();
       a.group.quaternion.setFromUnitVectors(this.tmpZ, dir);
@@ -1289,15 +1287,6 @@ export class FugaVFX {
           e.swirlStrength = 0;
           e.active = true;
         }
-      }
-
-      const hit = a.onTickFlight(a.pos, prevPos, a.dustStacks);
-      if (hit || a.age >= a.maxAge) {
-        this.scene.remove(a.group);
-        a.sheathMat.dispose();
-        for (const c of a.cones) (c.material as THREE.Material).dispose();
-        for (const m of a.fletchMats) m.dispose();
-        this.arrows.splice(i, 1);
       }
     }
 

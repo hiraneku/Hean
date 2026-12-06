@@ -36,8 +36,9 @@ import { formationForTrigger, nextRoyalFormation, planRoyalReleases } from '../s
 import {
   FIRST_PERSON_GATE_LANES, GATE_LENS_EXTENT, gateLayoutCost, projectGateFootprint, royalRelicDisplayRotation,
 } from '../spells/gateOfBabylon/GateView';
-import { resolveRoyalAimMode, resolveRoyalFlightMode, royalLaunchHeading } from '../spells/gateOfBabylon/RoyalGuidance';
+import { royalLaunchHeading } from '../spells/gateOfBabylon/RoyalGuidance';
 import type { RoyalAimMode, RoyalLaunchPlan } from '../spells/gateOfBabylon/RoyalGuidance';
+import { targetInSight } from './TargetSight';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
@@ -900,10 +901,12 @@ export class PlayerController {
   }
 
   /** Both HUD and staged releases read the same live acquisition state. */
-  public refreshGateTargeting(): void {
-    const target = this.projectiles.royalTarget?.() ?? null;
+  public refreshGateTargeting(camera: THREE.PerspectiveCamera): void {
+    const needsSight = this.grimoire.getActiveSlotSpellId('primary') === 'gate_of_babylon' ||
+      this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null);
+    const target = needsSight ? this.projectiles.bossTarget?.() : null;
     this.gateTargetDistance = target ? this.pos.distanceTo(target.pos) : null;
-    this.gateAimMode = resolveRoyalAimMode(this.gateAimMode, this.gateTargetDistance);
+    this.gateAimMode = target && targetInSight(camera, target.pos, target.radius, this.world) ? 'homing' : 'free';
   }
 
   public getGateTargetDistance(): number | null {
@@ -2580,7 +2583,7 @@ export class PlayerController {
     ) {
       // Fire immediately when ready; held FIRE repeats on cooldown, while taps during cooldown are dropped.
       this.gateFireTimer = ROYAL_GATE_FIRE_INTERVAL;
-      this.refreshGateTargeting();
+      this.refreshGateTargeting(camera);
       this.fireRoyalVolley(camera, forward, this.snapshotRoyalRay(camera, bossPos, bossAlive));
     } else if (
       primarySpell === 'zoltraak_rapid' &&
@@ -3211,8 +3214,8 @@ export class PlayerController {
       snapshot.addScaledVector(bankRight, THREE.MathUtils.clamp(lateral, -12, 12));
     }
     const aimFrom = (point: THREE.Vector3): RoyalLaunchPlan => {
-      const target = this.gateAimMode === 'homing' ? this.projectiles.royalTarget?.() ?? null : null;
-      if (target && resolveRoyalFlightMode('tracking', point, target) === 'tracking') {
+      const target = this.gateAimMode === 'homing' ? this.projectiles.bossTarget?.() ?? null : null;
+      if (target) {
         return { direction: royalLaunchHeading(point, target, spec.speed, bank, bankRight, forward), mode: 'homing' };
       }
       const dir = snapshot.clone().sub(point);

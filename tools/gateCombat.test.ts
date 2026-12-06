@@ -3,7 +3,8 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS as variants } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
 import { buildCascadeFormation, buildFanFormation, sampleRevealPose } from '../src/spells/gateOfBabylon/GateOrbitMath.ts';
-import { formationForTrigger, nextRoyalFormation, planRoyalReleases, royalContactWindow, sphereEntryFraction } from '../src/spells/gateOfBabylon/RoyalVolleyMath.ts';
+import { formationForTrigger, nextRoyalFormation, planRoyalReleases } from '../src/spells/gateOfBabylon/RoyalVolleyMath.ts';
+import { sweptContactWindow, sphereEntryFraction } from '../src/combat/FlightContact.ts';
 import { apertureReadability, gateLayoutCost, projectGateFootprint, royalRelicDisplayRotation } from '../src/spells/gateOfBabylon/GateView.ts';
 
 const near = (a: number, b: number, epsilon = 1e-8) => assert.ok(Math.abs(a - b) < epsilon, `${a} ≠ ${b}`);
@@ -88,7 +89,7 @@ test('a moving boss can cross the segment between samples without overlapping ei
   const to = { x: 0, y: 0, z: -6 };
   const centerStart = { x: -7, y: 0, z: 0 };
   const centerEnd = { x: 7, y: 0, z: 0 };
-  const { bodyFraction, shieldDistance } = royalContactWindow(from, to, centerStart, centerEnd, 4.74, Infinity);
+  const { bodyFraction, shieldDistance } = sweptContactWindow(from, to, centerStart, centerEnd, 4.74, Infinity);
   assert.ok(bodyFraction !== null && bodyFraction > 0 && bodyFraction < 0.5);
   near(shieldDistance, 12 * bodyFraction);
 });
@@ -97,23 +98,23 @@ test('only panels before the nearer of body and cover may absorb a relic', () =>
   const from = { x: 0, y: 0, z: 9 };
   const to = { x: 0, y: 0, z: -1 };
   const body = { x: 0, y: 0, z: 0 };
-  const clear = royalContactWindow(from, to, body, body, 4, Infinity);
+  const clear = sweptContactWindow(from, to, body, body, 4, Infinity);
   near(clear.bodyFraction!, 0.5);
   near(clear.shieldDistance, 5);
-  const blocked = royalContactWindow(from, to, body, body, 4, 3);
+  const blocked = sweptContactWindow(from, to, body, body, 4, 3);
   assert.equal(blocked.bodyFraction, null);
   assert.ok(blocked.shieldDistance < 3);
-  near(royalContactWindow(from, to, body, body, 4, 8).shieldDistance, 5);
+  near(sweptContactWindow(from, to, body, body, 4, 8).shieldDistance, 5);
 });
 
 test('the short aperture exit is a shot segment even if no flight time remains this frame', () => {
   const origin = { x: 0, y: 0, z: 0 };
   const release = { x: 0, y: 0, z: 0.22 };
   const body = { x: 0, y: 0, z: 4.86 };
-  const clear = royalContactWindow(origin, release, body, body, 4.74, Infinity);
+  const clear = sweptContactWindow(origin, release, body, body, 4.74, Infinity);
   near(clear.bodyFraction!, 0.12 / 0.22);
   near(clear.shieldDistance, 0.12);
-  assert.equal(royalContactWindow(origin, release, body, body, 4.74, 0.08).bodyFraction, null);
+  assert.equal(sweptContactWindow(origin, release, body, body, 4.74, 0.08).bodyFraction, null);
 });
 
 test('reticle protection uses the whole projected aperture, including in portrait', () => {

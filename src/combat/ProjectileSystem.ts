@@ -7,18 +7,21 @@ import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { RoyalArtifactTrail } from '../vfx/RoyalArtifactTrail';
+import { RoyalGoldDust } from '../vfx/RoyalGoldDust';
 import { relicExitClearance, RoyalRelicForge } from '../vfx/RoyalRelicForge';
 import type { ForgedRelic } from '../vfx/RoyalRelicForge';
 import { gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { resolveRoyalFlightMode, steerRoyalVelocity } from '../spells/gateOfBabylon/RoyalGuidance';
-import type { RoyalFlightMode, RoyalLaunchPlan, RoyalTarget } from '../spells/gateOfBabylon/RoyalGuidance';
+import type { RoyalFlightMode, RoyalLaunchPlan } from '../spells/gateOfBabylon/RoyalGuidance';
 import {
   resolveRevealStage,
   sampleRevealPose,
   stageProgress,
 } from '../spells/gateOfBabylon/GateOrbitMath';
 import type { RevealPose, RevealTimeline } from '../spells/gateOfBabylon/GateOrbitMath';
+import { ARCANE_BOLT_HOMING, steerHomingVelocity } from './HomingFlight';
+import type { HomingTarget } from './HomingFlight';
 
 export type { RoyalWeaponVariant };
 
@@ -62,17 +65,17 @@ interface StagedRoyalWeaponReveal extends RoyalWeaponRevealOptions {
   readonly hoverRotation: THREE.Quaternion;
 }
 
-export interface RoyalSweepContact {
+export interface PlayerSweepContact {
   kind: 'body' | 'shield';
   point: THREE.Vector3;
 }
 
-export type RoyalSweepResolver = (
+export type PlayerSweepResolver = (
   bolt: MagicBolt,
   end: THREE.Vector3,
   wallDistance: number,
   stepStart: number
-) => RoyalSweepContact | null;
+) => PlayerSweepContact | null;
 
 export interface MagicBolt {
   active: boolean;
@@ -86,6 +89,7 @@ export interface MagicBolt {
   royalExit?: THREE.Vector3;
   /** A guided relic can reacquire after a transient loss; manual stays straight. */
   royalTracking: RoyalFlightMode;
+  royalDustToNext: number;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   speed: number;
@@ -513,6 +517,8 @@ export class ProjectileSystem {
   private royalNeedleRayGeo!: THREE.BufferGeometry;
   private readonly relicForge = new RoyalRelicForge();
   private readonly royalModelPool = new Map<RoyalWeaponVariant, ForgedRelic[]>();
+  private readonly royalDust: RoyalGoldDust;
+  private readonly royalWakeStart = new THREE.Vector3();
   private readonly royalTrailPool: RoyalArtifactTrail[] = [];
   private readonly fadingRoyalTrails: { trail: RoyalArtifactTrail; remaining: number }[] = [];
   private readonly maxRoyalTrails = 28;
@@ -540,8 +546,8 @@ export class ProjectileSystem {
   private matMeteorRing: THREE.MeshBasicMaterial;
   private royalImpactEffects: RoyalImpactEffect[] = [];
 
-  public resolveRoyalContact?: RoyalSweepResolver;
-  public royalTarget?: () => RoyalTarget | null;
+  public resolvePlayerContact?: PlayerSweepResolver;
+  public bossTarget?: () => (HomingTarget & { readonly radius: number }) | null;
   private onBeamImpact?: BeamHitCallback['onExplosion'];
   private hexShields?: HexShieldSystem;
 
@@ -570,6 +576,7 @@ export class ProjectileSystem {
     hexShields?: HexShieldSystem
   ) {
     this.scene = scene;
+    this.royalDust = new RoyalGoldDust(scene);
     this.world = world;
     this.destruction = destruction;
     this.explosions = explosions;
@@ -1058,6 +1065,7 @@ export class ProjectileSystem {
       model.mesh.material.uniforms.uForgeHeat.value = 0.72;
     }
     bolt.trail?.addPoint(point);
+    if (bolt.trail instanceof RoyalArtifactTrail) this.royalDust.burst(point, direction, bolt.trail.emissionWidth);
     reveal.onLaunch(point, direction);
     return flightDt;
   }
@@ -1194,7 +1202,10 @@ export class ProjectileSystem {
               color: trailColor,
               minSpacing: heavyOrb ? 0.85 : 0.6,
             });
-      if (!royalReveal) trail.addPoint(opts.origin);
+      if (!royalReveal) {
+        trail.addPoint(opts.origin);
+        if (trail instanceof RoyalArtifactTrail) this.royalDust.burst(opts.origin, dir, trail.emissionWidth);
+      }
     }
 
     // Perpendicular swirl axis for sweeping curved anime missile arcs (reference.mp4 f19!)
@@ -1215,6 +1226,7 @@ export class ProjectileSystem {
       weaponVariant: variant,
       royalModel,
       royalTracking: variant && opts.team === 'player' && opts.royalGuided ? 'tracking' : 'manual',
+      royalDustToNext: 0,
       stagedReveal: royalReveal ? {
         ...royalReveal,
         age: 0,
@@ -1666,7 +1678,7 @@ export class ProjectileSystem {
     dt: number,
     cameraPos: THREE.Vector3,
     playerPos: THREE.Vector3,
-    bossPos: THREE.Vector3,
+    bossMotion: HomingTarget | null,
     decoyPos?: THREE.Vector3 | null,
     onDecoyHit?: () => void
   ): void {
@@ -1724,34 +1736,29 @@ export class ProjectileSystem {
       // Exit and the first partial flight substep share the exact release ray.
       // Steer subsequent segments before testing cover, shield and moving body.
       if (b.royalTracking !== 'manual') {
-        const target = this.royalTarget?.() ?? null;
-        b.royalTracking = resolveRoyalFlightMode(b.royalTracking, b.pos, target);
-        if (target && b.royalTracking === 'tracking' && !b.royalExit) {
+        b.royalTracking = resolveRoyalFlightMode(b.royalTracking, bossMotion);
+        if (bossMotion && !b.royalExit) {
           const turnScale = gateVariantSpec(b.weaponVariant ?? 'sword').homingScale;
-          steerRoyalVelocity(b.vel, b.pos, target, b.speed, turnScale, flightDt);
+          steerRoyalVelocity(b.vel, b.pos, bossMotion, b.speed, turnScale, flightDt);
         }
       } else if (b.style !== 'royal_weapon' && (b.homingStrength > 0 || b.curveStrength > 0)) {
-        const curDir = b.vel.clone().normalize();
         const curveLimit = b.team === 'player' ? 0.26 : 0.75;
         if (b.curveStrength > 0 && b.age < curveLimit) {
-          // Sweep cleanly outward in an anime arc before curving sharply into target
-          curDir.applyAxisAngle(b.curveAxis, b.curveStrength * flightDt).normalize();
+          // Keep the signature Barrage's outward fan, except at point-blank range.
+          const arc = b.team === 'player' && bossMotion
+            ? THREE.MathUtils.smoothstep(b.pos.distanceTo(bossMotion.pos) / b.speed, 0.06, 0.24)
+            : 1;
+          b.vel.applyAxisAngle(b.curveAxis, b.curveStrength * arc * flightDt);
         }
-        if (b.homingStrength > 0) {
-          // Astral Afterimage Decoy baits Boss homing bolts within 125m!
-          const baitDecoy =
-            b.team === 'boss' &&
-            decoyPos != null &&
-            b.pos.distanceToSquared(decoyPos) < 125 * 125;
-          const target = b.team === 'boss' ? (baitDecoy ? decoyPos! : playerPos) : bossPos;
-          const desired = target.clone().sub(b.pos).normalize();
-          // Player Homing Zoltraak Barrage ramps up lock-on sharply right after initial outward fan!
-          const effHoming =
-            b.team === 'player' && b.age > 0.16 ? b.homingStrength * 1.65 : b.homingStrength;
-          const blend = 1 - Math.exp(-effHoming * flightDt);
-          curDir.lerp(desired, blend).normalize();
+        if (b.homingStrength > 0 && b.team === 'player' && bossMotion) {
+          const response = b.homingStrength * (b.age > 0.16 ? 1.65 : 1);
+          steerHomingVelocity(b.vel, b.pos, bossMotion, b.speed, flightDt, ARCANE_BOLT_HOMING, 1, response);
+        } else if (b.homingStrength > 0 && b.team === 'boss') {
+          // Enemy patterns and Astral Afterimage bait intentionally keep their old handling.
+          const bait = decoyPos && b.pos.distanceToSquared(decoyPos) < 125 * 125 ? decoyPos : playerPos;
+          const desired = bait.clone().sub(b.pos).normalize();
+          b.vel.normalize().lerp(desired, 1 - Math.exp(-b.homingStrength * flightDt)).setLength(b.speed);
         }
-        b.vel.copy(curDir).multiplyScalar(b.speed);
       }
 
       // Check if Boss projectile slams into our Astral Afterimage Decoy -> shatters decoy & destroys bolt!
@@ -1767,7 +1774,6 @@ export class ProjectileSystem {
       const stepDist = moveDir.length();
       if (stepDist < 1e-7) continue;
       moveDir.divideScalar(stepDist);
-      const royal = b.style === 'royal_weapon' && b.team === 'player';
       const grace = b.radius * 0.9;
       // Use the same segment and movement beat for wall, shield and body. The
       // world keeps its existing inflated reach + overlap for cut/dynamic rock.
@@ -1777,19 +1783,19 @@ export class ProjectileSystem {
       const envHit = startOverlap ?? rayHit ?? this.world.checkSphereHit(nextPos, radius);
       const wallDistance = startOverlap ? 0 : rayHit ? Math.max(0, rayHit.distance - grace) : envHit ? stepDist : Infinity;
       b.royalExit = undefined;
-      if (royal) {
-        const contact = this.resolveRoyalContact?.(b, nextPos, wallDistance, 1 - flightDt / Math.max(dt, 1e-6));
+      // A shield can reposition the absorbed bolt, so keep the true trail origin.
+      const traceStart = b.trail instanceof RoyalArtifactTrail ? this.royalWakeStart.copy(b.pos) : b.pos;
+      if (b.team === 'player') {
+        const contact = this.resolvePlayerContact?.(b, nextPos, wallDistance, 1 - flightDt / Math.max(dt, 1e-6));
         if (contact) {
-          b.trail?.addPoint(contact.point);
-          b.trail?.update(flightDt, cameraPos);
+          this.traceBoltTrail(b, traceStart, contact.point, flightDt, cameraPos);
           if (contact.kind === 'body') this.removeBoltAt(i);
           continue;
         }
       }
       if (envHit) {
         if (b.style === 'royal_weapon') {
-          b.trail?.addPoint(envHit.point);
-          b.trail?.update(flightDt, cameraPos);
+          this.traceBoltTrail(b, traceStart, envHit.point, flightDt, cameraPos);
           this.spawnRoyalImpact(envHit.point, envHit.normal, gateVariantSpec(b.weaponVariant ?? 'sword').impactScale * 0.72, b.weaponVariant);
           this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword', 'stone');
         }
@@ -1861,11 +1867,9 @@ export class ProjectileSystem {
         b.mesh.scale.setScalar(b.radius * pulse);
       }
 
-      if (b.trail) {
-        b.trail.addPoint(b.pos);
-        b.trail.update(flightDt, cameraPos);
-      }
+      this.traceBoltTrail(b, traceStart, nextPos, flightDt, cameraPos);
     }
+    this.royalDust.update(dt);
 
     for (let i = this.beams.length - 1; i >= 0; i--) {
       const bm = this.beams[i];
@@ -1963,8 +1967,18 @@ export class ProjectileSystem {
     this.bolts.splice(index, 1);
   }
 
+  private traceBoltTrail(bolt: MagicBolt, from: THREE.Vector3, end: THREE.Vector3, dt: number, cameraPos: THREE.Vector3): void {
+    const trail = bolt.trail;
+    if (trail instanceof RoyalArtifactTrail) {
+      bolt.royalDustToNext = this.royalDust.emitAlong(from, end, trail.emissionWidth, bolt.royalDustToNext);
+    }
+    trail?.addPoint(end);
+    trail?.update(dt, cameraPos);
+  }
+
   public setRoyalQuality(quality: GraphicsQuality): void {
     this.royalQuality = quality;
+    this.royalDust.setQuality(quality);
     for (const b of this.bolts) if (b.trail instanceof RoyalArtifactTrail) b.trail.setQuality(quality);
     for (const { trail } of this.fadingRoyalTrails) trail.setQuality(quality);
   }
@@ -2057,6 +2071,7 @@ export class ProjectileSystem {
     this.clashPlayerBeam = null;
     this.clashBossBeam = null;
     this.clashGroup.visible = false;
+    this.royalDust.clear();
     while (this.bolts.length > 0) {
       this.removeBoltAt(0, false);
     }
