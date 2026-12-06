@@ -1,7 +1,7 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
-import { DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_SHOTS, DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
@@ -167,11 +167,12 @@ function syncTouchUiVisibility(playing: boolean): void {
 }
 
 function updateDelugeHud(state: HudState, equipped: boolean): boolean {
-  const { charge, cooldown, wave, committed, lockedAim } = state.royalDeluge;
+  const { charge, cooldown, wave, fired, committed, lockedAim } = state.royalDeluge;
   const visible = (equipped || committed) && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
   const homing = (lockedAim ?? state.gateAimMode) === 'homing';
   const manaReady = engine.sandbox.infiniteMana || state.playerMana >= ROYAL_DELUGE.manaCost;
   const ready = charge >= 1;
+  const crownDraw = committed && fired === DELUGE_SHOTS.length - 1;
   const time = `${Math.ceil(cooldown)}s`;
   const unavailable = cooldown > 0 || !manaReady;
   const setText = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
@@ -181,17 +182,17 @@ function updateDelugeHud(state: HudState, equipped: boolean): boolean {
     delugeHudEl.classList.toggle('committed', committed);
     delugeAimEl.classList.toggle('homing', homing);
     setText(delugeAimEl, homing ? 'Homing' : 'Free');
-    setText(delugeStatusEl, committed ? DELUGE_WAVES[wave - 1]?.name ?? 'Spear Rain' :
+    setText(delugeStatusEl, committed ? (crownDraw ? 'Membuka Takhta' : DELUGE_WAVES[wave - 1]?.name ?? 'Spear Rain') :
       ready ? 'Siap · Lepas' : charge > 0 ? 'Membuka kanopi' : cooldown > 0 ? 'Cooldown' : manaReady ? 'Tahan Heavy' : 'Mana kurang');
-    setText(delugeValueEl, committed ? `${wave || 1}/4` : charge > 0 ? `${Math.floor(charge * 100)}%` :
+    setText(delugeValueEl, committed ? `${fired}/${DELUGE_SHOTS.length}` : ready ? `${DELUGE_SHOTS.length - 1} RELIK` : charge > 0 ? `${Math.floor(charge * 100)}%` :
       cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${ROYAL_DELUGE.manaCost} MP`);
-    const progress = committed ? 1 : charge || (cooldown > 0 ? 1 - cooldown / ROYAL_DELUGE.cooldownSeconds : 0);
+    const progress = committed ? fired / DELUGE_SHOTS.length : charge || (cooldown > 0 ? 1 - cooldown / ROYAL_DELUGE.cooldownSeconds : 0);
     delugeFillEl.style.transform = `scaleX(${progress.toFixed(3)})`;
     for (let i = 0; i < delugeWavesEl.children.length; i++) {
       const chip = delugeWavesEl.children[i];
       chip.classList.toggle('spent', i < wave - 1);
       chip.classList.toggle('firing', wave > 0 && i === wave - 1);
-      chip.classList.toggle('drawn', !committed && charge >= (i + 1) / 4);
+      chip.classList.toggle('drawn', (!committed && charge >= (i + 1) / 4) || (crownDraw && i === 3));
     }
   }
 

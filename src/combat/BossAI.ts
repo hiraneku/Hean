@@ -66,7 +66,7 @@ export interface BossCombatHooks {
   /** Player-side 「王の財宝」 treasury economy: returns the stack snapshot after a royal hit. */
   onRoyalTreasuryHit: () => { stacks: number; max: number; burst: number | null };
   onCameraShake: (amount: number) => void;
-  onImpactFrame: (style: 'halftone' | 'silhouette', duration: number, worldPos: THREE.Vector3) => void;
+  onImpactFrame: (style: 'halftone' | 'silhouette' | 'deluge', duration: number, worldPos: THREE.Vector3) => void;
   onHitstop: (duration: number) => void;
   onFlash: (amount: number) => void;
   onEpicNotice: (text: string, tone: 'cyan' | 'gold' | 'crimson' | 'violet') => void;
@@ -1726,9 +1726,15 @@ export class BossAI {
     this.applyDamage(bolt.damage, false);
     if (bolt.royalDeluge) {
       this.projectiles.spawnDelugeContact(bolt, hitPoint, hitDir.clone().negate(), 'body');
+      if (variant === 'royal') {
+        // One earned hit-pause and launch on body contact, never on aim or while the rain is still staging.
+        this.hooks.onImpactFrame('deluge', .155, hitPoint);
+        this.hooks.onHitstop(.062);
+        this.hooks.onCameraShake(.89);
+        this.hooks.onEpicNotice('ROYAL TREASURE · DIRECT HIT', 'gold');
+      }
       if (variant === 'royal' && this.hp > 0 && this.launchTimer <= 0) {
-        // One earned finishing knockback. The rain itself can't stack breaks or freeze the duel.
-        this.launchBoss(hitDir.multiplyScalar(96).add(new THREE.Vector3(0, 10, 0)), .84);
+        this.launchBoss(hitDir.multiplyScalar(96).add(new THREE.Vector3(0, 10, 0)), .84, true);
       } else {
         this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * .30 : bolt.knockbackForce);
       }

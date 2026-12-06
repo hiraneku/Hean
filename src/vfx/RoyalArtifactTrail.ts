@@ -10,6 +10,8 @@ const PALETTE: Record<RoyalWeaponVariant, [r: number, g: number, b: number, weav
   royal: [2.90, 1.59, 0.46, 0.88],
 };
 
+const DELUGE_PROFILE = { spear: 1, sword: 2, axe: 3, royal: 4 } as const;
+
 const VERTEX = /* glsl */ `
   attribute float aTravel;
   varying vec2 vUv;
@@ -30,6 +32,7 @@ const FRAGMENT = /* glsl */ `
   uniform float uDetail;
   uniform float uSeed;
   uniform float uWeave;
+  uniform float uDelugeProfile;
   varying vec2 vUv;
   varying float vTravel;
 
@@ -41,11 +44,44 @@ const FRAGMENT = /* glsl */ `
     return fract(sin(x * 127.37 + 10.13) * 4227.19);
   }
 
+  // Deluge puts shape into each release: needles, sheets, red-hot hammer
+  // streaks and a split royal comet. All are painted on the swept path.
+  vec4 delugeWake(float across, float left, float phase, float aa) {
+    float kind = uDelugeProfile;
+    float needle = 1.0 - step(1.5, kind);
+    float axe = step(2.5, kind) * (1.0 - step(3.5, kind));
+    float crown = step(3.5, kind);
+    float tongue = sin(phase * .61) * (.16 + .14 * axe);
+    float strand = across + tongue * (1.0 - smoothstep(.02, .91, left)) * (1.0 - needle);
+    float keel = stroke(strand, .17 + .16 * axe + .18 * crown + aa * .79);
+    float sheet = stroke(across - tongue * .48, .56 + axe * .20 + crown * .25);
+    float edge = stroke(abs(across - tongue * .19) - (.52 + .12 * crown), .078 + aa * .22) * (1.0 - needle * .67);
+    float fluting = sin(phase * (crown > .5 ? .66 : 1.12));
+    float braid = stroke(across - fluting * .52, .077 + aa * .38) * (.67 + .33 * uDetail);
+    braid += crown * stroke(across + fluting * .57, .093 + aa * .58);
+    float slices = (1.0 - smoothstep(.10, .92, abs(across))) * smoothstep(.52, .94, sin(phase * .36 + across * 3.6)) * sheet;
+    float near = exp(-vTravel * .037) * (1.0 - smoothstep(.035, .24, uTime));
+    float flare = stroke(across, .66 + .32 * crown) * near * (.65 + .35 * cos(phase));
+    float life = smoothstep(0.0, .19, left) * (.25 + .75 * left) * uFade;
+    vec3 ember = mix(uGold * .79, vec3(2.92, .64, .064), axe * .78);
+    vec3 white = mix(vec3(3.23, 2.34, .91), vec3(3.4, 3.12, 1.98), needle * .78 + crown * .78);
+    float heat = min(1.0, keel * .99 + braid * .27 + flare * .65);
+    vec3 color = mix(ember, white, heat);
+    float alpha = (keel * (.76 + .30 * crown) + sheet * .26 + edge * .30 + braid * .34 + flare * .38 + slices * .12) * life;
+    return vec4(color, min(.99, alpha));
+  }
+
   void main() {
     float across = vUv.y * 2.0 - 1.0;
     float remaining = 1.0 - vUv.x;
     float phase = vTravel * 0.51 * uWeave - uTime * 8.4 + uSeed;
     float aa = min(0.14, fwidth(across) * 0.37);
+    if (uDelugeProfile > 0.0) {
+      vec4 wake = delugeWake(across, remaining, phase, aa);
+      if (wake.a < .009) discard;
+      gl_FragColor = wake;
+      return;
+    }
     float twist = sin(phase);
     float neck = 0.24 + 0.76 * smoothstep(0.0, 0.35, remaining);
     float spine = stroke(across, 0.114 + aa) * (0.80 + 0.20 * cos(phase * 1.56));
@@ -115,7 +151,7 @@ export class RoyalArtifactTrail {
       blending: THREE.AdditiveBlending,
       uniforms: {
         uGold: { value: new THREE.Color() }, uTime: { value: 0 }, uFade: { value: 1 },
-        uDetail: { value: 1 }, uSeed: { value: 0 }, uWeave: { value: 1 },
+        uDetail: { value: 1 }, uSeed: { value: 0 }, uWeave: { value: 1 }, uDelugeProfile: { value: 0 },
       },
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
@@ -128,7 +164,7 @@ export class RoyalArtifactTrail {
     scene.add(this.mesh);
   }
 
-  public reset(width: number, life: number, variant: RoyalWeaponVariant, seed: number, quality: GraphicsQuality): void {
+  public reset(width: number, life: number, variant: RoyalWeaponVariant, seed: number, quality: GraphicsQuality, deluge = false): void {
     this.clear();
     this.width = width;
     this.life = life;
@@ -137,6 +173,7 @@ export class RoyalArtifactTrail {
     u.uGold.value.setRGB(r, g, b);
     u.uSeed.value = (seed % 191) * 0.512;
     u.uWeave.value = weave;
+    u.uDelugeProfile.value = deluge ? DELUGE_PROFILE[variant] : 0;
     this.setFade(1);
     this.setQuality(quality);
   }

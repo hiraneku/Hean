@@ -61,7 +61,8 @@ test('artifact wake quality limits history and resetting a reused trail clears i
   const scene = new THREE.Scene();
   const trail = new RoyalArtifactTrail(scene);
   const geometry = trail.mesh.geometry;
-  trail.reset(0.84, 0.54, 'sword', 2, 'high');
+  trail.reset(0.84, 0.54, 'sword', 2, 'high', true);
+  assert.equal(trail.mesh.material.uniforms.uDelugeProfile.value, 2);
   const eye = new THREE.Vector3(1, 3, 0);
   for (let i = 0; i < 78; i++) {
     trail.addPoint(new THREE.Vector3(i, Math.sin(i / 6), i * 0.9));
@@ -73,6 +74,7 @@ test('artifact wake quality limits history and resetting a reused trail clears i
   trail.update(0.005, eye);
   assert.ok(geometry.drawRange.count > 0 && geometry.drawRange.count < highDraw);
   trail.reset(0.5, 0.3, 'spear', 3, 'balanced');
+  assert.equal(trail.mesh.material.uniforms.uDelugeProfile.value, 0, 'Armory never inherits Deluge trails from the pool');
   assert.equal(trail.mesh.geometry, geometry);
   assert.equal(trail.isDrawn, false);
   trail.addPoint(new THREE.Vector3(3, 1, 5));

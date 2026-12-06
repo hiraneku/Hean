@@ -215,14 +215,14 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'deluge',
     stats: { power: 91, speed: 88, control: 84, impact: 96 },
     summary:
-      `Riak emas merekah dari kedua sisi hingga memenuhi langit. ${DELUGE_SHOTS.length} relik keluar utuh dari kanopi dan melesat dalam empat gelombang: Spear Rain, Sword Sweep, High Volley, lalu Royal Treasure.`,
+      `Dua garis emas menyapu dari bahu dan membelah langit menjadi kanopi portal. ${DELUGE_SHOTS.length} relik keluar utuh dari kanopi dan melesat dalam empat gelombang: Spear Rain, Sword Sweep, High Volley, lalu Royal Treasure.`,
     guide: {
       pc: 'Tahan KLIK KANAN / F / Q hingga indikator LEPAS. Lepas untuk menembak; lepas lebih awal untuk membatalkan tanpa biaya.',
       mobile: 'Tahan DELUGE sampai penuh. Geser jempol di tombol untuk membidik, lalu lepas. Kamu bisa langsung terbang atau dash saat rentetan berlangsung.',
       mechanics: [
         'Saat tombol dilepas, formasi menetap di dunia dan mengunci HOMING jika Boss terlihat, atau FREE ke titik bidik jika tertutup / di luar layar. Tidak butuh CAM LOCK.',
-        'Sektor berpijar sebelum penembakan. Tiga rentetan bersilang diikuti Royal Treasure dari aperture yang lebih besar; semua relik tetap dapat dihentikan Hex Guard atau monolit.',
-        'Hanya relik fisik yang memberi damage. Royal Treasure bereaksi pada kontak dan Deluge tidak menambah mark Treasury milik Royal Armory.',
+        'Sektor menyala bergiliran: tombak berpasangan, pedang menyapu dari kiri, relik berat menghujani dari atas. Royal Treasure membuka portal terakhir; semua relik tetap dapat dihentikan Hex Guard atau monolit.',
+        'Hanya relik fisik yang memberi damage. Royal Treasure punya ledakan kontak berbeda untuk Boss, Hex, dan batu. Deluge tidak mengisi mark Treasury milik Royal Armory.',
         'Preset grafik mengurangi jumlah portal dekoratif dan percikan, bukan jumlah relik atau kekuatannya.',
       ],
       proTip: 'Tunggu garis pandang bersih tepat sebelum lepas, lalu pindah posisi. Gunakan Royal Armory atau Primary lain sambil kanopi menuntaskan gelombangnya.',

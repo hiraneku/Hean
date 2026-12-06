@@ -416,6 +416,7 @@ export class GameEngine {
     this.post.setDomainAmpTint(0);
     this.post.setShrineDomainTint(0);
     this.post.setShrineRitualTint(0);
+    this.post.clearDelugeImpact();
     this.world.resetBreakables();
     this.destruction.reset();
     this.hexShields.reset();
@@ -538,7 +539,13 @@ export class GameEngine {
    */
   public triggerImpactFrame(style: ImpactFrameStyle, duration: number, worldPos?: THREE.Vector3): void {
     if (!this.sandbox.impactFrames) return;
-    this.post.triggerImpactFrame(style, duration, worldPos, this.camera);
+    if (style === 'deluge') {
+      if (this.effectFlashScale <= 0 || !worldPos) return;
+      this.camera.updateMatrixWorld();
+      const ndc = worldPos.clone().project(this.camera);
+      if (ndc.z < -1 || ndc.z > 1 || Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) return;
+    }
+    this.post.triggerImpactFrame(style, duration, worldPos, this.camera, Math.min(1, this.effectFlashScale));
     this.audio.playImpactFrameSnap();
   }
 
@@ -1946,6 +1953,7 @@ export class GameEngine {
     window.removeEventListener('resize', this.handleResize);
     this.input.dispose();
     this.player.disposeRoyalDeluge();
+    this.projectiles.disposeDelugeContact();
     this.post.dispose();
     this.renderer.dispose();
   }

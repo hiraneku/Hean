@@ -8,8 +8,11 @@ import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { RoyalArtifactTrail } from '../vfx/RoyalArtifactTrail';
 import { RoyalGoldDust } from '../vfx/RoyalGoldDust';
+import { RoyalDelugeBurst } from '../vfx/RoyalDelugeBurst';
+import type { DelugeSurface } from '../vfx/RoyalDelugeBurst';
 import { relicExitClearance, RoyalRelicForge } from '../vfx/RoyalRelicForge';
 import type { ForgedRelic } from '../vfx/RoyalRelicForge';
+import { DELUGE_SHOTS } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { resolveRoyalFlightMode, steerRoyalVelocity } from '../spells/gateOfBabylon/RoyalGuidance';
@@ -29,6 +32,9 @@ export type { RoyalWeaponVariant };
 const RELIC_PITCH_AXIS = new THREE.Vector3(1, 0, 0);
 const revealTurn = new THREE.Quaternion();
 const revealStep = new THREE.Quaternion();
+// A full rack can be reused on the next charge without retaining unbounded FX.
+const ROYAL_MODEL_BUDGET = { sword: 0, spear: 0, axe: 0, royal: 0 };
+for (const shot of DELUGE_SHOTS) ROYAL_MODEL_BUDGET[shot.variant]++;
 
 export type BoltStyle =
   | 'fireball'
@@ -66,6 +72,7 @@ interface StagedRoyalWeaponReveal extends RoyalWeaponRevealOptions {
   peekFired: boolean;
   readonly drawDirection: THREE.Vector3;
   readonly hoverRotation: THREE.Quaternion;
+  trailOnRelease?: { width: number; age: number };
 }
 
 export interface PlayerSweepContact {
@@ -524,10 +531,11 @@ export class ProjectileSystem {
   private readonly relicForge = new RoyalRelicForge();
   private readonly royalModelPool = new Map<RoyalWeaponVariant, ForgedRelic[]>();
   private readonly royalDust: RoyalGoldDust;
+  private readonly delugeContactBurst: RoyalDelugeBurst;
   private readonly royalWakeStart = new THREE.Vector3();
   private readonly royalTrailPool: RoyalArtifactTrail[] = [];
   private readonly fadingRoyalTrails: { trail: RoyalArtifactTrail; remaining: number }[] = [];
-  private readonly maxRoyalTrails = 28;
+  private readonly maxRoyalTrails = DELUGE_SHOTS.length + 6;
   private royalQuality: GraphicsQuality = 'balanced';
   private royalImpactRaysGeo: THREE.BufferGeometry;
 
@@ -583,6 +591,7 @@ export class ProjectileSystem {
   ) {
     this.scene = scene;
     this.royalDust = new RoyalGoldDust(scene);
+    this.delugeContactBurst = new RoyalDelugeBurst(scene, 'royal-deluge-crown-contact');
     this.world = world;
     this.destruction = destruction;
     this.explosions = explosions;
@@ -940,13 +949,19 @@ export class ProjectileSystem {
   }
 
   /** A local bloom at the real contact; no render- or timeline-driven damage. */
-  public spawnDelugeContact(bolt: MagicBolt, point: THREE.Vector3, normal: THREE.Vector3, surface: 'body' | 'stone' | 'hex'): void {
+  public spawnDelugeContact(bolt: MagicBolt, point: THREE.Vector3, normal: THREE.Vector3, surface: DelugeSurface): void {
     const variant = bolt.weaponVariant ?? 'sword';
     const crown = variant === 'royal';
-    const size = gateVariantSpec(variant).impactScale * (crown ? 2.05 : surface === 'hex' ? 1 : .84);
-    this.spawnRoyalImpact(point, normal, size, variant);
-    this.royalDust.burst(point, normal, crown ? 2.2 : .68);
-    this.audio.playGateOfBabylonImpact(variant, surface, crown ? 1.18 : .57);
+    if (crown) {
+      this.delugeContactBurst.ignite(point, normal, surface, surface === 'body' ? 15.6 : surface === 'hex' ? 11.4 : 14.2);
+      this.audio.playRoyalDelugeContact(surface);
+      if (surface === 'stone') this.destruction.spawnDust(point, normal.clone().multiplyScalar(15), 5.8, 15.4, .74);
+    } else {
+      const size = gateVariantSpec(variant).impactScale * (surface === 'hex' ? 1 : .83);
+      this.spawnRoyalImpact(point, normal, size, variant);
+    }
+    this.royalDust.burst(point, normal, crown ? 2.55 : .66);
+    this.audio.playGateOfBabylonImpact(variant, surface, crown ? 1.18 : .50);
   }
 
   private createRoyalImpact(variant: RoyalWeaponVariant): RoyalImpactEffect {
@@ -1081,6 +1096,10 @@ export class ProjectileSystem {
       model.mesh.material.uniforms.uForgeSweep.value = 2;
       model.mesh.material.uniforms.uForgeHeat.value = 0.72;
     }
+    if (reveal.trailOnRelease) {
+      const { width, age } = reveal.trailOnRelease;
+      bolt.trail = this.acquireRoyalTrail(width, age, bolt.weaponVariant!, bolt.id, true);
+    }
     bolt.trail?.addPoint(point);
     if (bolt.trail instanceof RoyalArtifactTrail) this.royalDust.burst(point, direction, bolt.trail.emissionWidth);
     reveal.onLaunch(point, direction);
@@ -1206,8 +1225,9 @@ export class ProjectileSystem {
       trailPoints = Math.max(trailPoints, Math.min(54, Math.round(trailAge * 68)));
     }
 
+    const drawTrailLater = !!(variant && royalReveal && opts.royalDeluge && opts.withTrail !== false);
     let trail: MagicBolt['trail'] = null;
-    if (opts.withTrail !== false) {
+    if (!drawTrailLater && opts.withTrail !== false) {
       // Royal relics reuse pooled golden trails; everything else allocates as before.
       trail =
         variant
@@ -1251,6 +1271,7 @@ export class ProjectileSystem {
         origin: initialPosition.clone(),
         baseScale: group.scale.x,
         peekFired: false,
+        trailOnRelease: drawTrailLater ? { width: trailWidth, age: trailAge } : undefined,
         drawDirection: dir.clone(),
         hoverRotation: royalReveal.displayRotation.clone().multiply(new THREE.Quaternion().setFromAxisAngle(RELIC_PITCH_AXIS, -royalReveal.peekTilt)),
       } : null,
@@ -1704,6 +1725,7 @@ export class ProjectileSystem {
     this.globalTime += dt;
     this.updateFadingRoyalTrails(dt, cameraPos);
     this.updateRoyalImpacts(dt);
+    this.delugeContactBurst.update(dt);
     for (const sm of this.sharedShaderMats) {
       sm.uniforms.uTime.value = this.globalTime;
     }
@@ -1830,7 +1852,7 @@ export class ProjectileSystem {
         const broken = this.world.damageBreakableNear(
           envHit.point,
           b.heavyOrb ? 10.5 : 3.2,
-          b.heavyOrb ? 140 : crown ? 72 : 28
+          b.heavyOrb ? 140 : crown ? 72 : b.royalDeluge ? 12 : 28
         );
         for (const p of broken) {
           this.destruction.shatterPillar(p.center, p.size);
@@ -1973,7 +1995,7 @@ export class ProjectileSystem {
       const model = b.royalModel;
       model.mesh.removeFromParent();
       const pool = this.royalModelPool.get(b.weaponVariant) ?? [];
-      if (pool.length < 10) {
+      if (pool.length < Math.max(10, ROYAL_MODEL_BUDGET[b.weaponVariant])) {
         pool.push(model);
         this.royalModelPool.set(b.weaponVariant, pool);
       } else {
@@ -1983,7 +2005,7 @@ export class ProjectileSystem {
     const trail = b.trail;
     if (trail instanceof RoyalArtifactTrail) {
       if (fadeRoyalTrail && !b.dispersed && trail.isDrawn) {
-        if (this.fadingRoyalTrails.length >= 12) this.recycleRoyalTrail(this.fadingRoyalTrails.shift()!.trail);
+        if (this.fadingRoyalTrails.length >= (b.royalDeluge ? 24 : 12)) this.recycleRoyalTrail(this.fadingRoyalTrails.shift()!.trail);
         this.fadingRoyalTrails.push({ trail, remaining: 0.22 });
       } else {
         this.recycleRoyalTrail(trail);
@@ -2006,13 +2028,14 @@ export class ProjectileSystem {
   public setRoyalQuality(quality: GraphicsQuality): void {
     this.royalQuality = quality;
     this.royalDust.setQuality(quality);
+    this.delugeContactBurst.setQuality(quality);
     for (const b of this.bolts) if (b.trail instanceof RoyalArtifactTrail) b.trail.setQuality(quality);
     for (const { trail } of this.fadingRoyalTrails) trail.setQuality(quality);
   }
 
-  private acquireRoyalTrail(width: number, age: number, variant: RoyalWeaponVariant): RoyalArtifactTrail {
+  private acquireRoyalTrail(width: number, age: number, variant: RoyalWeaponVariant, seed = this.nextId, deluge = false): RoyalArtifactTrail {
     const wake = this.royalTrailPool.pop() ?? new RoyalArtifactTrail(this.scene);
-    wake.reset(width, age, variant, this.nextId, this.royalQuality);
+    wake.reset(width, age, variant, seed, this.royalQuality, deluge);
     return wake;
   }
 
@@ -2093,7 +2116,12 @@ export class ProjectileSystem {
     return severed;
   }
 
+  public disposeDelugeContact(): void {
+    this.delugeContactBurst.dispose();
+  }
+
   public reset(): void {
+    this.delugeContactBurst.clear();
     this.clashActive = false;
     this.clashPlayerBeam = null;
     this.clashBossBeam = null;

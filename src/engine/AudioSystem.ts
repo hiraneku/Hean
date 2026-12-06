@@ -288,44 +288,72 @@ export class AudioSystem {
     rush.stop(t + 0.16);
   }
 
-  /** Three short answers, rather than one looping charge or a chime per aperture. */
-  public playRoyalDelugeSeal(beat: 0 | 1 | 2): void {
+  /** The two flanks answer in stereo; the last seal only opens after release. */
+  public playRoyalDelugeSeal(beat: 0 | 1 | 2 | 3): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
-    const notes = beat === 0 ? [92, 369, 554] : beat === 1 ? [277, 554, 831] : [415, 831, 1108];
-    const pans = beat === 1 ? [-.55, .59, -.30] : [-.25, .32, .04];
+    const notes = [[92, 416, 624], [312, 624, 936], [415, 831, 1108], [85, 233, 699]][beat];
+    const pans = [[0, -.81, .81], [-.61, .63, -.24], [-.20, .25, 0], [.46, .55, .42]][beat];
     notes.forEach((note, i) => {
-      this.delugeTone(t + (beat === 1 ? i * .057 : i * .022), note, note * (beat === 0 ? .76 : 1.002),
-        beat === 0 ? .36 : .25, (i === 0 ? .095 : .069), this.gatePan(pans[i]), i === 0 ? 'triangle' : 'sine');
+      const start = t + i * (beat <= 1 ? .036 + .012 * beat : .024);
+      const end = note * (beat === 3 ? (i === 0 ? .56 : 1.32) : beat === 0 ? .89 : 1.004);
+      this.delugeTone(start, note, end, beat === 3 ? .43 : .28, i === 0 ? .126 : .081,
+        this.gatePan(pans[i]), i === 0 ? 'triangle' : 'sine');
     });
   }
 
-  /** One panned pressure release per sector; individual steel strikes sit above it. */
+  /** Mirrored cracks, a lateral steel rake, clustered thunder, then one low cannon. */
   public playRoyalDelugeWave(wave: 0 | 1 | 2 | 3, pan: number): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
     const crown = wave === 3;
-    const out = this.gatePan(pan * .58);
-    const base = [212, 167, 136, 112][wave];
-    const duration = crown ? .41 : .24;
-    this.delugeTone(t, base, base * .37, duration, crown ? .22 : .114, out, 'triangle');
-    if (crown) this.delugeTone(t + .018, 1385, 965, .42, .096, out, 'sine');
+    const base = [218, 172, 121, 104][wave];
+    const duration = [.19, .36, .37, .53][wave];
+    const out = this.gatePan(wave === 1 ? -.83 : pan * .61);
+    if (wave === 1) {
+      out.pan.setValueAtTime(-.83, t);
+      out.pan.linearRampToValueAtTime(.81, t + .32);
+    }
+    this.delugeTone(t, base, base * (crown ? .31 : .43), duration, crown ? .36 : .166, out, crown ? 'sine' : 'triangle');
+    if (wave === 0) {
+      this.delugeTone(t + .018, 521, 159, .15, .103, this.gatePan(-pan * .73), 'triangle');
+    } else if (wave === 1) {
+      this.delugeTone(t + .031, 789, 413, .31, .142, out, 'triangle');
+    } else if (wave === 2) {
+      this.delugeTone(t + .088, 162, 52, .323, .17, this.gatePan(-pan * .67), 'triangle');
+      this.delugeTone(t + .163, 173, 57, .32, .115, this.gatePan(.47), 'sine');
+    } else {
+      this.delugeTone(t + .012, 163, 42, .35, .24, out, 'triangle');
+      this.delugeTone(t + .026, 1385, 465, .40, .126, out, 'sine');
+    }
     const sheet = this.ctx.createBufferSource();
     sheet.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(crown ? 1900 : 2900 - 430 * wave, t);
-    filter.frequency.exponentialRampToValueAtTime(crown ? 245 : 680, t + duration);
-    filter.Q.value = .85;
+    filter.frequency.setValueAtTime([3920, 2840, 1640, 2660][wave], t);
+    filter.frequency.exponentialRampToValueAtTime([1250, 820, 340, 235][wave], t + duration);
+    filter.Q.value = wave === 1 ? 1.45 : .80;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(.0001, t);
-    gain.gain.linearRampToValueAtTime(crown ? .27 : .13, t + .025);
+    gain.gain.linearRampToValueAtTime(crown ? .51 : .28, t + (wave === 1 ? .058 : .013));
     gain.gain.exponentialRampToValueAtTime(.0001, t + duration);
     sheet.connect(filter);
     filter.connect(gain);
     gain.connect(out);
     sheet.start(t);
     sheet.stop(t + duration + .01);
+  }
+
+  /** A single low punctuation on real Royal Treasure contact, not on arrival time. */
+  public playRoyalDelugeContact(surface: 'body' | 'stone' | 'hex'): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const hex = surface === 'hex';
+    const stone = surface === 'stone';
+    this.delugeTone(t, hex ? 427 : stone ? 114 : 155, hex ? 183 : 33, hex ? .24 : .38, hex ? .109 : .27,
+      this.masterGain, hex ? 'triangle' : 'sine');
+    this.delugeTone(t + .025, hex ? 1390 : stone ? 220 : 553, hex ? 1040 : stone ? 68 : 209,
+      .265, .106, this.masterGain, hex ? 'sine' : 'triangle');
   }
 
   private delugeTone(t: number, start: number, end: number, life: number, level: number, out: AudioNode, type: OscillatorType): void {

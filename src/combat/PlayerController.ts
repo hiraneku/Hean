@@ -509,7 +509,14 @@ export class PlayerController {
     this.group.position.copy(this.pos);
     scene.add(this.group);
     this.gateOfBabylonVfx = new GateOfBabylonVFX(scene);
-    this.royalDeluge = new RoyalDeluge(scene, this.world, this.projectiles, this.audio);
+    this.royalDeluge = new RoyalDeluge(scene, this.world, this.projectiles, this.audio, wave => {
+      // One recoil beat per rank. A 48-relic cast never applies 48 camera kicks.
+      const crown = wave === 3;
+      this.hooks.onCameraShake([.13, .22, .32, .59][wave], crown ? 'impact' : 'spam');
+      this.hooks.onFovPunch(crown ? 2.35 : .77 + wave * .27);
+      this.hooks.onChroma(crown ? .44 : .14 + wave * .07);
+      this.fpRightRecoil = Math.max(this.fpRightRecoil, crown ? .67 : .25 + wave * .06);
+    });
     // Crisp luminous white flight ribbon trail (longer & higher resolution for sweeping curves & crisp wall-drop pivots!)
     this.ribbon = new RibbonTrail(scene, {
       maxPoints: 120,
@@ -2814,6 +2821,8 @@ export class PlayerController {
       if (!sandbox.infiniteMana) this.mana -= ROYAL_DELUGE.manaCost;
       this.energyStripFlash = Math.max(this.energyStripFlash, .84);
       this.fpRightRecoil = Math.max(this.fpRightRecoil, .32);
+      this.hooks.onFovPunch(1.05);
+      this.hooks.onFlash(.065);
     }
     const delugeCharge = this.royalDeluge.charge;
     const delugeFocus = this.royalDeluge.isPresenting && !this.isChargingBeam && !this.isChargingDismantle;

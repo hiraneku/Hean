@@ -5,7 +5,7 @@ import type { RoyalFormation } from '../spells/gateOfBabylon/RoyalVolleyMath';
 
 export type Team = 'player' | 'boss';
 
-export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette' | 'dismantle' | 'wcs' | 'black_flash' | 'shrine';
+export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette' | 'dismantle' | 'wcs' | 'black_flash' | 'shrine' | 'deluge';
 
 export type BossDifficulty = 'zen' | 'normal' | 'hyper';
 
@@ -83,6 +83,7 @@ export interface RoyalDelugeHud {
   charge: number;
   cooldown: number;
   wave: number; // 0 while the first sector draws, 1–4 while firing
+  fired: number;
   committed: boolean;
   lockedAim: RoyalAimMode | null;
 }

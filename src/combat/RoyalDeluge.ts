@@ -4,7 +4,7 @@ import {
   DELUGE_RELICS, DELUGE_SHOTS, DELUGE_WAVES, ROYAL_DELUGE,
   delugeFrame, delugeFreeHeading, placeDelugeSite,
 } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
-import type { DelugeFrame, DelugeShot } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
+import type { DelugeFrame, DelugeShot, DelugeWave } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
 import { gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig.ts';
 import { buildRevealTimeline } from '../spells/gateOfBabylon/GateOrbitMath.ts';
 import { royalRelicDisplayRotation } from '../spells/gateOfBabylon/GateView.ts';
@@ -35,6 +35,7 @@ interface Cast {
   age: number;
   releaseAge: number;
   wave: number;
+  fired: number;
   retract: number;
 }
 
@@ -47,6 +48,7 @@ export class RoyalDeluge {
   private readonly projectiles: Pick<ProjectileSystem, 'spawnBolt' | 'bossTarget' | 'removeBoltByRef'>;
   private readonly audio: Pick<AudioSystem, 'playRoyalDelugeSeal' | 'playRoyalDelugeWave' | 'playGateOfBabylonGlint' | 'playGateOfBabylonLaunch'>;
   private readonly vfx: RoyalDelugeVFX;
+  private readonly onWave?: (wave: DelugeWave) => void;
   private readonly ray = new THREE.Vector3();
   private readonly candidate = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
@@ -59,10 +61,12 @@ export class RoyalDeluge {
     world: RoyalDeluge['world'],
     projectiles: RoyalDeluge['projectiles'],
     audio: RoyalDeluge['audio'],
+    onWave?: (wave: DelugeWave) => void,
   ) {
     this.world = world;
     this.projectiles = projectiles;
     this.audio = audio;
+    this.onWave = onWave;
     this.vfx = new RoyalDelugeVFX(scene);
   }
 
@@ -82,7 +86,7 @@ export class RoyalDeluge {
     const committed = (this.cast?.releaseAge ?? -1) >= 0;
     return {
       charge: this.charge, cooldown: this.cooldown,
-      wave: committed ? this.cast!.wave : 0, committed,
+      wave: committed ? this.cast!.wave : 0, fired: committed ? this.cast!.fired : 0, committed,
       lockedAim: committed ? this.cast!.aim.mode : null,
     };
   }
@@ -123,6 +127,7 @@ export class RoyalDeluge {
     const cast = this.cast;
     if (!cast) return didCommit;
     const ageBefore = cast.age;
+    const releaseBefore = cast.releaseAge;
     cast.age += dt;
     if (cast.releaseAge >= 0) cast.releaseAge += dt;
     if (cast.retract > 0) cast.retract += dt;
@@ -135,7 +140,10 @@ export class RoyalDeluge {
       if (ageBefore < .32 && cast.age >= .32) this.audio.playRoyalDelugeSeal(1);
       if (ageBefore < ROYAL_DELUGE.chargeSeconds && this.charge === 1) this.audio.playRoyalDelugeSeal(2);
     }
-    this.vfx.sample(cast.age, cast.releaseAge, 1 - THREE.MathUtils.smoothstep(cast.retract, 0, RETRACT_SECONDS));
+    if (releaseBefore >= 0 && releaseBefore < ROYAL_DELUGE.crownOpenAt && cast.releaseAge >= ROYAL_DELUGE.crownOpenAt) {
+      this.audio.playRoyalDelugeSeal(3);
+    }
+    this.vfx.sample(dt, cast.age, cast.releaseAge, 1 - THREE.MathUtils.smoothstep(cast.retract, 0, RETRACT_SECONDS));
     return didCommit;
   }
 
@@ -172,7 +180,7 @@ export class RoyalDeluge {
 
   private start(frame: DelugeFrame, aim: DelugeAim): void {
     const cast: Cast = {
-      frame, aim, age: 0, releaseAge: -1, wave: 0, retract: 0,
+      frame, aim, age: 0, releaseAge: -1, wave: 0, fired: 0, retract: 0,
       anchors: DELUGE_SHOTS.map(shot => ({
         shot, center: new THREE.Vector3(), normal: new THREE.Vector3(), radius: 1,
         display: new THREE.Quaternion(), profileOffset: new THREE.Vector3(),
@@ -220,7 +228,8 @@ export class RoyalDeluge {
         .addScaledVector(frame.up, -.061 * anchor.radius);
       anchor.profileOffset.addScaledVector(anchor.normal, -anchor.profileOffset.dot(anchor.normal));
       anchor.display.copy(royalRelicDisplayRotation(frame.rotation, side, shot.variant));
-      const roll = shot.wave === 3 ? -.20 : Math.sin(shot.seed * 1.7) * .22;
+      const lean = shot.wave === 0 ? .28 * side : shot.wave === 1 ? -.34 * side : -.08 * side;
+      const roll = shot.wave === 3 ? .23 : lean + Math.sin(shot.seed * 1.7) * .15;
       anchor.display.premultiply(this.turn.setFromAxisAngle(frame.forward, roll));
       const staged = anchor.bolt?.stagedReveal;
       if (staged) staged.hoverRotation.copy(anchor.display).multiply(this.turn.setFromAxisAngle(PITCH_AXIS, -staged.peekTilt));
@@ -285,16 +294,16 @@ export class RoyalDeluge {
     return this.projectiles.spawnBolt({
       team: 'player', style: 'royal_weapon', weaponVariant: variant, royalDeluge: true,
       origin: anchor.center, direction: launchDir, speed: tune.speed, damage: tune.damage,
-      knockbackForce: crown ? 36 : 6, radius: spec.radius, maxAge: spec.maxAge,
-      visualScale: spec.modelScale * (crown ? 2.65 : 1.58),
-      explosiveScale: crown ? 2.6 : 1.15,
+      knockbackForce: crown ? 36 : 2.5, radius: spec.radius, maxAge: spec.maxAge,
+      visualScale: spec.modelScale * (crown ? 3.85 : shot.tier === 2 ? 2.1 : 1.74),
+      explosiveScale: crown ? 2.9 : 1.15,
       trailWidth: tune.width, trailAge: tune.trail,
       royalReveal: {
         timeline, displayRotation: anchor.display, displayOffset: anchor.profileOffset,
-        maxDrawSpan: anchor.radius * (crown ? 2.70 : 2.27),
+        maxDrawSpan: anchor.radius * (crown ? 2.62 : shot.tier === 2 ? 2.53 : 2.16),
         revealDistance: spec.revealDistance, launchOffset: spec.launchOffset,
         peekDistance: spec.peekDistance * (crown ? .70 : .78),
-        windUpPullback: spec.windUpPullback * (crown ? 2.4 : 1.22),
+        windUpPullback: spec.windUpPullback * (crown ? 2.85 : shot.wave === 2 ? 2.01 : 1.44),
         hoverAmplitude: spec.hoverAmplitude,
         peekTilt: spec.peekTilt,
         anchor: () => anchor.center,
@@ -308,14 +317,17 @@ export class RoyalDeluge {
           return anchor.normal;
         },
         onPeek: () => {
-          if (crown || shot.depth < 16) this.audio.playGateOfBabylonGlint(variant, shot.x);
+          if (crown || (shot.tier === 2 && shot.depth < 20)) this.audio.playGateOfBabylonGlint(variant, shot.x);
         },
-        onLaunch: () => {
+        onLaunch: (point, direction) => {
+          cast.fired++;
           if (cast.wave < shot.wave + 1) {
             cast.wave = shot.wave + 1;
             this.audio.playRoyalDelugeWave(shot.wave, shot.x);
+            this.onWave?.(shot.wave);
           }
-          this.audio.playGateOfBabylonLaunch(variant, shot.x, crown ? 1 : .56);
+          if (shot.accentPan !== undefined) this.audio.playGateOfBabylonLaunch(variant, shot.accentPan, crown ? .91 : .47);
+          if (crown) this.vfx.igniteMuzzle(point, direction, anchor.radius * 1.52);
           anchor.bolt = undefined;
         },
       },

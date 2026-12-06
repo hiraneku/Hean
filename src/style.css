@@ -2441,6 +2441,14 @@ body,
 
   #hud { --deluge-hud-top: calc(max(10px, env(safe-area-inset-top)) + 124px); }
 
+  #hud:has(.deluge-hud:not(.hidden)) .epic-notify {
+    align-self: flex-end;
+    max-width: calc(100% - 171px);
+    padding-inline: 7px;
+    font-size: 9px;
+    letter-spacing: .11em;
+  }
+
   .joy-base {
     width: 112px;
     height: 112px;
