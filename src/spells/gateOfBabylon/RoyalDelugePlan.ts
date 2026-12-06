@@ -28,36 +28,55 @@ export const DELUGE_RELICS = {
 export type DelugeWave = 0 | 1 | 2 | 3;
 
 export interface DelugeSite {
-  x: number; // aim-space coordinates, not screen-space quads
+  x: number;
   y: number;
-  portraitY?: number;
-  touchLane: readonly [x: number, y: number];
   depth: number;
   radius: number;
 }
 
-// An open fan, with two wings and a central throne. Every slot is a real
-// launcher, fitted with clearance for the Armory lens's full launch ripple.
+// Five bowed ranks, rising and receding from the caster's shoulders. These
+// are angles at a reference lens, not NDC coordinates fitted to the viewport.
+// The wings deliberately continue outside the camera at ordinary FOVs.
+const BANDS = [
+  { lanes: [.382, .86, 1.44],             y: -.375, bend: .12,  depth: 0,  radius: .123 },
+  { lanes: [.277, .59, 1.02, 1.69],       y: -.051, bend: .08,  depth: 3,  radius: .103 },
+  { lanes: [.402, .69, 1.06, 1.52, 2.04], y:  .240, bend: .115, depth: 7,  radius: .113 },
+  { lanes: [.239, .55, .90, 1.27, 1.66, 2.36], y: .667, bend: -.06, depth: 12, radius: .101 },
+  { lanes: [.269, .59, .95, 1.38, 1.86], y: 1.026, bend: -.12, depth: 19, radius: .089 },
+] as const;
+
+// Braided left/right releases: the inner lanes introduce each phrase; the high
+// and outer mouths answer without leaving a long stretch of offscreen fire.
+const PAIRS = [
+  [1, 0], [0, 0], [2, 0], [1, 2], [3, 1], [2, 3],
+  [0, 1], [2, 1], [3, 0], [1, 1], [3, 3], [4, 1], [1, 3], [3, 4],
+  [0, 2], [2, 2], [3, 2], [4, 0], [2, 4], [4, 2], [3, 5], [4, 3], [4, 4],
+] as const;
+
+function mirroredSite(band: number, lane: number, side: number): DelugeSite {
+  const { lanes, y, bend, depth, radius } = BANDS[band];
+  const x = lanes[lane];
+  const wing = x / lanes[lanes.length - 1];
+  const drift = Math.sin((band + 1) * 7.3 + lane * 4.1 + side);
+  return {
+    x: side * x + drift * .026,
+    y: y + bend * wing ** 1.45 + drift * .029,
+    depth: depth + 2.7 * (1 - wing ** 2) + drift * 1.15,
+    radius: radius * (1 + drift * .13),
+  };
+}
+
 export const DELUGE_SITES: readonly DelugeSite[] = [
-  { x: -.80, y: -.205, depth: 3, radius: .128, touchLane: [-.53, -.205] },
-  { x: -.419, y: -.287, depth: 4, radius: .123, touchLane: [-.28, -.329] },
-  { x:  .419, y: -.287, depth: 4, radius: .123, touchLane: [-.04, -.329] },
-  { x:  .80, y: -.205, depth: 3, radius: .128, touchLane: [ .225, -.205] },
-  { x: -.82, y: .180, depth: 8, radius: .121, touchLane: [-.68, .070] },
-  { x: -.428, y: .160, depth: 6, radius: .122, touchLane: [-.33, .085] },
-  { x:  .428, y: .160, depth: 6, radius: .122, touchLane: [ .195, .145] },
-  { x:  .82, y: .180, depth: 8, radius: .121, touchLane: [ .70, .285] },
-  { x: -.755, y: .580, depth: 14, radius: .116, touchLane: [-.75, .415] },
-  { x: -.450, y: .718, depth: 12, radius: .117, touchLane: [-.30, .520] },
-  { x:  .450, y: .718, depth: 12, radius: .117, touchLane: [ .30, .520] },
-  { x:  .755, y: .580, depth: 14, radius: .116, touchLane: [ .75, .580] },
-  { x: 0, y: .528, portraitY: .290, depth: 5, radius: .198, touchLane: [0, .425] },
+  ...PAIRS.flatMap(([band, lane]) => [-1, 1].map(side => mirroredSite(band, lane, side))),
+  { x: 0, y: 1.19, depth: 24, radius: .095 },
+  { x: 0, y: .318, depth: 3.5, radius: .163 }, // Crown, between the aim lane and the upper ranks.
+
 ];
-const CROWN_SITE = DELUGE_SITES.length - 1;
 
 export interface DelugeShot {
   slot: number;
   drawAt: number;
+  peekHold: number;
   fireAt: number;
   seed: number;
   wave: DelugeWave;
@@ -67,36 +86,39 @@ export interface DelugeShot {
   accent: boolean;
 }
 
-const RANKS = [
-  // Answering flanks climb across the three registers.
-  { slots: [0, 3, 1, 2, 4, 7, 5, 6, 8, 11, 9, 10], variants: ['spear'] },
-  // Sweep the rows, then fire through the centre and return to the wings.
-  { slots: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, CROWN_SITE, 0, 1, 2], variants: ['sword'] },
-  { slots: [4, 7, 5, 6, 8, 11, 9, 10, 0, 3, 1, 2, 4, 7, 5, 6, 9, 8, 10], variants: [
+const SALVOS = [
+  { count: 12, variants: ['spear'] },
+  { count: 16, variants: ['sword'] },
+  { count: 19, variants: [
     'sword', 'spear', 'sword', 'spear', 'axe', 'sword', 'axe', 'spear',
     'spear', 'sword', 'spear', 'sword', 'axe', 'sword', 'spear', 'sword', 'axe', 'spear', 'axe',
   ] },
-  { slots: [CROWN_SITE], variants: ['royal'] },
-] as const satisfies readonly { slots: readonly number[]; variants: readonly RoyalWeaponVariant[] }[];
+  { count: 1, variants: ['royal'] },
+] as const satisfies readonly { count: number; variants: readonly RoyalWeaponVariant[] }[];
 
 function buildScore(): DelugeShot[] {
   const shots: DelugeShot[] = [];
-  RANKS.forEach(({ slots, variants }, index) => {
+  SALVOS.forEach(({ count, variants }, index) => {
     const wave = index as DelugeWave;
     const beat = DELUGE_WAVES[wave];
-    const lead = beat.drawIn + beat.peekHold + beat.windUp + beat.snap;
-    slots.forEach((slot, lane) => {
+    const moveTime = beat.drawIn + beat.windUp + beat.snap;
+    for (let lane = 0; lane < count; lane++) {
+      const slot = shots.length;
       const { x, y } = DELUGE_SITES[slot];
-      const fireAt = ROYAL_DELUGE.firstFireAt + shots.length * ROYAL_DELUGE.fireInterval;
+      const fireAt = ROYAL_DELUGE.firstFireAt + slot * ROYAL_DELUGE.fireInterval;
+      const latestDraw = fireAt - moveTime - beat.peekHold;
+      // Arm the whole curtain just after it opens, but save the royal relic's
+      // longer reveal for the finale. Waiting blades cannot hit until release.
+      const drawAt = wave === 3 ? latestDraw : Math.min(latestDraw, .105 + ((slot * 7) % 11) * .014);
       shots.push({
         slot, wave, variant: variants[lane % variants.length],
-        drawAt: fireAt - lead, fireAt,
-        seed: (shots.length * 1.618 + wave * 2.31) % 9.7,
-        bank: wave === 3 ? -.10 : wave === 2 ? .13 + .13 * Math.max(0, y) : Math.sign(x) * (wave === 0 ? .13 : .21),
+        drawAt, peekHold: fireAt - drawAt - moveTime, fireAt,
+        seed: (slot * 1.618 + wave * 2.31) % 9.7,
+        bank: wave === 3 ? -.10 : wave === 2 ? .13 + .13 * THREE.MathUtils.clamp(y, 0, 1) : Math.sign(x) * (wave === 0 ? .13 : .21),
         spread: wave === 3 ? 0 : ((lane % 5) - 2) * .42,
         accent: lane % 4 === 0,
       });
-    });
+    }
   });
   return shots;
 }
@@ -111,44 +133,40 @@ export interface DelugeFrame {
   up: THREE.Vector3;
   forward: THREE.Vector3;
   rotation: THREE.Quaternion;
-  aspect: number;
-  tanHalfFov: number;
   nearDepth: number;
-  portrait: number;
-  touchLandscape: boolean;
 }
 
-export function delugeFrame(camera: THREE.PerspectiveCamera, firstPerson: boolean, touchControls = false): DelugeFrame {
+const FAN_HALF_HEIGHT = Math.tan(THREE.MathUtils.degToRad(74) * .5);
+
+export function delugeFrame(camera: THREE.PerspectiveCamera, caster: THREE.Vector3): DelugeFrame {
+  const eye = camera.position.clone();
   const rotation = camera.quaternion.clone();
-  const portrait = 1 - THREE.MathUtils.smoothstep(camera.aspect, .64, .95);
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(rotation);
   return {
-    eye: camera.position.clone(), rotation,
+    eye, rotation, forward,
     right: new THREE.Vector3(1, 0, 0).applyQuaternion(rotation),
     up: new THREE.Vector3(0, 1, 0).applyQuaternion(rotation),
-    forward: new THREE.Vector3(0, 0, -1).applyQuaternion(rotation),
-    aspect: camera.aspect,
-    tanHalfFov: Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) * .5),
-    nearDepth: firstPerson ? 13 : 29,
-    portrait,
-    touchLandscape: touchControls && camera.aspect >= 1.25,
+    // The front rank straddles the shoulders in third person. In first person,
+    // keep a few metres of air in front of the eye so the lips stay legible.
+    nearDepth: Math.max(12, caster.clone().sub(eye).dot(forward) - 3.8),
   };
 }
 
 export function placeDelugeSite(site: DelugeSite, frame: DelugeFrame, out: THREE.Vector3): number {
   const depth = frame.nearDepth + site.depth;
-  const halfHeight = depth * frame.tanHalfFov;
-  // In portrait, fit between the stacked HUD and touch controls. In landscape,
-  // the bottom bank leans left to leave the right-thumb action arc clear.
-  const [x, y] = frame.touchLandscape ? site.touchLane : [
-    site.x * (1 - .06 * frame.portrait),
-    THREE.MathUtils.lerp(site.y, site.portraitY ?? site.y * .645 - .176, frame.portrait),
-  ];
+  const halfHeight = depth * FAN_HALF_HEIGHT;
   out.copy(frame.eye).addScaledVector(frame.forward, depth)
-    .addScaledVector(frame.right, x * halfHeight * frame.aspect)
-    .addScaledVector(frame.up, y * halfHeight);
-  // Bound each disk by the shorter viewport dimension. In portrait the
-  // horizontal clearance between mouths is as important as the vertical gap.
-  return halfHeight * site.radius * (frame.touchLandscape ? .86 : Math.min(1, frame.aspect));
+    .addScaledVector(frame.right, site.x * halfHeight)
+    .addScaledVector(frame.up, site.y * halfHeight);
+  return halfHeight * site.radius;
+}
+
+/** The lips curve in toward the lane, giving each rank a different profile. */
+export function delugeSiteNormal(site: DelugeSite, frame: DelugeFrame): THREE.Vector3 {
+  return frame.forward.clone()
+    .addScaledVector(frame.right, -.31 * Math.tanh(site.x * .83))
+    .addScaledVector(frame.up, -.17 * site.y)
+    .normalize();
 }
 
 /** Converging lanes use only the committed aim frame. */

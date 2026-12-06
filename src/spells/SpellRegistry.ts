@@ -215,14 +215,14 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'deluge',
     stats: { power: 91, speed: 88, control: 84, impact: 96 },
     summary:
-      `${DELUGE_SITES.length} portal riak emas Royal Armory terbuka serentak. Dari susunan yang renggang itu melesat ${DELUGE_SHOTS.length} relik ilahi secara beruntun, ditutup satu Royal Treasure.`,
+      `${DELUGE_SITES.length} portal riak emas Royal Armory terbuka serentak, membentuk tabir berlapis yang membentang melampaui layar. Setiap portal membawa satu relik ilahi.`,
     guide: {
       pc: 'Bidik, lalu tekan KLIK KANAN / F / Q sekali. Semua portal langsung terbuka dan menembakkan relik otomatis tanpa perlu menahan tombol.',
       mobile: 'Bidik dengan geser layar, lalu ketuk DELUGE sekali. Saat portal menembak, kamu tetap bisa terbang, dash, atau pakai Primary.',
       mechanics: [
         'Saat diaktifkan, posisi portal menetap di dunia. Rentetan memilih HOMING jika Boss terlihat, atau FREE ke arah bidik jika Boss tertutup atau di luar layar. Tidak butuh CAM LOCK.',
-        `Portal tetap terbuka. Relik melesat tiap ${Math.round(deluge.fireInterval * 1000)} ms: tombak dari dua sisi, sapuan pedang, relik berat, lalu Royal Treasure. Hex Guard dan monolit tetap bisa menghentikannya.`,
-        'Hanya relik fisik yang memberi damage. Royal Treasure punya ledakan kontak berbeda untuk Boss, Hex, dan batu. Deluge tidak mengisi mark Treasury milik Royal Armory.',
+        `Relik menunggu di mulut portal, lalu ${DELUGE_SHOTS.length} tembakan melesat satu per satu tiap ${Math.round(deluge.fireInterval * 1000)} ms. Portal di luar layar tetap menembak. Royal Treasure menyusul paling akhir.`,
+        'Hex Guard dan monolit tetap bisa menahan relik fisik. Royal Treasure punya ledakan kontak berbeda untuk Boss, Hex, dan batu. Deluge tidak mengisi mark Treasury milik Royal Armory.',
         'Semua preset memakai posisi portal dan ritme tembakan yang sama. Preset lebih ringan mengurangi detail efek, bukan jumlah relik atau kekuatannya.',
       ],
       proTip: 'Untuk HOMING, pastikan garis pandang bersih saat menekan. Gunakan Royal Armory atau Primary lain sambil portal menyelesaikan rentetan.',

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { AudioSystem } from '../engine/AudioSystem';
 import {
-  DELUGE_CROWN, DELUGE_DRAW_ORDER, DELUGE_RELICS, DELUGE_SHOTS, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE,
-  delugeFrame, delugeFreeHeading, placeDelugeSite,
+  DELUGE_DRAW_ORDER, DELUGE_RELICS, DELUGE_SHOTS, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE,
+  delugeFrame, delugeFreeHeading, delugeSiteNormal, placeDelugeSite,
 } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
 import type { DelugeFrame, DelugeShot, DelugeWave } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
 import { gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig.ts';
@@ -100,11 +100,11 @@ export class RoyalDeluge {
 
   public update(
     dt: number, cooldownRate: number, pressed: boolean, canCast: boolean, canAfford: boolean,
-    view: { camera: THREE.PerspectiveCamera; firstPerson: boolean; touchControls: boolean }, readAim: () => DelugeAim,
+    camera: THREE.PerspectiveCamera, caster: THREE.Vector3, readAim: () => DelugeAim,
   ): boolean {
     this.cooldown = Math.max(0, this.cooldown - dt * cooldownRate);
     const started = pressed && canCast && canAfford && !this.cast && this.cooldown === 0;
-    if (started) this.start(delugeFrame(view.camera, view.firstPerson, view.touchControls), readAim());
+    if (started) this.start(delugeFrame(camera, caster), readAim());
 
     const cast = this.cast;
     if (cast) {
@@ -140,7 +140,8 @@ export class RoyalDeluge {
   }
 
   private start(frame: DelugeFrame, aim: DelugeAim): void {
-    const anchors = DELUGE_SITES.map((site, index) => {
+    const anchors = DELUGE_SHOTS.map(({ slot, variant }) => {
+      const site = DELUGE_SITES[slot];
       const center = new THREE.Vector3();
       const lensRadius = placeDelugeSite(site, frame, center);
       // Move toward the eye along the same ray to avoid stone or ground.
@@ -157,15 +158,14 @@ export class RoyalDeluge {
         near = Math.max(min, near * .68);
         center.copy(frame.eye).addScaledVector(this.ray, near);
       }
-      // Parallel to the committed camera plane, not billboarded as the player moves.
-      const normal = frame.forward.clone();
+      // The curved wall holds its aperture planes even as the caster turns.
+      const normal = delugeSiteNormal(site, frame);
       if (this.ray.subVectors(aim.focus, center).dot(normal) < 0) normal.negate();
       const radius = lensRadius * near / distance;
       const portal = this.gates.openPortal(center, normal, {
         bank: 'deluge', scale: radius, delay: 0,
         life: ROYAL_DELUGE.durationSeconds + ROYAL_DELUGE.portalTailSeconds,
-        seed: 7 + index * 17,
-        variant: index === DELUGE_CROWN.slot ? 'royal' : 'spear',
+        seed: 7 + slot * 17, variant,
       });
       return { center, normal, radius, portal };
     });
@@ -200,18 +200,20 @@ export class RoyalDeluge {
     const tune = DELUGE_RELICS[variant];
     const beat = DELUGE_WAVES[shot.wave];
     const crown = shot.wave === 3;
-    const pan = frame.touchLandscape ? site.touchLane[0] : site.x;
+    const pan = Math.tanh(site.x * 1.4);
     const side = pan < 0 ? -1 : 1;
     // The portal is already open. Stage the relic on the cast clock, so flight
     // inherits the exact launch substep even when frames aren't equally spaced.
-    const timeline = buildRevealTimeline({ start: shot.drawAt - stepStart, ...beat });
+    const timeline = buildRevealTimeline({ ...beat, start: shot.drawAt - stepStart, peekHold: shot.peekHold });
     const lean = shot.wave === 0 ? .23 * side : shot.wave === 1 ? -.27 * side : -.09 * side;
-    const roll = crown ? .23 : lean + Math.sin(shot.seed * 1.7) * .14;
+    const roll = crown ? -.34 : lean + Math.sin(shot.seed * 1.7) * .14;
     const display = royalRelicDisplayRotation(frame.rotation, side, variant)
       .premultiply(this.turn.setFromAxisAngle(frame.forward, roll));
     const offset = frame.right.clone().multiplyScalar(-side * anchor.radius * (crown ? .13 : .16));
-    this.gates.setPortalRelic(anchor.portal, variant);
-    if (crown) this.audio.playRoyalDelugeSeal(true);
+    if (crown) {
+      offset.addScaledVector(frame.up, -.21 * anchor.radius);
+      this.audio.playRoyalDelugeSeal(true);
+    }
 
     const bolt = this.projectiles.spawnBolt({
       team: 'player', style: 'royal_weapon', weaponVariant: variant, royalDeluge: true,
@@ -222,7 +224,8 @@ export class RoyalDeluge {
       trailWidth: tune.width, trailAge: tune.trail,
       royalReveal: {
         timeline, displayRotation: display, displayOffset: offset,
-        maxDrawSpan: anchor.radius * (crown ? 2.54 : 2.03),
+        maxDrawSpan: anchor.radius * (crown ? 2.54 : 1.79),
+        parkAtPeek: !crown,
         revealDistance: spec.revealDistance, launchOffset: spec.launchOffset,
         peekDistance: spec.peekDistance * .72,
         windUpPullback: spec.windUpPullback * (crown ? 2.78 : shot.wave === 2 ? 1.92 : 1.37),

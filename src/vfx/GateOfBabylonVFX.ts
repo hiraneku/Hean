@@ -286,11 +286,6 @@ export class GateOfBabylonVFX {
     if (p) this.close(p);
   }
 
-  public setPortalRelic(handle: GoldenGateHandle, variant: RoyalWeaponVariant): void {
-    const p = this.resolve(handle);
-    if (p) (p.rippleMat.uniforms.uMetal.value as THREE.Color).setRGB(...PALETTE[variant]);
-  }
-
   /** The Armory surround bonus must not scale with an equipped Heavy spell. */
   public countActivePortals(bank: GateBank = 'armory'): number {
     return this.banks[bank].reduce((n, p) => n + Number(p.active && p.age >= 0 && p.group.visible), 0);

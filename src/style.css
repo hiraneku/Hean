@@ -446,6 +446,8 @@ body,
 .deluge-wave-row .drawn { color: #fff0c4; border-color: #d69e62; background: #b4783b5c; }
 .deluge-wave-row .firing { color: #241506; border-color: #ffedc2; background: #ffd17e; box-shadow: 0 0 6px #ffbc6760; }
 .deluge-readout { margin-top: 4px; line-height: 12px; }
+#deluge-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.deluge-rounds, #deluge-value { flex-shrink: 0; }
 .deluge-rounds { margin-left: auto; color: #ddb78a; font-size: 8px; letter-spacing: .025em; }
 .deluge-rounds:not(.hidden) + #deluge-value { margin-left: 0; }
 #deluge-value { color: #ffce83; font-weight: 800; }

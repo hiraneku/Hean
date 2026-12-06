@@ -50,6 +50,8 @@ export interface RoyalWeaponRevealOptions {
   displayRotation: THREE.Quaternion;
   /** An in-plane profile offset; it eases back to zero before the swept release. */
   displayOffset?: THREE.Vector3;
+  /** Deluge's armed curtain holds its pose until each relic's own wind-up. */
+  parkAtPeek?: boolean;
   maxDrawSpan: number;
   revealDistance: number;
   launchOffset: number;
@@ -1023,7 +1025,7 @@ export class ProjectileSystem {
   private updateRoyalWeaponReveal(bolt: MagicBolt, reveal: StagedRoyalWeaponReveal, dt: number): number {
     reveal.age += dt;
     const stage = resolveRevealStage(reveal.age, reveal.timeline);
-    if (stage === 'hidden') return 0;
+    if (stage === 'hidden' || (stage === 'peek' && reveal.parkAtPeek && reveal.peekFired)) return 0;
 
     const flightDt = stage === 'flight' ? Math.min(dt, reveal.age - reveal.timeline.launchAt) : 0;
     const point = reveal.anchor(flightDt) ?? reveal.origin;
@@ -1299,7 +1301,10 @@ export class ProjectileSystem {
     };
 
     if (this.bolts.length > 180) {
-      this.removeBoltAt(0);
+      // An armed relic has already committed its launch. Retire a flying
+      // bolt first so an overloaded volley does not skip a staged release.
+      const oldestFlying = this.bolts.findIndex(b => !b.stagedReveal);
+      this.removeBoltAt(Math.max(0, oldestFlying));
     }
     this.bolts.push(bolt);
     return bolt;

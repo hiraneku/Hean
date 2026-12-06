@@ -2805,8 +2805,7 @@ export class PlayerController {
     // firing while the caster moves, lets go, swaps decks, or uses Primary.
     const startedDeluge = this.royalDeluge.update(
       dt, cdMult, input.wasHeavyPressed(), heavySpell === 'royal_deluge' && canCast && bossAlive && this.hp > 0,
-      sandbox.infiniteMana || this.mana >= ROYAL_DELUGE.manaCost,
-      { camera, firstPerson: this.fpVisualActive, touchControls: sandbox.showTouchControls },
+      sandbox.infiniteMana || this.mana >= ROYAL_DELUGE.manaCost, camera, this.pos,
       () => {
         const target = this.projectiles.bossTarget?.();
         if (target && targetInSight(camera, target.pos, target.radius, this.world)) {
