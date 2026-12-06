@@ -206,7 +206,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     shortLabel: 'DELUGE',
     slot: 'heavy',
     element: 'Treasury Gold',
-    castType: `TAHAN ${deluge.chargeSeconds}s · LEPAS`,
+    castType: `SEKALI TEKAN · ${deluge.durationSeconds}s`,
     manaCostLabel: `${deluge.manaCost} MANA`,
     cooldownLabel: `${deluge.cooldownSeconds}s · ROYAL DELUGE`,
     colorHex: '#ffc965',
@@ -215,17 +215,17 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'deluge',
     stats: { power: 91, speed: 88, control: 84, impact: 96 },
     summary:
-      `Dua garis emas menyapu dari bahu dan membelah langit menjadi kanopi portal. ${DELUGE_SHOTS.length} relik keluar utuh dari kanopi dan melesat dalam empat gelombang: Spear Rain, Sword Sweep, High Volley, lalu Royal Treasure.`,
+      `Portal emas yang berjarak membuka, menembak, lalu menutup bergiliran. Sekali aktivasi menembakkan ${DELUGE_SHOTS.length} relik fisik dalam empat gelombang: Spear Rain, Sword Sweep, High Volley, lalu Royal Treasure.`,
     guide: {
-      pc: 'Tahan KLIK KANAN / F / Q hingga indikator LEPAS. Lepas untuk menembak; lepas lebih awal untuk membatalkan tanpa biaya.',
-      mobile: 'Tahan DELUGE sampai penuh. Geser jempol di tombol untuk membidik, lalu lepas. Kamu bisa langsung terbang atau dash saat rentetan berlangsung.',
+      pc: 'Bidik, lalu tekan KLIK KANAN / F / Q sekali. Rentetan langsung dimulai dan berlanjut otomatis sampai timer habis.',
+      mobile: 'Bidik dengan geser layar, lalu ketuk DELUGE sekali. Saat portal menembak, kamu tetap bisa terbang, dash, atau pakai Primary.',
       mechanics: [
-        'Saat tombol dilepas, formasi menetap di dunia dan mengunci HOMING jika Boss terlihat, atau FREE ke titik bidik jika tertutup / di luar layar. Tidak butuh CAM LOCK.',
-        'Sektor menyala bergiliran: tombak berpasangan, pedang menyapu dari kiri, relik berat menghujani dari atas. Royal Treasure membuka portal terakhir; semua relik tetap dapat dihentikan Hex Guard atau monolit.',
+        'Saat diaktifkan, posisi portal menetap di dunia. Rentetan memilih HOMING jika Boss terlihat, atau FREE ke arah bidik jika Boss tertutup atau di luar layar. Tidak butuh CAM LOCK.',
+        'Tombak bergantian dari dua sisi, disusul deretan pedang dan relik berat. Royal Treasure menutup rentetan. Hex Guard dan monolit tetap bisa menghentikan semua relik.',
         'Hanya relik fisik yang memberi damage. Royal Treasure punya ledakan kontak berbeda untuk Boss, Hex, dan batu. Deluge tidak mengisi mark Treasury milik Royal Armory.',
-        'Preset grafik mengurangi jumlah portal dekoratif dan percikan, bukan jumlah relik atau kekuatannya.',
+        'Semua preset memakai posisi portal dan ritme tembakan yang sama. Preset lebih ringan mengurangi detail efek, bukan jumlah relik atau kekuatannya.',
       ],
-      proTip: 'Tunggu garis pandang bersih tepat sebelum lepas, lalu pindah posisi. Gunakan Royal Armory atau Primary lain sambil kanopi menuntaskan gelombangnya.',
+      proTip: 'Untuk HOMING, pastikan garis pandang bersih saat menekan. Gunakan Royal Armory atau Primary lain sambil portal menyelesaikan rentetan.',
     },
   },
 

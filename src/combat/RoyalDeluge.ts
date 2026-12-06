@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AudioSystem } from '../engine/AudioSystem';
 import {
-  DELUGE_RELICS, DELUGE_SHOTS, DELUGE_WAVES, ROYAL_DELUGE,
+  DELUGE_DRAW_ORDER, DELUGE_RELICS, DELUGE_SHOTS, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE,
   delugeFrame, delugeFreeHeading, placeDelugeSite,
 } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
 import type { DelugeFrame, DelugeShot, DelugeWave } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
@@ -21,28 +21,18 @@ interface DelugeAim {
   focus: THREE.Vector3;
 }
 
-interface RelicAnchor extends DelugeAperture {
-  shot: DelugeShot;
-  display: THREE.Quaternion;
-  profileOffset: THREE.Vector3;
-  bolt?: MagicBolt;
-}
-
 interface Cast {
   frame: DelugeFrame;
   aim: DelugeAim;
-  anchors: RelicAnchor[];
+  anchors: DelugeAperture[];
+  drawing: Set<MagicBolt>;
   age: number;
-  releaseAge: number;
+  next: number;
   wave: number;
   fired: number;
-  retract: number;
 }
 
-const RETRACT_SECONDS = .24;
-const PITCH_AXIS = new THREE.Vector3(1, 0, 0);
-
-/** A charged, world-anchored score. Deluge never spends mana until committed. */
+/** A single press fixes the aim and starts the relay. Each aperture only stages its next weapon. */
 export class RoyalDeluge {
   private readonly world: Pick<ArenaWorld, 'raycast' | 'checkSphereHit'>;
   private readonly projectiles: Pick<ProjectileSystem, 'spawnBolt' | 'bossTarget' | 'removeBoltByRef'>;
@@ -50,11 +40,9 @@ export class RoyalDeluge {
   private readonly vfx: RoyalDelugeVFX;
   private readonly onWave?: (wave: DelugeWave) => void;
   private readonly ray = new THREE.Vector3();
-  private readonly candidate = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
   private cast: Cast | null = null;
   private cooldown = 0;
-  private needsRelease = false;
 
   constructor(
     scene: THREE.Scene,
@@ -70,24 +58,29 @@ export class RoyalDeluge {
     this.vfx = new RoyalDelugeVFX(scene);
   }
 
-  public get charge(): number {
-    return this.drawing ? Math.min(1, this.cast!.age / ROYAL_DELUGE.chargeSeconds) : 0;
+  /** Brief casting gesture only. The player doesn't channel with their hands for the whole rain. */
+  public get opening(): number {
+    return this.cast ? 1 - THREE.MathUtils.smoothstep(this.cast.age, .15, ROYAL_DELUGE.firstFireAt) : 0;
   }
 
-  public get isPresenting(): boolean {
-    return this.drawing || (this.cast?.releaseAge ?? -1) >= 0;
-  }
-
-  private get drawing(): boolean {
-    return this.cast !== null && this.cast.releaseAge < 0 && this.cast.retract === 0;
+  /** Lower the idle hand-sigil out of the portal lanes, especially in portrait. */
+  public get viewmodelClearance(): number {
+    const cast = this.cast;
+    if (!cast) return 0;
+    const t = cast.age;
+    return THREE.MathUtils.smoothstep(t, 0, .12) *
+      (1 - THREE.MathUtils.smoothstep(t, ROYAL_DELUGE.durationSeconds + .09, ROYAL_DELUGE.durationSeconds + ROYAL_DELUGE.settleSeconds));
   }
 
   public get hud(): RoyalDelugeHud {
-    const committed = (this.cast?.releaseAge ?? -1) >= 0;
+    const cast = this.cast;
+    const fired = cast?.fired ?? 0;
+    const remaining = cast && fired < DELUGE_SHOTS.length ? Math.max(0, ROYAL_DELUGE.durationSeconds - cast.age) : 0;
+    const active = remaining > 0;
     return {
-      charge: this.charge, cooldown: this.cooldown,
-      wave: committed ? this.cast!.wave : 0, fired: committed ? this.cast!.fired : 0, committed,
-      lockedAim: committed ? this.cast!.aim.mode : null,
+      active, remaining, fired,
+      cooldown: this.cooldown, wave: cast?.wave ?? 0,
+      lockedAim: cast && active ? cast.aim.mode : null,
     };
   }
 
@@ -96,74 +89,31 @@ export class RoyalDeluge {
   }
 
   public update(
-    dt: number, cooldownRate: number, held: boolean, canCast: boolean, canAfford: boolean,
+    dt: number, cooldownRate: number, pressed: boolean, canCast: boolean, canAfford: boolean,
     camera: THREE.PerspectiveCamera, firstPerson: boolean, readAim: () => DelugeAim,
   ): boolean {
     this.cooldown = Math.max(0, this.cooldown - dt * cooldownRate);
-    let didCommit = false;
-    if ((!canCast || !canAfford) && this.drawing) this.cancelCharge();
-
-    if (canCast && canAfford && !this.needsRelease && this.cooldown === 0) {
-      if (held && !this.drawing && (!this.cast || this.cast.retract > 0)) {
-        this.start(delugeFrame(camera, firstPerson), readAim());
-      } else if (this.drawing) {
-        const cast = this.cast!;
-        cast.frame = delugeFrame(camera, firstPerson);
-        cast.aim = readAim();
-        this.place(cast);
-        if (!held) {
-          if (this.charge === 1) {
-            this.commit(cast);
-            didCommit = true;
-          } else {
-            this.cancelCharge();
-          }
-        }
-      }
-    }
-    // An early release counts as a release; disruption while held does not.
-    if (!held) this.needsRelease = false;
+    const started = pressed && canCast && canAfford && !this.cast && this.cooldown === 0;
+    if (started) this.start(delugeFrame(camera, firstPerson), readAim());
 
     const cast = this.cast;
-    if (!cast) return didCommit;
-    const ageBefore = cast.age;
-    const releaseBefore = cast.releaseAge;
-    cast.age += dt;
-    if (cast.releaseAge >= 0) cast.releaseAge += dt;
-    if (cast.retract > 0) cast.retract += dt;
-    if (cast.retract >= RETRACT_SECONDS || cast.releaseAge >= ROYAL_DELUGE.endAt) {
-      this.cast = null;
-      this.vfx.clear();
-      return didCommit;
+    if (cast) {
+      const stepStart = cast.age;
+      cast.age += dt;
+      while (cast.next < DELUGE_DRAW_ORDER.length && DELUGE_DRAW_ORDER[cast.next].opensAt <= cast.age) {
+        this.drawRelic(cast, DELUGE_DRAW_ORDER[cast.next++], stepStart);
+      }
+      this.vfx.sample(dt, cast.age);
+      if (cast.age >= ROYAL_DELUGE.durationSeconds + ROYAL_DELUGE.settleSeconds) this.abort();
     }
-    if (this.drawing) {
-      if (ageBefore < .32 && cast.age >= .32) this.audio.playRoyalDelugeSeal(1);
-      if (ageBefore < ROYAL_DELUGE.chargeSeconds && this.charge === 1) this.audio.playRoyalDelugeSeal(2);
-    }
-    if (releaseBefore >= 0 && releaseBefore < ROYAL_DELUGE.crownOpenAt && cast.releaseAge >= ROYAL_DELUGE.crownOpenAt) {
-      this.audio.playRoyalDelugeSeal(3);
-    }
-    this.vfx.sample(dt, cast.age, cast.releaseAge, 1 - THREE.MathUtils.smoothstep(cast.retract, 0, RETRACT_SECONDS));
-    return didCommit;
+    return started;
   }
 
-  public cancelCharge(immediate = false): void {
-    if (!this.drawing) return;
-    const cast = this.cast!;
-    this.removeDrawnRelics(cast);
-    this.needsRelease = true;
-    if (immediate) {
-      this.cast = null;
-      this.vfx.clear();
-    } else {
-      cast.retract = .001;
-    }
-  }
-
-  /** Match end/reset must never leave pending shots to fire into the next duel. */
+  /** Match end/reset clears pending draws; already-launched projectiles still belong to combat. */
   public abort(): void {
-    this.needsRelease ||= this.drawing;
-    if (this.cast) this.removeDrawnRelics(this.cast);
+    if (this.cast) {
+      for (const bolt of this.cast.drawing) this.projectiles.removeBoltByRef(bolt);
+    }
     this.cast = null;
     this.vfx.clear();
   }
@@ -179,68 +129,37 @@ export class RoyalDeluge {
   }
 
   private start(frame: DelugeFrame, aim: DelugeAim): void {
-    const cast: Cast = {
-      frame, aim, age: 0, releaseAge: -1, wave: 0, fired: 0, retract: 0,
-      anchors: DELUGE_SHOTS.map(shot => ({
-        shot, center: new THREE.Vector3(), normal: new THREE.Vector3(), radius: 1,
-        display: new THREE.Quaternion(), profileOffset: new THREE.Vector3(),
-      })),
-    };
-    this.cast = cast;
-    this.place(cast);
-    for (const anchor of cast.anchors) {
-      const shot = anchor.shot;
-      if (shot.wave === 3) continue; // No crown hanging in the air while charging.
-      anchor.bolt = this.drawRelic(cast, anchor);
-    }
+    const anchors = DELUGE_SITES.map(site => {
+      const center = new THREE.Vector3();
+      const radius = placeDelugeSite(site, frame, center);
+      // Move toward the eye along the same ray to avoid stone or ground.
+      // Scale by distance on that ray so this cannot crowd another aperture.
+      this.ray.subVectors(center, frame.eye);
+      const distance = this.ray.length();
+      this.ray.divideScalar(distance);
+      const min = .48 / this.ray.dot(frame.forward);
+      const hit = this.world.raycast(frame.eye, this.ray, distance + .6);
+      const floor = this.ray.y < 0 && frame.eye.y > .78 ? (frame.eye.y - .78) / -this.ray.y : distance;
+      let near = Math.max(min, Math.min(distance, floor, hit ? hit.distance - .92 : distance));
+      center.copy(frame.eye).addScaledVector(this.ray, near);
+      if (this.world.checkSphereHit(center, .56)) {
+        near = Math.max(min, near * .68);
+        center.copy(frame.eye).addScaledVector(this.ray, near);
+      }
+      // Parallel to the committed camera plane, not billboarded as the player moves.
+      const normal = frame.forward.clone();
+      if (this.ray.subVectors(aim.focus, center).dot(normal) < 0) normal.negate();
+      return { center, normal, radius: radius * near / distance };
+    });
+    this.cast = { frame, aim, anchors, drawing: new Set(), age: 0, next: 0, wave: 0, fired: 0 };
+    this.cooldown = ROYAL_DELUGE.cooldownSeconds;
+    this.vfx.place(anchors);
     this.audio.playRoyalDelugeSeal(0);
   }
 
-  private place(cast: Cast): void {
-    const { frame } = cast;
-    for (const anchor of cast.anchors) {
-      const shot = anchor.shot;
-      const radius = placeDelugeSite(shot, frame, anchor.center);
-      // Keep true launch mouths on the player's side of solid cover; backdrop
-      // lenses are occluded by ordinary depth-testing instead of being moved.
-      this.ray.subVectors(anchor.center, frame.eye);
-      const distance = this.ray.length();
-      this.ray.divideScalar(distance);
-      const obstruction = this.world.raycast(frame.eye, this.ray, distance + .8);
-      const limit = obstruction ? Math.max(.7, obstruction.distance - .95) : distance;
-      anchor.center.copy(frame.eye).addScaledVector(this.ray, Math.min(distance, limit));
-      anchor.center.y = Math.max(.86, anchor.center.y);
-      anchor.radius = radius * Math.max(.27, Math.min(1, limit / distance));
-      const spec = gateVariantSpec(shot.variant);
-      if (this.world.checkSphereHit(anchor.center, spec.radius * .88)) {
-        // Ground clamping can bring a lens against a low plinth. Try the near
-        // side again at eye height; the swept exit still tests for overlap.
-        this.candidate.copy(frame.eye).addScaledVector(this.ray, Math.min(4, limit * .62));
-        this.candidate.y = Math.max(.86, this.candidate.y);
-        if (!this.world.checkSphereHit(this.candidate, spec.radius * .88)) anchor.center.copy(this.candidate);
-      }
-      const aim = this.direction(cast, anchor, anchor.center, false).direction;
-      const awayFromEye = this.ray.subVectors(anchor.center, frame.eye).normalize();
-      if (awayFromEye.dot(aim) < 0) awayFromEye.negate();
-      anchor.normal.copy(aim).lerp(awayFromEye, .55).normalize();
-      const side = shot.x < 0 ? -1 : 1;
-      anchor.profileOffset.copy(frame.right).multiplyScalar(-side * anchor.radius * (shot.wave === 3 ? .27 : .19))
-        .addScaledVector(frame.up, -.061 * anchor.radius);
-      anchor.profileOffset.addScaledVector(anchor.normal, -anchor.profileOffset.dot(anchor.normal));
-      anchor.display.copy(royalRelicDisplayRotation(frame.rotation, side, shot.variant));
-      const lean = shot.wave === 0 ? .28 * side : shot.wave === 1 ? -.34 * side : -.08 * side;
-      const roll = shot.wave === 3 ? .23 : lean + Math.sin(shot.seed * 1.7) * .15;
-      anchor.display.premultiply(this.turn.setFromAxisAngle(frame.forward, roll));
-      const staged = anchor.bolt?.stagedReveal;
-      if (staged) staged.hoverRotation.copy(anchor.display).multiply(this.turn.setFromAxisAngle(PITCH_AXIS, -staged.peekTilt));
-    }
-    this.vfx.place(frame, cast.anchors);
-  }
-
-  private direction(cast: Cast, anchor: RelicAnchor, point: THREE.Vector3, live: boolean): RoyalLaunchPlan {
+  private direction(cast: Cast, shot: DelugeShot, point: THREE.Vector3): RoyalLaunchPlan {
     const { frame, aim } = cast;
-    const { shot } = anchor;
-    if (aim.mode === 'homing' && live) {
+    if (aim.mode === 'homing') {
       const target = this.projectiles.bossTarget?.();
       if (target) {
         return {
@@ -255,82 +174,67 @@ export class RoyalDeluge {
     return { direction: direction.lengthSq() > 1e-6 ? direction : frame.forward.clone(), mode: aim.mode };
   }
 
-  private commit(cast: Cast): void {
-    this.cooldown = ROYAL_DELUGE.cooldownSeconds;
-    cast.releaseAge = 0;
-    this.vfx.commit(cast.frame, cast.aim.focus);
-    for (const anchor of cast.anchors) {
-      const { shot } = anchor;
-      const score = DELUGE_WAVES[shot.wave];
-      if (shot.wave === 3) anchor.bolt = this.drawRelic(cast, anchor);
-      const reveal = anchor.bolt?.stagedReveal;
-      if (!reveal) continue;
-      // Keep the current pose/time; only replace the infinite held peek with
-      // the scheduled pull-back and release. Physics owns the last substep.
-      reveal.timeline.launchAt = reveal.age + shot.fireAt;
-      reveal.timeline.snapStart = reveal.timeline.launchAt - score.snap;
-      reveal.timeline.windupStart = reveal.timeline.snapStart - score.windUp;
-    }
-  }
-
-  private removeDrawnRelics(cast: Cast): void {
-    for (const anchor of cast.anchors) {
-      if (anchor.bolt?.stagedReveal) this.projectiles.removeBoltByRef(anchor.bolt);
-      anchor.bolt = undefined;
-    }
-  }
-
-  private drawRelic(cast: Cast, anchor: RelicAnchor): MagicBolt {
-    const { shot } = anchor;
-    const variant = shot.variant;
+  private drawRelic(cast: Cast, shot: DelugeShot, stepStart: number): void {
+    const anchor = cast.anchors[shot.slot];
+    const { frame } = cast;
+    const site = DELUGE_SITES[shot.slot];
+    const { variant } = shot;
     const spec = gateVariantSpec(variant);
     const tune = DELUGE_RELICS[variant];
+    const beat = DELUGE_WAVES[shot.wave];
     const crown = shot.wave === 3;
-    const score = DELUGE_WAVES[shot.wave];
+    const side = site.x < 0 ? -1 : 1;
+    // Stage offsets are relative to the start of this simulation step, not
+    // the render frame where the opening happened. No loss of cadence at 25 Hz.
     const timeline = buildRevealTimeline({
-      start: shot.opensAt + score.drawDelay, drawIn: score.drawTime, peekHold: Infinity, windUp: 0, snap: 0,
+      start: shot.opensAt - stepStart + beat.drawDelay,
+      drawIn: beat.drawTime, peekHold: beat.peek, windUp: beat.windUp, snap: beat.snap,
     });
-    const launchDir = this.direction(cast, anchor, anchor.center, false).direction;
-    return this.projectiles.spawnBolt({
+    const lean = shot.wave === 0 ? .23 * side : shot.wave === 1 ? -.27 * side : -.09 * side;
+    const roll = crown ? .23 : lean + Math.sin(shot.seed * 1.7) * .14;
+    const display = royalRelicDisplayRotation(frame.rotation, side, variant)
+      .premultiply(this.turn.setFromAxisAngle(frame.forward, roll));
+    const offset = frame.right.clone().multiplyScalar(-side * anchor.radius * (crown ? .13 : .16));
+    if (crown) this.audio.playRoyalDelugeSeal(3);
+
+    const bolt = this.projectiles.spawnBolt({
       team: 'player', style: 'royal_weapon', weaponVariant: variant, royalDeluge: true,
-      origin: anchor.center, direction: launchDir, speed: tune.speed, damage: tune.damage,
+      origin: anchor.center, direction: this.direction(cast, shot, anchor.center).direction, speed: tune.speed, damage: tune.damage,
       knockbackForce: crown ? 36 : 2.5, radius: spec.radius, maxAge: spec.maxAge,
-      visualScale: spec.modelScale * (crown ? 3.85 : shot.tier === 2 ? 2.1 : 1.74),
+      visualScale: spec.modelScale * (crown ? 3.85 : 2.1),
       explosiveScale: crown ? 2.9 : 1.15,
       trailWidth: tune.width, trailAge: tune.trail,
       royalReveal: {
-        timeline, displayRotation: anchor.display, displayOffset: anchor.profileOffset,
-        maxDrawSpan: anchor.radius * (crown ? 2.62 : shot.tier === 2 ? 2.53 : 2.16),
+        timeline, displayRotation: display, displayOffset: offset,
+        maxDrawSpan: anchor.radius * (crown ? 2.54 : 2.03),
         revealDistance: spec.revealDistance, launchOffset: spec.launchOffset,
-        peekDistance: spec.peekDistance * (crown ? .70 : .78),
-        windUpPullback: spec.windUpPullback * (crown ? 2.85 : shot.wave === 2 ? 2.01 : 1.44),
+        peekDistance: spec.peekDistance * .72,
+        windUpPullback: spec.windUpPullback * (crown ? 2.78 : shot.wave === 2 ? 1.92 : 1.37),
         hoverAmplitude: spec.hoverAmplitude,
         peekTilt: spec.peekTilt,
         anchor: () => anchor.center,
-        aim: point => this.direction(cast, anchor, point, cast.releaseAge >= 0),
+        aim: point => this.direction(cast, shot, point),
         orientAperture: (_point, direction) => {
-          // If a guided target crossed behind the cast, use the front of the
-          // aperture first; guidance curves the shot after the swept exit.
-          if (anchor.normal.dot(direction) < .42) {
-            direction.lerp(anchor.normal, .69).normalize();
-          }
+          // The weapon clears the front even when a guided target crossed behind it.
+          if (anchor.normal.dot(direction) < .42) direction.lerp(anchor.normal, .69).normalize();
           return anchor.normal;
         },
         onPeek: () => {
-          if (crown || (shot.tier === 2 && shot.depth < 20)) this.audio.playGateOfBabylonGlint(variant, shot.x);
+          if (shot.accent) this.audio.playGateOfBabylonGlint(variant, site.x);
         },
         onLaunch: (point, direction) => {
+          cast.drawing.delete(bolt);
           cast.fired++;
           if (cast.wave < shot.wave + 1) {
             cast.wave = shot.wave + 1;
-            this.audio.playRoyalDelugeWave(shot.wave, shot.x);
+            this.audio.playRoyalDelugeWave(shot.wave, site.x);
             this.onWave?.(shot.wave);
           }
-          if (shot.accentPan !== undefined) this.audio.playGateOfBabylonLaunch(variant, shot.accentPan, crown ? .91 : .47);
-          if (crown) this.vfx.igniteMuzzle(point, direction, anchor.radius * 1.52);
-          anchor.bolt = undefined;
+          this.audio.playGateOfBabylonLaunch(variant, site.x, crown ? .91 : shot.accent ? .49 : .31);
+          if (crown) this.vfx.igniteMuzzle(point, direction, anchor.radius * 1.48);
         },
       },
     });
+    cast.drawing.add(bolt);
   }
 }

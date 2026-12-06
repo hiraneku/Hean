@@ -40,7 +40,8 @@ export class InputManager {
   private lastClientY: number | null = null;
   private lockFallbackTimer: number | null = null;
   private canvas: HTMLCanvasElement;
-  private heavyChargeCanceled = false;
+  private heavyPressed = false;
+  private virtualBeamQueued = false;
   private onActiveChange?: (active: boolean) => void;
 
   constructor(canvas: HTMLCanvasElement, onActiveChange?: (active: boolean) => void) {
@@ -121,6 +122,7 @@ export class InputManager {
     this.isPlayActive = false;
     this.keys.clear();
     this.mouseButtons.clear();
+    this.clearHeavyPress();
     this.resetVirtualInputs();
     if (document.pointerLockElement === this.canvas) {
       document.exitPointerLock?.();
@@ -135,6 +137,7 @@ export class InputManager {
     this.virtualFire = false;
     this.virtualFireQueued = false;
     this.virtualBeam = false;
+    this.virtualBeamQueued = false;
     this.virtualBlinkHeld = false;
     this.virtualDashQueued = false;
     this.virtualJumpQueued = false;
@@ -214,15 +217,26 @@ export class InputManager {
     return this.justPressedButtons.has(0) || this.virtualFireQueued;
   }
 
-  public cancelVirtualBeam(): void {
-    this.virtualBeam = false;
-    this.heavyChargeCanceled = true;
+  public triggerVirtualBeam(): void {
+    if (!this.isPlayActive) return;
+    if (!this.virtualBeam) this.virtualBeamQueued = true;
+    this.virtualBeam = true;
+    this.virtualClashTapQueued = true;
   }
 
-  public consumeHeavyChargeCancel(): boolean {
-    const canceled = this.heavyChargeCanceled;
-    this.heavyChargeCanceled = false;
-    return canceled;
+  public cancelVirtualBeam(): void {
+    this.virtualBeam = false;
+    this.virtualBeamQueued = false;
+  }
+
+  /** Tap edges survive a release before the next frame, but never queue a later cast. */
+  public wasHeavyPressed(): boolean {
+    return this.isPlayActive && (this.heavyPressed || this.virtualBeamQueued);
+  }
+
+  public clearHeavyPress(): void {
+    this.heavyPressed = false;
+    this.virtualBeamQueued = false;
   }
 
   public isBeamChargeHeld(): boolean {
@@ -333,6 +347,7 @@ export class InputManager {
   }
 
   public endFrame(): void {
+    this.clearHeavyPress();
     this.justPressedKeys.clear();
     this.justPressedButtons.clear();
     this.virtualFireQueued = false;
@@ -356,6 +371,7 @@ export class InputManager {
     }
     if (!this.keys.has(e.code)) {
       this.justPressedKeys.add(e.code);
+      if (this.isPlayActive && !e.repeat && (e.code === 'KeyF' || e.code === 'KeyQ')) this.heavyPressed = true;
     }
     this.keys.add(e.code);
   };
@@ -372,6 +388,7 @@ export class InputManager {
     }
     if (!this.mouseButtons.has(e.button)) {
       this.justPressedButtons.add(e.button);
+      if (e.button === 2) this.heavyPressed = true;
     }
     this.mouseButtons.add(e.button);
   };
@@ -415,7 +432,7 @@ export class InputManager {
   };
 
   private handleBlur = (): void => {
-    this.heavyChargeCanceled = true;
+    this.clearHeavyPress();
     this.keys.clear();
     this.mouseButtons.clear();
     this.justPressedKeys.clear();
@@ -434,6 +451,7 @@ export class InputManager {
       }
       this.isPlayActive = true;
     } else if (!this.isTouchMode) {
+      this.clearHeavyPress();
       this.isPlayActive = false;
       this.keys.clear();
       this.mouseButtons.clear();

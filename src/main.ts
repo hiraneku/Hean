@@ -167,45 +167,45 @@ function syncTouchUiVisibility(playing: boolean): void {
 }
 
 function updateDelugeHud(state: HudState, equipped: boolean): boolean {
-  const { charge, cooldown, wave, fired, committed, lockedAim } = state.royalDeluge;
-  const visible = (equipped || committed) && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
+  const { active, remaining, cooldown, wave, fired, lockedAim } = state.royalDeluge;
+  const visible = (equipped || active) && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
   const homing = (lockedAim ?? state.gateAimMode) === 'homing';
   const manaReady = engine.sandbox.infiniteMana || state.playerMana >= ROYAL_DELUGE.manaCost;
-  const ready = charge >= 1;
-  const crownDraw = committed && fired === DELUGE_SHOTS.length - 1;
+  const ready = !active && cooldown <= 0 && manaReady;
+  const crown = DELUGE_SHOTS[DELUGE_SHOTS.length - 1];
+  const crownDraw = active && remaining <= ROYAL_DELUGE.durationSeconds - crown.opensAt && fired < DELUGE_SHOTS.length;
+  const countdown = `${(Math.ceil(remaining * 10) / 10).toFixed(1)}s`;
   const time = `${Math.ceil(cooldown)}s`;
-  const unavailable = cooldown > 0 || !manaReady;
   const setText = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
   delugeHudEl.classList.toggle('hidden', !visible);
   if (visible) {
     delugeHudEl.classList.toggle('ready', ready);
-    delugeHudEl.classList.toggle('committed', committed);
+    delugeHudEl.classList.toggle('barrage', active);
     delugeAimEl.classList.toggle('homing', homing);
     setText(delugeAimEl, homing ? 'Homing' : 'Free');
-    setText(delugeStatusEl, committed ? (crownDraw ? 'Membuka Takhta' : DELUGE_WAVES[wave - 1]?.name ?? 'Spear Rain') :
-      ready ? 'Siap · Lepas' : charge > 0 ? 'Membuka kanopi' : cooldown > 0 ? 'Cooldown' : manaReady ? 'Tahan Heavy' : 'Mana kurang');
-    setText(delugeValueEl, committed ? `${fired}/${DELUGE_SHOTS.length}` : ready ? `${DELUGE_SHOTS.length - 1} RELIK` : charge > 0 ? `${Math.floor(charge * 100)}%` :
-      cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${ROYAL_DELUGE.manaCost} MP`);
-    const progress = committed ? fired / DELUGE_SHOTS.length : charge || (cooldown > 0 ? 1 - cooldown / ROYAL_DELUGE.cooldownSeconds : 0);
+    setText(delugeStatusEl, active ? (crownDraw ? 'Membuka Takhta' : DELUGE_WAVES[wave - 1]?.name ?? 'Memanggil Relik') :
+      cooldown > 0 ? 'Cooldown' : manaReady ? 'Tekan Heavy' : 'Mana kurang');
+    setText(delugeValueEl, active ? countdown : cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${ROYAL_DELUGE.manaCost} MP`);
+    const progress = active ? remaining / ROYAL_DELUGE.durationSeconds : cooldown > 0 ? 1 - cooldown / ROYAL_DELUGE.cooldownSeconds : Number(ready);
     delugeFillEl.style.transform = `scaleX(${progress.toFixed(3)})`;
     for (let i = 0; i < delugeWavesEl.children.length; i++) {
       const chip = delugeWavesEl.children[i];
-      chip.classList.toggle('spent', i < wave - 1);
-      chip.classList.toggle('firing', wave > 0 && i === wave - 1);
-      chip.classList.toggle('drawn', (!committed && charge >= (i + 1) / 4) || (crownDraw && i === 3));
+      chip.classList.toggle('spent', active && i < wave - 1);
+      chip.classList.toggle('firing', active && i === wave - 1);
+      chip.classList.toggle('drawn', (active && wave === 0 && i === 0) || (crownDraw && i === 3));
     }
   }
 
   gdockStatHeavy.classList.toggle('hidden', !equipped);
-  gdockStatHeavy.classList.toggle('on-cd', unavailable);
-  gdockStatHeavy.classList.toggle('active-hot', ready || committed);
-  if (equipped) setText(gdockStatHeavy, ready ? 'LEPAS' : committed ? `${wave || 1}/4` : cooldown > 0 ? time : manaReady ? 'RDY' : 'MP');
+  gdockStatHeavy.classList.toggle('on-cd', !active && !ready);
+  gdockStatHeavy.classList.toggle('active-hot', active);
+  if (equipped) setText(gdockStatHeavy, active ? countdown : cooldown > 0 ? time : ready ? 'RDY' : 'MP');
   tbtnBeam.classList.toggle('deluge-mode', equipped);
-  tbtnBeam.classList.toggle('deluge-charged', equipped && ready);
-  tbtnBeam.classList.toggle('deluge-cooling', equipped && unavailable && !committed);
+  tbtnBeam.classList.toggle('deluge-firing', equipped && active);
+  tbtnBeam.classList.toggle('deluge-cooling', equipped && !active && !ready);
   tbtnBeamHint.classList.toggle('hidden', !equipped);
-  if (equipped) setText(tbtnBeamHint, ready ? 'LEPAS' : committed ? `${wave || 1} / 4` : cooldown > 0 ? time : !manaReady ? `${ROYAL_DELUGE.manaCost} MP` : homing ? 'AUTO' : 'AIM');
-  return visible && !committed && homing;
+  if (equipped) setText(tbtnBeamHint, active ? countdown : cooldown > 0 ? time : ready ? 'KETUK' : `${ROYAL_DELUGE.manaCost} MP`);
+  return visible && !active && homing;
 }
 
 function updateHud(state: HudState): void {
@@ -942,11 +942,8 @@ function setupMobileTouchControls(): void {
     onDown: () => void,
     onUp: () => void,
     onCancel = onUp,
-    onDrag?: (dx: number, dy: number) => void,
   ) => {
     let pid: number | null = null;
-    let lastX = 0;
-    let lastY = 0;
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (pid !== null) return;
@@ -954,20 +951,9 @@ function setupMobileTouchControls(): void {
       engine.audio.unlock();
       safeCapture(el, e.pointerId);
       pid = e.pointerId;
-      lastX = e.clientX;
-      lastY = e.clientY;
       el.classList.add('pressed');
       onDown();
     });
-    if (onDrag) {
-      el.addEventListener('pointermove', (e) => {
-        if (e.pointerId !== pid) return;
-        e.preventDefault();
-        onDrag(e.clientX - lastX, e.clientY - lastY);
-        lastX = e.clientX;
-        lastY = e.clientY;
-      });
-    }
     const release = (e: PointerEvent) => {
       if (e.pointerId !== pid) return;
       pid = null;
@@ -982,17 +968,9 @@ function setupMobileTouchControls(): void {
 
   bindHoldButton(
     tbtnBeam,
-    () => {
-      engine.input.virtualBeam = true;
-      engine.input.triggerVirtualClashTap();
-    },
-    () => {
-      engine.input.virtualBeam = false;
-    },
+    () => engine.input.triggerVirtualBeam(),
+    () => { engine.input.virtualBeam = false; },
     () => engine.input.cancelVirtualBeam(),
-    (dx, dy) => {
-      if (engine.grimoire.getActiveSlotSpellId('heavy') === 'royal_deluge') engine.input.addTouchLookDelta(dx * .85, dy * .85);
-    },
   );
 
   bindHoldButton(

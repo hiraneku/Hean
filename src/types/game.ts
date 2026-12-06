@@ -80,11 +80,11 @@ export interface EpicNotice {
 }
 
 export interface RoyalDelugeHud {
-  charge: number;
+  active: boolean;
+  remaining: number;
   cooldown: number;
-  wave: number; // 0 while the first sector draws, 1–4 while firing
+  wave: number; // 0 before the first launch, then 1–4
   fired: number;
-  committed: boolean;
   lockedAim: RoyalAimMode | null;
 }
 

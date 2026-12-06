@@ -7,7 +7,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 - **High-Speed 3D Free Flight & Air-Dash (`Shift`)**: Terbang bebas di arena monolith dengan *white ribbon trail*, *sonic boom air-break shockwave ring*, *dynamic FOV kick*, *anime speed lines*, dan *ground-skim debris trench*.
 - **Auto-Defense Hexagonal Magic Shield**: Klaster perisai heksagonal biru-cyan menyala (*custom GLSL honeycomb shader*) muncul otomatis tepat di lintasan serangan musuh yang hampir mengenai pemain untuk memblokir dan membelokkan proyektil. Tahan **Klik Kanan (RMB)** untuk mengaktifkan *Overguard Reflect* dan memantulkan serangan langsung kembali ke Boss.
 - **Gate of Babylon · Royal Armory**: Primary 0 mana dengan portal riak emas, empat relik emas bergagang yang tampil utuh sebelum melesat, dan jejak serat cahaya dengan taburan bintang emas. Gate masuk `HOMING` saat boss terlihat di layar tanpa batas jarak penguncian atau `CAM LOCK`, dan beralih ke `FREE` saat boss keluar layar atau tertutup monolith. Akuisisi diperbarui sampai relik lepas; relik `HOMING` tetap mengejar walau kamera menoleh, dan relik `FREE` tetap lurus. **Cascade** konvergen pada cast ke-8 dan **Fan** menyebar pada cast ke-16 (berulang). HUD menunjukkan jarak boss, `NEXT`, `HOMING`/`FREE`, dan durasi Treasury. Enam hit tubuh memicu detonasi; Hex Guard maupun monolith tetap bisa menghentikan relik.
-- **Gate of Babylon · Royal Deluge**: Pilihan **Heavy** di Grimoire, terpisah dari Royal Armory. Tahan **RMB/F/Q** atau **DELUGE** selama **0,98 dtk**, lalu lepas (**40 mana / 9 dtk**). Dua sapuan emas membuka portal dari bahu ke puncak. **47 relik** muncul utuh saat charge; **Royal Treasure** keluar dari portal terakhir. Total **48 relik fisik** ditembakkan dalam sekitar 2,1 dtk (**12 Spear Rain → 16 Sword Sweep → 19 High Volley → 1 Royal Treasure**). Pada lepas tombol, kanopi menetap di ruang dunia dan mengunci `HOMING` bila boss terlihat, atau `FREE` ke arah bidik. Pemain tetap bebas terbang dan menoleh. Hex Guard/monolit menghentikan relik di titik kontak; tidak ada mark Treasury tambahan. High/Balanced/Lite masing-masing memakai **248/164/96** portal tanpa mengubah hitbox. Tema **Eclipse** menonjolkan kontras emasnya.
+- **Gate of Babylon · Royal Deluge**: Pilihan **Heavy** di Grimoire, terpisah dari Royal Armory. Tekan **RMB/F/Q** atau ketuk **DELUGE** sekali (**40 mana / 9 dtk cooldown**). Portal berjarak membuka, menembak, lalu menutup bergiliran. Dalam **4,5 dtk** keluar **48 relik fisik** (**12 Spear Rain → 16 Sword Sweep → 19 High Volley → 1 Royal Treasure**). Portal dan mode bidik dikunci saat aktivasi: `HOMING` jika boss terlihat, `FREE` ke arah bidik jika tidak. Rentetan tetap berjalan saat pemain terbang, menoleh, atau memakai Primary. Hex Guard dan monolit tetap bisa menghentikan relik; Deluge tidak menambah mark Treasury. Semua preset memakai jumlah tembakan dan susunan portal yang sama.
 - **Zoltraak Offensive Magic**: Tembakan cepat *magic bolts* (**Klik Kiri**) dan *Charged Giant Piercing Beam* (**Tahan `F` / `Q`**) dari lingkaran sihir berputar (*rotating ornate arcane sigil shader*).
 - **Koreksi sihir pelacak**: Relik Babylon, Fuga, Rapid Lance, dan Octa-Halo Barrage mempertahankan lengkungan terbang semula. Jika lintasan akhir nyaris meleset, proyektil mengoreksi arah secara bertahap, dengan sedikit antisipasi saat boss menyilang cepat. Kontak dihitung sepanjang lintasan terhadap boss yang bergerak; pada hit langsung, pilar Fuga berpusat tepat di bawah posisi boss saat benturan.
 - **Anime "Sakuga" VFX Pipeline**:
@@ -24,7 +24,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 - **Geser Sisi Kanan**: Putar kamera 360° (mode **LOCK** aktif otomatis di HP untuk menjaga Boss tetap terbingkai).
 - **FIRE**: Tahan untuk menembak *Zoltraak Bolts*, bisa digeser bersamaan untuk membidik.
 - **DASH**: Ketuk untuk *Sonic Air-Dash* + *shockwave*.
-- **BEAM**: Tahan untuk *charge* & menembakkan *Giant Piercing Beam*.
+- **Heavy**: Ketuk **DELUGE** untuk rentetan otomatis. Tahan **BEAM** sampai penuh, atau tahan lalu lepas **DISMANTLE**.
 - **REFLECT**: Tahan untuk mengaktifkan *Overguard Reflect* (memantulkan proyektil Auto-Hex Shield langsung balik ke Boss).
 - **▲ NAIK / ▼ TURUN**: Atur ketinggian vertikal secara instan.
 - **Tombol Cepat Atas**: `LOCK` (Target Lock-On), `SLOW` (Slow-Mo), `R` (Reset Arena), `☰` (Menu & Sandbox).
@@ -36,7 +36,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 | `SPACE` / `CTRL` | Naik / Turun ketinggian |
 | `SHIFT` | Sonic Air-Dash |
 | `Klik Kiri` | Tembak Zoltraak Bolts |
-| `Tahan F` atau `Q` | Charge & Tembak Giant Piercing Beam |
+| `RMB`, `F` atau `Q` | Tekan sekali untuk Royal Deluge; tahan untuk Beam / Dismantle |
 | `Auto` | Auto-Defense Hex Shield (aktif otomatis saat serangan mendekat) |
 | `Tahan Klik Kanan` | Overguard Reflect (pantulkan proyektil balik ke Boss) |
 | `TAB` | Toggle Target Lock-On Boss |

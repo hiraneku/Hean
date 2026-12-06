@@ -449,7 +449,7 @@ body,
 #deluge-value { color: #ffce83; font-weight: 800; }
 .deluge-hud.ready { border-color: #ffe09e; box-shadow: 0 0 13px #cd8e4c4a; }
 .deluge-hud.ready .deluge-readout { color: #fff2cf; font-weight: 800; }
-.deluge-hud.committed .deluge-progress span { opacity: .45; }
+.deluge-hud.barrage .deluge-progress span { background: linear-gradient(90deg, #d68d48, #ffeabb); }
 
 /* ==================== ROYAL ARMORY HUD ==================== */
 .gate-ring {
@@ -809,7 +809,12 @@ body,
   box-shadow: 0 0 15px #ffa83855, inset 0 0 0 2px #ffe0a332;
 }
 .tbtn-beam.deluge-mode.pressed { background: radial-gradient(circle at 40% 28%, #e09135d9, #603510e0); }
-.tbtn-beam.deluge-charged, .tbtn-beam.deluge-charged.pressed { background: #ffd489; color: #2b1a07; box-shadow: 0 0 20px #ffce8077; }
+.tbtn-beam.deluge-firing, .tbtn-beam.deluge-firing.pressed {
+  border-color: #ffe1aa;
+  background: radial-gradient(circle at 39% 28%, #a66020f5, #34190be8 80%);
+  color: #fff8e2;
+  box-shadow: 0 0 19px #ffce8066, inset 0 0 0 2px #ffdd9270;
+}
 .tbtn-beam.deluge-cooling { border-color: #a17e5d; box-shadow: none; color: #e1c5a4; }
 
 .tbtn-beam.dismantle-mode {

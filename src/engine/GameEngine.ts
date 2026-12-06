@@ -177,7 +177,6 @@ export class GameEngine {
     this.grimoire = new GrimoireManager();
     this.input = new InputManager(this.renderer.domElement, (locked) => {
       if (locked) this.audio.unlock();
-      else this.player?.cancelRoyalDelugeCharge();
       this.onLockChange?.(locked);
     });
 
@@ -385,6 +384,7 @@ export class GameEngine {
   }
 
   public resetMatch(): void {
+    this.input.clearHeavyPress();
     this.matchStatus = 'playing';
     this.duelTime = 0;
     this.beamClashWins = 0;
