@@ -94,6 +94,9 @@ export interface HudState {
   isFlying: boolean;
   isSliding: boolean;
   beamChargeRatio: number; // 0..1
+  gateUltimateCooldownRatio: number; // 0 = ready, 1 = just used
+  gateUltimateActive: boolean;
+  gateUltimateReady: boolean;
   playerLaunched: boolean;
   nearWallForKick: boolean;
   perfectDodgeTimer: number; // > 0 while Instant Zoltraak overcharge is active

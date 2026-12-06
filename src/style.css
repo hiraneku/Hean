@@ -585,6 +585,51 @@ body,
   color: #ffeab0;
 }
 
+.tbtn-ultimate {
+  left: 0;
+  bottom: 156px;
+  width: 52px;
+  height: 56px;
+  font-size: 8px;
+  border-color: rgba(255, 214, 116, 0.68);
+  background: radial-gradient(circle at 38% 30%, rgba(255, 188, 64, 0.34), rgba(48, 27, 8, 0.78));
+  color: #fff1c8;
+  box-shadow: 0 0 14px rgba(255, 190, 70, 0.25), inset 0 0 9px rgba(255, 230, 150, 0.09);
+}
+
+.tbtn-ultimate.ready {
+  border-color: rgba(255, 231, 157, 0.96);
+  background: radial-gradient(circle at 38% 30%, rgba(255, 236, 156, 0.72), rgba(190, 104, 16, 0.82));
+  color: #271203;
+  box-shadow: 0 0 22px rgba(255, 194, 69, 0.76), inset 0 0 11px rgba(255, 249, 204, 0.42);
+  animation: ultimateReadyPulse 2.3s ease-in-out infinite;
+}
+
+.tbtn-ultimate.active-ultimate {
+  border-color: #fff7d2;
+  background: radial-gradient(circle, rgba(255, 247, 200, 0.95), rgba(255, 157, 30, 0.92));
+  color: #261004;
+  box-shadow: 0 0 30px rgba(255, 194, 66, 0.96), inset 0 0 14px rgba(255, 255, 244, 0.72);
+}
+
+.tbtn-ultimate.cooldown {
+  opacity: 0.48;
+  border-color: rgba(255, 211, 114, 0.24);
+  box-shadow: none;
+  animation: none;
+}
+
+.tbtn-ultimate.pressed {
+  background: radial-gradient(circle, rgba(255, 248, 202, 0.96), rgba(255, 129, 19, 0.96));
+  color: #211003;
+  box-shadow: 0 0 28px rgba(255, 190, 58, 0.98);
+}
+
+@keyframes ultimateReadyPulse {
+  0%, 100% { box-shadow: 0 0 17px rgba(255, 194, 69, 0.62), inset 0 0 9px rgba(255, 249, 204, 0.3); }
+  50% { box-shadow: 0 0 25px rgba(255, 215, 100, 0.9), inset 0 0 13px rgba(255, 255, 230, 0.55); }
+}
+
 .tbtn-beam.pressed {
   background: radial-gradient(circle, rgba(255, 216, 92, 0.78), rgba(255, 92, 24, 0.82));
   color: #1c0c04;
@@ -602,6 +647,19 @@ body,
   background: radial-gradient(circle, rgba(102, 240, 255, 0.84), rgba(255, 42, 88, 0.86));
   color: #16040b;
   box-shadow: 0 0 28px rgba(255, 62, 108, 0.88);
+}
+
+.tbtn-beam.gate-storm-mode {
+  border-color: rgba(255, 236, 169, 0.96);
+  background: radial-gradient(circle, rgba(255, 218, 112, 0.48), rgba(86, 42, 8, 0.78));
+  color: #fff6d6;
+  box-shadow: 0 0 18px rgba(255, 194, 68, 0.46), inset 0 0 9px rgba(255, 247, 194, 0.18);
+}
+
+.tbtn-beam.gate-storm-mode.pressed {
+  background: radial-gradient(circle, rgba(255, 248, 199, 0.96), rgba(255, 142, 27, 0.95));
+  color: #241101;
+  box-shadow: 0 0 30px rgba(255, 202, 75, 0.96);
 }
 
 .tbtn-salvo {
@@ -911,6 +969,28 @@ body,
 
 .gdock-slot-dash {
   --slot-col: rgba(255, 255, 255, 0.75);
+}
+
+.gdock-slot-ultimate {
+  --slot-col: #ffd36f;
+  border-color: rgba(255, 205, 101, 0.28);
+  background: linear-gradient(135deg, rgba(255, 174, 42, 0.11), rgba(44, 25, 8, 0.54));
+}
+
+.gdock-slot-ultimate.ultimate-ready {
+  border-color: rgba(255, 219, 132, 0.76);
+  box-shadow: 0 0 13px rgba(255, 176, 46, 0.2);
+}
+
+.gdock-slot-ultimate.ultimate-active {
+  border-color: rgba(255, 238, 175, 0.96);
+  background: linear-gradient(135deg, rgba(255, 224, 124, 0.3), rgba(154, 73, 13, 0.65));
+  box-shadow: 0 0 19px rgba(255, 184, 58, 0.52);
+}
+
+.gdock-badge.ultimate-ready {
+  background: rgba(255, 196, 73, 0.22);
+  color: #ffe7a1;
 }
 
 .gdock-key {

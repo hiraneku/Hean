@@ -11,11 +11,19 @@ import type { ProjectileSystem } from './ProjectileSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { GateOfBabylonVFX } from '../vfx/GateOfBabylonVFX';
+import { GateStormVFX } from '../vfx/GateStormVFX';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 
 const ROYAL_GATE_FIRE_INTERVAL = 0.24;
+const GATE_ULTIMATE_MANA_COST = 55;
+const GATE_ULTIMATE_COOLDOWN = 30;
+const GATE_STORM_WAVE_COUNT = 3;
+const GATE_STORM_GATES_PER_WAVE = 9;
+const GATE_STORM_WEAPONS_PER_WAVE = 4;
+const GATE_STORM_WAVE_INTERVAL = 0.52;
+const GATE_STORM_WEAPON_INTERVAL = 0.092;
 
 export interface DismantleCastPayload {
   origin: THREE.Vector3;
@@ -186,6 +194,12 @@ export class PlayerController {
   private boltFireTimer = 0;
   private gateFireTimer = 0;
   private gateShotSequence = 0;
+  private gateUltimateCooldown = 0;
+  private gateUltimateActive = false;
+  private gateUltimateTime = 0;
+  private gateUltimateWaveIndex = 0;
+  private gateUltimateShotsRemaining = 0;
+  private gateUltimateShotTimer = 0;
 
   // Per-Deck Independent Cooldowns & Charges (Deck A & Deck B NEVER block each other's cooldowns!)
   private readonly blinkMaxCharges = 2;
@@ -363,6 +377,7 @@ export class PlayerController {
   private ribbon: RibbonTrail;
   private castSigil: ArcaneSigil;
   private gateOfBabylonVfx: GateOfBabylonVFX;
+  private gateStormVfx: GateStormVFX;
 
   // First-Person Viewmodel Rig (Dual Floating Arcane Hand-Sigils + Smooth Flight Sway & Recoil!)
   private fpVisualActive = false;
@@ -455,6 +470,7 @@ export class PlayerController {
     this.group.position.copy(this.pos);
     scene.add(this.group);
     this.gateOfBabylonVfx = new GateOfBabylonVFX(scene);
+    this.gateStormVfx = new GateStormVFX(scene);
 
     // Crisp luminous white flight ribbon trail (longer & higher resolution for sweeping curves & crisp wall-drop pivots!)
     this.ribbon = new RibbonTrail(scene, {
@@ -528,7 +544,14 @@ export class PlayerController {
     this.boltFireTimer = 0;
     this.gateFireTimer = 0;
     this.gateShotSequence = 0;
+    this.gateUltimateCooldown = 0;
+    this.gateUltimateActive = false;
+    this.gateUltimateTime = 0;
+    this.gateUltimateWaveIndex = 0;
+    this.gateUltimateShotsRemaining = 0;
+    this.gateUltimateShotTimer = 0;
     this.gateOfBabylonVfx.reset();
+    this.gateStormVfx.reset();
     for (const id of ['A', 'B'] as const) {
       this.deckCd[id].salvoCooldown = 0;
       this.deckCd[id].salvoCurrentMaxCd = this.salvoMaxCooldown;
@@ -671,6 +694,18 @@ export class PlayerController {
 
   public getHeavyChargeRatio(): number {
     return Math.max(this.beamCharge, this.dismantleCharge);
+  }
+
+  public getGateUltimateCooldownRatio(): number {
+    return Math.max(0, Math.min(1, this.gateUltimateCooldown / GATE_ULTIMATE_COOLDOWN));
+  }
+
+  public isGateUltimateActive(): boolean {
+    return this.gateUltimateActive;
+  }
+
+  public canCastGateUltimate(infiniteMana: boolean): boolean {
+    return this.gateUltimateCooldown <= 0 && (this.mana >= GATE_ULTIMATE_MANA_COST || infiniteMana);
   }
 
   public isLaunched(): boolean {
@@ -986,6 +1021,7 @@ export class PlayerController {
     this.dashBurstTimer = Math.max(0, this.dashBurstTimer - dt);
     this.boltFireTimer = Math.max(0, this.boltFireTimer - dt);
     this.gateFireTimer = Math.max(0, this.gateFireTimer - dt);
+    this.gateUltimateCooldown = Math.max(0, this.gateUltimateCooldown - dt);
     this.salvoVisTimer = Math.max(0, this.salvoVisTimer - dt);
     this.hurtInvuln = Math.max(0, this.hurtInvuln - dt);
     this.beamShieldTick = Math.max(0, this.beamShieldTick - dt);
@@ -2117,9 +2153,42 @@ export class PlayerController {
     const aimDir = aimPoint.clone().sub(castOrigin).normalize();
 
     const canCast = this.launchTimer <= 0.15 && !inBeamClash;
+    if (
+      input.wasGateUltimatePressed() &&
+      canCast &&
+      this.canCastGateUltimate(sandbox.infiniteMana) &&
+      !this.isChargingBeam &&
+      !this.isChargingDismantle &&
+      !this.isDrawingFuga &&
+      !this.isChantingWcs
+    ) {
+      if (!sandbox.infiniteMana) {
+        this.mana = Math.max(0, this.mana - GATE_ULTIMATE_MANA_COST);
+      }
+      this.beginGateUltimate();
+    }
+    this.updateGateUltimate(dt, camera, eyePos, forward, right, upDir, aimPoint, sandbox.targetLock);
+
     const primarySpell = this.grimoire.getActiveSlotSpellId('primary');
     const heavySpell = this.grimoire.getActiveSlotSpellId('heavy');
     const signatureSpell = this.grimoire.getActiveSlotSpellId('signature');
+
+    // Gate Storm is a selectable Heavy spell; G / the dedicated mobile button remain quick-cast aliases.
+    if (
+      heavySpell === 'gate_storm_ultimate' &&
+      input.wasBeamPressed() &&
+      canCast &&
+      this.canCastGateUltimate(sandbox.infiniteMana) &&
+      !this.isChargingBeam &&
+      !this.isChargingDismantle &&
+      !this.isDrawingFuga &&
+      !this.isChantingWcs
+    ) {
+      if (!sandbox.infiniteMana) {
+        this.mana = Math.max(0, this.mana - GATE_ULTIMATE_MANA_COST);
+      }
+      this.beginGateUltimate();
+    }
 
     // 2A: SIGNATURE SLOT (Key E / 3 / Mobile SALVO/FUGA) — Homing Barrage OR Sukuna's FUGA · DIVINE FLAME!
     const fugaManaCost = this.perfectDodgeTimer > 0 ? 18 : 34;
@@ -2761,6 +2830,7 @@ export class PlayerController {
 
     this.castSigil.update(dt);
     this.gateOfBabylonVfx.update(dt);
+    this.gateStormVfx.update(dt);
     // 3D Grimoire Quick-Swap Resonance Ring animation (works in both 3RD & 1ST Person!)
     if (this.grimoireSwapTimer > 0) {
       this.grimoireSwapTimer = Math.max(0, this.grimoireSwapTimer - dt);
@@ -2896,6 +2966,119 @@ export class PlayerController {
     this.audio.updateWind(speedNow);
   }
 
+  private beginGateUltimate(): void {
+    this.gateUltimateCooldown = GATE_ULTIMATE_COOLDOWN;
+    this.gateUltimateActive = true;
+    this.gateUltimateTime = 0;
+    this.gateUltimateWaveIndex = 0;
+    this.gateUltimateShotsRemaining = 0;
+    this.gateUltimateShotTimer = 0;
+    this.energyStripFlash = 1.0;
+    this.fpRightRecoil = Math.min(1.35, this.fpRightRecoil + 0.62);
+    this.audio.playGateOfBabylonOpen();
+    this.hooks.onEpicNotice('「王の財宝」 KING’S TREASURY · GATE STORM!', 'gold');
+    this.hooks.onCameraShake(0.82);
+    this.hooks.onFovPunch(9.0);
+    this.hooks.onImpactFrame('halftone', 0.13, this.pos);
+    this.hooks.onHitstop(0.035);
+    this.hooks.onFlash(0.28);
+    this.hooks.onChroma(0.72);
+  }
+
+  private updateGateUltimate(
+    dt: number,
+    camera: THREE.PerspectiveCamera,
+    eyePos: THREE.Vector3,
+    forward: THREE.Vector3,
+    right: THREE.Vector3,
+    upDir: THREE.Vector3,
+    aimPoint: THREE.Vector3,
+    targetLock: boolean
+  ): void {
+    if (!this.gateUltimateActive) return;
+
+    this.gateUltimateTime += dt;
+    if (
+      this.gateUltimateWaveIndex < GATE_STORM_WAVE_COUNT &&
+      this.gateUltimateShotsRemaining === 0 &&
+      this.gateUltimateTime >= this.gateUltimateWaveIndex * GATE_STORM_WAVE_INTERVAL
+    ) {
+      this.openGateStormWave(
+        this.gateUltimateWaveIndex,
+        camera,
+        eyePos,
+        forward,
+        right,
+        upDir,
+        aimPoint
+      );
+      this.gateUltimateShotsRemaining = GATE_STORM_WEAPONS_PER_WAVE;
+      this.gateUltimateShotTimer = 0;
+      this.gateUltimateWaveIndex++;
+    }
+
+    if (this.gateUltimateShotsRemaining > 0) {
+      this.gateUltimateShotTimer -= dt;
+      if (this.gateUltimateShotTimer <= 0) {
+        this.spawnRoyalGateShot(
+          camera,
+          eyePos,
+          forward,
+          right,
+          upDir,
+          aimPoint,
+          targetLock,
+          this.gateShotSequence++,
+          true
+        );
+        this.gateUltimateShotsRemaining--;
+        this.gateUltimateShotTimer += GATE_STORM_WEAPON_INTERVAL;
+      }
+    }
+
+    if (
+      this.gateUltimateWaveIndex >= GATE_STORM_WAVE_COUNT &&
+      this.gateUltimateShotsRemaining === 0 &&
+      this.gateUltimateTime >= 1.62
+    ) {
+      this.gateUltimateActive = false;
+    }
+  }
+
+  private openGateStormWave(
+    waveIndex: number,
+    camera: THREE.PerspectiveCamera,
+    eyePos: THREE.Vector3,
+    forward: THREE.Vector3,
+    right: THREE.Vector3,
+    upDir: THREE.Vector3,
+    aimPoint: THREE.Vector3
+  ): void {
+    const anchor = this.fpVisualActive
+      ? eyePos
+      : this.pos.clone().add(new THREE.Vector3(0, 1.45, 0));
+    const aspectScale = camera.aspect < 0.82 ? 0.76 : camera.aspect < 1.05 ? 0.88 : 1.0;
+    const horizontalRadius = (3.4 + waveIndex * 0.95) * aspectScale;
+    const verticalRadius = 2.5 + waveIndex * 0.55;
+    const depth = 2.7 + waveIndex * 0.85;
+
+    for (let i = 0; i < GATE_STORM_GATES_PER_WAVE; i++) {
+      const angle = (i / GATE_STORM_GATES_PER_WAVE) * Math.PI * 2 + waveIndex * 0.43;
+      const gatePosition = anchor
+        .clone()
+        .addScaledVector(forward, depth)
+        .addScaledVector(right, Math.cos(angle) * horizontalRadius)
+        .addScaledVector(upDir, 0.35 + Math.sin(angle) * verticalRadius);
+      const gateDirection = aimPoint.clone().sub(gatePosition).normalize();
+      const gateScale = (0.58 + (i % 3) * 0.13) * (1 + waveIndex * 0.07);
+      this.gateStormVfx.openGate(gatePosition, gateDirection, gateScale, waveIndex * 17 + i, {
+        delay: i * 0.031,
+        launchDelay: 0.33 + ((i + waveIndex) % 4) * 0.022,
+        life: 1.56,
+      });
+    }
+  }
+
   private spawnRoyalGateShot(
     camera: THREE.PerspectiveCamera,
     eyePos: THREE.Vector3,
@@ -2904,7 +3087,8 @@ export class PlayerController {
     upDir: THREE.Vector3,
     aimPoint: THREE.Vector3,
     targetLock: boolean,
-    gateIndex: number
+    gateIndex: number,
+    ultimate = false
   ): void {
     const portraitView = camera.aspect < 0.95;
     let gateOrigin: THREE.Vector3;
@@ -2966,46 +3150,63 @@ export class PlayerController {
       weaponVariant,
       origin: gateOrigin,
       direction: launchDir,
-      speed: 200,
-      damage: 7.5,
-      knockbackForce: 34,
-      radius: 0.42,
-      visualScale: 0.9,
-      homingStrength: targetLock ? 0.55 : 0,
-      explosiveScale: 1.55,
-      maxAge: 7.5,
+      speed: ultimate ? 220 : 200,
+      damage: ultimate ? 15.5 : 7.5,
+      knockbackForce: ultimate ? 20 : 34,
+      radius: ultimate ? 0.34 : 0.42,
+      visualScale: ultimate ? 0.78 : 0.9,
+      homingStrength: targetLock ? (ultimate ? 0.9 : 0.55) : 0,
+      explosiveScale: ultimate ? 1.25 : 1.55,
+      bossStagger: ultimate ? 2.2 : undefined,
+      bossImpactForce: ultimate ? 7.5 : undefined,
+      royalImpactScale: ultimate ? 0.66 : undefined,
+      maxAge: ultimate ? 6 : 7.5,
       withTrail: true,
-      trailAge: 0.5,
-      trailWidth: 0.42,
+      trailAge: ultimate ? 0.4 : 0.5,
+      trailWidth: ultimate ? 0.34 : 0.42,
       colorGlow: 0xffc344,
       royalReveal: {
-        revealDelay: 0.1,
-        slideDuration: 0.21,
-        holdDuration: 0.1,
-        revealDistance: 0.58,
-        launchOffset: 0.16,
+        revealDelay: ultimate ? 0.12 : 0.18,
+        slideDuration: ultimate ? 0.23 : 0.32,
+        holdDuration: ultimate ? 0.09 : 0.16,
+        revealDistance: ultimate ? 0.66 : 0.82,
+        launchOffset: ultimate ? 0.22 : 0.28,
         onLaunch: () => {
           this.gateOfBabylonVfx.pulsePortal(portalHandle);
-          this.energyStripFlash = Math.max(this.energyStripFlash, 0.95);
-          this.fpRightRecoil = Math.min(1.4, this.fpRightRecoil + 0.28);
-          this.fpPitchKick = Math.min(0.07, this.fpPitchKick + 0.008);
-          this.hooks.onCameraShake(0.13);
-          this.hooks.onFlash(0.12);
-          this.hooks.onFovPunch(3.8);
-          this.hooks.onChroma(0.18);
+          if (ultimate) {
+            this.energyStripFlash = Math.max(this.energyStripFlash, 0.46);
+            this.fpRightRecoil = Math.min(1.4, this.fpRightRecoil + 0.1);
+            this.fpPitchKick = Math.min(0.07, this.fpPitchKick + 0.003);
+            this.hooks.onCameraShake(0.028);
+            this.hooks.onFlash(0.025);
+            this.hooks.onFovPunch(0.75);
+            this.hooks.onChroma(0.035);
+          } else {
+            this.energyStripFlash = Math.max(this.energyStripFlash, 0.95);
+            this.fpRightRecoil = Math.min(1.4, this.fpRightRecoil + 0.28);
+            this.fpPitchKick = Math.min(0.07, this.fpPitchKick + 0.008);
+            this.hooks.onCameraShake(0.13);
+            this.hooks.onFlash(0.12);
+            this.hooks.onFovPunch(3.8);
+            this.hooks.onChroma(0.18);
+          }
         },
       },
     });
 
-    // Every FIRE edge opens one Gate at a randomized, moderate position around the player.
-    this.audio.playGateOfBabylonOpen();
-    this.energyStripFlash = Math.max(this.energyStripFlash, 0.66);
-    this.fpRightRecoil = Math.min(1.35, this.fpRightRecoil + 0.22);
-    this.fpPitchKick = Math.min(0.065, this.fpPitchKick + 0.005);
-    this.hooks.onCameraShake(0.045);
-    this.hooks.onFlash(0.04);
-    this.hooks.onFovPunch(1.3);
-    this.hooks.onChroma(0.09);
+    if (!ultimate) {
+      // Every FIRE edge opens one Gate at a randomized, moderate position around the player.
+      this.audio.playGateOfBabylonOpen();
+      this.energyStripFlash = Math.max(this.energyStripFlash, 0.66);
+      this.fpRightRecoil = Math.min(1.35, this.fpRightRecoil + 0.22);
+      this.fpPitchKick = Math.min(0.065, this.fpPitchKick + 0.005);
+      this.hooks.onCameraShake(0.045);
+      this.hooks.onFlash(0.04);
+      this.hooks.onFovPunch(1.3);
+      this.hooks.onChroma(0.09);
+    } else {
+      this.energyStripFlash = Math.max(this.energyStripFlash, 0.38);
+    }
     this.castSigil.setPalette('gold');
     this.castSigil.setOpacity(0.78);
     this.castSigil.setCharge(0.48);

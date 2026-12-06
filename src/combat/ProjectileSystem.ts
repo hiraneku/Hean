@@ -70,6 +70,10 @@ export interface MagicBolt {
   piercesDefense: boolean;
   heavyOrb: boolean;
   explosiveScale: number;
+  /** Optional boss-only tuning used by cinematic volleys; omitted shots keep their normal reaction. */
+  bossStagger?: number;
+  bossImpactForce?: number;
+  royalImpactScale?: number;
   mesh: THREE.Group;
   trail: RibbonTrail | null;
 }
@@ -147,6 +151,9 @@ export interface BoltSpawnOptions {
   piercesDefense?: boolean;
   heavyOrb?: boolean;
   explosiveScale?: number;
+  bossStagger?: number;
+  bossImpactForce?: number;
+  royalImpactScale?: number;
   withTrail?: boolean;
   trailAge?: number;
   trailWidth?: number;
@@ -440,7 +447,7 @@ export class ProjectileSystem {
   private matRoyalGold: THREE.MeshStandardMaterial;
   private matRoyalEdge: THREE.MeshBasicMaterial;
   private matRoyalGlow: THREE.MeshBasicMaterial;
-  private matRoyalDark: THREE.MeshStandardMaterial;
+  private matRoyalGripGold: THREE.MeshStandardMaterial;
   private matRoyalRuby: THREE.MeshStandardMaterial;
   private royalImpactEffects: RoyalImpactEffect[] = [];
 
@@ -632,11 +639,13 @@ export class ProjectileSystem {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    this.matRoyalDark = new THREE.MeshStandardMaterial({
-      color: 0x54320e,
-      metalness: 0.72,
-      roughness: 0.32,
-      emissive: 0x251100,
+    // Warm antique gold keeps the grip readable as metal instead of leather or a black silhouette.
+    this.matRoyalGripGold = new THREE.MeshStandardMaterial({
+      color: 0xc78a1f,
+      metalness: 0.68,
+      roughness: 0.25,
+      emissive: new THREE.Color().setRGB(0.2, 0.09, 0.005),
+      emissiveIntensity: 1.15,
     });
     this.matRoyalRuby = new THREE.MeshStandardMaterial({
       color: 0xd31838,
@@ -865,6 +874,13 @@ export class ProjectileSystem {
     return guard;
   }
 
+  private createRoyalShaftCollar(z: number, radiusScale: number, lengthScale = 0.035): THREE.Mesh {
+    const collar = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
+    collar.scale.set(radiusScale, radiusScale, lengthScale);
+    collar.position.z = z;
+    return collar;
+  }
+
   private createRoyalWeaponModel(variant: RoyalWeaponVariant): THREE.Group {
     const weapon = new THREE.Group();
 
@@ -882,25 +898,31 @@ export class ProjectileSystem {
       const guard = new THREE.Mesh(this.royalGuardGeo, this.matRoyalGold);
       guard.position.set(0, 0, 0.02);
       guard.rotation.z = 0.08;
-      const grip = new THREE.Mesh(this.royalShaftGeo, this.matRoyalDark);
-      grip.scale.set(0.38, 0.38, 0.4);
+      // A proper, substantial gold hilt: the old 0.38 radial scale made it only a thin pin behind the blade.
+      const grip = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGripGold);
+      grip.scale.set(0.98, 0.98, 0.4);
       grip.position.z = -0.54;
-      const gripBand = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
-      gripBand.scale.set(0.47, 0.47, 0.09);
-      gripBand.position.z = -0.16;
+      const gripBands = [-0.24, -0.52, -0.8].map((z) => this.createRoyalShaftCollar(z, 1.24));
       const ruby = new THREE.Mesh(this.royalRubyGeo, this.matRoyalRuby);
       ruby.position.set(0, 0.105, 0.12);
       ruby.scale.set(0.74, 0.82, 0.65);
       const pommel = new THREE.Mesh(this.royalRubyGeo, this.matRoyalGold);
       pommel.position.z = -1.08;
-      pommel.scale.setScalar(0.62);
+      pommel.scale.setScalar(0.85);
 
-      weapon.add(bladeAura, blade, bladeEdge, fuller, guard, grip, gripBand, ruby, pommel);
+      weapon.add(bladeAura, blade, bladeEdge, fuller, guard, grip, ...gripBands, ruby, pommel);
     } else if (variant === 'spear') {
       const shaft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
-      shaft.scale.set(0.78, 0.78, 1.58);
+      shaft.scale.set(0.98, 0.98, 1.58);
       const shaftAura = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGlow);
-      shaftAura.scale.set(1.22, 1.22, 1.6);
+      shaftAura.scale.set(1.12, 1.12, 1.6);
+      const grip = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGripGold);
+      grip.scale.set(1.24, 1.24, 0.34);
+      grip.position.z = -0.78;
+      const gripBands = [
+        this.createRoyalShaftCollar(-1.24, 1.38),
+        this.createRoyalShaftCollar(-0.32, 1.38),
+      ];
       const tip = new THREE.Mesh(this.royalSpearHeadGeo, this.matRoyalGold);
       tip.position.z = 1.34;
       tip.scale.set(0.96, 0.92, 0.9);
@@ -923,13 +945,17 @@ export class ProjectileSystem {
       buttCap.position.z = -2.04;
       buttCap.scale.set(0.5, 0.5, 0.78);
 
-      weapon.add(shaftAura, shaft, tipAura, tip, tipEdge, spearFuller, guard, ruby, buttCap);
+      weapon.add(shaftAura, shaft, grip, ...gripBands, tipAura, tip, tipEdge, spearFuller, guard, ruby, buttCap);
     } else {
-      const haft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalDark);
-      haft.scale.set(0.82, 0.82, 1.5);
-      const haftInlay = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
-      haftInlay.scale.set(0.34, 0.34, 0.82);
-      haftInlay.position.z = -0.12;
+      const haft = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGold);
+      haft.scale.set(1.02, 1.02, 1.5);
+      const haftGrip = new THREE.Mesh(this.royalShaftGeo, this.matRoyalGripGold);
+      haftGrip.scale.set(1.24, 1.24, 0.32);
+      haftGrip.position.z = -0.7;
+      const haftGripBands = [
+        this.createRoyalShaftCollar(-1.13, 1.42),
+        this.createRoyalShaftCollar(-0.27, 1.42),
+      ];
       const blade = new THREE.Mesh(this.royalAxeBladeGeo, this.matRoyalGold);
       blade.position.z = 1.02;
       blade.scale.set(0.9, 0.9, 0.92);
@@ -947,9 +973,9 @@ export class ProjectileSystem {
       collar.scale.setScalar(0.32);
       const pommel = new THREE.Mesh(this.royalRubyGeo, this.matRoyalGold);
       pommel.position.z = -1.96;
-      pommel.scale.set(0.62, 0.62, 0.78);
+      pommel.scale.set(0.85, 0.85, 0.92);
 
-      weapon.add(haft, haftInlay, bladeAura, blade, bladeEdge, ruby, collar, pommel);
+      weapon.add(haft, haftGrip, ...haftGripBands, bladeAura, blade, bladeEdge, ruby, collar, pommel);
     }
 
     // Two incandescent rings give every physical relic a short-lived golden launch wake.
@@ -1062,7 +1088,13 @@ export class ProjectileSystem {
     const slideAge = reveal.age - reveal.revealDelay;
     const slideProgress = THREE.MathUtils.clamp(slideAge / reveal.slideDuration, 0, 1);
     const ease = THREE.MathUtils.smoothstep(slideProgress, 0, 1);
+    const holdProgress = reveal.holdDuration > 0
+      ? THREE.MathUtils.clamp((slideAge - reveal.slideDuration) / reveal.holdDuration, 0, 1)
+      : 0;
+    const anticipation = THREE.MathUtils.smoothstep(holdProgress, 0.42, 1);
     bolt.pos.lerpVectors(reveal.startPosition, reveal.releasePosition, ease);
+    // A tiny draw-back on the final held beat gives the launch a visible wind-up before it snaps forward.
+    bolt.pos.addScaledVector(reveal.direction, -anticipation * 0.1);
     bolt.mesh.position.copy(bolt.pos);
     bolt.mesh.lookAt(bolt.pos.clone().add(reveal.direction));
 
@@ -1071,11 +1103,14 @@ export class ProjectileSystem {
     const weapon = bolt.mesh.children[0];
     if (weapon) {
       // Weapon tips are modeled along local +Z; axial roll adds life without tipping the point off its launch line.
-      const revealRoll = reveal.age * axialRollRate * 0.35 + Math.sin(reveal.age * 10.0) * 0.035;
+      const revealRoll =
+        reveal.age * axialRollRate * 0.35 +
+        Math.sin(reveal.age * 10.0) * 0.035 +
+        anticipation * (variant === 'axe' ? 0.1 : 0.055);
       weapon.rotation.set(0, 0, revealRoll);
     }
-    const scalePulse = 1 + Math.sin(reveal.age * 26.0) * 0.012;
-    bolt.mesh.scale.copy(reveal.baseScale).multiplyScalar((0.82 + ease * 0.18) * scalePulse);
+    const scalePulse = 1 + Math.sin(reveal.age * 24.0) * 0.014 + anticipation * 0.025;
+    bolt.mesh.scale.copy(reveal.baseScale).multiplyScalar((0.72 + ease * 0.28) * scalePulse);
 
     const launchAt = reveal.revealDelay + reveal.slideDuration + reveal.holdDuration;
     if (reveal.age < launchAt) return false;
@@ -1278,6 +1313,9 @@ export class ProjectileSystem {
       piercesDefense: !!opts.piercesDefense || heavyOrb,
       heavyOrb,
       explosiveScale: opts.explosiveScale ?? (heavyOrb ? 13.0 : 1.9),
+      bossStagger: opts.bossStagger,
+      bossImpactForce: opts.bossImpactForce,
+      royalImpactScale: opts.royalImpactScale,
       mesh: group,
       trail,
     };

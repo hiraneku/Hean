@@ -51,6 +51,8 @@ const gdockLabelSignature = document.getElementById('gdock-label-signature')!;
 const gdockLabelUtility = document.getElementById('gdock-label-utility')!;
 const gdockStatSalvo = document.getElementById('gdock-stat-salvo')!;
 const gdockStatBlink = document.getElementById('gdock-stat-blink')!;
+const gdockSlotUltimate = document.getElementById('gdock-slot-ultimate')!;
+const gdockStatUltimate = document.getElementById('gdock-stat-ultimate')!;
 const gdockStatDash = document.getElementById('gdock-stat-dash')!;
 
 const matchBanner = document.getElementById('match-banner')!;
@@ -110,6 +112,8 @@ const tbtnDeck = document.getElementById('tbtn-deck') as HTMLButtonElement;
 const tbtnDeckSub = document.getElementById('tbtn-deck-sub')!;
 const tbtnBeam = document.getElementById('tbtn-beam') as HTMLButtonElement;
 const tbtnBeamLabel = document.getElementById('tbtn-beam-label')!;
+const tbtnUltimate = document.getElementById('tbtn-ultimate') as HTMLButtonElement;
+const tbtnUltimateLabel = document.getElementById('tbtn-ultimate-label')!;
 const tbtnUp = document.getElementById('tbtn-up') as HTMLButtonElement;
 const tbtnDown = document.getElementById('tbtn-down') as HTMLButtonElement;
 const tbtnUpLabel = document.getElementById('tbtn-up-label')!;
@@ -266,7 +270,33 @@ function updateHud(state: HudState): void {
   tbtnFireLabel.textContent = gHud.slots.primary.shortLabel;
   tbtnBeam.classList.toggle('sealed', !gHud.slots.heavy.equipped);
   tbtnBeam.classList.toggle('dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');
+  tbtnBeam.classList.toggle('gate-storm-mode', gHud.slots.heavy.spellId === 'gate_storm_ultimate');
   tbtnBeamLabel.textContent = gHud.slots.heavy.shortLabel;
+
+  const ultimateCooldownPct = Math.round((1 - state.gateUltimateCooldownRatio) * 100);
+  const ultimateCooling = state.gateUltimateCooldownRatio > 0;
+  gdockSlotUltimate.classList.toggle('ultimate-ready', state.gateUltimateReady);
+  gdockSlotUltimate.classList.toggle('ultimate-active', state.gateUltimateActive);
+  if (state.gateUltimateActive) {
+    gdockStatUltimate.textContent = 'STORM';
+    gdockStatUltimate.className = 'gdock-badge active-hot';
+    tbtnUltimateLabel.textContent = 'STORM';
+  } else if (ultimateCooling) {
+    gdockStatUltimate.textContent = `${ultimateCooldownPct}%`;
+    gdockStatUltimate.className = 'gdock-badge on-cd';
+    tbtnUltimateLabel.textContent = `${ultimateCooldownPct}%`;
+  } else if (state.gateUltimateReady) {
+    gdockStatUltimate.textContent = 'RDY';
+    gdockStatUltimate.className = 'gdock-badge ultimate-ready';
+    tbtnUltimateLabel.textContent = 'GATE';
+  } else {
+    gdockStatUltimate.textContent = 'MANA';
+    gdockStatUltimate.className = 'gdock-badge on-cd';
+    tbtnUltimateLabel.textContent = 'MANA';
+  }
+  tbtnUltimate.classList.toggle('active-ultimate', state.gateUltimateActive);
+  tbtnUltimate.classList.toggle('ready', state.gateUltimateReady);
+  tbtnUltimate.classList.toggle('cooldown', !state.gateUltimateActive && !state.gateUltimateReady);
 
   // Integrated Cooldown Badges in Unified Grimoire Dock + Mobile Touch Buttons
   const sigEquipped = gHud.slots.signature.equipped;
@@ -823,7 +853,7 @@ function setupMobileTouchControls(): void {
   bindHoldButton(
     tbtnBeam,
     () => {
-      engine.input.virtualBeam = true;
+      engine.input.triggerVirtualBeam();
       engine.input.triggerVirtualClashTap();
     },
     () => {
@@ -869,6 +899,15 @@ function setupMobileTouchControls(): void {
     tbtnSalvo.classList.add('pressed');
     engine.input.triggerVirtualSalvo();
     window.setTimeout(() => tbtnSalvo.classList.remove('pressed'), 140);
+  });
+
+  tbtnUltimate.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    engine.audio.unlock();
+    tbtnUltimate.classList.add('pressed');
+    engine.input.triggerVirtualGateUltimate();
+    window.setTimeout(() => tbtnUltimate.classList.remove('pressed'), 150);
   });
 
   bindHoldButton(

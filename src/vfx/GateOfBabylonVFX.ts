@@ -121,10 +121,11 @@ export class GateOfBabylonVFX {
     portal.group.visible = true;
     portal.group.scale.setScalar(0);
     portal.age = -Math.max(0, options.delay ?? 0);
-    portal.life = 0.7;
+    portal.life = 0.98;
     portal.launchAge = -1;
     portal.shockwaveAge = 0;
-    portal.scale = options.scale ?? (firstPerson ? 0.92 : 1.16);
+    // A modest size boost makes the Gate read clearly without crowding the first-person frame.
+    portal.scale = (options.scale ?? (firstPerson ? 0.92 : 1.16)) * 1.12;
     portal.seed = (seed % 97) * 0.173;
     portal.active = true;
     portal.apertureMat.opacity = 0;
@@ -175,17 +176,29 @@ export class GateOfBabylonVFX {
         continue;
       }
 
-      // Each Gate unfolds on its own beat, holds through its staged relic reveal, then leaves a short afterimage.
-      const open = THREE.MathUtils.smoothstep(portal.age, 0, 0.095);
-      const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.46, portal.life);
-      const opacity = open * close;
+      // The Gate snaps open with a small overshoot, then holds until the relic has cleared its launch beat.
+      const openProgress = THREE.MathUtils.clamp(portal.age / 0.2, 0, 1);
+      const openEase = 1 - Math.pow(1 - openProgress, 3);
+      const openingOvershoot = 1 + Math.sin(openProgress * Math.PI) * (1 - openProgress) * 0.12;
+      const open = Math.min(1.06, openEase * openingOvershoot);
+      const close = 1 - THREE.MathUtils.smoothstep(portal.age, 0.72, portal.life);
+      const opacity = THREE.MathUtils.clamp(open * close, 0, 1);
       const pulse = 1 + Math.sin(portal.age * 48 + portal.seed) * 0.045 * close;
+      const outerBloom = THREE.MathUtils.smoothstep(portal.age, 0, 0.24);
+      const haloBloom = THREE.MathUtils.smoothstep(portal.age, 0.04, 0.28);
+      const innerBloom = THREE.MathUtils.smoothstep(portal.age, 0.08, 0.3);
+      const crownBloom = THREE.MathUtils.smoothstep(portal.age, 0.12, 0.32);
 
       portal.group.scale.set(
         portal.scale * open * pulse,
         portal.scale * 1.2 * open * pulse,
-        portal.scale * 0.3 * open
+        portal.scale * 0.3 * open * pulse
       );
+      portal.outerRing.scale.setScalar(0.84 + outerBloom * 0.16);
+      portal.haloRing.scale.setScalar(0.7 + haloBloom * 0.3);
+      portal.innerRing.scale.setScalar(0.68 + innerBloom * 0.32);
+      portal.crownRing.scale.setScalar(0.52 + crownBloom * 0.48);
+      portal.jewelOrbit.scale.setScalar(0.85 + haloBloom * 0.15);
       portal.apertureMat.opacity = opacity * 0.62;
       portal.rippleMat.uniforms.uTime.value = portal.age;
       portal.rippleMat.uniforms.uOpacity.value = opacity * 1.05;
@@ -220,12 +233,14 @@ export class GateOfBabylonVFX {
       portal.glyphMat.opacity = opacity * 0.92;
       portal.jewelMat.opacity = opacity * 0.98;
 
-      portal.outerRing.rotation.z += dt * 4.2;
-      portal.haloRing.rotation.z -= dt * 2.2;
-      portal.innerRing.rotation.z -= dt * 7.1;
-      portal.crownRing.rotation.z += dt * 10.0;
-      portal.glyphs.rotation.z -= dt * 2.0;
-      portal.jewelOrbit.rotation.z += dt * 3.0;
+      const spinUp = 0.45 + openProgress * 0.55;
+      const launchSpin = portal.launchAge >= 0 ? 1.35 : 1;
+      portal.outerRing.rotation.z += dt * 4.2 * spinUp * launchSpin;
+      portal.haloRing.rotation.z -= dt * 2.2 * spinUp;
+      portal.innerRing.rotation.z -= dt * 7.1 * spinUp * launchSpin;
+      portal.crownRing.rotation.z += dt * 10.0 * spinUp * launchSpin;
+      portal.glyphs.rotation.z -= dt * 2.0 * spinUp;
+      portal.jewelOrbit.rotation.z += dt * 3.0 * spinUp * launchSpin;
     }
   }
 

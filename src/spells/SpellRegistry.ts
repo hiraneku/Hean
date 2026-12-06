@@ -30,8 +30,8 @@ export const SPELL_SLOT_META: Record<
     roman: 'II',
     label: 'HEAVY',
     pcKey: 'KLIK KANAN / F / Q',
-    mobileBtn: 'BEAM',
-    roleDesc: 'Sihir charge berat & Beam Clash',
+    mobileBtn: 'HEAVY',
+    roleDesc: 'Sihir charge, Beam Clash & Gate Storm',
     accentHex: '#ffbe48',
   },
   signature: {
@@ -229,6 +229,42 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       ],
       proTip:
         'Terbang menyamping sedikit saat men-charge agar sudut tebasan miring secara sinematik — kamu bahkan bisa membelah menara yang sama berkali-kali!',
+    },
+  },
+
+  gate_storm_ultimate: {
+    id: 'gate_storm_ultimate',
+    name: 'Gate Storm · King’s Treasury',
+    arcaneTitle: '王の財宝 · GATE STORM · HEAVY ULTIMATE',
+    shortLabel: 'STORM',
+    slot: 'heavy',
+    element: 'Treasury Gold',
+    castType: 'HEAVY TAP · 3 WAVES',
+    manaCostLabel: '55 MANA',
+    cooldownLabel: '30s CD',
+    colorHex: '#f6c452',
+    accentHex: '#fff1b1',
+    sigilPalette: 'gold',
+    sigilVariant: 'gate',
+    stats: {
+      power: 92,
+      speed: 91,
+      control: 83,
+      impact: 96,
+    },
+    summary:
+      'Ultimate Gate Storm kini tercatat sebagai sihir slot Heavy yang bisa dipasang ke Deck A atau B. Satu aktivasi membuka tiga gelombang 27 Gate dekoratif dan meluncurkan 12 relik kerajaan detail ke arah bidikan; Gate of Babylon tetap menjadi sihir Primary terpisah.',
+    guide: {
+      pc: 'Pasang Gate Storm ke slot Heavy, lalu tekan sekali KLIK KANAN / F / Q untuk memulai tiga gelombang. Tombol Ultimate G tetap tersedia sebagai pintasan.',
+      mobile: 'Pasang Gate Storm ke Heavy, lalu tap tombol Heavy (berlabel STORM) sekali. Tombol Ultimate GATE tetap tersedia sebagai pintasan; tidak perlu menahan charge.',
+      mechanics: [
+        '27 Gate dan streak latar dirender secara instanced; hanya 12 relik kerajaan detail yang memiliki collision.',
+        'Maksimum 186 damage sebelum shield. Stagger per relik dibatasi supaya satu cast tidak mengunci Boss dalam stun beruntun.',
+        'Biaya 55 Mana dengan cooldown 30 detik; cooldown tetap berjalan ketika berganti deck.',
+        'Tidak mengubah Gate of Babylon di Primary: satu Gate tiap aktivasi dan pengulangan tahan FIRE tetap 0,24 detik.',
+      ],
+      proTip:
+        'Arahkan crosshair atau aktifkan CAM: LOCK, lalu tap Heavy sekali. G juga tetap bisa dipakai sebagai pintasan Ultimate.',
     },
   },
 
@@ -484,6 +520,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.cleave,
   SPELL_CATALOG.giant_zoltraak_beam,
   SPELL_CATALOG.dismantle,
+  SPELL_CATALOG.gate_storm_ultimate,
   SPELL_CATALOG.homing_zoltraak_barrage,
   SPELL_CATALOG.fuga,
   SPELL_CATALOG.world_cutting_slash,

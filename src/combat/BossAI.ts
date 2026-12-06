@@ -1704,8 +1704,9 @@ export class BossAI {
       if (dist < this.radius + b.radius + 1.2) {
         const hitDir = b.vel.clone().normalize();
         this.applyDamage(b.damage, false);
-        this.staggerMeter += b.style === 'royal_weapon' ? 10 : 16;
-        this.vel.addScaledVector(hitDir, 24);
+        const cinematicRoyalHit = b.bossStagger !== undefined;
+        this.staggerMeter += b.bossStagger ?? (b.style === 'royal_weapon' ? 10 : 16);
+        this.vel.addScaledVector(hitDir, b.bossImpactForce ?? 24);
 
         if (this.staggerMeter >= 52 && this.launchTimer <= 0) {
           this.staggerMeter = 0;
@@ -1715,11 +1716,15 @@ export class BossAI {
         }
 
         if (b.style === 'royal_weapon') {
-          this.projectiles.spawnRoyalImpact(b.pos, hitDir.clone().negate(), 1.08);
+          this.projectiles.spawnRoyalImpact(
+            b.pos,
+            hitDir.clone().negate(),
+            b.royalImpactScale ?? 1.08
+          );
           this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword');
-          this.explosions.spawn(b.pos, 1.9, 0.4);
-          this.hooks.onCameraShake(0.18);
-          this.hooks.onFlash(0.14);
+          this.explosions.spawn(b.pos, cinematicRoyalHit ? 1.45 : 1.9, 0.4);
+          this.hooks.onCameraShake(cinematicRoyalHit ? 0.075 : 0.18);
+          this.hooks.onFlash(cinematicRoyalHit ? 0.055 : 0.14);
           if (this.royalImpactAccentTimer <= 0) {
             this.hooks.onImpactFrame('halftone', 0.11, b.pos);
             this.hooks.onHitstop(0.045);

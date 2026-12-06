@@ -27,11 +27,13 @@ export class InputManager {
   public virtualFire = false;
   private virtualFireQueued = false;
   public virtualBeam = false;
+  private virtualBeamQueued = false;
   public virtualBlinkHeld = false;
   private virtualDashQueued = false;
   private virtualJumpQueued = false;
   private virtualSalvoQueued = false;
   private virtualBlinkQueued = false;
+  private virtualGateUltimateQueued = false;
   private virtualDeckSwapQueued = false;
   private virtualClashTapQueued = false;
   private lastWheelSwapMs = 0;
@@ -134,11 +136,13 @@ export class InputManager {
     this.virtualFire = false;
     this.virtualFireQueued = false;
     this.virtualBeam = false;
+    this.virtualBeamQueued = false;
     this.virtualBlinkHeld = false;
     this.virtualDashQueued = false;
     this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;
     this.virtualBlinkQueued = false;
+    this.virtualGateUltimateQueued = false;
     this.virtualDeckSwapQueued = false;
     this.virtualClashTapQueued = false;
   }
@@ -168,6 +172,12 @@ export class InputManager {
     this.virtualFireQueued = true;
   }
 
+  public triggerVirtualBeam(): void {
+    if (!this.isPlayActive) return;
+    this.virtualBeam = true;
+    this.virtualBeamQueued = true;
+  }
+
   public triggerVirtualSalvo(): void {
     if (!this.isPlayActive) return;
     this.virtualSalvoQueued = true;
@@ -176,6 +186,11 @@ export class InputManager {
   public triggerVirtualBlink(): void {
     if (!this.isPlayActive) return;
     this.virtualBlinkQueued = true;
+  }
+
+  public triggerVirtualGateUltimate(): void {
+    if (!this.isPlayActive) return;
+    this.virtualGateUltimateQueued = true;
   }
 
   public triggerVirtualDeckSwap(): void {
@@ -215,6 +230,15 @@ export class InputManager {
 
   public isBeamChargeHeld(): boolean {
     return this.keys.has('KeyF') || this.keys.has('KeyQ') || this.mouseButtons.has(2) || this.virtualBeam;
+  }
+
+  public wasBeamPressed(): boolean {
+    return (
+      this.justPressedKeys.has('KeyF') ||
+      this.justPressedKeys.has('KeyQ') ||
+      this.justPressedButtons.has(2) ||
+      this.virtualBeamQueued
+    );
   }
 
   public wasJumpPressed(): boolean {
@@ -261,6 +285,10 @@ export class InputManager {
       this.justPressedKeys.has('KeyB') ||
       this.virtualBlinkQueued
     );
+  }
+
+  public wasGateUltimatePressed(): boolean {
+    return this.justPressedKeys.has('KeyG') || this.virtualGateUltimateQueued;
   }
 
   public isBlinkHeld(): boolean {
@@ -324,10 +352,12 @@ export class InputManager {
     this.justPressedKeys.clear();
     this.justPressedButtons.clear();
     this.virtualFireQueued = false;
+    this.virtualBeamQueued = false;
     this.virtualDashQueued = false;
     this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;
     this.virtualBlinkQueued = false;
+    this.virtualGateUltimateQueued = false;
     this.virtualDeckSwapQueued = false;
     this.virtualClashTapQueued = false;
   }

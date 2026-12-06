@@ -12,6 +12,7 @@ export type SpellId =
   | 'cleave'
   | 'giant_zoltraak_beam'
   | 'dismantle'
+  | 'gate_storm_ultimate'
   | 'homing_zoltraak_barrage'
   | 'fuga'
   | 'world_cutting_slash'
