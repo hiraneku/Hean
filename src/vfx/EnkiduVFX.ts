@@ -5,7 +5,8 @@ import { ENKIDU_LANES, enkiduExtension, type EnkiduLane } from '../combat/Enkidu
 import type { GraphicsQuality } from '../types/game';
 
 const LINK_BUDGET = ENKIDU_LANES * 68;
-const SPARK_BUDGET = 48;
+const SPARK_BUDGET = 54;
+const FRAGMENT_BUDGET = 36;
 const TIP_LENGTH = ENKIDU.tipLength;
 const PITCH = 1.02;
 const Z = new THREE.Vector3(0, 0, 1);
@@ -21,30 +22,61 @@ const PORTAL_VERT = /* glsl */ `
 `;
 const PORTAL_FRAG = /* glsl */ `
   varying vec2 p;
-  uniform float uAge, uSeed, uAlpha, uTension, uKick;
+  uniform float uAge, uSeed, uAlpha, uIris, uClose, uKick, uWake;
   float ridge(float x, float r) { return 1.0 - smoothstep(0.0, r, abs(x)); }
   void main() {
     float r = length(p);
     if (r > 1.0) discard;
     float a = atan(p.y, p.x + .0001);
     float t = uAge;
-    float water = r + .024 * sin(a * 4.0 - 9.0 * r + t * 6.4 + uSeed) * r;
-    water += .009 * sin(a * 11.0 + r * 12.0 - t * 7.0);
-    float edge = ridge(water - .768, .040) + .55 * ridge(water - .86, .028);
-    float lens = 1.0 - smoothstep(.39, .9, r);
-    float ripple = .5 + .5 * sin(33.0 * water + t * 13.5 + sin(a * 2.0 + t * 2.0));
-    float crest = pow(ripple, 9.0) * (.48 + .52 * cos(2.7 * r + a * 2.4 - t * 5.3));
-    float sweep = .55 + .45 * cos(a * 2.0 + t * 5.0 + uSeed);
-    float core = exp(-13.0 * r * r);
-    float flare = ridge(p.y + .13 * p.x, .046) * (1.0 - smoothstep(.14, .99, r));
-    float cell = fract(sin(floor(a * 16.0) * 88.4 + uSeed) * 7142.1);
-    float grains = ridge(r - (.81 + .17 * fract(t * .7 + cell)), .018) * pow(cell, 5.0);
-    float lip = ridge(water - .78, .022) * pow(sweep, 3.0);
-    float hot = edge * (.61 + .54 * sweep) + crest * lens * 1.13 + core * (.71 + uKick * .42);
-    vec3 gold = vec3(1.0, .50, .088) * (lens * .43 + ridge(r - .75, .24) * .30);
-    gold += vec3(2.8, 1.98, .86) * (hot + flare * uKick * .62 + grains);
-    gold += vec3(1.5, 1.30, .89) * lip;
-    gl_FragColor = vec4(gold, (1.0 - smoothstep(.90, 1.0, r)) * uAlpha * (.71 + uTension * .24));
+    float water = r + .034 * sin(a * 4.0 - 11.0 * r + t * 6.8 + uSeed) * r;
+    water += .011 * sin(a * 11.0 + r * 14.0 - t * 7.8);
+    float angleLight = .57 + .43 * cos(a * 2.0 + t * 5.0 + uSeed);
+    float rim = ridge(water - .752, .037) * (1.2 + .68 * angleLight);
+    float rimHair = ridge(water - .847, .016) * .49 + ridge(water - .688, .020) * .23;
+    float lens = 1.0 - smoothstep(.38, .89, r);
+    float spiral = 39.0 * water + t * 10.2 + .94 * sin(a * 3.0 + t * 2.1);
+    float crest = pow(.5 + .5 * sin(spiral), 10.0) * (.52 + .48 * cos(2.7 * r + a * 2.4 - t * 5.3));
+    float ticks = pow(.5 + .5 * cos(a * 30.0 + uSeed), 10.0) * ridge(water - .81, .031);
+    float echo = ridge(water - (.16 + .60 * uWake), .053) * sin(3.14159 * uWake);
+    float inward = ridge(water - .78 * (1.0 - uClose), .083) * smoothstep(.01, .4, uClose);
+    float core = exp(-17.0 * r * r);
+    float seam = ridge(p.y + .08 * sin(p.x * 8.0 + uSeed), .126) * (1.0 - smoothstep(.12, .97, abs(p.x)));
+    float ember = pow(.5 + .5 * cos(a * 17.0 + uSeed), 16.0) * ridge(water - .92, .04);
+    vec3 warm = vec3(1.42, .49, .084);
+    vec3 pale = vec3(2.8, 2.02, 1.03);
+    vec3 gold = warm * (lens * .31 + ridge(r - .75, .28) * .43 + ember * .82 + ticks * .72);
+    gold += pale * (rim + rimHair + lens * (crest * 1.23 + core * .43));
+    gold += vec3(3.25, 2.67, 1.46) * (echo * .55 + inward * .42 + (core + seam * .61) * uKick);
+    vec3 slit = pale * (seam * (1.05 + uKick) + core * .48);
+    gl_FragColor = vec4(mix(slit, gold, uIris), (1.0 - smoothstep(.87, 1.0, r)) * uAlpha);
+  }
+`;
+
+// A brief world-space ring, projected as a round flash around the lock (no cut-in or full-screen tint).
+const PULSE_VERT = /* glsl */ `
+  varying vec2 p;
+  uniform float uRadius;
+  void main() {
+    p = uv * 2.0 - 1.0;
+    vec4 v = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+    v.xy += position.xy * uRadius;
+    gl_Position = projectionMatrix * v;
+  }
+`;
+const PULSE_FRAG = /* glsl */ `
+  varying vec2 p;
+  uniform float uAge, uAlpha, uBreak;
+  float ridge(float x, float r) { return 1.0 - smoothstep(0.0, r, abs(x)); }
+  void main() {
+    float r = length(p);
+    if (r > 1.0) discard;
+    float a = atan(p.y, p.x + .0001);
+    float sector = pow(.5 + .5 * cos(a * 3.0 - uAge * 1.5), 2.1);
+    float warped = r + uBreak * .06 * sin(a * 11.0 + uAge * 3.4);
+    float split = ridge(warped - .77, .046) * (.31 + .69 * sector) + ridge(r - .89, .018) * sector * .75;
+    float flick = pow(.5 + .5 * cos(a * 13.0 + uAge), 24.0) * ridge(r - .80, .16);
+    gl_FragColor = vec4(mix(vec3(2.3, 1.53, .59), vec3(3.2, 1.62, .37), uBreak), (split + flick * .56) * uAlpha);
   }
 `;
 
@@ -94,7 +126,7 @@ const METAL_FRAG = /* glsl */ `
 
 /** Beveled oblong link. The next instance is turned 90 degrees and crosses
  * through this real opening, rather than being a drawn dash in a tube. */
-export function makeEnkiduLink(): THREE.BufferGeometry {
+export function makeEnkiduLink(fragment = false): THREE.BufferGeometry {
   const positions: number[] = [], normals: number[] = [], colors: number[] = [], indices: number[] = [];
   const sides = 6;
   const corners = 4;
@@ -118,7 +150,8 @@ export function makeEnkiduLink(): THREE.BufferGeometry {
       colors.push(gold.r * bevel, gold.g * bevel, gold.b * bevel);
       const k = i * sides + j, l = i * sides + (j + 1) % sides;
       const m = ((i + 1) % steps) * sides + j, n = ((i + 1) % steps) * sides + (j + 1) % sides;
-      indices.push(k, l, m, l, n, m);
+      // Short torn pieces still have the original metal bevel, not flat sparks.
+      if (!fragment || i >= 7) indices.push(k, l, m, l, n, m);
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -139,7 +172,7 @@ function makeLancet(): THREE.BufferGeometry {
   // Long dark inlay segments are flanked by brilliant gold bevels. The last
   // collars are part of the head, not stretched out into a spear shaft.
   const profile = [
-    [0, .001, .001], [-.40, .165, .10], [-1.20, .468, .196], [-1.47, .31, .161],
+    [0, .001, .001], [-.40, .165, .10], [-1.20, .51, .21], [-1.47, .31, .161],
     [-1.62, .14, .113], [-1.73, .24, .184], [-1.86, .29, .223], [-2.01, .22, .16], [-TIP_LENGTH, .09, .082],
   ];
   const section = [[1, 0], [.48, .79], [0, 1], [-.48, .79], [-1, 0], [-.48, -.79], [0, -1], [.48, -.79]];
@@ -186,6 +219,7 @@ const SPARK_FRAG = /* glsl */ `
 `;
 
 type Spark = { pos: THREE.Vector3; vel: THREE.Vector3; size: number; age: number; life: number };
+type Fragment = { origin: THREE.Vector3; vel: THREE.Vector3; rot: THREE.Quaternion; spin: number; size: number; life: number };
 
 export class EnkiduVFX {
   private readonly group = new THREE.Group();
@@ -193,6 +227,11 @@ export class EnkiduVFX {
   private readonly portals: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[];
   private readonly links: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly heads: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly fragments: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly pulse: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private readonly flying = Array.from({ length: FRAGMENT_BUDGET }, (): Fragment => ({
+    origin: new THREE.Vector3(), vel: new THREE.Vector3(), rot: new THREE.Quaternion(), spin: 0, size: 0, life: 0,
+  }));
   private readonly mouthCut = new THREE.InstancedBufferAttribute(new Float32Array(ENKIDU_LANES * 4), 4);
   private readonly particles = Array.from({ length: SPARK_BUDGET }, (): Spark => ({
     pos: new THREE.Vector3(), vel: new THREE.Vector3(), size: 0, age: 0, life: 0,
@@ -206,13 +245,18 @@ export class EnkiduVFX {
   private readonly pose = new THREE.Object3D();
   private readonly tint = new THREE.Color();
   private sparkBudget = SPARK_BUDGET;
+  private fragmentBudget = FRAGMENT_BUDGET;
+  private fragmentCount = 0;
 
   constructor(scene: THREE.Scene) {
     this.group.name = 'enkidu-chains-of-heaven';
     this.portals = Array.from({ length: ENKIDU_LANES }, (_, i) => {
       const mat = new THREE.ShaderMaterial({
         vertexShader: PORTAL_VERT, fragmentShader: PORTAL_FRAG,
-        uniforms: { uAge: { value: 0 }, uSeed: { value: 2.61 * i }, uAlpha: { value: 0 }, uTension: { value: 0 }, uKick: { value: 0 } },
+        uniforms: {
+          uAge: { value: 0 }, uSeed: { value: 2.61 * i }, uAlpha: { value: 0 }, uIris: { value: 0 },
+          uClose: { value: 0 }, uKick: { value: 0 }, uWake: { value: 0 },
+        },
         transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.AdditiveBlending,
       });
       const mesh = new THREE.Mesh(this.portalGeo, mat);
@@ -223,6 +267,15 @@ export class EnkiduVFX {
     this.links = this.metal(makeEnkiduLink(), LINK_BUDGET, 'enkidu-gold-links');
     this.heads = this.metal(makeLancet(), ENKIDU_LANES, 'enkidu-lancets', true);
     this.heads.geometry.setAttribute('aMouth', this.mouthCut.setUsage(THREE.DynamicDrawUsage));
+    this.fragments = this.metal(makeEnkiduLink(true), FRAGMENT_BUDGET, 'enkidu-shattered-links');
+    this.pulse = new THREE.Mesh(this.portalGeo, new THREE.ShaderMaterial({
+      vertexShader: PULSE_VERT, fragmentShader: PULSE_FRAG,
+      uniforms: { uAge: { value: 0 }, uRadius: { value: 1 }, uAlpha: { value: 0 }, uBreak: { value: 0 } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    this.pulse.frustumCulled = false;
+    this.pulse.name = 'enkidu-tension-ring';
+    this.group.add(this.pulse);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPARK_BUDGET * 3), 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aSpark', new THREE.BufferAttribute(new Float32Array(SPARK_BUDGET * 2), 2).setUsage(THREE.DynamicDrawUsage));
@@ -252,22 +305,68 @@ export class EnkiduVFX {
   }
 
   public setQuality(quality: GraphicsQuality): void {
-    this.sparkBudget = quality === 'high' ? SPARK_BUDGET : quality === 'balanced' ? 32 : 16;
+    this.sparkBudget = quality === 'high' ? SPARK_BUDGET : quality === 'balanced' ? 36 : 16;
+    this.fragmentBudget = quality === 'high' ? FRAGMENT_BUDGET : quality === 'balanced' ? 24 : 12;
   }
 
-  public cue(cue: EnkiduCue, point: THREE.Vector3): void {
-    if (cue !== 'lock' && cue !== 'release') return;
+  public cue(cue: EnkiduCue, point: THREE.Vector3, cast: Readonly<EnkiduCast>): void {
+    if (cue !== 'lock' && cue !== 'shatter' && cue !== 'retract') return;
+    const caught = cast.lanes.filter(lane => lane.caught);
+    if (!caught.length) return; // canceled before contact: only the opened mouths close
+    const broken = cue === 'shatter';
+    const direction = cast.exit?.impact?.direction;
+    const speed = broken ? 19 : cue === 'lock' ? 12 : 6;
     for (let i = 0; i < this.sparkBudget; i++) {
       const spark = this.particles[i];
+      const lane = caught[i % caught.length];
+      this.sample(lane, Math.min(lane.clearLength, lane.entry + (i % 6) * .76));
       const azimuth = i * 2.399963;
       const y = ((i * .618034) % 1) * 2 - 1;
       const xz = Math.sqrt(1 - y * y);
-      spark.vel.set(Math.cos(azimuth) * xz, y * .75, Math.sin(azimuth) * xz);
-      spark.pos.copy(point).addScaledVector(spark.vel, 2.7 + (i % 4) * .38);
-      spark.vel.multiplyScalar((cue === 'lock' ? 12 : 6) + (i % 7) * 2.1);
+      spark.vel.set(Math.cos(azimuth) * xz, y * .66, Math.sin(azimuth) * xz);
+      spark.pos.copy(this.pos).addScaledVector(spark.vel, .16 + (i % 4) * .18);
+      spark.vel.multiplyScalar(speed + (i % 7) * 2.3);
+      if (direction) spark.vel.addScaledVector(direction, 6 + (i % 4) * 2.5);
       spark.age = 0;
-      spark.life = .21 + (i % 11) * .026;
-      spark.size = .26 + (i % 6) * .053;
+      spark.life = (broken ? .32 : .19) + (i % 11) * .024;
+      spark.size = .26 + (i % 6) * .075;
+    }
+    if (!broken || !direction) return;
+    this.fragmentCount = this.fragmentBudget;
+    for (let i = 0; i < this.fragmentCount; i++) {
+      const lane = caught[i % caught.length];
+      const f = this.flying[i];
+      this.sample(lane, clamp(lane.entry - .84 + Math.floor(i / caught.length) * 1.24, 0, lane.clearLength));
+      this.local.makeBasis(this.side, this.up, this.tangent);
+      f.rot.setFromRotationMatrix(this.local);
+      f.origin.copy(this.pos);
+      // Propagate out of the tension point, biased by the force that broke it.
+      f.vel.copy(this.pos).sub(point).normalize().multiplyScalar(7 + (i % 5) * 2.3);
+      f.vel.addScaledVector(direction, 8 + (i % 7) * 2.1).addScaledVector(this.side, (i & 1 ? -1 : 1) * 2.8);
+      f.vel.y += 4 + (i % 6) * 1.3;
+      f.spin = (i & 1 ? -1 : 1) * (4.8 + (i % 11) * .46);
+      f.size = .62 + (i % 7) * .075;
+      f.life = .39 + (i % 10) * .046;
+    }
+  }
+
+  private drawFracture(cast: Readonly<EnkiduCast>): void {
+    if (cast.exit?.reason !== 'shatter') return;
+    const t = cast.elapsed;
+    for (let i = 0; i < Math.min(this.fragmentCount, this.fragmentBudget); i++) {
+      const f = this.flying[i];
+      if (t >= f.life) continue;
+      const fade = 1 - smoothstep(t / f.life, .25, 1);
+      this.pose.position.copy(f.origin).addScaledVector(f.vel, (1 - Math.exp(-2.7 * t)) / 2.7);
+      this.pose.position.y -= t * t * 16;
+      this.pose.quaternion.copy(f.rot);
+      this.pose.rotateY(t * f.spin);
+      this.pose.rotateZ((i & 1) * Math.PI * .5 + t * f.spin * .7);
+      this.pose.scale.setScalar(f.size * fade * (1 + .10 * (cast.rank - 1)));
+      this.pose.updateMatrix();
+      const k = this.fragments.count++;
+      this.fragments.setMatrixAt(k, this.pose.matrix);
+      this.fragments.setColorAt(k, this.tint.setRGB(1.05 + fade * .62, .76 + fade * .69, .41 + fade * .61));
     }
   }
 
@@ -294,72 +393,110 @@ export class EnkiduVFX {
   }
 
   public update(dt: number, cast: Readonly<EnkiduCast> | null, flashScale: number): void {
-    this.group.visible = cast !== null;
-    this.links.count = this.heads.count = 0;
-    for (const portal of this.portals) portal.visible = false;
     if (!cast) {
-      this.sparks.visible = false;
+      if (this.group.visible) this.reset();
       return;
     }
+    this.group.visible = true;
+    this.links.count = this.heads.count = this.fragments.count = 0;
+    for (const portal of this.portals) portal.visible = false;
 
-    const { stage, age, elapsed, rank, held } = cast;
+    const { stage, age, elapsed, rank, held, exit } = cast;
     const comfort = clamp(flashScale, 0, 1.35);
-    const latch = stage === 'bound' ? 1 - smoothstep(elapsed, 0, .15) : 0;
-    const warning = stage === 'bound' ? smoothstep(elapsed, ENKIDU.holdSeconds[rank] - .33, ENKIDU.holdSeconds[rank]) : 0;
+    const motion = Math.min(1, comfort);
+    const drawAge = exit?.fromAge ?? age;
+    const shatter = exit?.reason === 'shatter';
+    const outro = exit ? elapsed / ENKIDU.releaseSeconds[exit.reason] : 0;
+    const lock = stage === 'bound' ? 1 - smoothstep(elapsed, 0, .29) : 0;
+    const pulseT = shatter ? elapsed / .37 : stage === 'bound' ? elapsed / .27 : 1;
+    this.pulse.visible = motion > 0 && pulseT < 1;
+    if (this.pulse.visible) {
+      this.pulse.position.copy(exit?.impact?.point ?? cast.aim);
+      this.pulse.material.uniforms.uAge.value = pulseT;
+      this.pulse.material.uniforms.uRadius.value = 3.2 + (shatter ? 13 : 8.5) * (1 - (1 - pulseT) ** 2);
+      this.pulse.material.uniforms.uAlpha.value = (1 - pulseT) ** 1.9 * motion * (shatter ? .82 : .50);
+      this.pulse.material.uniforms.uBreak.value = shatter ? 1 : 0;
+    }
+
     for (const lane of cast.lanes) {
-      const appear = smoothstep(age - lane.delay, 0, .21);
-      // A blocked lane that already went dark must not reopen when the
-      // successful lanes release. Use total age for its short independent fade.
-      const fallAway = held && !lane.caught ? smoothstep(age - ENKIDU.contactAt, .02, .24) : 0;
-      const rewind = stage === 'release' ? smoothstep(elapsed - lane.index * .024, .064, .33) : 0;
-      const collapse = Math.max(fallAway, rewind);
-      const extent = appear * (1 - collapse);
-      if (extent < .003) continue;
-      const launchAge = age - ENKIDU.windup - lane.delay;
-      const takeoff = smoothstep(launchAge, -.014, .046) * Math.exp(-Math.max(0, launchAge) * 11);
-      const ripple = stage === 'opening' ? .24 * smoothstep(age - lane.delay, ENKIDU.revealAt, .29) * (1 - smoothstep(launchAge, -.06, .08)) : 0;
-      const flash = (.3 + comfort * .7) * (takeoff + ripple + latch * .55);
+      const localAge = drawAge - lane.delay;
+      const seed = smoothstep(localAge, 0, .075);
+      const iris = smoothstep(localAge, .024, .221);
+      // The rejected strands never reopen when the successful ones are dismissed.
+      const fallAway = held && !lane.caught ? smoothstep(drawAge - ENKIDU.contactAt, .02, .23) : 0;
+      const phase = Math.max(0, outro - (5 - lane.index) * .021);
+      const reel = Math.max(fallAway, smoothstep(phase, shatter ? .12 : .066, shatter ? .60 : .64));
+      const pinch = Math.max(fallAway, smoothstep(phase, .51, .84));
+      const fade = seed * (1 - smoothstep(pinch, .46, 1));
+      if (fade < .004) continue;
+
+      const launchAge = localAge - ENKIDU.windup;
+      const flight = smoothstep(launchAge, 0, ENKIDU.contactAt - ENKIDU.windup - lane.delay);
+      const launchGlint = exit ? 0 : Math.exp(-Math.max(0, launchAge) * 13) * smoothstep(launchAge, -.024, .034);
+      const firstLight = (1 - smoothstep(localAge, .045, .19)) * seed;
+      const returnGlint = exit ? smoothstep(phase, .51, .63) * (1 - smoothstep(phase, .67, .80)) : 0;
+      const flash = (.18 + .82 * motion) * (launchGlint + firstLight * .65 + lock * .36 + returnGlint * .70);
       const portal = this.portals[lane.index];
       portal.visible = true;
       portal.position.copy(lane.mouth);
       portal.quaternion.setFromUnitVectors(Z, lane.normal);
-      portal.scale.setScalar(lane.size * extent);
+      const spread = lane.size * (.47 + .53 * seed);
+      portal.scale.set(spread * (1 - .91 * pinch ** 2), spread * (.025 + .975 * iris) * (1 - .982 * pinch), 1);
       const u = portal.material.uniforms;
       u.uAge.value = age;
-      u.uAlpha.value = extent * (1 - warning * (.23 + .16 * Math.sin(lane.index * 2.6)));
-      u.uTension.value = stage === 'opening' ? .7 : .46;
+      u.uAlpha.value = fade;
+      u.uIris.value = iris * (1 - .79 * pinch ** 2);
+      u.uClose.value = pinch;
       u.uKick.value = flash;
+      u.uWake.value = exit ? smoothstep(phase, .52, .83) : smoothstep(launchAge, 0, .26);
 
-      const flight = smoothstep(launchAge, 0, ENKIDU.contactAt - ENKIDU.windup - lane.delay);
-      const length = stage === 'opening'
-        ? Math.min(lane.clearLength, enkiduExtension(age, lane.delay, lane.length))
-        : lane.clearLength * (1 - collapse);
-      if (length < .05) continue;
-      const headIndex = this.heads.count++;
-      this.sample(lane, length);
-      this.orient(lane.index * .98 + .4 * flight, (1 + .036 * (rank - 1)) * (1 - collapse * .48));
-      this.heads.setMatrixAt(headIndex, this.pose.matrix);
-      this.heads.setColorAt(headIndex, this.tint.setRGB(1.08 + flash * .58, 1.02 + flash * .57, .91 + flash * .62));
-      this.mouthCut.setXYZW(headIndex, lane.normal.x, lane.normal.y, lane.normal.z, -lane.normal.dot(lane.mouth));
+      const emerged = held ? lane.clearLength : Math.min(lane.clearLength, enkiduExtension(drawAge, lane.delay, lane.length));
+      const torn = shatter && lane.caught;
+      const front = torn ? Math.min(emerged, lane.entry - .47) : emerged;
+      const length = front * (1 - reel);
+      const headDecay = torn ? 1 - smoothstep(elapsed, .07, .41) : 1 - .54 * reel;
+      const spearAge = torn ? elapsed : 0;
+      const headDistance = torn ? emerged : length;
+      if (headDistance > .055 && headDecay > .005) {
+        const k = this.heads.count++;
+        this.sample(lane, headDistance);
+        if (torn && exit.impact) {
+          this.pos.addScaledVector(exit.impact.direction, spearAge * (17 + lane.index * 1.2));
+          this.pos.addScaledVector(this.tangent, spearAge * (10 + lane.index * .8));
+          this.pos.y -= 15 * spearAge * spearAge;
+        }
+        this.orient(lane.index * .98 + .48 * flight + spearAge * 7.2,
+          (1 + .036 * (rank - 1)) * headDecay);
+        this.heads.setMatrixAt(k, this.pose.matrix);
+        this.heads.setColorAt(k, this.tint.setRGB(1.16 + flash * .91, 1.06 + flash * .83, .91 + flash * .82));
+        if (torn) this.mouthCut.setXYZW(k, 0, 0, 0, 1);
+        else this.mouthCut.setXYZW(k, lane.normal.x, lane.normal.y, lane.normal.z, -lane.normal.dot(lane.mouth));
+      }
+      if (length <= .1) continue;
 
-      // Links are fed at constant pitch from the head. Releasing rewinds that
-      // same route rather than dissolving a stretched beam between two points.
-      const thickness = (1 + (rank - 1) * .093) * (1 - collapse * .55);
-      const snap = stage === 'bound' ? .39 * Math.exp(-elapsed * 14) : 0;
-      for (let along = length - TIP_LENGTH * .94, j = 0; along > .48 && this.links.count < LINK_BUDGET; along -= PITCH, j++) {
+      const snap = stage === 'bound' ? .48 * Math.exp(-elapsed * 14) : 0;
+      const loosen = exit ? Math.sin(Math.PI * clamp(reel * .85 + .114, 0, 1)) * (torn ? 1.46 : .96) : 0;
+      const thickness = (1 + .101 * (rank - 1)) * (1 - reel * .43);
+      const nearMouth = torn ? .38 : TIP_LENGTH * .96;
+      for (let along = length - nearMouth, j = 0; along > .49 && this.links.count < LINK_BUDGET; along -= PITCH, j++) {
         this.sample(lane, along);
-        const rattle = Math.sin(along * .65 - elapsed * 48) * snap * Math.sin(Math.PI * along / length);
-        this.pos.addScaledVector(this.side, rattle);
-        this.orient((j & 1) * Math.PI * .5 + lane.index * .41 + .18 * Math.sin(along * .34 - age * 4), thickness);
+        const softEnds = Math.sin(Math.PI * along / length);
+        const rattle = Math.sin(along * .65 - elapsed * 46) * snap * softEnds;
+        this.pos.addScaledVector(this.side, rattle + loosen * softEnds * Math.sin(along * .29 - elapsed * 23));
+        this.pos.y -= loosen * softEnds * .75;
+        this.orient((j & 1) * Math.PI * .5 + lane.index * .41 + .13 * Math.sin(along * .33 - age * 3.7), thickness);
         const link = this.links.count++;
         this.links.setMatrixAt(link, this.pose.matrix);
-        const sweep = smoothstep(Math.cos(along * .33 - age * 11 + lane.index * .79), .73, .998);
-        const c = 1 + sweep * (.35 + comfort * .34) + flash * Math.exp(-along * .12);
-        const fracture = 1 - warning * .46 * ((j + lane.index) % 5 === 0 ? 1 : .27);
-        this.links.setColorAt(link, this.tint.setRGB(c * fracture, c * .96 * fracture, c * .90 * fracture));
+        const sweep = smoothstep(Math.cos(along * .31 - age * 7.8 + lane.index * .79), .66, .998);
+        // On the snap, a reflection runs from the winding point back into each mouth.
+        const tensionWave = lock * Math.exp(-Math.abs(front - along - elapsed * 96) * .37);
+        const cutLight = torn ? Math.exp(-elapsed * 13) * Math.exp(-(length - along) * .29) : 0;
+        const c = 1 + sweep * (.27 + comfort * .29) + flash * Math.exp(-along * .14) + motion * (.98 * tensionWave + 1.1 * cutLight);
+        this.links.setColorAt(link, this.tint.setRGB(c, c * .96, c * (.90 + motion * .075 * tensionWave)));
       }
     }
-    for (const mesh of [this.links, this.heads]) {
+    this.drawFracture(cast);
+    for (const mesh of [this.links, this.heads, this.fragments]) {
       mesh.visible = mesh.count > 0;
       if (mesh.visible) mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
     }
@@ -387,9 +524,10 @@ export class EnkiduVFX {
   }
 
   public reset(): void {
-    this.group.visible = this.sparks.visible = this.links.visible = this.heads.visible = false;
+    this.group.visible = this.sparks.visible = this.links.visible = this.heads.visible = this.fragments.visible = this.pulse.visible = false;
     for (const portal of this.portals) portal.visible = false;
-    this.links.count = this.heads.count = 0;
+    this.links.count = this.heads.count = this.fragments.count = this.fragmentCount = 0;
+    this.sparks.geometry.setDrawRange(0, 0);
     for (const p of this.particles) p.life = 0;
   }
 
@@ -397,11 +535,13 @@ export class EnkiduVFX {
     this.group.removeFromParent();
     this.portalGeo.dispose();
     for (const portal of this.portals) portal.material.dispose();
-    for (const mesh of [this.links, this.heads, this.sparks]) {
+    this.pulse.material.dispose();
+    for (const mesh of [this.links, this.heads, this.fragments, this.sparks]) {
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
     this.heads.dispose();
     this.links.dispose();
+    this.fragments.dispose();
   }
 }

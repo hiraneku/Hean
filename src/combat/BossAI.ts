@@ -75,6 +75,7 @@ export interface BossCombatHooks {
   onCameraShake: (amount: number) => void;
   onImpactFrame: (style: 'halftone' | 'silhouette', duration: number, worldPos: THREE.Vector3) => void;
   onHitstop: (duration: number) => void;
+  onEnkiduImpact?: (point: THREE.Vector3, direction: THREE.Vector3) => void;
   onFlash: (amount: number) => void;
   onEpicNotice: (text: string, tone: 'cyan' | 'gold' | 'crimson' | 'violet') => void;
 }
@@ -142,6 +143,7 @@ export class BossAI implements EnkiduTarget {
   private tumbleSpin = new THREE.Vector3();
   private pendingLaunchVel: THREE.Vector3 | null = null;
   private enkiduBound = false;
+  private enkiduSeal = 0;
   private readonly enkiduAnchor = new THREE.Vector3();
 
   // Smooth orientation helpers
@@ -466,6 +468,7 @@ export class BossAI implements EnkiduTarget {
 
   public reset(): void {
     this.enkiduBound = false;
+    this.enkiduSeal = 0;
     this.pos.set(0, 36, -54);
     this.vel.set(0, 0, 0);
     this.targetPos.copy(this.pos);
@@ -585,6 +588,7 @@ export class BossAI implements EnkiduTarget {
   public tryEnkiduBind(): boolean {
     if (!this.canEnkiduBind() || !enkiduAirborne(this.world, this)) return false;
     this.enkiduBound = true;
+    this.enkiduSeal = 1;
     this.enkiduAnchor.copy(this.pos);
     this.launchTimer = this.delugeFlinch = this.staggerMeter = 0;
     this.delugePressure = 0;
@@ -606,10 +610,22 @@ export class BossAI implements EnkiduTarget {
     this.vel.set(0, 0, 0);
     this.shieldCooldown = Math.max(this.shieldCooldown, .24);
     this.stateLabel = 'ARCANE SOVEREIGN';
-    if (this.hp > 0) {
-      this.syncCombatSigil();
-      this.syncCombatSigilWindow();
-    }
+  }
+
+  /** Only call on a confirmed breaking hit. Releasing first preserves its
+   * normal impulse, rather than storing a launch to fire after the outro. */
+  public breakEnkiduOnImpact(direction: THREE.Vector3, point: THREE.Vector3 = this.pos): void {
+    if (!this.enkiduBound) return;
+    this.releaseEnkidu();
+    this.hooks.onEnkiduImpact?.(point, direction);
+  }
+
+  /** Restore the Boss's own sigil even if the duel has already stopped. */
+  public settleEnkiduSeal(dt: number): void {
+    if (this.hp <= 0 || this.enkiduBound || this.enkiduSeal <= 0) return;
+    this.enkiduSeal = Math.max(0, this.enkiduSeal - dt / .46);
+    this.syncCombatSigil();
+    this.syncCombatSigilWindow();
   }
 
   public releaseQueuedLaunch(): void {
@@ -621,12 +637,10 @@ export class BossAI implements EnkiduTarget {
    * or extra damage tick. The terrain landing still owns the payoff. */
   public takeDelugeSwordAirHit(point: THREE.Vector3): void {
     if (this.hp <= 0) return;
-    // Direct contact with the colossal blade cuts through the restraint.
-    this.releaseEnkidu();
     const down = this.upVec.clone().negate();
     this.delugePressure = 0;
     this.cutDelugeWindup(DELUGE_FINALE.airDropSeconds);
-    this.launchBoss(down.clone().multiplyScalar(DELUGE_FINALE.airDropSpeed), DELUGE_FINALE.airDropSeconds);
+    this.launchBoss(down.clone().multiplyScalar(DELUGE_FINALE.airDropSpeed), DELUGE_FINALE.airDropSeconds, false, point);
     this.delugeSwordDrop = true;
     this.hasSlammedThisLaunch = true;
     this.stateLabel = 'ROYAL DELUGE · TERHEMPAS';
@@ -637,6 +651,10 @@ export class BossAI implements EnkiduTarget {
   /** The terrain landing owns the only damaging blast, including when lethal. */
   public takeDelugeSwordHit(impact: DelugeSwordImpact): boolean {
     if (this.hp <= 0 || !isWithinDelugeImpact(impact.point, this)) return false;
+    const away = this.pos.clone().sub(impact.point).setY(0);
+    if (away.lengthSq() < 1) away.copy(impact.heading);
+    away.normalize();
+    if (!impact.airHit) this.breakEnkiduOnImpact(away);
     this.hp = Math.max(0, this.hp - DELUGE_FINALE.damage);
     this.delugePressure = 0;
     if (this.hp <= 0) {
@@ -649,9 +667,6 @@ export class BossAI implements EnkiduTarget {
     // particular, don't bounce a Boss who was just driven down by the blade.
     this.syncPhase(false);
     if (impact.airHit) return true;
-    const away = this.pos.clone().sub(impact.point).setY(0);
-    if (away.lengthSq() < 1) away.copy(impact.heading);
-    away.normalize();
     this.cutDelugeWindup(.39);
     this.launchBoss(away.clone().multiplyScalar(DELUGE_FINALE.knockback).setY(DELUGE_FINALE.lift), DELUGE_FINALE.launchSeconds);
     // The arena still stops the launch, but a nearby wall must not immediately
@@ -838,6 +853,7 @@ export class BossAI implements EnkiduTarget {
       this.delugeSigilCut = Math.max(0, this.delugeSigilCut - dt);
       this.syncCombatSigil();
     }
+    this.settleEnkiduSeal(dt);
     this.syncCombatSigilWindow();
     this.bodyMat.emissive.setHex(
       this.hurtFlash > 0 ? 0xffbb77 : this.enkiduBound ? 0x665025 : this.phase === 3 ? 0x5c1808 : this.phase === 2 ? 0x421d09 : 0x2a1408
@@ -1841,15 +1857,15 @@ export class BossAI implements EnkiduTarget {
     const hitDir = bolt.vel.clone().normalize();
     if (bolt.style !== 'royal_weapon') {
       this.applyDamage(bolt.damage, false);
-      if (!this.enkiduBound) {
-        this.staggerMeter += 16;
-        this.vel.addScaledVector(hitDir, 24);
-      }
-      if (this.hp > 0 && !this.enkiduBound && this.staggerMeter >= 52 && this.launchTimer <= 0) {
+      // Taps can build the existing stagger meter, but only the final
+      // threshold hit produces an impact capable of severing a chain.
+      this.staggerMeter += 16;
+      if (!this.enkiduBound) this.vel.addScaledVector(hitDir, 24);
+      if (this.hp > 0 && this.staggerMeter >= 52 && this.launchTimer <= 0) {
         this.staggerMeter = 0;
         this.hooks.onImpactFrame('silhouette', 0.145, hitPoint);
         this.hooks.onHitstop(0.125);
-        this.launchBoss(hitDir.multiplyScalar(155).add(new THREE.Vector3(0, 14, 0)), 1.35, true);
+        this.launchBoss(hitDir.multiplyScalar(155).add(new THREE.Vector3(0, 14, 0)), 1.35, true, hitPoint);
       }
       this.explosions.spawn(hitPoint, 2.4, 0.42);
       this.audio.playExplosion(0.45);
@@ -1865,28 +1881,27 @@ export class BossAI implements EnkiduTarget {
     }
     this.applyDamage(bolt.damage, false);
     const spec = gateVariantSpec(variant);
-    if (!this.enkiduBound) {
-      this.staggerMeter += spec.staggerWeight;
-      this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * 0.30 : bolt.knockbackForce);
-    }
+    this.staggerMeter += spec.staggerWeight;
+    if (!this.enkiduBound) this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * 0.30 : bolt.knockbackForce);
     this.projectiles.spawnRoyalImpact(hitPoint, hitDir.clone().negate(), spec.impactScale, variant);
     this.audio.playGateOfBabylonImpact(variant);
 
     const { burst } = this.hooks.onRoyalTreasuryHit();
     if (burst !== null) {
-      if (!this.enkiduBound) this.staggerMeter += 26;
+      this.breakEnkiduOnImpact(hitDir, hitPoint);
+      this.staggerMeter += 26;
       if (this.hp > 0) this.applyDamage(burst, false);
       this.projectiles.spawnRoyalImpact(hitPoint, hitDir.clone().negate(), GATE_OF_BABYLON.treasury.burstScale, 'royal');
       this.explosions.spawn(hitPoint, 4.3, 0.55, 'energy_clash');
       this.audio.playGateTreasuryDetonation();
       this.hooks.onEpicNotice(`TREASURY DETONATION · +${burst} DAMAGE`, 'gold');
     }
-    if (this.hp > 0 && !this.enkiduBound && this.staggerMeter >= 52 && this.launchTimer <= 0) {
+    if (this.hp > 0 && this.staggerMeter >= 52 && this.launchTimer <= 0) {
       this.staggerMeter = 0;
       this.hooks.onImpactFrame('silhouette', 0.125, hitPoint);
       this.hooks.onHitstop(0.09);
       this.hooks.onCameraShake(0.42);
-      this.launchBoss(hitDir.multiplyScalar(155).add(new THREE.Vector3(0, 14, 0)), 1.35, true);
+      this.launchBoss(hitDir.multiplyScalar(155).add(new THREE.Vector3(0, 14, 0)), 1.35, true, hitPoint);
       if (burst === null) this.hooks.onEpicNotice('ROYAL ARMORY · STAGGER BREAK', 'gold');
     } else if (burst !== null && this.hp > 0) {
       this.hooks.onImpactFrame('halftone', 0.11, hitPoint);
@@ -1901,14 +1916,15 @@ export class BossAI implements EnkiduTarget {
     const radial = point.clone().sub(centerAtHit);
     const normal = radial.lengthSq() > 1e-8 ? radial.clone().normalize() : direction.clone().negate();
     let staggered = false;
-    if (this.hp > 0 && !this.enkiduBound && this.launchTimer <= 0) {
+    if (this.hp > 0 && this.launchTimer <= 0) {
       // Short impulses, capped along the hit direction so the rapid pairs
       // can't accelerate the Boss indefinitely or disturb an active launch.
       const push = Math.min(bolt.knockbackForce, Math.max(0, 43 - this.vel.dot(direction)));
-      this.vel.addScaledVector(direction, push);
+      if (!this.enkiduBound) this.vel.addScaledVector(direction, push);
       if (this.delugeStaggerRecovery <= 0) {
         this.delugePressure += DELUGE_RELICS[variant].stagger;
         if (this.delugePressure >= DELUGE_PRESSURE.staggerThreshold) {
+          this.breakEnkiduOnImpact(direction, point);
           this.delugePressure = 0;
           this.delugeFlinch = DELUGE_PRESSURE.staggerSeconds;
           this.delugeStaggerRecovery = DELUGE_PRESSURE.staggerRecovery;
@@ -1922,9 +1938,11 @@ export class BossAI implements EnkiduTarget {
       }
       // Carry the swept radial offset to the current rendered body. The
       // contact point itself stays untouched for the stopped trail and sparks.
-      const skinPoint = radial.add(this.pos);
-      this.delugeReaction.hit(variant, skinPoint, direction, this.delugePressure / DELUGE_PRESSURE.staggerThreshold, staggered);
-      this.syncCombatSigilWindow();
+      if (!this.enkiduBound) {
+        const skinPoint = radial.add(this.pos);
+        this.delugeReaction.hit(variant, skinPoint, direction, this.delugePressure / DELUGE_PRESSURE.staggerThreshold, staggered);
+        this.syncCombatSigilWindow();
+      }
     }
     this.projectiles.spawnDelugeContact(bolt, point, normal, 'body', staggered);
   }
@@ -1938,13 +1956,13 @@ export class BossAI implements EnkiduTarget {
   private syncCombatSigilWindow(): void {
     // Keep the body and the surrounding chain links readable under the
     // additive seal; retain the perimeter runes and rank colors.
-    const view = Math.max(this.delugeReaction.coreVisibility, this.enkiduBound ? .93 : 0);
+    const view = Math.max(this.delugeReaction.coreVisibility, .93 * this.enkiduSeal);
     this.mainSigil.setCoreWindow(5.15, view);
     this.outerSigil.setCoreWindow(5.15, view);
   }
 
   private syncCombatSigil(): void {
-    const light = this.enkiduBound ? .28 : 1 - THREE.MathUtils.smoothstep(this.delugeSigilCut, 0, .21);
+    const light = 1 - Math.max(.72 * this.enkiduSeal, THREE.MathUtils.smoothstep(this.delugeSigilCut, 0, .21));
     this.mainSigil.setOpacity(light);
     const outer = this.phase === 3 ? .92 : this.phase === 2 ? .58 : .28;
     this.outerSigil.setOpacity(outer * (.12 + .88 * light));
@@ -1972,7 +1990,7 @@ export class BossAI implements EnkiduTarget {
             this.hooks.onHitstop(0.145);
             this.hooks.onCameraShake(1.7);
             const away = this.pos.clone().sub(playerPos).normalize();
-            this.launchBoss(away.multiplyScalar(bm.knockbackForce).add(new THREE.Vector3(0, 14, 0)), 1.55, true);
+            this.launchBoss(away.multiplyScalar(bm.knockbackForce).add(new THREE.Vector3(0, 14, 0)), 1.55, true, closest);
           }
         }
       }
@@ -1982,9 +2000,11 @@ export class BossAI implements EnkiduTarget {
   private launchBoss(
     launchVelocity: THREE.Vector3,
     duration: number,
-    waitForHitstop = false
+    waitForHitstop = false,
+    point?: THREE.Vector3
   ): void {
-    if (this.enkiduBound) return;
+    this.breakEnkiduOnImpact(launchVelocity, point);
+    if (this.hp <= 0) return;
     this.launchTimer = Math.max(this.launchTimer, duration);
     this.hasSlammedThisLaunch = false;
     this.delugeSwordDrop = false;
@@ -2104,9 +2124,7 @@ export class BossAI implements EnkiduTarget {
       this.hooks.onCameraShake(2.2);
       this.hooks.onFlash(0.5);
       this.applyDamage(185, true);
-      if (this.hp > 0) {
-        this.launchBoss(away.multiplyScalar(195).add(new THREE.Vector3(0, 18, 0)), 1.7, true);
-      }
+      this.launchBoss(away.multiplyScalar(195).add(new THREE.Vector3(0, 18, 0)), 1.7, true);
     } else if (outcome === 'draw') {
       if (!this.enkiduBound) this.vel.copy(away).multiplyScalar(55).add(new THREE.Vector3(0, 8, 0));
       this.attackMode = 'idle';
@@ -2126,10 +2144,8 @@ export class BossAI implements EnkiduTarget {
     this.applyDamage(damage, true);
     this.explosions.spawn(this.pos, 11.5, 0.92, 'energy_clash');
     this.staggerMeter = 0;
-    if (this.hp > 0) {
-      const knockDir = slashDir.clone().normalize();
-      this.launchBoss(knockDir.multiplyScalar(172).add(new THREE.Vector3(0, 16, 0)), 1.5, true);
-    }
+    const knockDir = slashDir.clone().normalize();
+    this.launchBoss(knockDir.multiplyScalar(172).add(new THREE.Vector3(0, 16, 0)), 1.5, true);
     return true;
   }
 
@@ -2153,7 +2169,6 @@ export class BossAI implements EnkiduTarget {
 
     this.applyDamage(finalDamage, isTrueCleave);
 
-    if (this.enkiduBound) return { hit: true, finalDamage, staggered: false };
     const staggerAdd = isTrueCleave ? (isOvercharge ? 28 : 20) : 7;
     this.staggerMeter += staggerAdd;
     let staggered = false;
@@ -2164,7 +2179,7 @@ export class BossAI implements EnkiduTarget {
       const knock = slashDir.clone().normalize().multiplyScalar(isTrueCleave ? 115 : 68);
       knock.y += 14;
       this.launchBoss(knock, isTrueCleave ? 1.05 : 0.72, false);
-    } else if (isTrueCleave && this.hp > 0) {
+    } else if (isTrueCleave && this.hp > 0 && !this.enkiduBound) {
       this.vel.addScaledVector(slashDir, 10);
     }
 
@@ -2191,11 +2206,9 @@ export class BossAI implements EnkiduTarget {
 
     this.explosions.spawn(this.pos, 15.5, 1.05, 'classic');
     this.staggerMeter = 0;
-    if (this.hp > 0) {
-      const knock = blastDir.clone().normalize().multiplyScalar(155);
-      knock.y = Math.max(knock.y, 48);
-      this.launchBoss(knock, 1.6, true);
-    }
+    const knock = blastDir.clone().normalize().multiplyScalar(155);
+    knock.y = Math.max(knock.y, 48);
+    this.launchBoss(knock, 1.6, true);
     return true;
   }
 
@@ -2207,11 +2220,9 @@ export class BossAI implements EnkiduTarget {
     this.applyDamage(damage, true);
     this.explosions.spawn(this.pos, 15.0, 1.0, 'energy_clash');
     this.staggerMeter = 0;
-    if (this.hp > 0) {
-      const knock = hitDir.clone().normalize().multiplyScalar(185);
-      knock.y = Math.max(knock.y + 22, 26);
-      this.launchBoss(knock, 1.45, true);
-    }
+    const knock = hitDir.clone().normalize().multiplyScalar(185);
+    knock.y = Math.max(knock.y + 22, 26);
+    this.launchBoss(knock, 1.45, true);
     return true;
   }
 
@@ -2241,11 +2252,9 @@ export class BossAI implements EnkiduTarget {
     this.applyDamage(finalDamage, true);
     this.explosions.spawn(this.pos, 21.0, 1.35, 'energy_clash');
     this.staggerMeter = 0;
-    if (this.hp > 0) {
-      const knock = slashDir.clone().normalize().multiplyScalar(245);
-      knock.y += 38;
-      this.launchBoss(knock, 2.1, true);
-    }
+    const knock = slashDir.clone().normalize().multiplyScalar(245);
+    knock.y += 38;
+    this.launchBoss(knock, 2.1, true);
     return { hit: true, finalDamage, executed };
   }
 }

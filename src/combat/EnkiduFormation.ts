@@ -66,11 +66,11 @@ export function hasEnkiduCrossfire(lanes: readonly EnkiduLane[], center: THREE.V
 // the high/low pair on each side keeps an opening in the center for follow-up fire.
 const SITES = [
   { yaw: -.94, reach: 15.7, y: 6.2, band: .61, sweep: 2.62, delay: 0 },
-  { yaw: 1.06, reach: 14.2, y: -4.6, band: -.55, sweep: 2.36, delay: .026 },
-  { yaw: 2.1, reach: 18.0, y: 5.2, band: .29, sweep: 2.03, delay: .014 },
-  { yaw: -2.20, reach: 17.4, y: -6.2, band: -.31, sweep: 2.87, delay: .04 },
-  { yaw: .62, reach: 11.0, y: 10.2, band: -.03, sweep: 1.83, delay: .035 },
-  { yaw: -2.92, reach: 13.8, y: 9.2, band: .04, sweep: 1.65, delay: .048 },
+  { yaw: 1.06, reach: 14.2, y: -4.6, band: -.55, sweep: 2.36, delay: .018 },
+  { yaw: 2.1, reach: 18.0, y: 5.2, band: .29, sweep: 2.03, delay: .043 },
+  { yaw: -2.20, reach: 17.4, y: -6.2, band: -.31, sweep: 2.87, delay: .062 },
+  { yaw: .62, reach: 11.0, y: 10.2, band: -.03, sweep: 1.83, delay: .079 },
+  { yaw: -2.92, reach: 13.8, y: 9.2, band: .04, sweep: 1.65, delay: .096 },
 ] as const;
 
 export function planEnkiduFormation(world: EnkiduWorld, caster: THREE.Vector3, target: EnkiduBody): EnkiduFormation | null {
@@ -88,7 +88,7 @@ export function planEnkiduFormation(world: EnkiduWorld, caster: THREE.Vector3, t
   const lanes: EnkiduLane[] = [];
   const mouth = new THREE.Vector3();
   for (const [index, site] of SITES.entries()) {
-    const size = index < 4 ? 2.65 : 2.24;
+    const size = index < 4 ? 3.05 : 2.56;
     // A collapsed roof, close wall or low ceiling can force the portal to
     // another offset. Never place the visible mouth inside the obstacle.
     for (const [yaw, reach, rise] of [[0, 1, 0], [.23, .83, 2.7], [-.29, .72, 5.6], [.41, .62, 9.8]]) {
@@ -113,9 +113,9 @@ export function planEnkiduFormation(world: EnkiduWorld, caster: THREE.Vector3, t
 
 /** Both the draw and the cover checks stop at this moving tip during the lash. */
 export function enkiduExtension(age: number, delay: number, length: number): number {
-  const emerge = ENKIDU.tipLength * .98 * smoothstep(age - delay, ENKIDU.revealAt, ENKIDU.windup);
+  const emerge = ENKIDU.tipLength * 1.08 * smoothstep(age - delay, ENKIDU.revealAt, ENKIDU.windup - .041);
   const flight = clamp((age - ENKIDU.windup - delay) / (ENKIDU.contactAt - ENKIDU.windup - delay), 0, 1);
-  return lerp(emerge, length, flight * (.7 + .3 * flight));
+  return lerp(emerge, length, flight ** 1.44);
 }
 
 export function enkiduLaneCanLatch(lane: EnkiduLane, center: THREE.Vector3, radius: number): boolean {

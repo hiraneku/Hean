@@ -119,6 +119,7 @@ const tbtnSalvo = document.getElementById('tbtn-salvo') as HTMLButtonElement;
 const tbtnSalvoLabel = document.getElementById('tbtn-salvo-label')!;
 const tbtnSalvoHint = document.getElementById('tbtn-salvo-hint')!;
 const enkiduHints = { grounded: 'UDARA', range: 'JAUH', sight: 'LIHAT', formation: 'RUANG', busy: 'SIBUK' } as const;
+const enkiduActions = { opening: 'BATAL', bound: 'LEPAS', retract: 'TARIK', miss: 'LOLOS', shatter: 'PUTUS' } as const;
 const tbtnBlink = document.getElementById('tbtn-blink') as HTMLButtonElement;
 const tbtnBlinkLabel = document.getElementById('tbtn-blink-label')!;
 const tbtnDeck = document.getElementById('tbtn-deck') as HTMLButtonElement;
@@ -329,43 +330,52 @@ function updateHud(state: HudState): void {
   tbtnSalvo.classList.toggle('fuga-mode', isFugaSig);
   tbtnSalvo.classList.toggle('wcs-mode', isWcsSig);
   tbtnSalvo.classList.toggle('enkidu-mode', isEnkiduSig);
+  const enkidu = state.enkiduStatus;
   const reject = isEnkiduSig && state.enkiduHint ? enkiduHints[state.enkiduHint] : '';
   const enkiduCd = isEnkiduSig && state.salvoCooldownRatio > 0 ? `${Math.ceil(state.salvoCooldownRatio * ENKIDU.cooldownSeconds)}s` : '';
-  const salvoHint = state.salvoActive ? '' : reject || enkiduCd;
+  const salvoHint = isEnkiduSig && enkidu ? enkiduActions[enkidu] : reject || enkiduCd;
   tbtnSalvoHint.classList.toggle('hidden', !salvoHint);
   if (tbtnSalvoHint.textContent !== salvoHint) tbtnSalvoHint.textContent = salvoHint;
-  const sigLabel = isEnkiduSig && salvoHint ? `${gHud.slots.signature.name} · ${salvoHint}` : gHud.slots.signature.name;
+  // Keep the toggle's accessible name stable; the hint describes its current action.
+  const sigLabel = gHud.slots.signature.name;
   if (tbtnSalvo.getAttribute('aria-label') !== sigLabel) tbtnSalvo.setAttribute('aria-label', sigLabel);
+  const pressed = isEnkiduSig ? String(state.salvoActive) : null;
+  if (tbtnSalvo.getAttribute('aria-pressed') !== pressed) {
+    if (pressed === null) tbtnSalvo.removeAttribute('aria-pressed');
+    else tbtnSalvo.setAttribute('aria-pressed', pressed);
+  }
   if (!sigEquipped) {
     gdockStatSalvo.textContent = '--';
     gdockStatSalvo.className = 'gdock-badge on-cd';
     tbtnSalvo.classList.remove('cooldown', 'active-salvo');
     tbtnSalvoLabel.textContent = 'SEALED';
+  } else if (isEnkiduSig) {
+    const accent = Boolean(enkidu || reject);
+    gdockStatSalvo.textContent = salvoHint || 'RDY';
+    gdockStatSalvo.className = accent ? 'gdock-badge active-hot' : enkiduCd ? 'gdock-badge on-cd' : 'gdock-badge';
+    tbtnSalvo.classList.toggle('active-salvo', state.salvoActive);
+    tbtnSalvo.classList.toggle('cooldown', !accent && Boolean(enkiduCd));
+    tbtnSalvoLabel.textContent = 'ENKIDU';
   } else if (state.salvoActive) {
     const wcsBadge =
       state.wcsChantStage === 3 ? 'METEOR' : state.wcsChantStage === 2 ? 'RECOIL' : 'SCALES';
-    gdockStatSalvo.textContent = isEnkiduSig ? 'CHAIN' : isWcsSig ? wcsBadge : isFugaSig ? 'OPEN' : 'FIRE';
+    gdockStatSalvo.textContent = isWcsSig ? wcsBadge : isFugaSig ? 'OPEN' : 'FIRE';
     gdockStatSalvo.className = 'gdock-badge active-hot';
     tbtnSalvo.classList.remove('cooldown');
     tbtnSalvo.classList.add('active-salvo');
-    tbtnSalvoLabel.textContent = isEnkiduSig ? 'ENKIDU' : isWcsSig ? `${wcsBadge}!` : isFugaSig ? 'OPEN!' : 'FIRE!';
-  } else if (reject) {
-    gdockStatSalvo.textContent = reject;
-    gdockStatSalvo.className = 'gdock-badge active-hot';
-    tbtnSalvo.classList.remove('cooldown', 'active-salvo');
-    tbtnSalvoLabel.textContent = 'ENKIDU';
-  } else if (state.salvoCooldownRatio <= (isEnkiduSig ? 0 : 0.01)) {
+    tbtnSalvoLabel.textContent = isWcsSig ? `${wcsBadge}!` : isFugaSig ? 'OPEN!' : 'FIRE!';
+  } else if (state.salvoCooldownRatio <= 0.01) {
     gdockStatSalvo.textContent = 'RDY';
     gdockStatSalvo.className = 'gdock-badge';
     tbtnSalvo.classList.remove('cooldown', 'active-salvo');
     tbtnSalvoLabel.textContent = gHud.slots.signature.shortLabel;
   } else {
     const pct = Math.round((1 - state.salvoCooldownRatio) * 100);
-    gdockStatSalvo.textContent = enkiduCd || `${pct}%`;
+    gdockStatSalvo.textContent = `${pct}%`;
     gdockStatSalvo.className = 'gdock-badge on-cd';
     tbtnSalvo.classList.add('cooldown');
     tbtnSalvo.classList.remove('active-salvo');
-    tbtnSalvoLabel.textContent = isEnkiduSig ? 'ENKIDU' : `${pct}%`;
+    tbtnSalvoLabel.textContent = `${pct}%`;
   }
 
   const utilEquipped = gHud.slots.utility.equipped;

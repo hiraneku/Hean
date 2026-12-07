@@ -113,7 +113,8 @@ export interface PlayerCombatHooks {
     dt: number
   ) => void;
   onExecuteFuga: (payload: FugaCastPayload) => void;
-  onCastEnkidu: (camera: THREE.PerspectiveCamera) => boolean;
+  /** True only for a paid activation, never for turning it off. */
+  onToggleEnkidu: (camera: THREE.PerspectiveCamera, canActivate: boolean) => boolean;
   onWcsChant: (
     visible: boolean,
     anchorPos: THREE.Vector3,
@@ -250,8 +251,6 @@ export class PlayerController {
   private readonly airStepMaxCharges = 3;
   private readonly airStepRechargeDur = 0.95;
   private readonly salvoMaxCooldown = 5.0;
-  // One restraint cannot be chained into another by equipping it in both decks.
-  private enkiduCooldown = 0;
   private readonly deckCd: Record<DeckId, DeckCooldownState> = {
     A: {
       salvoCooldown: 0,
@@ -593,7 +592,6 @@ export class PlayerController {
     this.landingDip = 0;
     this.squashTimer = 0;
     this.fpCameraOffsetY = 0;
-    this.enkiduCooldown = 0;
     this.dashCooldown = 0;
     this.dashBurstTimer = 0;
     this.boltFireTimer = 0;
@@ -835,8 +833,11 @@ export class PlayerController {
     return Math.max(0, Math.min(1, this.dashCooldown / this.dashMaxCooldown));
   }
 
+  public getSpellCooldownRate(): number {
+    return (this.zoneTimer > 0 ? 1.35 : 1.0) * (this.inShrineDomain ? 2.0 : 1.0);
+  }
+
   public getSalvoCooldownRatio(): number {
-    if (this.grimoire.getActiveSlotSpellId('signature') === 'enkidu') return this.enkiduCooldown / ENKIDU.cooldownSeconds;
     const cd = this.activeCd;
     return Math.max(0, Math.min(1, cd.salvoCooldown / Math.max(0.1, cd.salvoCurrentMaxCd)));
   }
@@ -1133,7 +1134,7 @@ export class PlayerController {
       }
     }
 
-    const cdMult = (this.zoneTimer > 0 ? 1.35 : 1.0) * (this.inShrineDomain ? 2.0 : 1.0);
+    const cdMult = this.getSpellCooldownRate();
     this.dashCooldown = Math.max(0, this.dashCooldown - dt * cdMult);
     this.dashBurstTimer = Math.max(0, this.dashBurstTimer - dt);
     this.boltFireTimer = Math.max(0, this.boltFireTimer - dt);
@@ -1160,8 +1161,6 @@ export class PlayerController {
         this.airStepChainCount = 0;
       }
     }
-
-    this.enkiduCooldown = Math.max(0, this.enkiduCooldown - dt * cdMult);
 
     // INDEPENDENT PER-DECK COOLDOWN & CHARGE TICKING (Deck A & Deck B tick simultaneously in background!)
     for (const id of ['A', 'B'] as const) {
@@ -2276,13 +2275,13 @@ export class PlayerController {
     const holdsHeavyCharge = heavySpell !== 'royal_deluge' && input.isBeamChargeHeld();
     const signatureSpell = this.grimoire.getActiveSlotSpellId('signature');
 
-    // ENKIDU commits only if an airborne target and a viable lattice were found.
-    if (signatureSpell === 'enkidu' && canCast && this.hp > 0 && bossAlive && input.wasSalvoPressed() &&
-        this.enkiduCooldown <= 0 && (sandbox.infiniteMana || this.mana >= ENKIDU.manaCost) &&
-        this.hooks.onCastEnkidu(camera)) {
-      if (!sandbox.infiniteMana) this.mana -= ENKIDU.manaCost;
-      this.enkiduCooldown = ENKIDU.cooldownSeconds;
-      this.energyStripFlash = Math.max(this.energyStripFlash, .76);
+    // The same press can dismiss a restraint even while launched or out of mana.
+    if (signatureSpell === 'enkidu' && this.hp > 0 && input.wasSalvoPressed()) {
+      const canActivate = canCast && bossAlive && (sandbox.infiniteMana || this.mana >= ENKIDU.manaCost);
+      if (this.hooks.onToggleEnkidu(camera, canActivate)) {
+        if (!sandbox.infiniteMana) this.mana -= ENKIDU.manaCost;
+        this.energyStripFlash = Math.max(this.energyStripFlash, .76);
+      }
     }
 
     // 2A: SIGNATURE SLOT (Key E / 3 or mobile)

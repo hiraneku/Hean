@@ -253,7 +253,10 @@ export class GameEngine {
           this.fugaVfx.setBowDraw(vis, pos, fwd, prog, fp, dt);
         },
         onExecuteFuga: (payload) => this.executeFuga(payload),
-        onCastEnkidu: (camera) => this.enkidu.tryCast(this.player.pos, camera),
+        onToggleEnkidu: (camera, canActivate) => {
+          if (this.enkidu.deactivate()) return false; // only a new cast costs mana
+          return canActivate && this.enkidu.tryCast(this.player.pos, camera);
+        },
         onWcsChant: (vis, pos, fwd, norm, prog, fp, dt) => {
           this.worldCuttingSlashVfx.setChantState(vis, pos, fwd, norm, prog, fp, dt);
         },
@@ -369,13 +372,14 @@ export class GameEngine {
         onCameraShake: (a) => this.addCameraShake(a),
         onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
         onHitstop: (dur) => this.triggerHitstop(dur),
+        onEnkiduImpact: (point, direction) => this.enkidu.breakOnImpact(point, direction),
         onFlash: (a) => this.post.addFlash(a * this.effectFlashScale),
         onEpicNotice: (text, tone) => this.pushEpicNotice(text, tone),
       }
     );
 
-    this.enkidu = new Enkidu(this.world, this.boss, (cue, point, rank) => {
-      this.enkiduVfx.cue(cue, point);
+    this.enkidu = new Enkidu(this.world, this.boss, (cue, point, rank, cast) => {
+      this.enkiduVfx.cue(cue, point, cast);
       const offset = point.clone().sub(this.camera.position);
       const distance = offset.length();
       const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
@@ -1224,6 +1228,7 @@ export class GameEngine {
         const hitWidth = isMega ? 22 + this.boss.radius : 14 + this.boss.radius;
         if (perpDist <= hitWidth) {
           const dmg = isMega ? 105 : 64;
+          if (isMega) this.boss.breakEnkiduOnImpact(dir);
           const res = this.boss.takeCleaveHit(dmg, dir, true, true);
           if (res.hit) {
             this.shrineDustStacks = Math.min(5, this.shrineDustStacks + (isMega ? 2 : 1));
@@ -1292,6 +1297,7 @@ export class GameEngine {
     // 3. INITIAL BOSS ERUPTION SLAM: 115 TRUE DMG + Instant Stagger Break if inside 260m!
     if (!this.boss.isDefeated() && this.shrineVfx.isPointInside(this.boss.pos)) {
       const slashDir = this.boss.pos.clone().sub(this.shrineVfx.center).normalize();
+      this.boss.breakEnkiduOnImpact(slashDir);
       this.boss.takeCleaveHit(115, slashDir, true, true);
       this.cleaveVfx.spawnMalevolentSlashBurst(this.boss.pos.clone(), 34.0, true, 12);
       this.shrineVfx.pulseSlashHeartbeat(this.boss.pos);
@@ -1594,6 +1600,12 @@ export class GameEngine {
       this.player.setFirstPersonVisualMode(fpVisualNow);
       if (this.matchStatus === 'playing') {
         this.duelTime += rawDt;
+        // The off switch still works when other inputs are paused by hitstop.
+        // Switching decks is harmless; removing the spell from both isn't.
+        if (this.enkidu.active && (
+          (simDt <= 0 && this.grimoire.getActiveSlotSpellId('signature') === 'enkidu' && this.input.wasSalvoPressed()) ||
+          (this.grimoire.getDeck('A').slots.signature !== 'enkidu' && this.grimoire.getDeck('B').slots.signature !== 'enkidu')
+        )) this.enkidu.deactivate();
         if (simDt > 0) {
           this.stepMalevolentShrine(simDt);
           this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox);
@@ -1663,19 +1675,17 @@ export class GameEngine {
             this.player.stepRoyalDelugeFinisher(simDt, this.camera, {
               from: this.bossFlight.pos, to: this.boss.pos, radius: this.boss.radius,
             });
-            this.enkidu.update(simDt);
+            this.enkidu.update(simDt, this.player.getSpellCooldownRate());
           }
         }
 
         if (this.boss.isDefeated()) {
           this.matchStatus = 'victory';
-          this.enkidu.reset();
-          this.enkiduVfx.reset();
+          this.enkidu.deactivate();
           this.player.abortRoyalDeluge(true);
         } else if (this.player.hp <= 0) {
           this.matchStatus = 'defeat';
-          this.enkidu.reset();
-          this.enkiduVfx.reset();
+          this.enkidu.deactivate();
           this.player.abortRoyalDeluge();
           this.explosions.spawn(this.player.pos, 9.5, 1.0);
           this.audio.playExplosion(1.6);
@@ -1685,6 +1695,8 @@ export class GameEngine {
         // Keep VFX/projectiles settling smoothly after victory or defeat
         this.projectiles.update(simDt * 0.45, this.camera.position, this.player.pos, null);
         this.player.settleRoyalDeluge(simDt);
+        this.enkidu.update(simDt);
+        this.boss.settleEnkiduSeal(simDt);
         this.audio.updateWind(0);
       }
 
@@ -1697,7 +1709,6 @@ export class GameEngine {
         this.cleaveVfx.update(simDt, this.camera.position);
         this.fugaVfx.update(simDt);
         this.worldCuttingSlashVfx.update(simDt);
-        this.enkiduVfx.update(simDt, this.enkidu.frame, this.effectFlashScale);
         this.blinkVfx.update(rawDt, this.camera.position);
         this.rctAmpVfx.update(rawDt);
         this.airStepVfx.update(rawDt);
@@ -1707,6 +1718,7 @@ export class GameEngine {
         });
       }
 
+      this.enkiduVfx.update(simDt, this.enkidu.frame, this.effectFlashScale);
       this.updateCamera(rawDt, true);
       this.destruction.update(simDt, this.camera.position);
     } else {
@@ -1747,14 +1759,16 @@ export class GameEngine {
     this.input.endFrame();
 
     // Emit HUD state
+    const enkiduEquipped = this.grimoire.getActiveSlotSpellId('signature') === 'enkidu';
     this.onHudUpdate?.({
       playerHp: this.player.hp,
       playerMaxHp: this.player.maxHp,
       playerMana: this.player.mana,
       playerMaxMana: this.player.maxMana,
       dashCooldownRatio: this.player.getDashCooldownRatio(),
-      salvoCooldownRatio: this.player.getSalvoCooldownRatio(),
-      salvoActive: this.grimoire.getActiveSlotSpellId('signature') === 'enkidu' ? this.enkidu.active : this.player.isSalvoActive(),
+      salvoCooldownRatio: enkiduEquipped ? this.enkidu.cooldownRatio : this.player.getSalvoCooldownRatio(),
+      salvoActive: enkiduEquipped ? this.enkidu.active : this.player.isSalvoActive(),
+      enkiduStatus: enkiduEquipped ? this.enkidu.status : null,
       enkiduHint: this.enkidu.hint,
       wcsChantStage: this.player.getWcsChantStage(),
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),

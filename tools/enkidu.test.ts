@@ -60,7 +60,7 @@ function fixture() {
   };
   const cues: EnkiduCue[] = [];
   const vfx = new EnkiduVFX(scene);
-  const spell = new Enkidu(world, target, (cue, point) => { cues.push(cue); vfx.cue(cue, point); });
+  const spell = new Enkidu(world, target, (cue, point, _rank, cast) => { cues.push(cue); vfx.cue(cue, point, cast); });
   const advance = (dt: number, flash = 1) => { spell.update(dt); vfx.update(dt, spell.frame, flash); };
   const cast = () => spell.tryCast(caster, camera);
   const mesh = (name: string) => scene.getObjectByName(name) as THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -90,6 +90,7 @@ test('Enkidu rejects floor, substantial roofs, out of range, cover, and targets 
   assert.equal(f.spell.hint, 'sight');
   assert.deepEqual(f.cues, []);
   assert.equal(f.spell.frame, null);
+  assert.equal(f.spell.cooldownRatio, 0);
   f.advance(1);
   assert.equal(f.spell.hint, null);
 });
@@ -131,7 +132,7 @@ test('landing during windup breaks the airborne condition even if the target tak
   f.target.pos.y = 112 + f.target.radius;
   f.advance(.15);
   f.target.pos.y = 120;
-  f.advance(.42);
+  f.advance(ENKIDU.contactAt);
   assert.equal(f.binds(), 0);
   assert.deepEqual(f.cues, ['open', 'lash', 'miss']);
 });
@@ -163,7 +164,8 @@ test('solid cover truncates each swept path; a blocked wrap never comes back dur
   const portal = f.scene.getObjectByName(`enkidu-portal-${lane.index + 1}`)!;
   f.advance(.3);
   assert.equal(portal.visible, false);
-  f.advance(ENKIDU.holdSeconds[1] - .3 + .001);
+  assert.ok(f.spell.deactivate());
+  f.advance(.001);
   assert.equal(f.spell.frame?.stage, 'release');
   assert.equal(portal.visible, false);
 });
@@ -177,10 +179,11 @@ test('if every chain is stopped by cover that appears during opening, there is n
   assert.equal(f.spell.frame?.stage, 'release');
   assert.equal(f.binds(), 0);
   assert.equal(f.releases(), 0);
+  assert.equal(f.spell.cooldownRatio, 1);
   assert.deepEqual(f.cues, ['open', 'lash', 'miss']);
 });
 
-test('rank at contact controls hold time and wrap length; a later phase change does not extend the hold', () => {
+test('all ranks hold indefinitely with no cooldown tick, and rank at contact sets the wrap length', () => {
   const wrapLength: number[] = [];
   for (const phase of [1, 2, 3] as const) {
     const f = fixture();
@@ -198,16 +201,20 @@ test('rank at contact controls hold time and wrap length; a later phase change d
     assert.equal(s.stage, 'bound');
     wrapLength.push(s.lanes[0].length - s.lanes[0].entry);
     f.target.phase = phase === 3 ? 1 : 3;
-    f.advance(ENKIDU.holdSeconds[phase] - .001);
+    for (let i = 0; i < 45; i++) f.advance(1);
     assert.equal(s.stage, 'bound');
     assert.equal(f.binds(), 1);
-    f.advance(.002);
-    assert.equal(s.stage, 'release');
+    assert.equal(f.spell.cooldownRatio, 0);
+    assert.ok(f.spell.deactivate());
+    assert.equal(f.spell.status, 'retract');
     assert.equal(f.releases(), 1);
-    f.advance(ENKIDU.releaseSeconds + .001);
+    assert.equal(f.spell.cooldownRatio, 1);
+    assert.equal(f.spell.deactivate(), false);
+    assert.equal(f.cast(), false);
+    f.advance(ENKIDU.releaseSeconds.retract + .001);
     assert.equal(f.spell.frame, null);
     assert.equal(f.mesh('enkidu-gold-links').count, 0);
-    assert.deepEqual(f.cues, ['open', 'lash', 'lock', 'release']);
+    assert.deepEqual(f.cues, ['open', 'lash', 'lock', 'retract']);
   }
   assert.ok(wrapLength[0] < wrapLength[1] && wrapLength[1] < wrapLength[2]);
 });
@@ -247,7 +254,7 @@ test('metal geometry has real open links; lite quality and reduced flash keep th
   assert.ok(f.cast());
   f.advance(.49, 0);
   assert.ok(f.mesh('enkidu-gold-links').count > 0);
-  f.advance(.08, 0);
+  f.advance(.11, 0);
   assert.equal(f.spell.frame?.stage, 'bound');
   assert.ok(f.mesh('enkidu-lancets').count >= 3);
   assert.ok(f.mesh('enkidu-gold-links').count > 45);
@@ -255,8 +262,108 @@ test('metal geometry has real open links; lite quality and reduced flash keep th
   assert.equal(sparks.geometry.drawRange.count, 16);
   f.defeat();
   f.advance(.01, 0);
-  assert.equal(f.spell.frame, null);
+  assert.equal(f.spell.status, 'retract');
   assert.equal(f.releases(), 1);
+  f.advance(ENKIDU.releaseSeconds.retract, 0);
+  assert.equal(f.spell.frame, null);
   f.vfx.dispose();
   assert.equal(f.scene.getObjectByName('enkidu-chains-of-heaven'), undefined);
+});
+
+test('a second press during opening only closes the portals already open and never launches anything late', () => {
+  const f = fixture();
+  assert.ok(f.cast());
+  f.advance(.086);
+  const portals = f.spell.frame!.lanes.map(l => f.scene.getObjectByName(`enkidu-portal-${l.index + 1}`)!);
+  const opened = portals.map(p => p.visible);
+  assert.ok(opened.some(Boolean) && opened.some(v => !v));
+  assert.ok(portals[0].scale.x > 3 * portals[0].scale.y, 'the leading mouth first opens as a slit');
+  assert.equal(f.mesh('enkidu-lancets').count, 0);
+  assert.ok(f.spell.deactivate());
+  f.advance(.26);
+  assert.deepEqual(portals.map(p => p.visible), opened);
+  assert.equal(f.mesh('enkidu-lancets').count, 0);
+  assert.equal(f.mesh('enkidu-gold-links').count, 0);
+  f.advance(.66);
+  assert.equal(f.spell.frame, null);
+  assert.ok(portals.every(p => !p.visible));
+  assert.equal(f.binds(), 0);
+  assert.deepEqual(f.cues, ['open', 'retract']);
+  assert.ok(!f.cast(), 'recovery starts at switch-off, not at activation');
+  f.advance(ENKIDU.cooldownSeconds);
+  assert.ok(f.cast());
+});
+
+test('manual release retracts intact metal before the mouths pinch shut', () => {
+  const f = fixture();
+  assert.ok(f.cast());
+  f.advance(ENKIDU.contactAt + .001);
+  const links = f.mesh('enkidu-gold-links');
+  const first = f.scene.getObjectByName('enkidu-portal-1')!;
+  const initialLinks = links.count;
+  assert.ok(f.spell.deactivate());
+  f.advance(.31);
+  assert.ok(first.visible);
+  assert.ok(links.count > 0 && links.count < initialLinks);
+  assert.equal(f.mesh('enkidu-shattered-links').count, 0);
+  f.advance(.46);
+  assert.ok(first.visible && first.scale.y < .55 * first.scale.x);
+  assert.ok(f.mesh('enkidu-lancets').count < 2);
+  f.advance(.24);
+  assert.ok(!first.visible && !f.spell.frame);
+});
+
+test('impact breaks immediately, keeps the exact contact point, and throws lit fragments while the portals recoil', () => {
+  const f = fixture();
+  const shards = f.mesh('enkidu-shattered-links');
+  const ring = f.scene.getObjectByName('enkidu-tension-ring')!;
+  f.vfx.setQuality('lite');
+  assert.ok(f.cast());
+  const point = f.target.pos.clone().add(new THREE.Vector3(0, -1, 1));
+  assert.equal(f.spell.breakOnImpact(point, new THREE.Vector3(1, 0, 0)), false, 'only a real bind can shatter');
+  f.advance(ENKIDU.contactAt + .001);
+  const whole = f.mesh('enkidu-gold-links').count;
+  const direction = new THREE.Vector3(8, 1, 0);
+  assert.equal(f.spell.breakOnImpact(point, direction), true);
+  assert.equal(f.spell.breakOnImpact(point, direction), false);
+  assert.equal(f.spell.status, 'shatter');
+  assert.equal(f.target.isEnkiduBound(), false);
+  assert.equal(f.spell.cooldownRatio, 1);
+  assert.ok(f.spell.frame?.exit?.impact?.point.equals(point));
+  const hit = point.clone();
+  point.set(0, 0, 0);
+  f.advance(.026);
+  assert.equal(shards.count, 12);
+  assert.ok(ring.visible && ring.position.equals(hit));
+  assert.ok(f.mesh('enkidu-gold-links').count < whole);
+  const m = new THREE.Matrix4();
+  shards.getMatrixAt(0, m);
+  const at = new THREE.Vector3().setFromMatrixPosition(m);
+  f.advance(.12, 0);
+  shards.getMatrixAt(0, m);
+  assert.ok(new THREE.Vector3().setFromMatrixPosition(m).distanceTo(at) > .5);
+  assert.equal(ring.visible, false, 'reduced flash can hide the ring, not the fragments');
+  f.advance(.95);
+  assert.equal(shards.count, 0);
+  assert.equal(f.spell.frame, null);
+  assert.deepEqual(f.cues, ['open', 'lash', 'lock', 'shatter']);
+});
+
+test('the one recast cooldown accelerates only after release, and reset clears it along with the outro', () => {
+  const f = fixture();
+  assert.ok(f.cast());
+  f.advance(ENKIDU.contactAt + .001);
+  f.spell.update(10, 2);
+  assert.equal(f.spell.status, 'bound');
+  assert.equal(f.spell.cooldownRatio, 0);
+  assert.ok(f.spell.deactivate());
+  f.spell.update(1, 2);
+  assert.equal(f.spell.cooldownRatio, 12 / 14);
+  assert.equal(f.spell.frame, null);
+  assert.ok(!f.cast());
+  f.spell.reset();
+  f.vfx.update(0, f.spell.frame, 1);
+  assert.equal(f.spell.cooldownRatio, 0);
+  assert.ok(!f.scene.getObjectByName('enkidu-chains-of-heaven')!.visible);
+  assert.ok(f.cast());
 });

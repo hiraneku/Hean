@@ -223,36 +223,50 @@ export class AudioSystem {
       osc.stop(from + duration + .01);
     };
     if (cue === 'open') {
-      note(363, 536, .18, .27, 0, 'triangle');
-      note(727, 1082, .13, .22, .042);
-      note(1597, 2030, .05, .19, .09);
+      note(286, 468, .19, .30, 0, 'triangle');
+      note(721, 1011, .14, .28, .040);
+      note(1404, 1887, .092, .24, .089);
+      note(2046, 2660, .041, .22, .145);
     } else if (cue === 'lock') {
       const weight = 1 - (rank - 1) * .075;
       note(304 * weight, 97, .34, .25, 0, 'triangle');
       note(988 * weight, 857 * weight, .23, .25);
       note(1571 * weight, 1385 * weight, .18, .19, .015, 'triangle');
       note(2461 * weight, 2025 * weight, .09, .21, .028);
+    } else if (cue === 'shatter') {
+      note(430, 108, .32, .20, 0, 'triangle');
+      note(1820, 770, .29, .27, 0, 'triangle');
+      note(2764, 1980, .16, .25, .009);
+      for (let i = 0; i < 5; i++) note(2532 - i * 287, 1420 - i * 133, .082 / (1 + i * .38), .125, .041 + i * .035);
+    } else if (cue === 'retract') {
+      note(633, 357, .14, .28, 0, 'triangle');
+      for (let i = 0; i < 5; i++) note(2043 - i * 181, 1212 - i * 118, .095 / (1 + i * .22), .09, .052 + i * .045, 'triangle');
+      note(1092, 439, .105, .21, .46);
+      note(1953, 850, .050, .22, .53);
     } else {
       const flying = cue === 'lash';
-      const peak = flying ? 2420 : cue === 'release' ? 1750 : 1200;
-      for (let i = 0; i < 3; i++) note(peak + i * 317, peak * .73 + i * 341, (flying ? .12 : .071) / (1 + i * .15), .053, i * .026, 'triangle');
+      const peak = flying ? 2320 : 1150;
+      for (let i = 0; i < 4; i++) note(peak + i * 291, peak * .73 + i * 341, (flying ? .132 : .071) / (1 + i * .19), .060, i * .027, 'triangle');
     }
     if (cue === 'open' || !this.noiseBuffer) return;
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.Q.value = cue === 'lock' ? 1.7 : .92;
-    filter.frequency.setValueAtTime(cue === 'lash' ? 1200 : 3200, t);
-    filter.frequency.exponentialRampToValueAtTime(cue === 'lash' ? 3400 : 430, t + .16);
+    const cut = cue === 'shatter';
+    const reel = cue === 'retract';
+    const tail = reel ? .37 : cut ? .245 : .195;
+    filter.Q.value = cue === 'lock' || cut ? 1.7 : .92;
+    filter.frequency.setValueAtTime(cue === 'lash' ? 1200 : cut ? 4550 : 3200, t);
+    filter.frequency.exponentialRampToValueAtTime(cue === 'lash' ? 3800 : reel ? 585 : 420, t + tail * .83);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(.0001, t);
-    gain.gain.linearRampToValueAtTime(Math.max(.0002, (cue === 'lash' ? .32 : cue === 'lock' ? .30 : .14) * level), t + .012);
-    gain.gain.exponentialRampToValueAtTime(.0001, t + .19);
+    gain.gain.linearRampToValueAtTime(Math.max(.0002, (cut ? .41 : cue === 'lash' ? .32 : cue === 'lock' ? .30 : .17) * level), t + (cut ? .007 : .015));
+    gain.gain.exponentialRampToValueAtTime(.0001, t + tail);
     noise.connect(filter).connect(gain).connect(out);
     track(noise);
     noise.start(t, .32);
-    noise.stop(t + .20);
+    noise.stop(t + tail + .008);
   }
 
   /** Chord on the leading gate; short, panned answering notes on the other apertures. */

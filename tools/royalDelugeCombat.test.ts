@@ -57,8 +57,15 @@ function fixture() {
   const freezes: number[] = [], notices: string[] = [], frames: string[] = [], shakes: number[] = [], sounds: string[] = [];
   audio.playDelugeBreak = surface => sounds.push(`break:${surface}`);
   let marks = 0;
+  let observedEnkidu: Enkidu | null = null;
+  let burstAt = Infinity;
+  const chainBreaks: THREE.Vector3[] = [];
   const boss = new BossAI(scene, world, destruction, audio, hex, explosions, projectiles, {
-    onRoyalTreasuryHit: () => ({ stacks: ++marks, burst: null }),
+    onRoyalTreasuryHit: () => ({ stacks: ++marks, max: burstAt, burst: marks === burstAt ? 34 : null }),
+    onEnkiduImpact: (point: THREE.Vector3, direction: THREE.Vector3) => {
+      chainBreaks.push(point.clone());
+      observedEnkidu?.breakOnImpact(point, direction);
+    },
     onHitstop: (time: number) => freezes.push(time),
     onCameraShake: (amount: number) => shakes.push(amount), onFlash() {}, onImpactFrame: (style: string) => frames.push(style),
     onEpicNotice: (label: string) => notices.push(label),
@@ -99,7 +106,9 @@ function fixture() {
   const strikes = scene.getObjectByName('royal-deluge-relic-contacts') as THREE.InstancedMesh;
   const cracks = scene.getObjectByName('royal-deluge-pressure-cracks') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   const pivot = scene.getObjectByName('royal-deluge-body-recoil') as THREE.Group;
-  return { scene, projectiles, audio, world, player, forward, boss, hex, advance, spawnRelic, shoot, bossStep, panel, wall, freezes, notices, frames, shakes, sounds, craters, breaks, marks: () => marks, strikes, cracks, pivot };
+  return { scene, projectiles, audio, world, player, forward, boss, hex, advance, spawnRelic, shoot, bossStep, panel, wall, freezes, notices, frames, shakes, sounds, craters, breaks, marks: () => marks, strikes, cracks, pivot, chainBreaks,
+    observeEnkidu: (spell: Enkidu) => { observedEnkidu = spell; }, setBurstAt: (hit: number) => { burstAt = hit; },
+  };
 }
 
 test('the real projectile bank releases and retains all seven passes under saturation, including shots that miss', () => {
@@ -573,9 +582,12 @@ test('the real Boss can move during opening; a lock cancels a beam windup and le
   assert.deepEqual(projectiles.beams.filter((b: { active: boolean }) => b.active), [liveBeam]);
   assert.equal(boss.hp, boss.maxHp);
   assert.deepEqual(cues, ['open', 'lash', 'lock']);
-  for (let i = 0; i < 50; i++) update(.02);
+  for (let i = 0; i < 320; i++) update(.02);
+  assert.ok(boss.isEnkiduBound() && boss.pos.equals(frozen));
+  assert.ok(spell.deactivate());
+  for (let i = 0; i < 6; i++) update(.02);
   assert.ok(!boss.isEnkiduBound() && !boss.pos.equals(frozen));
-  assert.equal(cues.at(-1), 'release');
+  assert.equal(cues.at(-1), 'retract');
 });
 
 test('bind snuffs a Cage and the last unlaunched Skyfall slot even while the main sky seal fades', () => {
@@ -603,7 +615,7 @@ test('bind snuffs a Cage and the last unlaunched Skyfall slot even while the mai
   assert.equal(projectiles.beams.filter((b: { active: boolean }) => b.active).length, 0);
 });
 
-test('while bound the Boss still takes damage and changes phase, but direct impulses and new guards cannot displace it', () => {
+test('non-impact hits still damage and change phase without shaking the Boss loose or raising new guards', () => {
   const f = fixture();
   const { boss, world, player, forward, hex } = f;
   boss.hp = boss.maxHp * .65 + 1;
@@ -625,7 +637,6 @@ test('while bound the Boss still takes damage and changes phase, but direct impu
   f.shoot('axe');
   boss.takeCleaveHit(12, forward, true, false);
   boss.takeFugaHit(5, forward, true);
-  boss.takeDismantleHit(4, forward);
   boss.onBeamClashOutcome('draw', contact, player);
   boss.onBeamClashOutcome('boss_win', contact, player);
   boss.releaseQueuedLaunch();
@@ -639,16 +650,19 @@ test('while bound the Boss still takes damage and changes phase, but direct impu
   assert.equal(spell.frame?.rank, 1);
   assert.ok(boss.isEnkiduBound() && boss.pos.equals(contact));
 
-  boss.takeDismantleHit(boss.maxHp, forward);
+  assert.equal(f.chainBreaks.length, 0);
+  boss.takeFugaHit(boss.maxHp, forward, true);
   spell.update(.016);
   assert.equal(boss.isEnkiduBound(), false);
+  assert.equal(spell.status, 'retract');
+  spell.update(ENKIDU.releaseSeconds.retract);
   assert.equal(spell.frame, null);
   assert.equal(boss.canEnkiduBind(), false);
 });
 
 test('an angled monolith roof supports the Boss and the Deluge blade has priority over an active bind', () => {
   const f = fixture();
-  const { boss, world, player } = f;
+  const { boss, player } = f;
   const roof = f.wall(40);
   const t = .2;
   roof.mesh.geometry = new THREE.BoxGeometry(24, 10, 24);
@@ -662,15 +676,98 @@ test('an angled monolith roof supports the Boss and the Deluge blade has priorit
   boss.pos.y = roof.center.y + 5 / Math.cos(t) + boss.radius;
   assert.equal(boss.tryEnkiduBind(), false);
   boss.pos.y = player.y + 30;
-  const spell = new Enkidu(world, boss, () => {});
-  assert.ok(spell.tryCast(player, aimAtBoss(f)));
-  spell.update(ENKIDU.contactAt + .001);
-  assert.ok(boss.isEnkiduBound());
+  const spell = bindBoss(f);
   const oldHp = boss.hp;
   boss.takeDelugeSwordAirHit(boss.pos.clone());
   spell.update(.02);
-  assert.equal(spell.frame?.stage, 'release');
+  assert.equal(spell.status, 'shatter');
+  assert.equal(f.chainBreaks.length, 1);
   assert.equal(boss.hp, oldHp);
   assert.equal(boss.canEnkiduBind(), false);
   assert.ok(boss.vel.equals(new THREE.Vector3(0, -DELUGE_FINALE.airDropSpeed, 0)));
+});
+
+function bindBoss(f: ReturnType<typeof fixture>): Enkidu {
+  const spell = new Enkidu(f.world, f.boss, () => {});
+  f.observeEnkidu(spell);
+  assert.ok(spell.tryCast(f.player, aimAtBoss(f)));
+  spell.update(ENKIDU.contactAt + .001);
+  assert.ok(f.boss.isEnkiduBound());
+  return spell;
+}
+
+test('tight Gate hits hold until the actual stagger break; a shot stopped by terrain cannot break chains', () => {
+  const f = fixture();
+  const spell = bindBoss(f);
+  const anchor = f.boss.pos.clone();
+  const cover = f.wall(15);
+  for (let i = 0; i < 2; i++) f.shoot('axe', false);
+  assert.equal(f.boss.hp, f.boss.maxHp);
+  assert.ok(f.boss.isEnkiduBound());
+  cover.intact = false;
+  for (let i = 0; i < 5; i++) {
+    f.shoot('sword', false);
+    assert.ok(f.boss.isEnkiduBound());
+    assert.ok(f.boss.pos.equals(anchor));
+  }
+  assert.equal(f.frames.length, 0, 'a regular royal contact spark is not an impact frame');
+  f.shoot('sword', false);
+  assert.equal(spell.status, 'shatter');
+  assert.equal(f.chainBreaks.length, 1);
+  assert.deepEqual(f.frames, ['silhouette']);
+  assert.equal(f.boss.isEnkiduBound(), false);
+  f.boss.releaseQueuedLaunch();
+  assert.ok(f.boss.vel.z < -100, 'the breaking hit still launches the Boss');
+});
+
+test('a real Treasury detonation breaks chains even if its stagger meter is below the launch threshold', () => {
+  const f = fixture();
+  const spell = bindBoss(f);
+  f.setBurstAt(1);
+  f.shoot('spear', false);
+  assert.deepEqual(f.frames, ['halftone']);
+  assert.equal(spell.status, 'shatter');
+  assert.equal(f.chainBreaks.length, 1);
+});
+
+test('the Deluge barrage only breaks chains when real pressure crosses its stagger threshold', () => {
+  const f = fixture();
+  const spell = bindBoss(f);
+  const strikes = Math.ceil(DELUGE_PRESSURE.staggerThreshold / DELUGE_RELICS.axe.stagger);
+  for (let i = 1; i < strikes; i++) {
+    f.shoot('axe');
+    assert.equal(spell.status, 'bound');
+  }
+  f.shoot('axe');
+  assert.equal(spell.status, 'shatter');
+  assert.equal(f.chainBreaks.length, 1);
+  assert.ok(f.boss.vel.length() > 2);
+  assert.equal(f.frames.length, 0, 'breaks are gameplay events, not visual flags');
+});
+
+test('a beam that misses has no effect; confirmed Beam, Dismantle, and Fuga blast shatter before applying the launch', () => {
+  const f = fixture();
+  let spell = bindBoss(f);
+  const opts = { team: 'player', origin: f.player, duration: 2, damagePerSecond: 90, knockbackForce: 100 };
+  f.projectiles.spawnBeam({ ...opts, direction: new THREE.Vector3(1, 0, 0) });
+  f.bossStep(.016);
+  assert.equal(spell.status, 'bound');
+  f.projectiles.spawnBeam({ ...opts, direction: f.forward });
+  f.bossStep(.016);
+  assert.equal(spell.status, 'shatter');
+  assert.equal(f.chainBreaks.length, 1);
+  f.boss.releaseQueuedLaunch();
+  assert.ok(f.boss.vel.z < -80);
+
+  for (const strike of ['dismantle', 'fuga', 'clash'] as const) {
+    const next = fixture();
+    spell = bindBoss(next);
+    if (strike === 'dismantle') next.boss.takeDismantleHit(40, next.forward);
+    if (strike === 'fuga') next.boss.takeFugaHit(40, next.forward, false);
+    if (strike === 'clash') next.boss.onBeamClashOutcome('player_win', next.boss.pos, next.player);
+    assert.equal(spell.status, 'shatter', strike);
+    assert.equal(next.chainBreaks.length, 1, strike);
+    next.boss.releaseQueuedLaunch();
+    assert.ok(next.boss.vel.length() > 100, strike);
+  }
 });
