@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import type { ArenaWorld } from '../src/world/ArenaWorld.ts';
-import { offscreenLookAngle, targetInSight } from '../src/combat/TargetSight.ts';
+import { targetInSight } from '../src/combat/TargetSight.ts';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const makeCamera = (aspect = 1.7) => new THREE.PerspectiveCamera(65, aspect, 0.3, 3200);
@@ -49,19 +49,4 @@ test('portrait uses the live viewport and tolerates a visible silhouette at its 
   camera.rotateZ(0.30);
   const rotated = v(edge - 1, 0, -depth).applyQuaternion(camera.quaternion);
   assert.equal(targetInSight(camera, rotated, 3.2, clear), true);
-});
-
-test('an off-screen sky cue points toward the actual column without steering the camera', () => {
-  for (const aspect of [16 / 9, 390 / 680]) {
-    const camera = makeCamera(aspect);
-    const above = v(0, 376, -100);
-    assert.equal(offscreenLookAngle(camera, above), 0);
-    assert.equal(offscreenLookAngle(camera, v(-300, 0, -40)), -Math.PI / 2);
-    assert.equal(offscreenLookAngle(camera, v(300, 0, 40)), Math.PI / 2, 'behind the camera does not mirror the cue');
-    assert.equal(offscreenLookAngle(camera, v(0, 12, -100)), null, 'the falling tip is now in view');
-    camera.lookAt(above);
-    const rotation = camera.quaternion.clone();
-    assert.equal(offscreenLookAngle(camera, above), null);
-    assert.ok(camera.quaternion.equals(rotation));
-  }
 });

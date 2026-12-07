@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AudioSystem } from '../engine/AudioSystem';
 import {
-  DELUGE_FINALE, DELUGE_RELICS, DELUGE_RELIC_TOTAL, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE,
+  DELUGE_FINALE, DELUGE_RELICS, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE,
   delugeFrame, delugeFreeHeading, delugeSiteNormal, placeDelugeSite, planDelugeOpenings, planDelugeShots,
 } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
 import type { DelugeFrame, DelugeShot, DelugeWave } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
@@ -10,15 +10,13 @@ import { buildRevealTimeline } from '../spells/gateOfBabylon/GateOrbitMath.ts';
 import { royalRelicDisplayRotation } from '../spells/gateOfBabylon/GateView.ts';
 import { royalLaunchHeading } from '../spells/gateOfBabylon/RoyalGuidance.ts';
 import type { RoyalAimMode, RoyalLaunchPlan } from '../spells/gateOfBabylon/RoyalGuidance.ts';
-import type { GraphicsQuality, RoyalDelugeHud } from '../types/game';
+import type { GraphicsQuality, RoyalDelugeStatus } from '../types/game';
 import type { GateOfBabylonVFX, GoldenGateHandle } from '../vfx/GateOfBabylonVFX.ts';
 import { DelugeSwordFX } from '../vfx/DelugeSwordFX.ts';
-import type { DelugeSkyTarget } from '../vfx/DelugeSkyView';
 import type { ArenaWorld } from '../world/ArenaWorld';
 import type { MagicBolt, ProjectileSystem } from './ProjectileSystem';
-import { delugeContactAge, delugeTipY, lockDelugeSword, refreshDelugeSurface, sweptDelugeBladeHits } from './DelugeSwordFall.ts';
+import { delugeContactAge, delugeTipY, lockDelugeSword, refreshDelugeSurface, sweptDelugeBladeContact } from './DelugeSwordFall.ts';
 import type { DelugeSwordFall, DelugeSwordImpact, DelugeSwordTargetMotion } from './DelugeSwordFall';
-import { offscreenLookAngle } from './TargetSight.ts';
 
 // Bound the unit disc's vertical extent even at full opening and recoil.
 const BARRAGE_LIP_SCALE = 1.3;
@@ -42,10 +40,8 @@ interface Cast {
   drawing: Set<MagicBolt>;
   drawOrder: DelugeShot[];
   age: number;
-  opened: number;
   next: number;
   wave: number;
-  fired: number;
   fall: DelugeSwordFall | null;
   descentCue: boolean;
   airHit: boolean;
@@ -55,7 +51,7 @@ interface Cast {
 
 interface DelugeHooks {
   onWave?: (wave: DelugeWave) => void;
-  onSwordAirHit?: () => void;
+  onSwordAirHit?: (point: THREE.Vector3) => void;
   onSwordImpact?: (impact: DelugeSwordImpact) => void;
 }
 
@@ -65,7 +61,7 @@ export class RoyalDeluge {
   private readonly world: Pick<ArenaWorld, 'raycast' | 'checkSphereHit' | 'arenaHalfSize' | 'maxAltitude'>;
   private readonly projectiles: Pick<ProjectileSystem, 'spawnBolt' | 'bossTarget' | 'removeBoltByRef' | 'spawnDelugeRim'>;
   private readonly audio: Pick<AudioSystem, 'playRoyalDelugeSeal' | 'playRoyalDelugeRipple' | 'playRoyalDelugeWave' | 'playGateOfBabylonGlint' | 'playGateOfBabylonLaunch' |
-    'playDelugeSwordSeal' | 'playDelugeSwordDescent' | 'playDelugeSwordImpact' | 'cancelDelugeSword'>;
+    'playDelugeSwordSeal' | 'playDelugeSwordDescent' | 'playDelugeSwordAirContact' | 'playDelugeSwordImpact' | 'cancelDelugeSword'>;
   private readonly finisher: DelugeSwordFX;
   private readonly hooks: DelugeHooks;
   private readonly ray = new THREE.Vector3();
@@ -86,7 +82,7 @@ export class RoyalDeluge {
     this.projectiles = projectiles;
     this.audio = audio;
     this.hooks = hooks;
-    this.finisher = new DelugeSwordFX(scene);
+    this.finisher = new DelugeSwordFX(scene, world);
   }
 
   /** Brief casting gesture only. The player doesn't channel with their hands for the whole rain. */
@@ -103,28 +99,11 @@ export class RoyalDeluge {
       (1 - THREE.MathUtils.smoothstep(t, (cast.impactAt ?? cast.expectedImpactAt) + .08, (cast.impactAt ?? cast.expectedImpactAt) + ROYAL_DELUGE.settleSeconds));
   }
 
-  public get hud(): RoyalDelugeHud {
+  public get status(): RoyalDelugeStatus {
     const cast = this.cast;
-    const fired = cast?.fired ?? (this.finisher.hasAftermath ? DELUGE_RELIC_TOTAL : 0);
-    const active = !!cast && cast.impactAt === null;
-    const remaining = cast && active ? Math.max(0, cast.expectedImpactAt - cast.age) : 0;
     // Domain acceleration cannot reserve a second sword while one is falling.
     const settle = cast ? (cast.impactAt ?? cast.expectedImpactAt) + ROYAL_DELUGE.settleSeconds - cast.age : 0;
-    const finale = this.finisher.hasAftermath ? 'landed' : cast?.fall ? cast.descentCue ? 'descending' : 'opening' : null;
-    return {
-      active, remaining, fired, opened: cast?.opened ?? 0,
-      cooldown: Math.max(this.cooldown, settle), wave: cast?.wave ?? 0,
-      finale, lockedAim: cast && active ? cast.aim.mode : null,
-    };
-  }
-
-  public get skyTarget(): DelugeSkyTarget | null {
-    const cast = this.cast;
-    return cast?.impactAt === null ? cast.fall : null;
-  }
-
-  public lookAngle(camera: THREE.PerspectiveCamera): number | null {
-    return this.finisher.readLookPoint(this.ray) ? offscreenLookAngle(camera, this.ray) : null;
+    return { active: !!cast && cast.impactAt === null, cooldown: Math.max(this.cooldown, settle), landed: this.finisher.hasAftermath };
   }
 
   public setQuality(quality: GraphicsQuality): void {
@@ -181,7 +160,6 @@ export class RoyalDeluge {
       const right = this.ray.set(1, 0, 0).applyQuaternion(camera.quaternion);
       const pan = cast.fall.gate.clone().sub(camera.position).normalize().dot(right);
       this.audio.playDelugeSwordSeal(pan * .84);
-      cast.wave = DELUGE_WAVES.length + 1;
     } else {
       refreshDelugeSurface(this.world, cast.fall);
     }
@@ -197,17 +175,21 @@ export class RoyalDeluge {
     }
     const contact = descending && age >= contactAge - 1e-9;
     this.finisher.sampleDescent(fall, age, contact ? fall.surface.point.y : tip);
-    if (descending && !cast.airHit && bossMotion && this.hooks.onSwordAirHit &&
-      sweptDelugeBladeHits(this.world, fall, this.finisher.bladeProfile, bossMotion, age, dt, contactAge)) {
-      cast.airHit = true;
-      this.hooks.onSwordAirHit();
+    if (descending && !cast.airHit && bossMotion) {
+      const airPoint = sweptDelugeBladeContact(this.world, fall, this.finisher.bladeProfile, bossMotion, age, dt, contactAge);
+      if (airPoint) {
+        cast.airHit = true;
+        this.finisher.strikeAir(airPoint);
+        this.audio.playDelugeSwordAirContact();
+        this.hooks.onSwordAirHit?.(airPoint);
+      }
     }
     if (contact) {
       cast.impactAt = cast.age;
-      cast.fired = DELUGE_RELIC_TOTAL;
       this.finisher.land(fall.surface);
       this.audio.playDelugeSwordImpact();
       this.hooks.onSwordImpact?.({ ...fall.surface, heading: fall.heading, airHit: cast.airHit });
+      this.finisher.leaveScar(fall);
     }
   }
 
@@ -231,6 +213,7 @@ export class RoyalDeluge {
 
   public reset(): void {
     this.abort();
+    this.finisher.resetScars();
     this.cooldown = 0;
   }
 
@@ -270,7 +253,7 @@ export class RoyalDeluge {
     const cast: Cast = {
       frame, aim, anchors: new Array<DelugeAnchor>(sites.length), drawing: new Set(),
       drawOrder: score.sort((a, b) => a.drawAt - b.drawAt || a.fireAt - b.fireAt),
-      age: 0, next: 0, opened: 0, wave: 0, fired: 0,
+      age: 0, next: 0, wave: 0,
       fall: null, descentCue: false, airHit: false, impactAt: null, expectedImpactAt: ROYAL_DELUGE.durationSeconds,
     };
     // Reserve the whole bank at once, but each shared lens has its own age.
@@ -284,7 +267,6 @@ export class RoyalDeluge {
         bank: 'deluge', scale: anchor.radius, delay: at, life: end - at,
         seed: 7 + slot * 17, variant: firstRelics.get(slot)!,
         onOpen: point => {
-          cast.opened++;
           this.projectiles.spawnDelugeRim(point, anchor.normal, anchor.radius, rank % 3 === 0 || last ? .62 : .24);
           if (rank % 7 === 0 || last) this.audio.playRoyalDelugeRipple(phase, pan);
         },
@@ -368,7 +350,6 @@ export class RoyalDeluge {
         },
         onLaunch: () => {
           cast.drawing.delete(bolt);
-          cast.fired++;
           this.gates.pulsePortal(anchor.portal);
           if (cast.wave < shot.wave + 1) {
             cast.wave = shot.wave + 1;

@@ -30,43 +30,6 @@ body,
   touch-action: none;
 }
 
-/* Live Royal Treasure cutaway: the renderer draws the arena into this frame. */
-#game-root { position: relative; }
-.deluge-sky-view {
-  position: absolute;
-  z-index: 1;
-  top: calc(max(12px, env(safe-area-inset-top)) + 53px);
-  right: max(14px, env(safe-area-inset-right));
-  width: min(420px, 36vw, 64vh);
-  aspect-ratio: 16 / 9;
-  pointer-events: none;
-  box-shadow: inset 0 0 0 1px #e1ab62, 0 3px 16px #100b0b96;
-}
-.deluge-sky-view span {
-  position: absolute;
-  inset: auto 1px 1px;
-  padding: 6px 8px 4px;
-  background: linear-gradient(transparent, #160e08df);
-  text-shadow: 0 1px 4px #130c07;
-  color: #ffebb3;
-  font: 800 clamp(8px, .95vw, 11px)/1.2 'Inter', sans-serif;
-  letter-spacing: .085em;
-  white-space: nowrap;
-}
-.deluge-sky-view b { margin-right: .32em; color: #ffe08a; }
-.deluge-sky-view em { font-style: normal; color: #e5c58f; }
-@media (max-height: 440px) and (orientation: landscape) {
-  .deluge-sky-view { top: calc(max(12px, env(safe-area-inset-top)) + 38px); }
-  .deluge-sky-view em { display: none; }
-}
-@media (max-width: 640px) and (orientation: portrait) {
-  .deluge-sky-view {
-    top: calc(max(10px, env(safe-area-inset-top)) + 183px);
-    width: min(76vw, max(39vw, calc(88vh - 414px)));
-  }
-  .deluge-sky-view em { display: none; }
-}
-
 /* ==================== HUD ==================== */
 .hud {
   position: fixed;
@@ -435,99 +398,6 @@ body,
 }
 
 
-/* The Deluge score sits away from the centre where the relics cross. */
-#hud { --deluge-hud-top: calc(max(10px, env(safe-area-inset-top)) + 77px); }
-.deluge-hud {
-  position: fixed;
-  z-index: 12;
-  left: max(12px, env(safe-area-inset-left));
-  top: var(--deluge-hud-top);
-  width: 166px;
-  padding: 6px 8px;
-  pointer-events: none;
-  border: 1px solid #9f6e3f;
-  border-left: 2px solid #edb767;
-  border-radius: 4px 8px 8px 4px;
-  background: linear-gradient(140deg, rgba(46, 27, 11, .96), rgba(13, 14, 19, .92) 77%);
-  box-shadow: 0 4px 14px #0e090a6b, inset 0 1px 0 #e9c38927;
-  color: #ffe7bb;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: .065em;
-  font-size: 9px;
-}
-
-.deluge-heading, .deluge-readout { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.deluge-heading strong { color: #ffdfa0; letter-spacing: .1em; }
-.deluge-heading .treasury-aim, #deluge-value { margin-left: auto; }
-.deluge-mark { color: #ffc35f; font-size: 11px; line-height: 1; }
-.deluge-progress { height: 2px; margin: 5px 0; background: #7952305c; overflow: hidden; }
-.deluge-progress span {
-  display: block;
-  height: 100%;
-  transform: scaleX(0);
-  transform-origin: left;
-  background: linear-gradient(90deg, #be7838, #ffe098);
-}
-.deluge-wave-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
-.deluge-wave-row span {
-  border: 1px solid #8c6a454d;
-  border-radius: 2px;
-  text-align: center;
-  color: #d0af86;
-  font-size: 8px;
-  font-weight: 800;
-  line-height: 13px;
-  background: #edaa5d0e;
-}
-.deluge-wave-row .spent { color: #c0986c; background: #c386401e; }
-.deluge-wave-row .drawn { color: #fff0c4; border-color: #d69e62; background: #b4783b5c; }
-.deluge-wave-row .firing { color: #241506; border-color: #ffedc2; background: #ffd17e; box-shadow: 0 0 6px #ffbc6760; }
-.deluge-readout { margin-top: 4px; line-height: 12px; }
-#deluge-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.deluge-status-short { display: none; }
-.deluge-rounds, #deluge-value { flex-shrink: 0; }
-.deluge-rounds { margin-left: auto; color: #ddb78a; font-size: 8px; letter-spacing: .025em; }
-.deluge-rounds:not(.hidden) + #deluge-value { margin-left: 0; }
-#deluge-value { color: #ffce83; font-weight: 800; }
-.deluge-hud.ready { border-color: #ffe09e; box-shadow: 0 0 13px #cd8e4c4a; }
-.deluge-hud.ready .deluge-readout { color: #fff2cf; font-weight: 800; }
-.deluge-hud.awakening .deluge-progress span { background: linear-gradient(90deg, #a95e26, #ffd382 69%, #fff6dc); }
-.deluge-hud.awakening .deluge-rounds { color: #ffe9bd; }
-.deluge-hud.barrage .deluge-progress span { background: linear-gradient(90deg, #d68d48, #ffeabb); }
-.deluge-hud.finale-drop { border-color: #f5c67f; box-shadow: 0 0 17px #d7974752, inset 0 1px 0 #e9c38953; }
-.deluge-hud.finale-drop .deluge-readout { letter-spacing: .025em; gap: 3px; }
-.deluge-hud.finale-drop #deluge-value { color: #fff1c9; }
-.deluge-hud.finale-drop .deluge-progress span { background: linear-gradient(90deg, #bd7834, #ffe6a3 88%, #fffae1); }
-.deluge-hud.finale-drop .treasury-aim { color: #fff3d6; border-color: #ae8456; }
-
-.deluge-look {
-  position: fixed;
-  z-index: 12;
-  pointer-events: none;
-  left: 50%;
-  top: calc(50% - 44px);
-  transform: translate(-50%, -50%);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px 3px 5px;
-  border: 1px solid #e3ac6494;
-  border-radius: 6px;
-  background: #221709e8;
-  color: #ffe5ae;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: .09em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-@media (max-width: 690px) and (orientation: landscape), (max-width: 360px) and (orientation: portrait) {
-  #hud:has(.touch-ui:not(.hidden)) .has-short-status .deluge-status-short { display: inline; }
-  #hud:has(.touch-ui:not(.hidden)) .has-short-status #deluge-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
-}
-
 /* ==================== ROYAL ARMORY HUD ==================== */
 .gate-ring {
   fill: none;
@@ -558,190 +428,14 @@ body,
 
 .reticle.gate-aiming .gate-aim-bracket { opacity: 1; }
 
-.treasury-hud {
-  position: fixed;
-  top: calc(50% + 31px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 12;
-  pointer-events: none;
-  width: clamp(156px, 32vw, 168px);
-  padding: 6px 8px 5px;
-  border: 1px solid rgba(226, 173, 89, 0.42);
-  border-radius: 7px;
-  background: linear-gradient(155deg, rgba(35, 24, 13, 0.94), rgba(12, 12, 15, 0.92));
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 209, 131, 0.09);
-  color: #f7e6c4;
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  font-variant-numeric: tabular-nums;
-}
-
-.treasury-hud.hidden { display: none; }
-
-/* Keep the contact point clear of the Primary forecast, without hiding it. */
-#hud.deluge-finale-view:not(:has(.touch-ui:not(.hidden))) .treasury-hud {
-  top: auto;
-  bottom: max(70px, calc(env(safe-area-inset-bottom) + 64px));
-  left: auto;
-  right: max(18px, env(safe-area-inset-right));
-  transform: none;
-}
-
-/* Keep telemetry out of the upper portal bank. Touch landscape uses the
-   strip between the joystick and the action arc instead of the desktop dock. */
-@media (orientation: landscape) {
-  #hud:not(:has(.touch-ui:not(.hidden))) .deluge-hud {
-    top: auto;
-    bottom: max(20px, env(safe-area-inset-bottom));
-  }
-
-  #hud:has(.touch-ui:not(.hidden)) {
-    --deluge-strip-left: max(144px, calc(env(safe-area-inset-left) + 140px));
-    --deluge-strip-right: max(224px, calc(env(safe-area-inset-right) + 222px));
-    --deluge-strip-bottom: max(12px, env(safe-area-inset-bottom));
-    --deluge-strip-width: calc(100vw - var(--deluge-strip-left) - var(--deluge-strip-right));
-    --deluge-card-width: clamp(130px, calc(var(--deluge-strip-width) - 70px), 166px);
-  }
-
-  #hud:has(.touch-ui:not(.hidden)) .deluge-hud {
-    top: auto;
-    bottom: var(--deluge-strip-bottom);
-    left: calc(var(--deluge-strip-left) + var(--deluge-strip-width) / 2);
-    transform: translateX(-50%);
-  }
-
-  #hud:has(.touch-ui:not(.hidden)):has(.treasury-hud:not(.hidden)) .deluge-hud {
-    left: var(--deluge-strip-left);
-    width: var(--deluge-card-width);
-    transform: none;
-  }
-
-  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud {
-    top: auto;
-    bottom: var(--deluge-strip-bottom);
-    left: calc(var(--deluge-strip-left) + var(--deluge-card-width) + 6px);
-    width: min(166px, calc(var(--deluge-strip-width) - var(--deluge-card-width) - 6px));
-    transform: none;
-  }
-}
-
-@media (min-width: 901px) and (orientation: landscape) {
-  #hud:not(:has(.touch-ui:not(.hidden))) .deluge-hud {
-    bottom: max(70px, calc(env(safe-area-inset-bottom) + 64px));
-  }
-}
-
 @media (max-width: 690px) and (orientation: landscape) {
-  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud { padding: 5px; }
-  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud :is(.treasury-heading, .treasury-forecast) { flex-wrap: wrap; gap: 3px; }
-  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud :is(.treasury-range, .treasury-next-label) { display: none; }
-  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud .treasury-pips { gap: 2px; }
-  #hud:has(.touch-ui:not(.hidden)) .deluge-hud:not(.hidden) ~ .treasury-hud .treasury-pip { width: 5px; }
-
-  #hud:has(.touch-ui:not(.hidden)) .deluge-hud { padding: 5px 7px; }
-  #hud:has(.touch-ui:not(.hidden)) .deluge-heading strong { letter-spacing: .04em; }
-  #hud:has(.touch-ui:not(.hidden)) .deluge-readout { letter-spacing: .03em; }
-  #hud:has(.touch-ui:not(.hidden)) .deluge-mark { display: none; }
-
   #hud:has(.touch-ui:not(.hidden)) .hud-top {
     left: max(184px, calc(env(safe-area-inset-left) + 176px));
     right: max(226px, calc(env(safe-area-inset-right) + 218px));
     width: auto;
     transform: none;
   }
-
 }
-
-@media (max-width: 620px) and (orientation: landscape) {
-  #hud:has(.touch-ui:not(.hidden)) .deluge-heading strong { font-size: 8px; }
-  #hud:has(.touch-ui:not(.hidden)) .deluge-heading .treasury-aim { font-size: 7px; padding-inline: 3px; }
-}
-
-.treasury-heading, .treasury-mark-row, .treasury-forecast {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  white-space: nowrap;
-  gap: 4px;
-}
-
-.treasury-label {
-  letter-spacing: 0.14em;
-  font-weight: 800;
-  color: #ffdfa3;
-}
-
-.treasury-target {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.treasury-range {
-  color: #dbc4a5;
-  font-size: 8px;
-}
-
-.treasury-aim {
-  font-size: 8px;
-  font-weight: 800;
-  color: #eee0c7;
-  border: 1px solid #6d573d;
-  line-height: 1;
-  padding: 2px 3px;
-  border-radius: 3px;
-}
-
-.treasury-aim.homing {
-  color: #201102;
-  background: #f1c36c;
-  border-color: #ffe9ad;
-}
-
-.treasury-mark-row { margin: 5px 0 4px; }
-.treasury-pips { display: flex; gap: 4px; }
-.treasury-pip {
-  width: 7px;
-  height: 7px;
-  border: 1px solid #ad8552;
-  transform: skewX(-15deg);
-  background: #302216;
-}
-.treasury-pip.filled {
-  border-color: #ffe7a7;
-  background: #f2c473;
-}
-.treasury-hud.primed .treasury-pip:last-child {
-  background: transparent;
-  outline: 1px solid #f8ca83;
-  outline-offset: 1px;
-}
-.treasury-hud.expiring .treasury-pip.filled { background: #d5936e; }
-.treasury-hud.detonating .treasury-count { color: #ffdc82; }
-.treasury-hud.detonating { border-color: #f8d197; }
-
-.treasury-timer {
-  height: 2px;
-  background: #2b2420;
-  overflow: hidden;
-}
-.treasury-timer > span {
-  display: block;
-  height: 100%;
-  background: #daa45c;
-  transform-origin: left center;
-  transform: scaleX(0);
-}
-.treasury-hud.expiring .treasury-timer > span { background: #e48c6c; }
-
-.treasury-forecast { margin-top: 4px; }
-.treasury-next { color: #f7dfad; }
-.treasury-next strong { font-weight: 800; }
-.treasury-next-label, .treasury-count { color: #dbc4a5; font-size: 8px; }
-.treasury-hud.formation-ready .treasury-next strong { color: #fff3cd; }
-.treasury-hud.formation-ready .treasury-forecast .treasury-count { color: #ffd78f; font-weight: 800; }
 
 /* ==================== DESKTOP TELEMETRY ==================== */
 .hud-bottom-right {
@@ -2396,33 +2090,6 @@ body,
   transform: scale(0.97);
 }
 
-.deluge-loadout {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 9px 15px;
-  margin-bottom: 14px;
-  padding: 10px 12px;
-  border: 1px solid #c9954a69;
-  border-left: 3px solid #e5af57;
-  border-radius: 8px;
-  background: linear-gradient(110deg, #583b1c52, #1a1924);
-}
-
-.deluge-loadout-copy { flex: 1 1 245px; color: #e1cfb2; font-size: 12px; line-height: 1.4; }
-.deluge-loadout-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; color: #ffde9c; margin-bottom: 3px; }
-.deluge-loadout-heading strong { font-size: 13px; }
-.deluge-loadout-slot { color: #e8cfad; font-size: 10px; font-weight: 700; }
-.btn-secondary.deluge-equip {
-  padding: 9px 12px;
-  min-height: 39px;
-  border-color: #eabb6d91;
-  background: #55391d;
-  color: #fff0cc;
-  font-size: 11px;
-}
-.btn-secondary.deluge-equip:hover { background: #694a26; }
-
 .btn-secondary {
   background: rgba(255, 255, 255, 0.09);
   border: 1px solid rgba(255, 255, 255, 0.24);
@@ -2612,28 +2279,6 @@ body,
   }
 }
 
-/* In portrait the two spell readouts share one row above the portal fan. */
-@media (orientation: portrait) {
-  .deluge-hud { width: min(166px, calc(50vw - 15px)); padding: 5px 7px; }
-  .deluge-progress { margin-block: 4px; }
-  .deluge-wave-row span { line-height: 11px; }
-  .deluge-readout { margin-top: 3px; gap: 3px; letter-spacing: .035em; }
-
-  .deluge-hud:not(.hidden) ~ .treasury-hud {
-    top: var(--deluge-hud-top);
-    left: auto;
-    right: max(12px, env(safe-area-inset-right));
-    width: min(166px, calc(50vw - 15px));
-    transform: none;
-  }
-}
-
-@media (max-width: 360px) and (orientation: portrait) {
-  .deluge-mark { display: none; }
-  .deluge-readout { letter-spacing: .03em; }
-  .deluge-hud:not(.hidden) ~ .treasury-hud .treasury-range { display: none; }
-}
-
 /* Portrait phone layout: stack Boss Bar below the vitals and actions. */
 @media (max-width: 640px) and (orientation: portrait) {
   .menu-grid {
@@ -2670,18 +2315,6 @@ body,
     width: calc(100vw - 28px);
     max-width: 360px;
   }
-
-  #hud { --deluge-hud-top: calc(max(10px, env(safe-area-inset-top)) + 124px); }
-
-  #hud:has(.deluge-hud:not(.hidden)) .epic-notify {
-    align-self: flex-end;
-    max-width: calc(100% - 171px);
-    padding-inline: 7px;
-    font-size: 9px;
-    letter-spacing: .11em;
-  }
-
-  #hud:has(.deluge-hud:not(.hidden)):has(.treasury-hud:not(.hidden)) .epic-notify { margin-top: 68px; }
 
   .joy-base {
     width: 112px;

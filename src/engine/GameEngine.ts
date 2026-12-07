@@ -32,7 +32,6 @@ import { FUGA_WALL_REACH, resolveFugaImpact } from '../combat/FugaFlight';
 import { targetInSight } from '../combat/TargetSight';
 import type { DelugeSwordImpact } from '../combat/DelugeSwordFall';
 import { DELUGE_FINALE } from '../spells/gateOfBabylon/RoyalDelugePlan';
-import { DelugeSkyView } from '../vfx/DelugeSkyView';
 import {
   PlayerController,
   type CleaveCastPayload,
@@ -50,7 +49,6 @@ export class GameEngine {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private post: PostProcessor;
-  private readonly delugeSkyView: DelugeSkyView | null;
 
   public readonly input: InputManager;
   public readonly audio: AudioSystem;
@@ -186,9 +184,6 @@ export class GameEngine {
     });
 
     this.world = new ArenaWorld(this.scene, this.isMobile);
-    const skyPanel = container.querySelector<HTMLElement>('.deluge-sky-view');
-    const roofTop = this.world.obstacles.reduce((y, { box }) => Math.max(y, box.max.y), 0);
-    this.delugeSkyView = skyPanel ? new DelugeSkyView(skyPanel, roofTop) : null;
     this.destruction = new DestructionSystem(this.scene);
     this.monolithSlicer = new MonolithSlicer(this.scene, this.destruction, this.audio);
     this.hexShields = new HexShieldSystem(this.scene);
@@ -341,9 +336,11 @@ export class GameEngine {
         onExecuteMalevolentShrine: (anchorPos, facingYaw) => {
           this.executeMalevolentShrine(anchorPos, facingYaw);
         },
-        onDelugeSwordAirHit: () => {
-          this.boss.takeDelugeSwordAirHit();
-          this.pushEpicNotice('ROYAL DELUGE · BOSS TERHEMPAS', 'gold', .85);
+        onDelugeSwordAirHit: point => {
+          this.boss.takeDelugeSwordAirHit(point);
+          if (this.sandbox.impactFrames) this.post.triggerDelugeImpact('air', point, this.camera, this.effectFlashScale);
+          const near = 1 - THREE.MathUtils.smoothstep(point.distanceTo(this.player.pos), 30, 230);
+          this.addCameraShake(.96 * near, 'impact');
         },
         onDelugeSwordImpact: impact => this.resolveDelugeSwordImpact(impact),
         onEvokeRoyalTreasure: (worldPos, direction) => {
@@ -554,10 +551,11 @@ export class GameEngine {
     this.destruction.spawnDelugeLanding(point, normal, DELUGE_FINALE.radius);
     const broken = this.world.damageBreakableNear(point, DELUGE_FINALE.stoneRadius, DELUGE_FINALE.damage);
     for (const p of broken) this.destruction.shatterPillar(p.center, p.size);
-    this.triggerImpactFrame('deluge', .27, point);
+    if (this.sandbox.impactFrames) this.post.triggerDelugeImpact('terrain', point, this.camera, this.effectFlashScale);
     const near = 1 - THREE.MathUtils.smoothstep(point.distanceTo(this.player.pos), 75, DELUGE_FINALE.waveReach * 1.8);
-    this.addCameraShake(2.4 * near, 'impact');
-    this.blinkFovPunch = Math.max(this.blinkFovPunch, 4.2 * near * this.effectFovScale);
+    this.addCameraShake(3.05 * near, 'impact');
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, 5.4 * near * this.effectFovScale);
+    this.post.addImpactDust(.36 * near * this.effectFlashScale);
     this.pushEpicNotice(hit ? 'ROYAL TREASURE · TELAK' : 'ROYAL TREASURE · BENTURAN', 'gold', 1.15);
   }
 
@@ -566,15 +564,8 @@ export class GameEngine {
    */
   public triggerImpactFrame(style: ImpactFrameStyle, duration: number, worldPos?: THREE.Vector3): void {
     if (!this.sandbox.impactFrames) return;
-    if (style === 'deluge') {
-      if (this.effectFlashScale <= 0 || !worldPos) return;
-      this.camera.updateMatrixWorld();
-      const ndc = worldPos.clone().project(this.camera);
-      if (ndc.z < -1 || ndc.z > 1 || Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) return;
-    }
-    this.post.triggerImpactFrame(style, duration, worldPos, this.camera, Math.min(1, this.effectFlashScale));
-    // The sword's contact sound comes from the landing edge, even with ink off.
-    if (style !== 'deluge') this.audio.playImpactFrameSnap();
+    this.post.triggerImpactFrame(style, duration, worldPos, this.camera);
+    this.audio.playImpactFrameSnap();
   }
 
   /**
@@ -1530,6 +1521,7 @@ export class GameEngine {
     }
 
     // Update post-processor timers in real time (impact frames stay snappy even during hitstop!)
+    if (!this.sandbox.impactFrames) this.post.clearDelugeImpact();
     this.post.update(rawDt);
     this.cameraShake = Math.max(0, this.cameraShake - rawDt * 4.2);
     this.cameraShakeImpact = Math.max(0, this.cameraShakeImpact - rawDt * 4.2);
@@ -1729,8 +1721,6 @@ export class GameEngine {
     if (this.input.isPlayActive) this.player.refreshGateTargeting(this.camera);
     this.player.updateGateReadability(this.camera);
     this.post.render(this.scene, this.camera);
-    this.delugeSkyView?.render(this.renderer, this.scene,
-      this.input.isPlayActive && this.matchStatus === 'playing' ? this.player.getRoyalDelugeSkyTarget() : null);
     this.input.endFrame();
 
     // Emit HUD state
@@ -1762,16 +1752,9 @@ export class GameEngine {
       isFlying: this.player.isFlying(),
       isSliding: this.player.isSliding(),
       beamChargeRatio: this.player.getHeavyChargeRatio(),
-      royalDeluge: this.player.getRoyalDelugeHud(),
-      royalDelugeLookAngle: this.player.getRoyalDelugeLookAngle(this.camera),
+      royalDeluge: this.player.getRoyalDelugeStatus(),
       gateReadyRatio: this.player.getGateReadyRatio(),
       gateAimMode: this.player.getGateAimMode(),
-      gateTargetDistance: this.player.getGateTargetDistance(),
-      gateNextFormation: this.player.getNextRoyalFormation(),
-      treasuryTimeRatio: this.player.getTreasuryTimeRatio(),
-      treasuryDetonating: this.player.isTreasuryBurstVisible(),
-      treasuryStacks: this.player.getTreasuryStacks(),
-      treasuryMaxStacks: this.player.getTreasuryMaxStacks(),
       playerLaunched: this.player.isLaunched(),
       nearWallForKick: this.player.nearWallForKick,
       perfectDodgeTimer: this.player.perfectDodgeTimer,
@@ -1996,7 +1979,6 @@ export class GameEngine {
     this.player.disposeGateOfBabylon();
     this.projectiles.disposeRoyalEffects();
     this.boss.disposeDelugeReaction();
-    this.delugeSkyView?.hide();
     this.post.dispose();
     this.renderer.dispose();
   }

@@ -71,7 +71,7 @@ export interface BossCombatHooks {
   /** Player-side 「王の財宝」 treasury economy: returns the stack snapshot after a royal hit. */
   onRoyalTreasuryHit: () => { stacks: number; max: number; burst: number | null };
   onCameraShake: (amount: number) => void;
-  onImpactFrame: (style: 'halftone' | 'silhouette' | 'deluge', duration: number, worldPos: THREE.Vector3) => void;
+  onImpactFrame: (style: 'halftone' | 'silhouette', duration: number, worldPos: THREE.Vector3) => void;
   onHitstop: (duration: number) => void;
   onFlash: (amount: number) => void;
   onEpicNotice: (text: string, tone: 'cyan' | 'gold' | 'crimson' | 'violet') => void;
@@ -576,7 +576,7 @@ export class BossAI {
 
   /** A direct blade contact throws the Boss down without a boom, freeze,
    * or extra damage tick. The terrain landing still owns the payoff. */
-  public takeDelugeSwordAirHit(): void {
+  public takeDelugeSwordAirHit(point: THREE.Vector3): void {
     if (this.hp <= 0) return;
     const down = this.upVec.clone().negate();
     this.delugePressure = 0;
@@ -585,11 +585,11 @@ export class BossAI {
     this.delugeSwordDrop = true;
     this.hasSlammedThisLaunch = true;
     this.stateLabel = 'ROYAL DELUGE · TERHEMPAS';
-    this.delugeReaction.hit('axe', this.pos.clone().addScaledVector(this.upVec, this.radius), down, 0, false);
+    this.delugeReaction.hit('axe', point, down, 0, false);
     this.syncDelugeSigilWindow();
   }
 
-  /** The terrain landing owns the only flash and boom, including when lethal. */
+  /** The terrain landing owns the only damaging blast, including when lethal. */
   public takeDelugeSwordHit(impact: DelugeSwordImpact): boolean {
     if (this.hp <= 0 || !isWithinDelugeImpact(impact.point, this)) return false;
     this.hp = Math.max(0, this.hp - DELUGE_FINALE.damage);

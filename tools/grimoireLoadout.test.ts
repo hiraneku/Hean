@@ -21,17 +21,17 @@ function withStorage(saved: string | null, check: (storage: Map<string, string>)
   }
 }
 
-test('a new duel has Royal Deluge on Heavy without replacing any Primary or Deck B defaults', () => withStorage(null, storage => {
+test('a fresh deck keeps the Beam; Royal Deluge is a manual Heavy choice', () => withStorage(null, storage => {
   const grimoire = new GrimoireManager();
   assert.equal(grimoire.getActiveDeckId(), 'A');
-  assert.equal(grimoire.getActiveSlotSpellId('heavy'), 'royal_deluge');
-  assert.equal(grimoire.buildActiveHudSnapshot().slots.heavy.shortLabel, 'DELUGE');
+  assert.equal(grimoire.getActiveSlotSpellId('heavy'), 'giant_zoltraak_beam');
+  assert.equal(grimoire.buildActiveHudSnapshot().slots.heavy.shortLabel, 'BEAM');
   assert.equal(grimoire.getActiveSlotSpellId('primary'), 'zoltraak_rapid');
   assert.equal(grimoire.getDeck('B').slots.heavy, 'dismantle');
   assert.equal(storage.has(KEY), false);
 }));
 
-test('saved Beam and empty slots are kept; explicit menu equip only changes the active Heavy', () => {
+test('saved Beam and empty slots are kept; Grimoire equip only changes the chosen Heavy', () => {
   const decks: Record<DeckId, { slots: Record<SpellSlot, SpellId | null> }> = {
     A: { slots: { primary: 'gate_of_babylon', heavy: 'giant_zoltraak_beam', signature: 'homing_zoltraak_barrage', utility: null } },
     B: { slots: { primary: 'cleave', heavy: null, signature: 'world_cutting_slash', utility: 'malevolent_shrine' } },
@@ -47,6 +47,9 @@ test('saved Beam and empty slots are kept; explicit menu equip only changes the 
     assert.deepEqual(persisted.decks.A.slots, decks.A.slots);
     assert.deepEqual(persisted.decks.B.slots, { ...decks.B.slots, heavy: 'royal_deluge' });
     assert.equal(persisted.activeDeck, 'B');
-    assert.equal(new GrimoireManager().getActiveSlotSpellId('heavy'), 'royal_deluge');
+    const reopened = new GrimoireManager();
+    assert.equal(reopened.getActiveSlotSpellId('heavy'), 'royal_deluge');
+    assert.equal(reopened.buildActiveHudSnapshot().slots.heavy.shortLabel, 'DELUGE');
+    assert.deepEqual(reopened.getDeck('A').slots, decks.A.slots);
   });
 });

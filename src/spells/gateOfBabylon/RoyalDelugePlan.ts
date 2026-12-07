@@ -63,11 +63,11 @@ export const DELUGE_FINALE = {
   // Only raise the descent path further when a high barrage needs the room.
   barrageClearance: 100,
   targetClearance: 320,
-  gateOpenSeconds: .24,
-  // Leave a full aperture on screen for a beat before any metal exits.
-  gateLead: .90,
-  descentSeconds: 1.36,
-  swordLength: 288,
+  gateOpenSeconds: .78,
+  // Form the outer ring, open the iris, then hold before any metal exits.
+  gateLead: 1.16,
+  descentSeconds: 2.68,
+  swordLength: 312,
   hiltClearance: 88,
   airDropSpeed: 660,
   airDropSeconds: .82,
@@ -80,7 +80,10 @@ export const DELUGE_FINALE = {
   knockback: 184,
   lift: 46,
   launchSeconds: 1.34,
-  aftermathSeconds: 2.8,
+  embedDepth: 6.4,
+  bladeDissolveAt: 1.44,
+  bladeGoneAt: 3.24,
+  aftermathSeconds: 3.56,
 } as const;
 
 export const ROYAL_DELUGE = {

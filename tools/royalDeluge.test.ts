@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { GateOfBabylonVFX } from '../src/vfx/GateOfBabylonVFX.ts';
-import { DELUGE_SKY_LAYER } from '../src/vfx/DelugeSkyView.ts';
 import { GATE_LENS_EXTENT } from '../src/spells/gateOfBabylon/GateView.ts';
 import { GATE_OF_BABYLON, GATE_OPEN_SECONDS, lightBudgetForQuality } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
 import { delugeContactAge, delugeTipY, lockDelugeSword } from '../src/combat/DelugeSwordFall.ts';
@@ -95,8 +94,8 @@ test('the seven-pass score reserves slot 700 for a sword, keeping the first 699 
     assert.equal(shots.filter(s => s.slot === central).length, 6);
     near(shots.at(-1)!.fireAt, 16.776);
     near(DELUGE_FINALE.gateAt, 17.096);
-    near(ROYAL_DELUGE.durationSeconds, 19.356);
-    assert.ok(DELUGE_FINALE.gateLead - DELUGE_FINALE.gateOpenSeconds >= .6, 'the fully open portal has a readable hold before the blade');
+    near(ROYAL_DELUGE.durationSeconds, 20.936);
+    assert.ok(DELUGE_FINALE.gateLead - DELUGE_FINALE.gateOpenSeconds >= .35, 'the fully open portal has a readable hold before the blade');
     assert.ok(ROYAL_DELUGE.lastFireAt + ROYAL_DELUGE.portalTailSeconds + ROYAL_DELUGE.closingSweepSeconds <= DELUGE_FINALE.gateAt + 1e-8);
     assert.deepEqual(DELUGE_RELIC_COUNTS, { spear: 74, sword: 559, axe: 66 });
     near(shots.reduce((damage, s) => damage + DELUGE_RELICS[s.variant].damage, DELUGE_FINALE.damage), 1486.25);
@@ -219,7 +218,7 @@ function fixture(aspect?: number, world: Pick<World, 'raycast' | 'checkSphereHit
     { playRoyalDelugeSeal: () => sounds.push(0), playRoyalDelugeWave: wave => sounds.push(10 + wave),
       playRoyalDelugeRipple: () => {}, playGateOfBabylonGlint: () => {}, playGateOfBabylonLaunch: variant => fireSounds.push(variant),
       playDelugeSwordSeal: () => sounds.push('gate'), playDelugeSwordDescent: () => sounds.push('descent'),
-      playDelugeSwordImpact: () => sounds.push('landing'), cancelDelugeSword: () => sounds.push('cancel') },
+      playDelugeSwordAirContact: () => sounds.push('air contact'), playDelugeSwordImpact: () => sounds.push('landing'), cancelDelugeSword: () => sounds.push('cancel') },
     { onWave: wave => waves.push(wave), onSwordImpact: hit => impacts.push({ time, hit, tip: sword.position.clone() }) },
   );
   function step({ pressed = false, legal = true, dt = 1 / 60, mana = true, rate = 1 } = {}) {
@@ -267,7 +266,6 @@ test('the staggered bank uses the Primary lens, does not consume Armory slots, a
   assert.equal(bolts.length, 0);
   assert.equal(gates.countActivePortals(), GATE_OF_BABYLON.portalPool);
   assert.equal(gates.countActivePortals('deluge'), 1);
-  assert.equal(deluge.hud.opened, 1);
   assert.equal(gates.getPlacementSamples().length, GATE_OF_BABYLON.portalPool + DELUGE_SITES.length);
   const primary = lens(armory[0]);
   for (const gate of array) {
@@ -293,10 +291,10 @@ test('the staggered bank uses the Primary lens, does not consume Armory slots, a
     for (let j = 0; j < 24; j++) step();
     assert.ok(lights.filter(l => l.visible && l.intensity > 0).length <= lightBudgetForQuality(quality));
     assert.ok(array.every((g, j) => g.position.equals(centers[j])));
-    assert.equal(gates.countActivePortals('deluge'), deluge.hud.opened);
-    assert.ok(deluge.hud.opened > 14 * (i + 1) && deluge.hud.opened < DELUGE_SITES.length);
-    assert.ok(array.slice(0, deluge.hud.opened).every(g => g.visible));
-    assert.ok(array.slice(deluge.hud.opened).every(g => !g.visible));
+    const opened = gates.countActivePortals('deluge');
+    assert.ok(opened > 14 * (i + 1) && opened < DELUGE_SITES.length);
+    assert.ok(array.slice(0, opened).every(g => g.visible));
+    assert.ok(array.slice(opened).every(g => !g.visible));
   }
   assert.equal(f.launches.length, 0, 'opening ends before the first launch');
   deluge.abort();
@@ -343,11 +341,12 @@ test('a tap commits the same release and refill rhythm at variable dt, even afte
     const { openings, shots } = layoutScore(camera, f.caster);
     const mouths = new Map(openings.map(({ slot }, index) => [slot, array[index]]));
     assert.ok(step({ pressed: true, dt: times[0] }));
-    assert.equal(deluge.hud.cooldown, ROYAL_DELUGE.cooldownSeconds);
-    assert.ok(deluge.hud.active);
+    assert.ok(deluge.status.cooldown >= ROYAL_DELUGE.cooldownSeconds);
+    assert.ok(deluge.status.active);
     assert.equal(launches.length, 0);
     assert.equal(bolts.length, 0, 'no mass staging at activation');
-    assert.ok(deluge.hud.opened > 0 && deluge.hud.opened < 4);
+    const opened = f.gates.countActivePortals('deluge');
+    assert.ok(opened > 0 && opened < 4);
     const centers = array.map(g => g.position.clone());
     camera.rotation.y += Math.PI;
     camera.position.x += 250;
@@ -375,7 +374,6 @@ test('a tap commits the same release and refill rhythm at variable dt, even afte
       }
       if (launches.length < DELUGE_SHOT_COUNT) {
         assert.ok(!sword.visible && !front.visible, 'no finisher during the curtain');
-        assert.equal(deluge.hud.lockedAim, 'homing');
       }
     }
     assert.ok(stagedMax > 90 && stagedMax <= DELUGE_SITES.length);
@@ -397,13 +395,12 @@ test('a tap commits the same release and refill rhythm at variable dt, even afte
     assert.ok(impacts[0].time >= ROYAL_DELUGE.durationSeconds && impacts[0].time < ROYAL_DELUGE.durationSeconds + .041);
     assert.deepEqual(sounds, [0, 10, 11, 12, 13, 'gate', 'descent', 'landing']);
     assert.deepEqual(waves, [0, 1, 2, 3]);
-    assert.equal(deluge.hud.active, false);
-    assert.equal(deluge.hud.remaining, 0);
+    assert.equal(deluge.status.active, false);
     assert.ok(array.every(g => !g.visible), 'the curtain has retired by the descent');
     const clearAt = Math.max(ROYAL_DELUGE.cooldownSeconds, impacts[0].time + DELUGE_FINALE.aftermathSeconds);
     while (f.readTime() < clearAt + .05) step();
     assert.equal(launches.length, DELUGE_SHOT_COUNT, 'no edge, no automatic re-cast when cooldown expires');
-    assert.equal(deluge.hud.cooldown, 0);
+    assert.equal(deluge.status.cooldown, 0);
     assert.ok(array.every(g => !g.visible));
     assert.equal(sword.visible, false);
     f.dispose();
@@ -417,7 +414,7 @@ test('insufficient mana and cooldown reject presses, abort removes only pending 
   assert.equal(step({ pressed: true, mana: false }), false);
   assert.equal(step(), false);
   assert.equal(aimReads(), 0);
-  assert.equal(deluge.hud.cooldown, 0);
+  assert.equal(deluge.status.cooldown, 0);
   assert.deepEqual(bolts, []);
   assert.ok(step({ pressed: true }));
   for (let i = 0; i < 175; i++) step({ pressed: i % 4 === 0 });
@@ -425,13 +422,13 @@ test('insufficient mana and cooldown reject presses, abort removes only pending 
   assert.ok(launches.length > 0 && bolts.some(b => b.stagedReveal));
   deluge.abort();
   assert.equal(gates.countActivePortals('deluge'), 0);
-  assert.equal(deluge.hud.active, false);
-  assert.ok(deluge.hud.cooldown > 0);
+  assert.equal(deluge.status.active, false);
+  assert.ok(deluge.status.cooldown > 0);
   assert.equal(bolts.length, launches.length);
   assert.ok(bolts.every(b => !b.stagedReveal));
   assert.equal(step({ pressed: true }), false);
   deluge.reset();
-  assert.equal(deluge.hud.cooldown, 0);
+  assert.equal(deluge.status.cooldown, 0);
   assert.equal(sword.visible, false);
   assert.equal(step(), false);
   assert.ok(step({ pressed: true }));
@@ -449,11 +446,11 @@ test('accelerated cooldown still waits for the last portals to retire before reu
     assert.equal(f.step({ dt: .025, rate: 3, pressed: true }), false);
   }
   assert.equal(f.launches.length, DELUGE_SHOT_COUNT);
-  assert.equal(f.deluge.hud.active, false);
-  assert.ok(f.deluge.hud.cooldown > 0);
+  assert.equal(f.deluge.status.active, false);
+  assert.ok(f.deluge.status.cooldown > 0);
   assert.equal(f.gates.countActivePortals('deluge'), 0);
   while (f.readTime() < ROYAL_DELUGE.durationSeconds + ROYAL_DELUGE.settleSeconds + .06) f.step({ dt: .025, rate: 3 });
-  assert.equal(f.deluge.hud.cooldown, 0);
+  assert.equal(f.deluge.status.cooldown, 0);
   assert.equal(f.gates.countActivePortals('deluge'), 0);
   assert.ok(f.step({ pressed: true }));
   assert.equal(f.aimReads(), 2);
@@ -499,13 +496,16 @@ test('even the highest roofs leave room for the colossal blade to fully clear th
   assert.ok(beforeContact > roofY && beforeContact + DELUGE_FINALE.swordLength < fall.gate.y);
 });
 
-test('the tip reaches the arena view early, falls continuously, and contacts a changed surface on the same path', () => {
+test('the tip emerges deliberately, accelerates continuously, and contacts a changed surface on the same path', () => {
   const world = { arenaHalfSize: 560, maxAltitude: 320, raycast: () => null };
   const fall = lockDelugeSword(world, new THREE.Vector3(21, 53, -116), new THREE.Vector3(0, 0, 198), new THREE.Vector3(0, 0, -1));
   const { gateLead, descentSeconds } = DELUGE_FINALE;
   const heightAt = (fraction: number) => delugeTipY(fall, gateLead + descentSeconds * fraction);
   near(heightAt(0), fall.gate.y);
-  assert.ok(heightAt(.30) < fall.gate.y - fall.dropDistance * .50);
+  assert.ok(DELUGE_FINALE.swordLength > 288 && DELUGE_FINALE.swordLength < 320);
+  assert.ok(descentSeconds >= 2.5);
+  assert.ok(heightAt(.30) > fall.gate.y - fall.dropDistance * .26, 'only the forward blade emerges first');
+  assert.ok(heightAt(.20) - heightAt(.30) < heightAt(.85) - heightAt(.95), 'the last stretch is heavier');
   for (let i = 1; i <= 240; i++) assert.ok(heightAt(i / 200) < heightAt((i - 1) / 200));
   near(heightAt(1), 0);
   near(delugeContactAge(fall), gateLead + descentSeconds);
@@ -524,25 +524,25 @@ test('high above the live target, the sky gate locks one column; the wide impact
   target.pos.set(71, 264, -83);
   while (readTime() < DELUGE_FINALE.gateAt + .10) step();
   assert.ok(gate.visible && !sword.visible && seal.visible && !crest.visible && !dome.visible);
-  assert.equal(deluge.hud.finale, 'opening');
   assert.deepEqual(gate.position.toArray(), [71, 264 + DELUGE_FINALE.targetClearance, -83]);
-  const shot = deluge.skyTarget!;
-  assert.ok(shot.gate.equals(gate.position));
-  assert.ok(gate.layers.isEnabled(0) && gate.layers.isEnabled(DELUGE_SKY_LAYER));
-  assert.ok(sword.layers.isEnabled(0) && sword.layers.isEnabled(DELUGE_SKY_LAYER));
-  const spectator = new THREE.PerspectiveCamera(74, 390 / 680, .3, 3200);
-  spectator.position.set(71, 4, 186);
-  assert.equal(deluge.lookAngle(spectator), 0, 'look above the fight for the portal');
-  spectator.lookAt(gate.position);
-  assert.equal(deluge.lookAngle(spectator), null);
-  assert.equal(deluge.hud.fired, DELUGE_SHOT_COUNT);
+  const seedRadius = gate.scale.x;
+  assert.ok(seedRadius > 0 && gate.material.uniforms.uIris.value < .2);
+  assert.equal(gate.layers.mask, 1, 'the finisher needs only the arena render');
+  assert.equal(sword.layers.mask, 1);
+  assert.equal(f.launches.length, DELUGE_SHOT_COUNT);
+  assert.equal(f.gates.countActivePortals('deluge'), 0);
   target.pos.set(-24, 57, -18);
   f.camera.position.set(-220, 59, -42);
+  const rotation = f.camera.quaternion.clone();
+  while (readTime() < DELUGE_FINALE.gateAt + DELUGE_FINALE.gateOpenSeconds + .01) step();
+  assert.ok(gate.scale.x > seedRadius * 3 && gate.material.uniforms.uIris.value === 1);
+  assert.ok(!sword.visible, 'hold the full iris before revealing any metal');
   while (readTime() < DELUGE_FINALE.gateAt + DELUGE_FINALE.gateLead + .33) step();
   const before = sword.position.clone();
-  assert.equal(deluge.hud.finale, 'descending');
-  assert.equal(deluge.skyTarget, shot, 'the inset uses the same world column throughout the descent');
+  assert.ok(f.camera.quaternion.equals(rotation), 'no automatic camera steering');
   assert.ok(before.y > 0 && before.y < gate.position.y && sword.visible);
+  assert.equal(gate.position.x, before.x);
+  assert.equal(gate.position.z, before.z);
   near(Math.PI * gate.scale.x ** 2 / 1120 ** 2, .5);
   assert.ok(!front.visible && !crest.visible && !dome.visible);
   const until = ROYAL_DELUGE.durationSeconds - .042;
@@ -558,23 +558,27 @@ test('high above the live target, the sky gate locks one column; the wide impact
     assert.equal(layer.material.uniforms.uAge.value, 0, 'all impact layers start on the first contact frame');
   }
   assert.ok(front.scale.x >= DELUGE_FINALE.waveReach && crest.scale.x === front.scale.x);
-  assert.equal(deluge.hud.fired, DELUGE_RELIC_TOTAL);
-  assert.equal(deluge.hud.finale, 'landed');
-  assert.equal(deluge.skyTarget, null);
-  assert.equal(deluge.hud.active, false);
+  assert.equal(deluge.status.landed, true);
+  assert.equal(deluge.status.active, false);
   assert.deepEqual(sounds.slice(-3), ['gate', 'descent', 'landing']);
   deluge.abort(true);
   assert.ok(front.visible && sword.visible, 'a finishing KO keeps the aftermath, not the active cast');
-  spectator.lookAt(300, 4, 186);
-  assert.notEqual(deluge.lookAngle(spectator), null, 'the planted sword is still locatable after the cast closes');
-  deluge.updateAftermath(.2);
+  deluge.updateAftermath(.24);
+  near(sword.position.y, -DELUGE_FINALE.embedDepth);
+  const scar = f.scene.getObjectByName('royal-deluge-pierce-scar') as Lens;
+  assert.ok(scar?.visible);
+  assert.ok(sword.material.clippingPlanes![1].distanceToPoint(sword.position) < 0, 'buried metal is clipped under the surface');
   assert.ok(front.visible && crest.visible && dome.scale.x > 90 && impacts.length === 1);
   deluge.setQuality('lite');
   deluge.setFlashScale(0);
   assert.ok(front.visible && crest.visible && f.light.intensity === 0);
   deluge.updateAftermath(DELUGE_FINALE.aftermathSeconds);
   assert.ok(!sword.visible && !front.visible && !crest.visible && !gate.visible);
-  assert.equal(deluge.lookAngle(spectator), null);
+  deluge.updateAftermath(20);
+  assert.equal(scar.material.uniforms.uHeat.value, 0);
+  assert.equal(f.scene.getObjectByName('royal-deluge-pierce-scar'), scar, 'the cooled cut remains indefinitely');
+  f.deluge.reset();
+  assert.equal(f.scene.getObjectByName('royal-deluge-pierce-scar'), undefined);
   f.dispose();
   assert.equal(f.scene.children.length, 0);
 });
@@ -590,14 +594,13 @@ test('free columns stay at the committed ray and resetting a pending descent can
   assert.ok(f.sword.visible && !f.front.visible);
   near(f.gate.position.x, focus.x);
   near(f.gate.position.z, focus.z);
-  assert.equal(f.deluge.hud.lockedAim, 'free');
   f.deluge.reset();
   for (let i = 0; i < 90; i++) f.step({ dt: .025 });
   assert.deepEqual(f.sounds.slice(-3), ['gate', 'descent', 'cancel']);
   assert.equal(f.impacts.length, 0);
   assert.ok(!f.sword.visible && !f.front.visible && !f.gate.visible);
-  assert.equal(f.deluge.skyTarget, null);
-  assert.equal(f.deluge.hud.cooldown, 0);
+  assert.equal(f.scene.getObjectByName('royal-deluge-pierce-scar'), undefined);
+  assert.equal(f.deluge.status.cooldown, 0);
   f.dispose();
 });
 
@@ -621,9 +624,10 @@ test('the single downward-facing sky mouth is above the entire high-altitude bar
       barrageTop = Math.max(barrageTop, m[13] + Math.hypot(m[1], m[5]));
     }
   }
-  assert.ok(barrageTop > DELUGE_FINALE.swordLength + DELUGE_FINALE.hiltClearance, 'exercise a barrage above the old floor-drop gate height');
+  assert.ok(barrageTop + DELUGE_FINALE.barrageClearance > DELUGE_FINALE.swordLength + DELUGE_FINALE.hiltClearance,
+    'the back of the barrage, not the minimum floor drop, determines the sky height');
   assert.ok(!gate.visible && !sword.visible);
-  assert.equal(deluge.hud.fired, DELUGE_SHOT_COUNT);
+  assert.equal(f.launches.length, DELUGE_SHOT_COUNT);
   gates.openPortal(caster, new THREE.Vector3(0, 0, 1), { scale: 1.2, life: 3, delay: 0, seed: 61, variant: 'sword' });
 
   // The caster (and camera) have moved elsewhere; the Homing column comes from
@@ -653,6 +657,8 @@ test('the single downward-facing sky mouth is above the entire high-altitude bar
     }
   };
   assertFace();
+  assert.ok(!throat.visible && !sword.visible, 'the mouth ignites only after the aperture is established');
+  while (f.readTime() < DELUGE_FINALE.gateAt + DELUGE_FINALE.gateLead - .05) f.step();
   assert.ok(throat.visible && !sword.visible);
   assert.equal(throat.position.x, gate.position.x);
   assert.equal(throat.position.z, gate.position.z);

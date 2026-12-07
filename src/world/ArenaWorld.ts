@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { ArenaTheme, BoxObstacle, RayHit } from '../types/game';
-import { DELUGE_SKY_LAYER } from '../vfx/DelugeSkyView.ts';
 
 export class ArenaWorld {
   // Vast 1,120m x 1,120m Titanic Monolith Arena (over 4.6x larger area!)
@@ -48,7 +47,6 @@ export class ArenaWorld {
   constructor(scene: THREE.Scene, isMobile = false) {
     // 1. Crisp Daylight Lighting scaled for Titanic monoliths & vast horizon
     this.hemiLight = new THREE.HemisphereLight(0xcfe4ff, 0x676f7d, 0.96);
-    this.hemiLight.layers.enable(DELUGE_SKY_LAYER);
     scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff7ec, 1.65);
@@ -64,7 +62,6 @@ export class ArenaWorld {
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.layers.enable(DELUGE_SKY_LAYER);
     scene.add(this.sunLight);
 
     // Lighter atmospheric haze so distant Titanic spires remain crisp and imposing!
@@ -185,7 +182,6 @@ export class ArenaWorld {
     });
 
     this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(2250, 32, 20), this.skyMat);
-    this.skyMesh.layers.enable(DELUGE_SKY_LAYER);
     scene.add(this.skyMesh);
 
     // 3. Expansive 1,120m x 1,120m Clean Gridded Arena Floor
@@ -200,7 +196,6 @@ export class ArenaWorld {
     const floor = new THREE.Mesh(floorGeo, this.floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
-    floor.layers.enable(DELUGE_SKY_LAYER);
     scene.add(floor);
 
     // 4. Titanic Brutalist Monolith Arena — 100% SOLID ROCKS, ZERO GHOST BLOCKS!
@@ -464,7 +459,6 @@ export class ArenaWorld {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.updateMatrixWorld(true);
-      mesh.layers.enable(DELUGE_SKY_LAYER);
       scene.add(mesh);
 
       const box = new THREE.Box3().setFromObject(mesh);
@@ -540,7 +534,6 @@ export class ArenaWorld {
       pillar.castShadow = true;
       pillar.receiveShadow = true;
       pillar.updateMatrixWorld(true);
-      pillar.layers.enable(DELUGE_SKY_LAYER);
       scene.add(pillar);
 
       const box = new THREE.Box3().setFromObject(pillar);
@@ -1251,6 +1244,7 @@ export class ArenaWorld {
   public raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): RayHit | null {
     let bestDist = maxDist;
     let hitNormal: THREE.Vector3 | null = null;
+    let obstacle: BoxObstacle | undefined;
     let isGround = false;
 
     if (dir.y < -1e-5 && origin.y >= 0) {
@@ -1282,6 +1276,7 @@ export class ArenaWorld {
         const hits = this.meshRaycaster.intersectObject(obs.mesh, false);
         if (hits.length > 0 && hits[0].distance < bestDist) {
           bestDist = hits[0].distance;
+          obstacle = obs;
           isGround = false;
           if (hits[0].face) {
             this.tmpNormMat.getNormalMatrix(obs.mesh.matrixWorld);
@@ -1297,6 +1292,7 @@ export class ArenaWorld {
           this.tmpLocalPos.copy(origin).applyMatrix4(this.tmpInvMat);
           if (obs.mesh.geometry.boundingBox?.containsPoint(this.tmpLocalPos)) {
             bestDist = 0;
+            obstacle = obs;
             isGround = false;
             hitNormal = dir.clone().negate();
           }
@@ -1319,11 +1315,13 @@ export class ArenaWorld {
         );
         if (tLocal >= 0 && tLocal < bestDist) {
           bestDist = tLocal;
+          obstacle = obs;
           isGround = false;
           hitNormal = this.tmpRayNormLocal.clone().applyQuaternion(obs.mesh.quaternion).normalize();
         }
       } else if (broadHit < bestDist) {
         bestDist = broadHit;
+        obstacle = obs;
         isGround = false;
         hitNormal = candNormal.clone();
       }
@@ -1335,6 +1333,7 @@ export class ArenaWorld {
       normal: hitNormal,
       distance: bestDist,
       isGround,
+      ...(obstacle && { obstacle }),
     };
   }
 

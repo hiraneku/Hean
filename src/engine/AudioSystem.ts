@@ -1,3 +1,4 @@
+import { DELUGE_FINALE } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
 import type { DelugeRelic, DelugeSurface, DelugeWave } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 
@@ -444,16 +445,29 @@ export class AudioSystem {
     this.delugeTone(t, 150, 72, .59, .22, out, 'sine', .055);
     this.delugeTone(t + .026, 414, 396, .71, .112, out, 'triangle', .018);
     this.delugeTone(t + .066, 623, 607, .85, .083, out, 'sine', .017);
-    this.delugeTone(t + .101, 1248, 1177, .57, .049, out, 'sine', .010);
+    this.delugeTone(t + .101, 1248, 1177, .71, .049, out, 'sine', .010);
+    this.delugeTone(t + DELUGE_FINALE.gateOpenSeconds * .73, 314, 467, .63, .09, out, 'sine', .16);
   }
 
   public playDelugeSwordDescent(): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
     const out = this.swordOutput();
-    this.delugeNoise(t, 370, 145, 1.19, .22, out, .29);
-    this.delugeTone(t + .04, 188, 49, 1.15, .155, out, 'triangle', .31);
-    this.delugeTone(t + .15, 482, 690, .83, .070, out, 'sine', .13);
+    const length = DELUGE_FINALE.descentSeconds;
+    this.delugeNoise(t, 300, 173, length + .11, .23, out, length * .65);
+    this.delugeTone(t + .04, 154, 45, length, .151, out, 'triangle', length * .52);
+    this.delugeTone(t + .11, 386, 698, length * .67, .073, out, 'sine', .34);
+    this.delugeNoise(t + length * .69, 1370, 533, length * .34, .17, out, .47);
+  }
+
+  /** A tight metallic body hit. Save the bass and rolling stone for the ground. */
+  public playDelugeSwordAirContact(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const out = this.swordOutput();
+    this.delugeNoise(t, 2560, 914, .103, .27, out);
+    this.delugeTone(t, 1347, 468, .139, .163, out, 'triangle', .003);
+    this.delugeTone(t + .012, 546, 143, .20, .132, out, 'sine', .006);
   }
 
   /** Called only on terrain contact. Metal snap, sub drop, then stone tail. */
@@ -463,7 +477,7 @@ export class AudioSystem {
     this.delugeGain?.gain.setTargetAtTime(1, t + .36, .10);
     if (this.muted) return;
     const out = this.swordOutput();
-    this.delugeTone(t, 174, 27, .94, .81, out, 'sine', .016);
+    this.delugeTone(t, 174, 27, 1.02, .87, out, 'sine', .016);
     this.delugeTone(t, 318, 53, .56, .38, out, 'triangle', .009);
     this.delugeTone(t, 1680, 572, .16, .19, out, 'sine', .002);
     this.delugeNoise(t, 3150, 440, .49, .56, out);

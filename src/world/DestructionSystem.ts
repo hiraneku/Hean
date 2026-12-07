@@ -531,7 +531,6 @@ export class DestructionSystem {
       this.spawnDust(start, speed, radius * (low ? .123 : .107), radius * (.38 + Math.random() * .15),
         1.76 + Math.random() * .76, low ? .65 : .54, low, low ? 0xc3aa92 : 0xb18d73);
     }
-    this.spawnScorchDecal(point, normal, radius * .43);
   }
 
   /**

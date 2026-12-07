@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GraphicsQuality, RoyalDelugeHud, SandboxConfig } from '../types/game';
+import type { GraphicsQuality, RoyalDelugeStatus, SandboxConfig } from '../types/game';
 import type { InputManager } from '../engine/InputManager';
 import type { ArenaWorld } from '../world/ArenaWorld';
 import type { DestructionSystem } from '../world/DestructionSystem';
@@ -32,7 +32,7 @@ import {
 } from '../spells/gateOfBabylon/GateOrbitMath';
 import type { FormationShot, RevealTimeline } from '../spells/gateOfBabylon/GateOrbitMath';
 import type { RoyalWeaponVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
-import { formationForTrigger, nextRoyalFormation, planRoyalReleases } from '../spells/gateOfBabylon/RoyalVolleyMath';
+import { formationForTrigger, planRoyalReleases } from '../spells/gateOfBabylon/RoyalVolleyMath';
 import {
   FIRST_PERSON_GATE_LANES, GATE_LENS_EXTENT, gateLayoutCost, projectGateFootprint, royalRelicDisplayRotation,
 } from '../spells/gateOfBabylon/GateView';
@@ -91,7 +91,7 @@ export interface PlayerCombatHooks {
   onEpicNotice: (text: string, tone: 'cyan' | 'gold' | 'crimson' | 'violet') => void;
   /** Jackpot royal relic left its gate: fire the treasure-evocation flourish. */
   onEvokeRoyalTreasure: (worldPos: THREE.Vector3, direction: THREE.Vector3) => void;
-  onDelugeSwordAirHit: () => void;
+  onDelugeSwordAirHit: (point: THREE.Vector3) => void;
   onDelugeSwordImpact: (impact: DelugeSwordImpact) => void;
   onDismantlePreview: (
     visible: boolean,
@@ -234,9 +234,7 @@ export class PlayerController {
   private royalFormationTrigger = 0;
   private treasuryStacks = 0;
   private treasuryTimer = 0;
-  private treasuryBurstTimer = 0;
   private gateAimMode: RoyalAimMode = 'free';
-  private gateTargetDistance: number | null = null;
   /** 0..1 gate readiness for the crosshair ring. */
   private gateReadyRatio = 1;
   /** Accessibility scalars written by GameEngine from the sandbox settings. */
@@ -521,7 +519,7 @@ export class PlayerController {
         this.hooks.onChroma([.14, .21, .28, .33][wave]);
         this.fpRightRecoil = Math.max(this.fpRightRecoil, .25 + wave * .06);
       },
-      onSwordAirHit: () => this.hooks.onDelugeSwordAirHit(),
+      onSwordAirHit: point => this.hooks.onDelugeSwordAirHit(point),
       onSwordImpact: impact => this.hooks.onDelugeSwordImpact(impact),
     });
     // Crisp luminous white flight ribbon trail (longer & higher resolution for sweeping curves & crisp wall-drop pivots!)
@@ -599,9 +597,7 @@ export class PlayerController {
     this.royalFormationTrigger = 0;
     this.treasuryStacks = 0;
     this.treasuryTimer = 0;
-    this.treasuryBurstTimer = 0;
     this.gateAimMode = 'free';
-    this.gateTargetDistance = null;
     this.gateReadyRatio = 1;
     this.gateOfBabylonVfx.reset();
     this.royalDeluge.reset();
@@ -749,16 +745,8 @@ export class PlayerController {
     return Math.max(this.beamCharge, this.dismantleCharge);
   }
 
-  public getRoyalDelugeHud(): RoyalDelugeHud {
-    return this.royalDeluge.hud;
-  }
-
-  public getRoyalDelugeSkyTarget() {
-    return this.royalDeluge.skyTarget;
-  }
-
-  public getRoyalDelugeLookAngle(camera: THREE.PerspectiveCamera): number | null {
-    return this.royalDeluge.lookAngle(camera);
+  public getRoyalDelugeStatus(): RoyalDelugeStatus {
+    return this.royalDeluge.status;
   }
 
   public stepRoyalDelugeFinisher(dt: number, camera: THREE.PerspectiveCamera, bossMotion: DelugeSwordTargetMotion): void {
@@ -952,45 +940,18 @@ export class PlayerController {
   /** Both HUD and staged releases read the same live acquisition state. */
   public refreshGateTargeting(camera: THREE.PerspectiveCamera): void {
     const needsSight = this.grimoire.getActiveSlotSpellId('primary') === 'gate_of_babylon' ||
-      this.grimoire.getActiveSlotSpellId('heavy') === 'royal_deluge' ||
       this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null && !bolt.royalDeluge);
     const target = needsSight ? this.projectiles.bossTarget?.() : null;
-    this.gateTargetDistance = target ? this.pos.distanceTo(target.pos) : null;
     this.gateAimMode = target && targetInSight(camera, target.pos, target.radius, this.world) ? 'homing' : 'free';
-  }
-
-  public getGateTargetDistance(): number | null {
-    return this.gateTargetDistance;
   }
 
   public getGateAimMode(): RoyalAimMode {
     return this.gateAimMode;
   }
 
-  public getNextRoyalFormation(): ReturnType<typeof nextRoyalFormation> {
-    return nextRoyalFormation(this.royalFormationTrigger, GATE_OF_BABYLON.formationEvery);
-  }
-
   /** 0..1 gate cooldown ring for the crosshair HUD. */
   public getGateReadyRatio(): number {
     return this.gateReadyRatio;
-  }
-
-  /** Live treasury marks waiting to detonate (0..max). */
-  public getTreasuryStacks(): number {
-    return this.treasuryStacks;
-  }
-
-  public getTreasuryMaxStacks(): number {
-    return GATE_OF_BABYLON.treasury.maxStacks;
-  }
-
-  public getTreasuryTimeRatio(): number {
-    return this.treasuryTimer / GATE_OF_BABYLON.treasury.stackDuration;
-  }
-
-  public isTreasuryBurstVisible(): boolean {
-    return this.treasuryBurstTimer > 0;
   }
 
   /** Accessibility scalars supplied by the engine settings sliders. */
@@ -1011,7 +972,6 @@ export class PlayerController {
       // Marks cash in and the Treasury starts collecting again on the next relic.
       this.treasuryStacks = 0;
       this.treasuryTimer = 0;
-      this.treasuryBurstTimer = 0.64;
     }
     return { stacks: Math.min(this.treasuryStacks, cfg.maxStacks), max: cfg.maxStacks, burst };
   }
@@ -2965,7 +2925,6 @@ export class PlayerController {
 
     this.castSigil.update(dt);
     this.gateOfBabylonVfx.update(dt);
-    this.treasuryBurstTimer = Math.max(0, this.treasuryBurstTimer - dt);
     // Royal treasury bookkeeping: stacks decay unless refreshed, gate readiness
     // drives the crosshair ring.
     if (this.treasuryStacks > 0) {

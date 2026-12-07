@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { DELUGE_FINALE as SWORD } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
-import type { DelugeSwordFall, DelugeSwordSurface } from '../combat/DelugeSwordFall';
+import type { DelugeDropWorld, DelugeSwordFall, DelugeSwordSurface } from '../combat/DelugeSwordFall';
 import type { GraphicsQuality } from '../types/game';
 import { forgeDelugeSword } from './RoyalRelicForge.ts';
-import { DELUGE_SKY_LAYER } from './DelugeSkyView.ts';
+import { DelugePierceScars } from './DelugePierceScars.ts';
+import type { DelugePierceScar } from './DelugePierceScars';
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -43,6 +44,7 @@ const RADIAL = /* glsl */ `
 const SKY_GATE = RADIAL + /* glsl */ `
   uniform float uMouth;
   uniform float uCorePulse;
+  uniform float uIris;
   void main() {
     float r = length(vP);
     if (r > 1.0) discard;
@@ -84,11 +86,17 @@ const SKY_GATE = RADIAL + /* glsl */ `
     col = mix(col, col * .17 + vec3(.070, .020, .010), inlet * .94);
     col += vec3(2.90, 1.66, .60) * (throatEdge * .53 + flow * (.24 + .36 * uCorePulse) * line(throat - .72, .35, aa));
     float alpha = min(.98, iris * (.82 + strata * .09) + belly * .89 + bezel * .38);
-    gl_FragColor = vec4(col, alpha * uWeight);
+    // A narrow seam travels outwards as the petalled iris unseals.
+    float irisCut = mix(.14, 1.035, uIris) + .026 * (1.0 - uIris) * cos(a * 12.0 + uAge * 3.7);
+    float filled = 1.0 - smoothstep(irisCut - .018, irisCut + .014, r);
+    float seam = line(r - irisCut, .009, aa) * (1.0 - smoothstep(.80, 1.0, uIris));
+    col += vec3(2.47, 1.43, .54) * seam;
+    gl_FragColor = vec4(col, min(.99, alpha * filled + seam * .90) * uWeight);
   }
 `;
 
 const SKY_HALO = RADIAL + /* glsl */ `
+  uniform float uTrace;
   void main() {
     float r = length(vP);
     float a = atan(vP.y, vP.x + .00001);
@@ -98,7 +106,11 @@ const SKY_HALO = RADIAL + /* glsl */ `
     float echo = line(r - .915, .007, aa) * (1.0 - smoothstep(.15, .33, arc));
     float bosses = line(arc * .77 + abs(r - .982) - .033, .006, aa * 1.5);
     float haze = line(r - .980, .041, aa) * (.47 + .53 * cos(a * 10.0 + uAge * 3.15));
-    gl_FragColor = vec4(vec3(1.73, .78, .20), (rail * .75 + echo * .61 + bosses * .78 + haze * .24) * uWeight);
+    float scribe = fract(a * 4.0 / TAU - uAge * .37);
+    float etched = 1.0 - smoothstep(uTrace - .035, uTrace + .014, scribe);
+    float hot = line(scribe - uTrace, .030, .018) * (1.0 - smoothstep(.82, 1.0, uTrace));
+    vec3 foil = mix(vec3(1.81, .79, .22), vec3(2.90, 1.79, .77), hot);
+    gl_FragColor = vec4(foil, ((rail * .77 + echo * .64 + bosses * .86 + haze * .30) * etched + rail * hot) * uWeight);
   }
 `;
 
@@ -128,13 +140,31 @@ const THROAT = /* glsl */ `
   }
 `;
 
+// Air peels upwards from the emerging metal. The wake stops at the throat;
+// it never fills the sky with a duplicate sword or obscures its silhouette.
+const BLADE_WAKE = /* glsl */ `
+  varying vec2 vUv;
+  uniform float uAge;
+  uniform float uWeight;
+  void main() {
+    float y = vUv.y;
+    float a = vUv.x * 6.2831853;
+    float threads = pow(.5 + .5 * cos(a * 19.0 + .61 * sin(y * 9.0 + uAge * 4.2)), 13.0);
+    float strips = pow(.5 + .5 * cos(y * 18.0 - uAge * 10.0 + sin(a * 9.0) * 2.7), 3.5);
+    float hot = pow(.5 + .5 * cos(y * 13.0 - uAge * 5.6 + a * 3.0), 8.0);
+    float falloff = smoothstep(.04, .19, y) * (1.0 - smoothstep(.64, 1.0, y));
+    vec3 gold = mix(vec3(1.27, .47, .102), vec3(2.64, 1.62, .61), hot);
+    gl_FragColor = vec4(gold, falloff * threads * (.10 + .66 * strips) * uWeight);
+  }
+`;
+
 const SEAL = RADIAL + /* glsl */ `
   void main() {
     float r = length(vP);
     if (r > 1.0) discard;
     float a = atan(vP.y, vP.x + .00001);
     float aa = aaAt(r);
-    float t = smoothstep(.08, .47, uAge);
+    float t = smoothstep(.16, 1.12, uAge);
     float cardinal = abs(sector(a, 8.0));
     float edge = line(r - .915, .01, aa) * (.42 + .58 * smoothstep(.055, .145, cardinal));
     float ticks = line(r - .878, .016, aa) * line(sector(a, 48.0), .101, min(.17, aa * 4.0));
@@ -146,7 +176,9 @@ const SEAL = RADIAL + /* glsl */ `
     // Ink under the gold keeps the thin tell visible on pale stone.
     float engraving = max(line(r - .915, .017, aa), line(r - .139, .015, aa));
     vec3 ink = mix(vec3(.15, .066, .032), vec3(1.59, .77, .20), min(1.0, lines * 1.2));
-    gl_FragColor = vec4(ink, min(.87, lines * .77 + engraving * .37) * uWeight);
+    float pool = (1.0 - smoothstep(0.05, .68, r)) * (.08 + .10 * t);
+    ink += vec3(.27, .125, .022) * pool;
+    gl_FragColor = vec4(ink, min(.87, lines * .77 + engraving * .37 + pool) * uWeight);
   }
 `;
 
@@ -179,7 +211,7 @@ const PRESSURE = RADIAL + WAVE_PATH + /* glsl */ `
     float a = atan(vP.y, vP.x + .00001);
     float aa = aaAt(r);
     float t = uAge;
-    float loss = 1.0 - smoothstep(.35, 1.37, t);
+    float loss = 1.0 - smoothstep(.44, 1.58, t);
     float front = strikeFront(t);
     float rimDist = r - front - strikeShear(a, t);
     float rebound = strikeFront(t - .19) * .88;
@@ -194,7 +226,7 @@ const PRESSURE = RADIAL + WAVE_PATH + /* glsl */ `
     float root = 1.0 - smoothstep(.053, .335 + .048 * sin(a * 7.0), r);
     float fault = crack * root * (1.0 - smoothstep(.50, 2.2, t)) * smoothstep(r - .017, r + .015, front);
     float pin = exp(-r * r * 830.0) * (1.0 - smoothstep(.04, .24, t));
-    float light = foil * .79 + rail * .56 + pressure * .43 + blaze * .56;
+    float light = foil * .97 + rail * .56 + pressure * .52 + blaze * .67;
     vec3 cool = vec3(1.67, .40, .052);
     vec3 sun = vec3(2.81, 1.58, .51);
     vec3 color = mix(cool, sun, min(1.0, foil * .78 + rail * .29 + pin));
@@ -312,7 +344,7 @@ const GLINT = RADIAL + /* glsl */ `
     float pin = exp(-r * r * 65.0);
     float fade = 1.0 - smoothstep(.021, .20, uAge);
     vec3 color = mix(vec3(2.12, .60, .11), vec3(3.18, 2.06, .86), min(1.0, pin + streak));
-    gl_FragColor = vec4(color, (pin * .75 + streak * .65 + cross * .56 + spikes * .43) * fade * (.57 + .43 * uGlare));
+    gl_FragColor = vec4(color, (pin * .75 + streak * .65 + cross * .56 + spikes * .51) * fade * (.57 + .43 * uGlare) * uWeight);
   }
 `;
 
@@ -396,23 +428,34 @@ export class DelugeSwordFX {
   private readonly portal = this.plate('royal-deluge-sky-gate', SKY_GATE, QUAD, false, 2);
   private readonly halo = new THREE.Mesh(new THREE.RingGeometry(.842, 1.049, 128), material(SKY_HALO));
   private readonly throat = new THREE.Mesh(new THREE.CylinderGeometry(1, .73, 1, 96, 1, true), material(THROAT, THROAT_VERT));
+  private readonly wake = new THREE.Mesh(new THREE.CylinderGeometry(1, .49, 1, 48, 1, true), material(BLADE_WAKE, THROAT_VERT));
   private readonly seal = this.plate('royal-deluge-drop-seal', SEAL, QUAD, false, 2);
   private readonly front = new THREE.Mesh(new THREE.RingGeometry(0, 1, 112, 44), material(PRESSURE, PRESSURE_VERT));
   private readonly dustCrest = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 112, 8, true), material(DUST_CREST, DUST_CREST_VERT, false));
   private readonly glint = this.plate('royal-deluge-contact-star', GLINT, GLINT_VERT, true, 8);
+  private readonly airGlint = this.plate('royal-deluge-blade-hit', GLINT, GLINT_VERT, true, 8);
   private readonly dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 14, 0, Math.PI * 2, 0, Math.PI * .50), material(DOME, DOME_VERT));
   private readonly model = forgeDelugeSword(SWORD.swordLength);
+  private readonly seatClip = new THREE.Plane(UP.clone(), 1e5);
+  private readonly scars: DelugePierceScars;
+  private landingMark: DelugePierceScar | null = null;
+  private seat: DelugeSwordSurface | null = null;
+  private embedStartY = 0;
+  private embedStartAge = 0;
   private readonly light = new THREE.PointLight(0xffa74e, 0, 170, 2);
   private readonly sparks: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private gateAge = 0;
   private gateRadius = 0;
-  private contactY = 0;
+  private airAge = Infinity;
+  private descentLight = 0;
   private phase: 'idle' | 'fall' | 'landed' = 'idle';
   private age = 0;
   private flashScale = 1;
   private quality: GraphicsQuality = 'high';
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, world: DelugeDropWorld) {
+    this.scars = new DelugePierceScars(scene, world);
+    this.model.mesh.material.clippingPlanes = [this.model.clip, this.seatClip];
     const shard = new THREE.OctahedronGeometry(1);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute('position', shard.getAttribute('position'));
@@ -440,18 +483,21 @@ export class DelugeSwordFX {
     this.dustCrest.renderOrder = 6;
     this.portal.material.uniforms.uMouth = { value: .13 };
     this.portal.material.uniforms.uCorePulse = { value: 0 };
+    this.portal.material.uniforms.uIris = { value: 0 };
+    this.halo.material.uniforms.uTrace = { value: 0 };
     this.halo.name = 'royal-deluge-sky-halo';
     this.halo.renderOrder = 3;
     this.throat.name = 'royal-deluge-sky-throat';
     this.throat.renderOrder = 3;
+    this.wake.name = 'royal-deluge-blade-wake';
+    this.wake.renderOrder = 3;
     this.front.scale.setScalar(WAVE_SCALE);
     this.dustCrest.scale.setScalar(WAVE_SCALE);
     this.seal.scale.setScalar(SWORD.radius / .915);
     this.portal.rotation.x = this.halo.rotation.x = FACE_DOWN;
     this.portal.material.side = this.halo.material.side = THREE.FrontSide;
-    for (const mesh of [this.portal, this.halo, this.throat, this.model.mesh, this.sparks]) mesh.layers.enable(DELUGE_SKY_LAYER);
     this.root.name = 'royal-deluge-finale';
-    this.root.add(this.halo, this.throat, this.front, this.dome, this.dustCrest, this.model.mesh, this.sparks, this.light);
+    this.root.add(this.halo, this.throat, this.wake, this.front, this.dome, this.dustCrest, this.model.mesh, this.sparks, this.light);
     scene.add(this.root);
     this.clear();
   }
@@ -476,6 +522,7 @@ export class DelugeSwordFX {
     this.halo.position.copy(fall.gate).addScaledVector(DOWN, 1.6);
     this.throat.position.copy(fall.gate).addScaledVector(DOWN, THROAT_DEPTH * .5);
     this.model.clip.setFromNormalAndCoplanarPoint(DOWN, fall.gate);
+    this.seatClip.constant = 1e5;
     this.model.mesh.material.uniforms.uForgeBurn.value = 2;
     this.sparks.position.copy(fall.gate);
     this.sparks.quaternion.identity();
@@ -486,31 +533,55 @@ export class DelugeSwordFX {
   public sampleDescent(fall: DelugeSwordFall, gateAge: number, tipY: number): void {
     this.gateAge = gateAge;
     const open = smoothstep(gateAge, 0, SWORD.gateOpenSeconds);
-    const light = smoothstep(gateAge, 0, SWORD.gateOpenSeconds * .55);
-    const throat = 1 - smoothstep(fall.gate.y - tipY, SWORD.swordLength * .89, SWORD.swordLength + 32);
-    // Light the wide rim before the tip moves; a tiny, faint first aperture
-    // is completely above a ground player's field of view.
-    this.sampleGate(.92 + .08 * open, .10 + .90 * light, throat, gateAge);
+    const iris = smoothstep(gateAge, .12, SWORD.gateOpenSeconds);
+    const trace = smoothstep(gateAge, 0, SWORD.gateOpenSeconds * .83);
+    const exposed = fall.gate.y - tipY;
+    const draw = smoothstep(gateAge, SWORD.gateLead - .37, SWORD.gateLead + .16);
+    const throat = draw * (1 - smoothstep(exposed, SWORD.swordLength * .89, SWORD.swordLength + 32));
+    this.portal.material.uniforms.uIris.value = iris;
+    this.halo.material.uniforms.uTrace.value = trace;
+    this.sampleGate(.16 + .84 * open, smoothstep(gateAge, 0, .14), throat, gateAge);
+
     this.alignPlate(this.seal, fall.surface, .13);
-    this.sample(this.seal, gateAge, smoothstep(gateAge, 0, .21));
+    this.seal.scale.setScalar(SWORD.radius / .915 * (.48 + .52 * open));
+    this.sample(this.seal, gateAge, smoothstep(gateAge, 0, .54));
     const sword = this.model.mesh;
-    sword.visible = gateAge > SWORD.gateLead;
+    sword.visible = exposed > .05;
     sword.position.copy(fall.gate).setY(tipY);
-    const p = clamp((gateAge - SWORD.gateLead) / SWORD.descentSeconds, 0, 1);
     sword.rotation.set(FACE_DOWN, fall.yaw, 0, 'YXZ');
-    sword.material.uniforms.uForgeHeat.value = .17 + .19 * p;
-    sword.material.uniforms.uForgeSweep.value = .94 - .93 * p;
-    this.sparks.material.uniforms.uTip.value = tipY - fall.gate.y;
-    this.sample(this.sparks, gateAge, .80 * smoothstep(gateAge, SWORD.gateLead, SWORD.gateLead + .17));
+    const p = clamp(exposed / fall.dropDistance, 0, 1);
+    sword.material.uniforms.uForgeHeat.value = .24 + .39 * p * p;
+    sword.material.uniforms.uForgeSweep.value = .96 - 1.02 * smoothstep(p, 0, .94);
+
+    const length = clamp(exposed, 1, SWORD.swordLength);
+    this.wake.position.copy(sword.position).y += length * .5;
+    this.wake.scale.set(47 + 9 * p, length, 41 + 9 * p);
+    this.wake.rotation.y = -.52 * gateAge;
+    this.sample(this.wake, gateAge, smoothstep(exposed, 13, 66) * (.29 + .38 * p));
+    this.sparks.material.uniforms.uTip.value = -exposed;
+    this.sample(this.sparks, gateAge, .90 * smoothstep(exposed, 1, 45));
+    this.light.position.copy(sword.position).y += 14;
+    this.descentLight = 19500 * smoothstep(exposed, 2, 96) * (.54 + .46 * p);
+    this.updateLight();
+  }
+
+  public strikeAir(point: THREE.Vector3): void {
+    this.airAge = 0;
+    this.airGlint.position.copy(point);
+    this.sampleAirGlint();
+  }
+
+  private sampleAirGlint(): void {
+    this.airGlint.scale.setScalar(13 + Math.min(1, this.airAge / .12) * 9);
+    this.sample(this.airGlint, this.airAge, this.airAge < .20 ? .84 : 0);
   }
 
   public land(surface: DelugeSwordSurface): void {
     this.phase = 'landed';
     this.age = 0;
-    this.contactY = surface.point.y;
     this.model.mesh.position.copy(surface.point);
-    this.model.clip.constant = 1e5;
-    this.seal.visible = false;
+    this.seatAgainst(surface);
+    this.seal.visible = this.wake.visible = false;
     this.alignPlate(this.front, surface, .105);
     this.glint.position.copy(surface.point).addScaledVector(surface.normal, 1.85);
     this.dome.position.copy(surface.point).addScaledVector(surface.normal, .16);
@@ -524,25 +595,28 @@ export class DelugeSwordFX {
     this.sampleAftermath();
   }
 
-  /** Where to look for the current beat, including the blade left in the arena. */
-  public readLookPoint(out: THREE.Vector3): boolean {
-    const sword = this.model.mesh;
-    if (this.phase === 'fall') {
-      if (sword.visible) {
-        const exposed = Math.min(SWORD.swordLength, this.portal.position.y - sword.position.y);
-        out.copy(sword.position).y += exposed * .25;
-      } else {
-        out.copy(this.portal.position);
-      }
-      return true;
-    }
-    if (!this.hasAftermath || !sword.visible) return false;
-    out.copy(sword.position).y += SWORD.swordLength * .45;
-    return true;
+  /** Called after the terrain damage. If the touched roof broke, only the
+   * planted pose and mark sink to solid ground; the contact happens once. */
+  public leaveScar(fall: DelugeSwordFall): void {
+    this.landingMark = this.scars.add(fall);
+    if (this.landingMark.surface !== this.seat) this.seatAgainst(this.landingMark.surface);
+  }
+
+  private seatAgainst(surface: DelugeSwordSurface): void {
+    this.seat = surface;
+    this.embedStartY = this.model.mesh.position.y;
+    this.embedStartAge = this.age;
+    this.seatClip.setFromNormalAndCoplanarPoint(surface.normal, surface.point);
   }
 
   public updateAftermath(dt: number): void {
+    this.scars.update(dt);
+    if (this.airAge < .20) {
+      this.airAge += dt;
+      this.sampleAirGlint();
+    }
     if (!this.hasAftermath) return;
+    if (this.landingMark && this.landingMark.surface !== this.seat) this.seatAgainst(this.landingMark.surface);
     this.age += dt;
     if (this.age >= SWORD.aftermathSeconds) this.clear();
     else this.sampleAftermath();
@@ -550,20 +624,27 @@ export class DelugeSwordFX {
 
   private sampleAftermath(): void {
     const t = this.age;
-    const close = smoothstep(t, .09, .78);
-    this.sampleGate(1 - close * .26, 1 - close, 0, this.gateAge + t);
-    this.model.mesh.position.y = this.contactY - 3.1 * smoothstep(t, 0, .18);
-    this.model.mesh.material.uniforms.uForgeHeat.value = .18 + .82 * Math.exp(-t * 9.4);
-    this.model.mesh.material.uniforms.uForgeSweep.value = 1.02 - smoothstep(t, .015, .58);
-    this.model.mesh.material.uniforms.uForgeBurn.value = 1.03 - smoothstep(t, 1.05, 2.38) * 1.11;
-    this.model.mesh.visible = t < 2.38;
+    const close = smoothstep(t, .08, .89);
+    this.portal.material.uniforms.uIris.value = 1 - close;
+    this.halo.material.uniforms.uTrace.value = 1 - close * .83;
+    this.sampleGate(1 - close * .69, 1 - close, 0, this.gateAge + t);
+    if (this.seat) {
+      const target = this.seat.point.y - SWORD.embedDepth;
+      const duration = Math.abs(this.embedStartY - target) > SWORD.embedDepth * 2 ? .58 : .24;
+      const progress = clamp((t - this.embedStartAge) / duration, 0, 1);
+      this.model.mesh.position.y = THREE.MathUtils.lerp(this.embedStartY, target, 1 - (1 - progress) ** 3);
+    }
+    this.model.mesh.material.uniforms.uForgeHeat.value = .24 + .86 * Math.exp(-t * 6.4);
+    this.model.mesh.material.uniforms.uForgeSweep.value = 1.03 - smoothstep(t, .014, .91);
+    this.model.mesh.material.uniforms.uForgeBurn.value = 1.04 - smoothstep(t, SWORD.bladeDissolveAt, SWORD.bladeGoneAt) * 1.12;
+    this.model.mesh.visible = t < SWORD.bladeGoneAt;
     this.sample(this.front, t, 1 - smoothstep(t, 2.10, SWORD.aftermathSeconds));
     this.sample(this.dustCrest, t, t < 1.51 ? 1 : 0);
     const spread = 1 - Math.exp(-t * 6.2);
-    const domeWidth = SWORD.radius * (.15 + spread * 1.03);
+    const domeWidth = SWORD.radius * (.19 + spread * 1.17);
     this.dome.scale.set(domeWidth, SWORD.height * (.18 + spread * .93), domeWidth);
     this.sample(this.dome, t, t < .72 ? 1 : 0);
-    this.glint.scale.setScalar(33.0 + spread * 22.5);
+    this.glint.scale.setScalar(39.0 + spread * 23.8);
     this.sample(this.glint, t, t < .20 ? 1 : 0);
     this.sample(this.sparks, t, 1 - smoothstep(t, 1.25, 1.82));
     this.updateLight();
@@ -572,7 +653,7 @@ export class DelugeSwordFX {
   private sampleGate(aperture: number, opacity: number, corePulse: number, age: number): void {
     const extent = this.gateRadius * aperture;
     this.portal.scale.setScalar(extent);
-    this.halo.scale.setScalar(extent);
+    this.halo.scale.setScalar(extent * (1.0 + .05 * (1 - this.halo.material.uniforms.uTrace.value)));
     const throatRadius = THROAT_RADIUS * aperture;
     this.throat.scale.set(throatRadius, THROAT_DEPTH, throatRadius);
     this.throat.rotation.y = -.094 * age;
@@ -581,7 +662,7 @@ export class DelugeSwordFX {
     this.portal.material.uniforms.uCorePulse.value = corePulse;
     this.sample(this.portal, age, opacity);
     this.sample(this.halo, age, opacity * .88);
-    this.sample(this.throat, age, opacity * (.38 + .62 * corePulse));
+    this.sample(this.throat, age, opacity * corePulse);
   }
 
   private alignPlate(plate: THREE.Mesh, surface: DelugeSwordSurface, offset: number): void {
@@ -596,14 +677,16 @@ export class DelugeSwordFX {
   }
 
   private updateLight(): void {
-    this.light.intensity = this.hasAftermath && this.quality !== 'lite'
-      ? this.flashScale * 54000 * Math.pow(1 - smoothstep(this.age, .025, .43), 2) : 0;
+    const amount = this.phase === 'landed' ? 72000 * (1 - smoothstep(this.age, .03, .56)) ** 2 :
+      this.phase === 'fall' ? this.descentLight : 0;
+    this.light.intensity = this.quality !== 'lite' ? this.flashScale * amount : 0;
     this.light.visible = this.light.intensity > .001;
   }
 
   public setFlashScale(scale: number): void {
     this.flashScale = clamp(scale, 0, 1);
-    for (const mesh of [this.front, this.dome, this.glint]) mesh.material.uniforms.uGlare.value = this.flashScale;
+    this.scars.setFlashScale(this.flashScale);
+    for (const mesh of [this.front, this.dome, this.glint, this.airGlint]) mesh.material.uniforms.uGlare.value = this.flashScale;
     this.updateLight();
   }
 
@@ -618,16 +701,23 @@ export class DelugeSwordFX {
   public clear(): void {
     this.root.visible = false;
     this.phase = 'idle';
-    for (const mesh of [this.portal, this.halo, this.throat, this.seal, this.model.mesh, this.front, this.glint, this.dome, this.dustCrest, this.sparks]) mesh.visible = false;
+    this.seat = null;
+    this.landingMark = null;
+    this.airAge = Infinity;
+    for (const mesh of [this.portal, this.halo, this.throat, this.wake, this.seal, this.model.mesh, this.front, this.glint, this.airGlint, this.dome, this.dustCrest, this.sparks]) mesh.visible = false;
     this.updateLight();
   }
 
+  public resetScars(): void { this.scars.reset(); }
+
   public dispose(): void {
+    this.scars.dispose();
     this.root.removeFromParent();
     this.plane.dispose();
     this.halo.geometry.dispose();
     this.throat.geometry.dispose();
-    for (const mesh of [this.portal, this.halo, this.throat, this.seal, this.front, this.glint, this.dome, this.dustCrest, this.model.mesh, this.sparks]) mesh.material.dispose();
+    this.wake.geometry.dispose();
+    for (const mesh of [this.portal, this.halo, this.throat, this.wake, this.seal, this.front, this.glint, this.airGlint, this.dome, this.dustCrest, this.model.mesh, this.sparks]) mesh.material.dispose();
     this.model.mesh.geometry.dispose();
     this.front.geometry.dispose();
     this.dome.geometry.dispose();

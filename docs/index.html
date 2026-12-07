@@ -10,15 +10,11 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
-    <script type="module" crossorigin src="./assets/index-gtkogyPL.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index--6TFxij_.css">
+    <script type="module" crossorigin src="./assets/index-DcOMHWM1.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-D0hSCQOA.css">
   </head>
   <body>
-    <div id="game-root">
-      <div class="deluge-sky-view" aria-hidden="true" hidden>
-        <span><b>700</b> ROYAL TREASURE <em>· PORTAL LANGIT</em></span>
-      </div>
-    </div>
+    <div id="game-root"></div>
 
     <!-- In-Game Minimal Tactical HUD (Clean & Decluttered!) -->
     <div id="hud" class="hud">
@@ -76,22 +72,6 @@
         </div>
       </div>
 
-      <section id="deluge-hud" class="deluge-hud hidden" aria-label="Royal Deluge">
-        <div class="deluge-heading">
-          <span class="deluge-mark" aria-hidden="true">✦</span>
-          <strong>Royal Deluge</strong>
-          <span id="deluge-aim" class="treasury-aim">Free</span>
-        </div>
-        <div class="deluge-progress" aria-hidden="true"><span id="deluge-progress-fill"></span></div>
-        <div class="deluge-wave-row" id="deluge-waves" aria-hidden="true">
-          <span>I</span><span>II</span><span>III</span><span>IV</span><span>V</span>
-        </div>
-        <div class="deluge-readout">
-          <span id="deluge-status">Tekan Heavy</span><span class="deluge-status-short" aria-hidden="true">Pedang</span>
-          <span id="deluge-rounds" class="deluge-rounds hidden"></span><span id="deluge-value">40 MP</span>
-        </div>
-      </section>
-
       <!-- Top-Right Clean Quick Actions (4 Essential Chips Only!) -->
       <div class="hud-top-actions">
         <button id="btn-hud-pov" class="hud-chip" type="button" title="Toggle First-Person vs Third-Person Camera (V)">
@@ -108,13 +88,6 @@
         </button>
       </div>
 
-      <div id="deluge-look" class="deluge-look hidden" aria-hidden="true">
-        <svg id="deluge-look-arrow" viewBox="0 0 20 20" width="16" height="16">
-          <path d="M 4 11 L 10 5 L 16 11 M 10 6 V 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        <span id="deluge-look-label">Portal Langit</span>
-      </div>
-
       <!-- Center 4-Arc Tactical Reticle -->
       <div id="reticle" class="reticle">
         <svg viewBox="0 0 64 64" width="42" height="42" aria-hidden="true">
@@ -124,26 +97,6 @@
           <path class="gate-aim-bracket" d="M 21 29 L 18 32 L 21 35 M 43 29 L 46 32 L 43 35" />
           <circle cx="32" cy="32" r="1.8" class="reticle-dot" />
         </svg>
-      </div>
-
-      <!-- Royal Armory: aim acquisition, mark decay and the next formation. -->
-      <div id="treasury-hud" class="treasury-hud hidden">
-        <div class="treasury-heading">
-          <span class="treasury-label">Treasury</span>
-          <div class="treasury-target">
-            <span class="treasury-range" id="gate-target-range">—</span>
-            <span class="treasury-aim" id="gate-aim">Free</span>
-          </div>
-        </div>
-        <div class="treasury-mark-row">
-          <div id="treasury-pips" class="treasury-pips" role="img" aria-label="0 Treasury marks"></div>
-          <span id="treasury-count" class="treasury-count" aria-hidden="true">0/6</span>
-        </div>
-        <div class="treasury-timer" aria-hidden="true"><span id="treasury-time-fill"></span></div>
-        <div class="treasury-forecast">
-          <span class="treasury-next"><span class="treasury-next-label">Next</span> <strong id="gate-next">Cascade</strong></span>
-          <span id="gate-next-count" class="treasury-count">8 casts</span>
-        </div>
       </div>
 
       <!-- Desktop Single Unified Bottom-Center Grimoire & Cooldown Dock -->
@@ -162,7 +115,7 @@
           <div id="gdock-slot-heavy" class="gdock-slot">
             <span class="gdock-roman">II</span>
             <span id="gdock-label-heavy" class="gdock-name">BEAM</span>
-            <span id="gdock-stat-heavy" class="gdock-badge hidden">RDY</span>
+            <span id="gdock-stat-heavy" class="gdock-badge hidden"></span>
             <span id="gdock-key-heavy" class="gdock-key" title="F / Q / Klik kanan">F</span>
           </div>
           <div id="gdock-slot-signature" class="gdock-slot">
@@ -289,17 +242,6 @@
           <button id="btn-fullscreen" class="btn-secondary" type="button">FULLSCREEN</button>
         </div>
 
-        <section class="deluge-loadout" aria-labelledby="deluge-loadout-title">
-          <div class="deluge-loadout-copy" aria-live="polite">
-            <p class="deluge-loadout-heading">
-              <span aria-hidden="true">✦</span> <strong id="deluge-loadout-title">Royal Deluge</strong>
-              <span id="deluge-loadout-slot" class="deluge-loadout-slot"></span>
-            </p>
-            <p id="deluge-loadout-hint"></p>
-          </div>
-          <button id="btn-equip-deluge" class="btn-secondary deluge-equip hidden" type="button" aria-describedby="deluge-loadout-hint">PASANG DELUGE</button>
-        </section>
-
         <!-- 3-Tab Menu Switcher (Duel & Visual | Grimoire Codex | Kontrol & Sandbox) -->
         <div class="menu-tabs" role="tablist">
           <button id="tab-btn-visual" class="menu-tab-btn active" type="button" role="tab" aria-selected="true">
@@ -421,7 +363,7 @@
               <li><kbd>GROUND ↔ FLY</kbd> <span>Jalan/Lari <strong>WASD</strong> (tahan <strong>Shift</strong> = Super-Sprint), <strong>Space</strong> = Lompat / Wall-Jump, <strong>Double-Tap Space</strong> (atau tahan ▲ di udara) = <strong>Terbang 360°</strong>, <strong>C / Ctrl</strong> = Power Slide / Mendarat!</span></li>
               <li><kbd>DECK A/B</kbd> <span><strong>Quick-Swap 2 Deck Grimoire</strong> di tengah duel (PC: Z / 1 / Scroll)</span></li>
               <li><kbd>1ST / 3RD</kbd> <span>Toggle kamera <strong>First-Person</strong> ↔ <strong>Third-Person</strong> (PC: V)</span></li>
-              <li><kbd>FIRE / HEAVY</kbd> <span>Tembak Primary (LMB) · Giant Beam / Dismantle: tahan (RMB / F / Q) · <strong>Royal Deluge</strong>: sekali tekan, rentetan otomatis</span></li>
+              <li><kbd>FIRE / HEAVY</kbd> <span>Tembak Primary (LMB) · Heavy (RMB / F / Q): tahan atau tekan sekali sesuai spell di Grimoire</span></li>
               <li><kbd>SALVO</kbd> <span><strong>Homing Zoltraak Barrage</strong> — 8 lingkaran sihir + 12 tombak pelacak (PC: E / 3)</span></li>
               <li><kbd>BLINK</kbd> <span><strong>Arcane Blink</strong> — 2 Charge cepat (1.1s), Warp searah terbangmu / tahan Slow-Mo Beacon (PC: X / 2 / B)</span></li>
               <li><kbd>DASH</kbd> <span>Sonic Dash / Wall-Kick · Dash di detik akhir = <strong>PERFECT DODGE</strong> (Shift)</span></li>

@@ -392,10 +392,10 @@ test('a sliced roof uses the real contact triangle; if removed mid-drop, the tip
     run(true);
     const beforeContact = Math.floor((ROYAL_DELUGE.durationSeconds - .29) / dt);
     for (let i = 1; i < beforeContact; i++) run();
-    assert.ok(deluge.hud.active && blade.visible && impacts === 0);
+    assert.ok(deluge.status.active && blade.visible && impacts === 0);
     const gateY = lip.position.y;
     const y = blade.position.y;
-    const remaining = deluge.hud.remaining;
+    let expectedContact = DELUGE_FINALE.gateAt + delugeContactAge(plan);
     if (destroyRoof) world.obstacles[0].intact = false;
     run();
     assert.equal(lip.position.y, gateY);
@@ -403,17 +403,19 @@ test('a sliced roof uses the real contact triangle; if removed mid-drop, the tip
     assert.ok(blade.position.y < y && Math.abs(blade.position.y - expectedY) < 1e-6, 'unchanged path when the surface moves');
     if (destroyRoof) {
       const extended = delugeContactAge({ ...plan, surface: { ...plan.surface, point: target.clone().setY(0) } });
-      assert.ok(Math.abs(deluge.hud.remaining - (remaining - dt) - (extended - delugeContactAge(plan))) < 1e-6);
+      expectedContact = DELUGE_FINALE.gateAt + extended;
     }
-    for (let i = 0; i < 150 && !landing; i++) run();
+    let ticks = beforeContact + 1;
+    for (; ticks < beforeContact + 150 && !landing; ticks++) run();
+    assert.ok(ticks * dt >= expectedContact - 1e-8 && ticks * dt < expectedContact + dt);
     assert.ok(landing && impacts === 1);
     assert.ok(blade.position.equals(landing.point), 'exact endpoint on the first impact frame');
     const expected = destroyRoof ? 0 : intersection.point.y;
     assert.ok(Math.abs(landing.point.y - expected) < 1e-6);
     const normal = destroyRoof ? new THREE.Vector3(0, 1, 0) : intersection.face!.normal.clone().applyQuaternion(roof.quaternion);
     assert.ok(landing.normal.distanceTo(normal) < 1e-8);
-    assert.equal(deluge.hud.active, false);
-    assert.equal(deluge.hud.remaining, 0);
+    assert.equal(deluge.status.active, false);
+    assert.equal(deluge.status.landed, true);
     for (let i = 0; i < 20; i++) run();
     assert.equal(impacts, 1);
     assert.equal(ROYAL_DELUGE.manaCost, 40);
@@ -435,20 +437,22 @@ test('the air strike launches once; the uninterrupted tip lands for one damage a
   const events: string[] = [];
   audio.playDelugeSwordSeal = () => events.push('gate');
   audio.playDelugeSwordDescent = () => events.push('descent');
+  audio.playDelugeSwordAirContact = () => events.push('clang');
   audio.playDelugeSwordImpact = () => events.push('boom');
   const camera = new THREE.PerspectiveCamera(75, 1, .3, 3200);
   camera.position.copy(player);
   camera.updateMatrixWorld();
   const gates = new GateOfBabylonVFX(scene, DELUGE_SITES.length);
   const deluge = new RoyalDeluge(scene, gates, world, projectiles, audio, {
-    onSwordAirHit: () => {
+    onSwordAirHit: point => {
       events.push('air');
       airAge = age;
       airY = boss.pos.y;
       assert.deepEqual([front.visible, dome.visible], [false, false]);
-      assert.equal(deluge.hud.fired, DELUGE_SHOT_COUNT);
+      assert.ok(point.distanceTo(boss.pos) <= boss.radius + .01);
+      assert.ok(glint.visible && glint.position.equals(point), 'air FX is on the first blade contact');
       boss.launchBoss(new THREE.Vector3(100, 20, -50), .2, true);
-      boss.takeDelugeSwordAirHit();
+      boss.takeDelugeSwordAirHit(point);
       assert.equal(boss.vel.y, -DELUGE_FINALE.airDropSpeed);
       assert.equal(Math.hypot(boss.vel.x, boss.vel.z), 0);
       assert.equal(boss.pendingLaunchVel, null);
@@ -467,7 +471,9 @@ test('the air strike launches once; the uninterrupted tip lands for one damage a
   const blade = scene.getObjectByName('royal-deluge-sword')!;
   const front = scene.getObjectByName('royal-deluge-ground-front')!;
   const dome = scene.getObjectByName('royal-deluge-burst-dome')!;
-  for (let i = 0; i < 505; i++) {
+  const glint = scene.getObjectByName('royal-deluge-blade-hit')!;
+  const count = Math.ceil((ROYAL_DELUGE.durationSeconds + .8) / dt);
+  for (let i = 0; i < count; i++) {
     age = (i + 1) * dt;
     deluge.update(dt, 1, i === 0, true, true, camera, player, () => ({ mode: 'free', focus }));
     const before = boss.pos.clone();
@@ -485,7 +491,7 @@ test('the air strike launches once; the uninterrupted tip lands for one damage a
   }
   assert.ok(airAge > DELUGE_FINALE.gateAt + DELUGE_FINALE.gateLead);
   assert.ok(landAge > airAge && landAge - ROYAL_DELUGE.durationSeconds < dt);
-  assert.deepEqual(events, ['gate', 'descent', 'air', 'boom', 'land']);
+  assert.deepEqual(events, ['gate', 'descent', 'clang', 'air', 'boom', 'land']);
   assert.equal(boss.hp, hp - DELUGE_FINALE.damage);
   assert.equal(boss.pos.y, boss.radius);
   assert.deepEqual([frames, freezes, shakes, sounds, craters], [[], [], [], [], []], 'no Boss slam FX when he hits the floor first');
@@ -502,7 +508,7 @@ test('a high-speed Deluge drop cannot tunnel through a thin floating slab', () =
   const box = new THREE.Box3().setFromCenterAndSize(center, size);
   world.obstacles.push({ center, box, mesh: new THREE.Mesh(), size, breakable: true, intact: true, hp: 100 });
   boss.pos.copy(center).setY(107);
-  boss.takeDelugeSwordAirHit();
+  boss.takeDelugeSwordAirHit(boss.pos);
   bossStep(.04); // the full step would put even the top of the body below the slab
   assert.ok(Math.abs(boss.pos.y - box.max.y - boss.radius) < 1e-9);
   assert.equal(boss.vel.lengthSq(), 0);

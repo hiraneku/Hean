@@ -38,17 +38,3 @@ export function targetInSight(
   }
   return false;
 }
-
-/** Rotation of an upward chevron for a point outside the view. Use camera
- * space for direction so points behind the player never mirror on screen. */
-export function offscreenLookAngle(camera: THREE.PerspectiveCamera, point: THREE.Vector3): number | null {
-  camera.updateWorldMatrix(true, false);
-  clip.copy(point).applyMatrix4(camera.matrixWorldInverse);
-  const depth = -clip.z;
-  if (depth >= camera.near && depth <= camera.far) {
-    sample.copy(clip).applyMatrix4(camera.projectionMatrix);
-    if (Math.abs(sample.x) < .95 && Math.abs(sample.y) < .95) return null;
-  }
-  if (Math.hypot(clip.x, clip.y) < 1e-6) return Math.PI / 2;
-  return Math.atan2(clip.x, clip.y);
-}

@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { DELUGE_FINALE as SWORD } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
+import type { BoxObstacle } from '../types/game';
 import type { ArenaWorld } from '../world/ArenaWorld';
 
-type DropWorld = Pick<ArenaWorld, 'raycast' | 'maxAltitude' | 'arenaHalfSize'>;
+export type DelugeDropWorld = Pick<ArenaWorld, 'raycast' | 'maxAltitude' | 'arenaHalfSize'>;
 
 export interface DelugeSwordSurface {
   point: THREE.Vector3;
   normal: THREE.Vector3;
+  obstacle?: BoxObstacle;
 }
 
 export interface DelugeSwordFall {
@@ -37,16 +39,14 @@ export interface DelugeSwordTargetMotion {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
-const RELEASE_IMPULSE = 1.8;
-const LANDING_ACCELERATION = .57;
-const EXIT_SPEED = 1 + LANDING_ACCELERATION;
+const LANDING_ACCELERATION = .25;
+const EXIT_SPEED = 1 + 2 * LANDING_ACCELERATION;
 
 function plungeProgress(t: number): number {
   if (t >= 1) return 1 + EXIT_SPEED * (t - 1);
-  const tail = 1 - t;
-  // Send the tip into view early, then give the silhouette time to read before
-  // the last acceleration. The path stays strictly downward, with no hold.
-  return t + RELEASE_IMPULSE * t * tail * tail - LANDING_ACCELERATION * t * t * tail;
+  // A deliberate, continuous draw from the mouth. Save the acceleration for
+  // the end and match that exit velocity if a roof breaks under the blade.
+  return t * (1 - LANDING_ACCELERATION + LANDING_ACCELERATION * t * t);
 }
 
 // Integrate the part of one disc quadrant that is inside the playable square.
@@ -77,14 +77,14 @@ function radiusForCoverage(half: number, x: number, z: number): number {
   return hi;
 }
 
-function surfaceBelow(world: DropWorld, top: THREE.Vector3): DelugeSwordSurface {
+export function delugeSurfaceBelow(world: DelugeDropWorld, top: THREE.Vector3): DelugeSwordSurface {
   return world.raycast(top, DOWN, top.y + 1) ?? { point: new THREE.Vector3(top.x, 0, top.z), normal: UP.clone() };
 }
 
 /** Lock a world column, not a position relative to the caster or camera.
  * Even a launch from maximum flight altitude leaves the barrage well below it. */
 export function lockDelugeSword(
-  world: DropWorld, focus: THREE.Vector3, caster: THREE.Vector3, forward: THREE.Vector3,
+  world: DelugeDropWorld, focus: THREE.Vector3, caster: THREE.Vector3, forward: THREE.Vector3,
   options: { eye?: THREE.Vector3; barrageTop?: number } = {},
 ): DelugeSwordFall {
   const edge = world.arenaHalfSize - 1;
@@ -98,7 +98,7 @@ export function lockDelugeSword(
     sky + fullReveal,
     THREE.MathUtils.clamp(focus.z, -edge, edge),
   );
-  const surface = surfaceBelow(world, gate);
+  const surface = delugeSurfaceBelow(world, gate);
   // Keep the sky gate well separated from the target, even in aerial duels.
   // The roof clearance also lets the whole blade emerge before contact.
   const targetY = THREE.MathUtils.clamp(focus.y, 0, world.maxAltitude);
@@ -116,8 +116,8 @@ export function lockDelugeSword(
 }
 
 /** Use real triangle contacts, including sliced scenery. Never retarget X/Z. */
-export function refreshDelugeSurface(world: DropWorld, fall: DelugeSwordFall): DelugeSwordSurface {
-  return fall.surface = surfaceBelow(world, fall.gate);
+export function refreshDelugeSurface(world: DelugeDropWorld, fall: DelugeSwordFall): DelugeSwordSurface {
+  return fall.surface = delugeSurfaceBelow(world, fall.gate);
 }
 
 /** Clock ages are measured from the appearance of the sky gate. If a roof
@@ -173,13 +173,13 @@ function bladeDistanceSq(profile: DelugeBladeProfile, p: THREE.Vector3, closest?
 /** Sweep in the blade's moving frame, and never test a segment before it
  * emerges or after its first terrain contact. The Boss can cross a blade
  * between snapshots even when neither endpoint overlaps. */
-export function sweptDelugeBladeHits(
-  world: Pick<DropWorld, 'raycast'>, fall: DelugeSwordFall, profile: DelugeBladeProfile,
+export function sweptDelugeBladeContact(
+  world: Pick<DelugeDropWorld, 'raycast'>, fall: DelugeSwordFall, profile: DelugeBladeProfile,
   target: DelugeSwordTargetMotion, age: number, dt: number, contactAge: number,
-): boolean {
+): THREE.Vector3 | null {
   const start = Math.max(SWORD.gateLead, age - dt);
   const end = Math.min(age, contactAge);
-  if (end <= start) return false;
+  if (end <= start) return null;
   const { from, to, radius } = target;
   const elapsed = age - dt;
   const first = (start - elapsed) / dt, last = (end - elapsed) / dt;
@@ -192,7 +192,7 @@ export function sweptDelugeBladeHits(
   const lastTip = end === contactAge ? fall.surface.point.y : delugeTipY(fall, end);
   const a = relativeAt(first, firstTip), b = relativeAt(last, lastTip);
   const pad = profile.halfThickness + radius;
-  if (Math.max(a.y, b.y) < -radius || Math.min(a.z, b.z) > pad || Math.max(a.z, b.z) < -pad) return false;
+  if (Math.max(a.y, b.y) < -radius || Math.min(a.z, b.z) > pad || Math.max(a.z, b.z) < -pad) return null;
 
   const point = new THREE.Vector3();
   const distance = (t: number) => bladeDistanceSq(profile, point.copy(a).lerp(b, t));
@@ -209,7 +209,7 @@ export function sweptDelugeBladeHits(
     }
     let hit = (lo + hi) / 2;
     if (distance(hit) > radiusSq) {
-      if (distance(1) > radiusSq) return false;
+      if (distance(1) > radiusSq) return null;
       hit = 1;
     }
     lo = 0;
@@ -220,24 +220,24 @@ export function sweptDelugeBladeHits(
     }
     fraction = hit;
   }
-  if (end === contactAge && fraction >= 1 - 1e-6) return false;
+  if (end === contactAge && fraction >= 1 - 1e-6) return null;
 
   const center = from.clone().lerp(to, THREE.MathUtils.lerp(first, last, fraction));
   const footing = radius + .08;
-  if (center.y <= footing) return false;
+  if (center.y <= footing) return null;
   const support = world.raycast(center, DOWN, footing / .36);
-  if (support && support.normal.y > .36 && support.distance * support.normal.y <= footing) return false;
+  if (support && support.normal.y > .36 && support.distance * support.normal.y <= footing) return null;
 
   // A thin cut roof can be closer than the edge of the Boss's sphere. Even
   // at a grazing contact, the metal on the other side must not strike him.
   const metal = new THREE.Vector3();
   bladeDistanceSq(profile, point.copy(a).lerp(b, fraction), metal);
   const y = THREE.MathUtils.lerp(firstTip, lastTip, fraction) + metal.y;
-  if (y > fall.gate.y) return false; // the portion still inside the portal is clipped
-  const direction = metal.set(fall.gate.x + metal.x * cos + metal.z * sin, y,
-    fall.gate.z - metal.x * sin + metal.z * cos).sub(center);
+  if (y > fall.gate.y) return null; // the portion still inside the portal is clipped
+  metal.set(fall.gate.x + metal.x * cos + metal.z * sin, y, fall.gate.z - metal.x * sin + metal.z * cos);
+  const direction = point.subVectors(metal, center);
   const reach = direction.length();
-  return reach < 1e-6 || !world.raycast(center, direction.divideScalar(reach), reach);
+  return reach < 1e-6 || !world.raycast(center, direction.divideScalar(reach), reach) ? metal : null;
 }
 
 /** The warning circle is the footprint of the contact AoE. Test the sphere

@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import type { ActiveGrimoireHud } from '../spells/SpellTypes';
 import type { RoyalAimMode } from '../spells/gateOfBabylon/RoyalGuidance';
-import type { RoyalFormation } from '../spells/gateOfBabylon/RoyalVolleyMath';
 
 export type Team = 'player' | 'boss';
 
-export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette' | 'dismantle' | 'wcs' | 'black_flash' | 'shrine' | 'deluge';
+export type ImpactFrameStyle = 'none' | 'halftone' | 'silhouette' | 'dismantle' | 'wcs' | 'black_flash' | 'shrine';
 
 export type BossDifficulty = 'zen' | 'normal' | 'hyper';
 
@@ -40,6 +39,7 @@ export interface RayHit {
   normal: THREE.Vector3;
   distance: number;
   isGround: boolean;
+  obstacle?: BoxObstacle;
 }
 
 /** Skill-impact accessibility scalars (0..1.5 multipliers). */
@@ -79,15 +79,10 @@ export interface EpicNotice {
   tone: EpicNoticeTone;
 }
 
-export interface RoyalDelugeHud {
+export interface RoyalDelugeStatus {
   active: boolean;
-  remaining: number;
   cooldown: number;
-  wave: number; // 0 during the opening sweep, 1–4 barrage, 5 sky gate
-  finale: 'opening' | 'descending' | 'landed' | null;
-  opened: number;
-  fired: number;
-  lockedAim: RoyalAimMode | null;
+  landed: boolean;
 }
 
 export interface HudState {
@@ -118,17 +113,9 @@ export interface HudState {
   isFlying: boolean;
   isSliding: boolean;
   beamChargeRatio: number; // 0..1
-  royalDeluge: RoyalDelugeHud;
-  royalDelugeLookAngle: number | null;
-  /** 「王の財宝」 gate readiness 0..1 and live treasury marks. */
+  royalDeluge: RoyalDelugeStatus;
   gateReadyRatio: number;
   gateAimMode: RoyalAimMode;
-  gateTargetDistance: number | null;
-  gateNextFormation: { name: RoyalFormation; remaining: number };
-  treasuryTimeRatio: number;
-  treasuryDetonating: boolean;
-  treasuryStacks: number;
-  treasuryMaxStacks: number;
   playerLaunched: boolean;
   nearWallForKick: boolean;
   perfectDodgeTimer: number; // > 0 while Instant Zoltraak overcharge is active

@@ -118,13 +118,13 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       mechanics: [
         `ARMORY: Sword seimbang; Spear paling cepat; Axe memberi stagger lebih besar. Royal Treasure (${ROYAL_VARIANT_SPECS.royal.weight}% dari bag) punya siluet mahkota dan ${ROYAL_VARIANT_SPECS.royal.damage} damage dasar. Semua relik dapat diblokir Hex Guard.`,
         `FORMASI: Aksi ke-${gate.formationEvery} membuka CASCADE (${gate.cascadeShots} relik, selang lepas ${Math.round(gate.cascadeDelay * 1000)} ms). Aksi ke-${gate.formationEvery * 2} membuka FAN (${gate.fanShots} jalur melebar sebelum berbelok pada mode HOMING). Lalu pola berulang.`,
-        'HOMING: Gate mengecek pandangan sampai relik lepas. Jarak di Treasury hanya informasi, bukan batas penguncian. Setelah lepas, relik HOMING tetap mengejar meski kamu menoleh; relik FREE tetap lurus mengikuti bidikan saat cast.',
-        `TREASURY: Hit tubuh mengisi satu mark. Mark hilang sekaligus setelah ${gate.treasury.stackDuration} detik tanpa hit. Hit ke-${gate.treasury.maxStacks} langsung memberi +${gate.treasury.burstDamage} damage dan mengosongkan meter. Blok dan tumbukan dinding tidak dihitung.`,
+        'HOMING: Gate mengecek pandangan sampai relik lepas. Tidak ada batas jarak penguncian. Setelah lepas, relik HOMING tetap mengejar meski kamu menoleh; relik FREE tetap lurus mengikuti bidikan saat cast.',
+        `TREASURY: Hit tubuh mengisi satu mark. Mark hilang sekaligus setelah ${gate.treasury.stackDuration} detik tanpa hit. Hit ke-${gate.treasury.maxStacks} langsung memberi +${gate.treasury.burstDamage} damage dan mengosongkan mark. Blok dan tumbukan dinding tidak dihitung.`,
         `SURROUND: Tiap aperture yang sudah terbuka saat cast memberi +${gate.surroundBonusPerGate * 100}% damage relik, hingga +${gate.surroundBonusMax * 100}%.`,
         'ROYAL DRAW: Riak emas merekah, relik tampil utuh, lalu ditarik singkat sebelum melesat dan meninggalkan serpihan cahaya emas. Berbeda dengan Rapid Lance yang langsung lepas, antisipasi celah pertahanan. Tap saat cooldown tidak masuk antrean.',
       ],
       proTip:
-        'Gunakan HOMING untuk menembak sambil menghindar. Tunggu celah di antara Hex Guard dan monolith sebelum memicu formasi. Saat Treasury menyisakan satu pip, cari satu hit bersih sebelum meter habis.',
+        'Gunakan HOMING untuk menembak sambil menghindar. Tunggu celah di antara Hex Guard dan monolith sebelum memicu formasi. Rangkai hit bersih sebelum mark habis.',
     },
   },
 
@@ -224,13 +224,12 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
         `${deluge.relicsPerBeat} relik melesat tiap ${Math.round(deluge.beatSeconds * 1000)} ms, termasuk dari portal di luar layar. Ada ${DELUGE_PASSES} lintasan rentetan, dengan satu relik disimpan untuk finisher. Dari ${DELUGE_SHOT_COUNT} relik, ${DELUGE_RELIC_COUNTS.sword} adalah pedang ilahi.`,
         'Jejak emas berpilin seperti Royal Armory, dengan serpihan emas yang tertinggal saat relik melesat. Goldfall mereda sebelum lingkaran langit terbuka.',
         'Berturut-turut mengenai Boss bisa membuatnya stagger dan membatalkan persiapan serangan. Relik yang tertahan mengikis Hex Guard dan monolit rapuh; kapak paling kuat memecah pertahanan.',
-        `Portal langit muncul di atas kolom Boss (HOMING) atau titik bidik awal (FREE), minimal ${DELUGE_FINALE.barrageClearance} m di atas formasi rentetan. Portal menaungi separuh arena, dengan mulut mendatar menghadap tanah. Pedang setinggi ${DELUGE_FINALE.swordLength} m keluar ujung dulu selama ${DELUGE_FINALE.descentSeconds.toFixed(1)} detik.`,
-        'Tayangan singkat dari samping memperlihatkan portal dan pedang yang sama, bahkan saat kamera duel menghadap ke tempat lain. Kontrol kamera tetap di tangan pemain.',
-        'Jika bilah mengenai Boss saat ia terbang, Boss terhempas cepat ke bawah. Pedang tetap turun tanpa dentuman atau ledakan tambahan.',
-        `Baru saat ujung menyentuh lantai atau atap, ledakan memberi ${DELUGE_FINALE.damage} damage di area bertanda (radius ${DELUGE_FINALE.radius} m). Gelombang debu dan cahaya menyapu hingga sekitar ${DELUGE_FINALE.waveReach} m. Deluge tidak mengisi mark Treasury.`,
+        `Portal langit muncul di atas kolom Boss (HOMING) atau titik bidik awal (FREE), minimal ${DELUGE_FINALE.barrageClearance} m di atas formasi rentetan. Portal menaungi separuh arena, dengan mulut mendatar menghadap tanah. Portal terbentuk bertahap sebelum pedang ${DELUGE_FINALE.swordLength} m turun, ujung dulu, selama ${DELUGE_FINALE.descentSeconds.toFixed(1)} detik.`,
+        'Kontak langsung dengan Boss yang terbang memicu impact frame dan menghempaskannya ke bawah tanpa damage tambahan. Pedang tetap turun.',
+        `Baru saat ujung menyentuh lantai atau atap, ledakan memberi ${DELUGE_FINALE.damage} damage di area bertanda (radius ${DELUGE_FINALE.radius} m). Benturan memicu impact frame kedua jika bilah sempat mengenai Boss. Gelombang menyapu hingga sekitar ${DELUGE_FINALE.waveReach} m. Pedang menancap sebentar, lalu meninggalkan retakan emas sampai arena direset. Deluge tidak mengisi mark Treasury.`,
         'Semua preset memakai posisi portal dan ritme tembakan yang sama. Preset lebih ringan mengurangi detail efek, bukan jumlah relik atau kekuatannya.',
       ],
-      proTip: 'Untuk HOMING, pastikan Boss terlihat saat menekan. Tayangan portal langit muncul otomatis setelah rentetan, tanpa mengambil alih kamera duel.',
+      proTip: 'Untuk HOMING, pastikan Boss terlihat saat menekan. Portal dan pedang muncul langsung di arena; kamera tetap di tangan pemain.',
     },
   },
 
@@ -542,7 +541,7 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
       sigilPalette: 'cyan',
       slots: {
         primary: 'zoltraak_rapid',
-        heavy: 'royal_deluge',
+        heavy: 'giant_zoltraak_beam',
         signature: 'homing_zoltraak_barrage',
         utility: 'arcane_blink',
       },

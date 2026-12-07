@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { GraphicsQuality, ImpactFrameStyle } from '../types/game';
+import { DelugeImpactFrames } from './DelugeImpactFrames.ts';
+import type { DelugeImpactContact } from './DelugeImpactFrames';
 
 export class PostProcessor {
   private renderer: THREE.WebGLRenderer;
@@ -25,7 +27,7 @@ export class PostProcessor {
   private impactDuration = 0.16;
   private impactCenter = new THREE.Vector2(0.5, 0.5);
   private impactSeed = 0;
-  private delugeIntensity = 1;
+  private readonly delugeFrames = new DelugeImpactFrames();
   private chromaStrength = 0;
   private flashStrength = 0;
   private speedLinesStrength = 0;
@@ -171,7 +173,7 @@ export class PostProcessor {
         uShrineWave: { value: 0 },
         uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash, 51-55=Shrine, 61=Royal Deluge
         uImpactFade: { value: 1.0 },
-        uDelugeIntensity: { value: 1.0 },
+        uImpactMix: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
         uImpactSeed: { value: 0 },
       },
@@ -200,7 +202,7 @@ export class PostProcessor {
         uniform float uShrineWave;
         uniform int uImpactMode;
         uniform float uImpactFade;
-        uniform float uDelugeIntensity;
+        uniform float uImpactMix;
         uniform vec2 uImpactCenter;
         uniform float uImpactSeed;
         varying vec2 vUv;
@@ -436,6 +438,7 @@ export class PostProcessor {
           // =========================================================================
           // EXACT 4-STAGE VIDEO-FAITHFUL IMPACT FRAMES (reference.mp4 & reference2.mp4)
           // =========================================================================
+          vec3 sceneColor = col;
           if (uImpactMode > 0) {
             vec2 rawDelta = uv - uImpactCenter;
             vec2 delta = rawDelta * aspect;
@@ -589,7 +592,7 @@ export class PostProcessor {
               float jag = sin(ang * 17.0 + uImpactSeed) * .008 + sin(ang * 31.0 + uImpactSeed) * .004;
               float dist = abs(r - ring + jag);
               float roll = exp(-dist * dist * 540.0) * beat;
-              vec3 tex = texture2D(tScene, uv - radDir * roll * .021 * uDelugeIntensity).rgb;
+              vec3 tex = texture2D(tScene, uv - radDir * roll * .021).rgb;
               vec3 scenePlate = max(vec3(0.0), tex + bloom * .69);
               scenePlate /= scenePlate + vec3(.82);
               float luma = dot(scenePlate, vec3(.22, .69, .09));
@@ -605,7 +608,7 @@ export class PostProcessor {
               float snap = exp(-r * r * 360.0) * beat;
               vec3 etched = mix(scenePlate, ink, min(.84, beat * .44 + roll * .35));
               etched = mix(etched, vec3(.99, .77, .40), beat * min(.76, rim * .44 + rays * .69 + snap * .74));
-              col = mix(col, etched, uDelugeIntensity * smoothstep(0.0, .31, uImpactFade));
+              col = etched;
             }
             // =======================================================================
             // MALEVOLENT SHRINE (伏魔御廚子) 5-STAGE SAKUGA MANGA IMPACT FRAME
@@ -854,8 +857,11 @@ export class PostProcessor {
                 col = mix(col, ghost, ghostWhite);
               }
             }
-          } else {
+          }
+          if (uImpactMode == 0 || uImpactMix < 1.0) {
             // Normal daylight: Filmic ACES tone mapping + clean anime contrast
+            vec3 inkColor = col;
+            col = sceneColor;
             col = col / (col + vec3(0.84));
             col = pow(clamp(col, 0.0, 1.0), vec3(0.95));
             col = mix(col, vec3(1.0), clamp(uFlash, 0.0, 0.85));
@@ -910,6 +916,7 @@ export class PostProcessor {
               col += vec3(1.0, 0.12, 0.24) * (edgeS * 0.18 + slashFlicker) * uShrineDomain;
               col += vec3(1.0, 0.92, 0.94) * (slashFlicker * 0.38) * uShrineDomain;
             }
+            if (uImpactMode > 0) col = mix(col, inkColor, uImpactMix);
           }
 
           gl_FragColor = vec4(col, 1.0);
@@ -929,7 +936,6 @@ export class PostProcessor {
     duration = 0.17,
     worldPos?: THREE.Vector3,
     camera?: THREE.Camera,
-    intensity = 1,
   ): void {
     this.impactStyle = style;
     this.impactDuration = Math.max(0.11, duration);
@@ -944,15 +950,20 @@ export class PostProcessor {
     } else {
       this.impactCenter.set(0.5, 0.5);
     }
-    this.delugeIntensity = style === 'deluge' ? intensity : 1;
-    this.chromaStrength = Math.max(this.chromaStrength, style === 'deluge' ? .45 * this.delugeIntensity : 1.35);
+    this.chromaStrength = Math.max(this.chromaStrength, 1.35);
   }
 
-  public clearDelugeImpact(): void {
-    if (this.impactStyle !== 'deluge') return;
-    this.impactStyle = 'none';
-    this.impactTimer = 0;
+  public triggerDelugeImpact(contact: DelugeImpactContact, point: THREE.Vector3, camera: THREE.Camera, intensity: number): void {
+    if (intensity <= 0) return;
+    camera.updateWorldMatrix(true, false);
+    const ndc = point.clone().project(camera);
+    // The local hit effects still run out of view. Don't cut away from the
+    // player's aim or throw up a full-screen frame for an off-camera contact.
+    if (ndc.z < -1 || ndc.z > 1 || Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) return;
+    this.delugeFrames.strike(contact, new THREE.Vector2(ndc.x * .5 + .5, ndc.y * .5 + .5), intensity);
   }
+
+  public clearDelugeImpact(): void { this.delugeFrames.clear(); }
 
   public triggerDismantleImpact(slashAngleRad = 0, duration = 0.24): void {
     this.impactStyle = 'dismantle';
@@ -1069,6 +1080,7 @@ export class PostProcessor {
   }
 
   public update(dt: number): void {
+    this.delugeFrames.update(dt);
     this.elapsedTime += dt;
     this.chromaStrength = Math.max(0, this.chromaStrength - dt * 5.2);
     this.flashStrength = Math.max(0, this.flashStrength - dt * 6.5);
@@ -1178,7 +1190,6 @@ export class PostProcessor {
         ? THREE.MathUtils.clamp(this.shrineWaveTimer / this.shrineWaveDur, 0, 1)
         : 0;
     u.uShrineWave.value = waveAct;
-    u.uImpactCenter.value.copy(this.impactCenter);
 
     // Exact 4-stage hard-cut anime sakuga Impact Frame choreography!
     let mode = 0;
@@ -1188,10 +1199,7 @@ export class PostProcessor {
     if (this.impactTimer > 0 && this.impactStyle !== 'none') {
       const progress = 1 - this.impactTimer / Math.max(0.001, this.impactDuration);
 
-      if (this.impactStyle === 'deluge') {
-        mode = 61;
-        fade = 1 - progress;
-      } else if (this.impactStyle === 'shrine') {
+      if (this.impactStyle === 'shrine') {
         // Malevolent Shrine 5-Stage Sakuga Impact Frame:
         // Dead-Silent Eclipse (51) -> White Manga Inversion (52) -> Blood Woodblock (53) -> Black-Red Strobe (54) -> Dissolve (55)!
         if (progress < 0.18) {
@@ -1283,9 +1291,18 @@ export class PostProcessor {
       }
     }
 
+    const deluge = this.delugeFrames.sample();
+    let mix = 1;
+    if (deluge) {
+      mode = deluge.mode;
+      fade = mode === 4 ? 1 : deluge.fade;
+      frameSeed = deluge.seed;
+      mix = deluge.intensity * (mode === 61 ? THREE.MathUtils.smoothstep(deluge.fade, 0, .8) : mode === 4 ? deluge.fade : 1);
+    }
+    u.uImpactCenter.value.copy(deluge?.center ?? this.impactCenter);
     u.uImpactMode.value = mode;
     u.uImpactFade.value = THREE.MathUtils.clamp(fade, 0, 1);
-    u.uDelugeIntensity.value = this.delugeIntensity;
+    u.uImpactMix.value = mix;
     u.uImpactSeed.value = frameSeed;
 
     this.renderer.setRenderTarget(null);

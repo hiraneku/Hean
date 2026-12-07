@@ -1,7 +1,6 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
-import { DELUGE_FINALE, DELUGE_RELIC_TOTAL, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
@@ -12,12 +11,7 @@ const btnPlay = document.getElementById('btn-play') as HTMLButtonElement;
 const btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
 const btnFullscreen = document.getElementById('btn-fullscreen') as HTMLButtonElement;
 const btnRematch = document.getElementById('btn-rematch') as HTMLButtonElement;
-const btnEquipDeluge = document.getElementById('btn-equip-deluge') as HTMLButtonElement;
-const delugeLoadoutSlot = document.getElementById('deluge-loadout-slot')!;
-const delugeLoadoutHint = document.getElementById('deluge-loadout-hint')!;
-
 // HUD DOM references
-const hudEl = document.getElementById('hud')!;
 const bossHpFill = document.getElementById('boss-hp-fill')!;
 const bossPhaseEl = document.getElementById('boss-phase')!;
 const bossStateEl = document.getElementById('boss-state')!;
@@ -33,26 +27,6 @@ const clashFillPlayerEl = document.getElementById('clash-fill-player')!;
 const reticleChargeEl = document.getElementById('reticle-charge')!;
 const reticleEl = document.getElementById('reticle')!;
 const reticleGateEl = document.getElementById('reticle-gate')!;
-const treasuryHudEl = document.getElementById('treasury-hud')!;
-const treasuryPipsEl = document.getElementById('treasury-pips')!;
-const treasuryCountEl = document.getElementById('treasury-count')!;
-const treasuryTimeFillEl = document.getElementById('treasury-time-fill')!;
-const gateAimEl = document.getElementById('gate-aim')!;
-const gateTargetRangeEl = document.getElementById('gate-target-range')!;
-const gateNextEl = document.getElementById('gate-next')!;
-const gateNextCountEl = document.getElementById('gate-next-count')!;
-const delugeHudEl = document.getElementById('deluge-hud')!;
-const delugeAimEl = document.getElementById('deluge-aim')!;
-const delugeWavesEl = document.getElementById('deluge-waves')!;
-const delugeStatusEl = document.getElementById('deluge-status')!;
-const delugeStatusShortEl = document.querySelector<HTMLElement>('.deluge-status-short')!;
-const delugeValueEl = document.getElementById('deluge-value')!;
-const delugeRoundsEl = document.getElementById('deluge-rounds')!;
-const delugeFillEl = document.getElementById('deluge-progress-fill')!;
-const delugeLookEl = document.getElementById('deluge-look')!;
-const delugeLookArrow = document.getElementById('deluge-look-arrow')!;
-const delugeLookLabel = document.getElementById('deluge-look-label')!;
-
 const sliderShake = document.getElementById('slider-shake') as HTMLInputElement;
 const valShake = document.getElementById('val-shake')!;
 const sliderFlash = document.getElementById('slider-flash') as HTMLInputElement;
@@ -178,72 +152,6 @@ function syncTouchUiVisibility(playing: boolean): void {
   touchUi.classList.toggle('hidden', !show);
 }
 
-function updateDelugeHud(state: HudState, equipped: boolean): boolean {
-  const { active, remaining, cooldown, wave, fired, opened, finale, lockedAim } = state.royalDeluge;
-  const opening = active && wave === 0;
-  const visible = (equipped || active || finale === 'landed') && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
-  const homing = (lockedAim ?? state.gateAimMode) === 'homing';
-  const manaReady = engine.sandbox.infiniteMana || state.playerMana >= ROYAL_DELUGE.manaCost;
-  const ready = !active && cooldown <= 0 && manaReady;
-  const skyGate = finale === 'opening';
-  const swordFall = finale === 'descending';
-  const finishing = active && (skyGate || swordFall);
-  // Announce the finale before the downward-facing sky mouth opens.
-  const gateNext = active && !finishing && remaining <= DELUGE_FINALE.gateLead + DELUGE_FINALE.descentSeconds + 1.2;
-  const countdown = `${(Math.ceil(remaining * 10) / 10).toFixed(1)}s`;
-  const time = `${Math.ceil(cooldown)}s`;
-  const castPrompt = engine.sandbox.showTouchControls ? 'Ketuk DELUGE' : 'Tekan F';
-  const setText = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
-  const lookAngle = visible ? state.royalDelugeLookAngle : null;
-  delugeLookEl.classList.toggle('hidden', lookAngle === null);
-  if (lookAngle !== null) {
-    setText(delugeLookLabel, skyGate ? 'Portal Langit' : swordFall ? 'Pedang Turun' : 'Pedang Menancap');
-    delugeLookArrow.style.transform = `rotate(${lookAngle.toFixed(3)}rad)`;
-  }
-  hudEl.classList.toggle('deluge-finale-view', visible && (gateNext || finishing || finale === 'landed'));
-  delugeHudEl.classList.toggle('hidden', !visible);
-  if (visible) {
-    delugeHudEl.classList.toggle('ready', ready);
-    delugeHudEl.classList.toggle('awakening', opening);
-    delugeHudEl.classList.toggle('barrage', active && !opening);
-    delugeHudEl.classList.toggle('finale-drop', gateNext || finishing);
-    delugeAimEl.classList.toggle('homing', !finishing && homing);
-    setText(delugeAimEl, finishing ? 'Area' : homing ? 'Homing' : 'Free');
-    const phase = opening ? 'Buka Portal' : skyGate ? 'Portal Langit' : swordFall ? 'Pedang Turun' : gateNext ? 'Portal Langit Segera' : DELUGE_WAVES[wave - 1]?.name;
-    setText(delugeStatusEl, active ? phase ?? '' : cooldown > 0 ? 'Cooldown' : manaReady ? castPrompt : 'Mana kurang');
-    setText(delugeValueEl, active ? countdown : cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${ROYAL_DELUGE.manaCost} MP`);
-    const finished = fired === DELUGE_RELIC_TOTAL;
-    delugeHudEl.classList.toggle('has-short-status', gateNext || finishing || finished);
-    setText(delugeStatusShortEl, gateNext ? 'Langit' : skyGate ? 'Portal' : swordFall ? 'Pedang' : 'CD');
-    delugeRoundsEl.classList.toggle('hidden', !active && !finished);
-    const openedRatio = opened / DELUGE_SITES.length;
-    if (active || finished) setText(delugeRoundsEl, opening ? `${opened}/${DELUGE_SITES.length}` : `${fired}/${DELUGE_RELIC_TOTAL}`);
-    const progress = opening ? openedRatio : finishing ? Math.min(1, remaining / (DELUGE_FINALE.gateLead + DELUGE_FINALE.descentSeconds)) : active ? remaining / (ROYAL_DELUGE.durationSeconds - ROYAL_DELUGE.firstFireAt) :
-      cooldown > 0 ? 1 - cooldown / ROYAL_DELUGE.cooldownSeconds : Number(ready);
-    delugeFillEl.style.transform = `scaleX(${progress.toFixed(3)})`;
-    const front = openedRatio * delugeWavesEl.children.length;
-    const openingChip = Math.min(delugeWavesEl.children.length - 1, Math.floor(front));
-    for (let i = 0; i < delugeWavesEl.children.length; i++) {
-      const chip = delugeWavesEl.children[i];
-      chip.classList.toggle('spent', finished || (opening ? i + 1 <= front : active && i < wave - 1));
-      chip.classList.toggle('firing', active && !skyGate && i === wave - 1);
-      chip.classList.toggle('drawn', (opening && i === openingChip) || (skyGate && i === DELUGE_WAVES.length));
-    }
-  }
-
-  gdockStatHeavy.classList.toggle('hidden', !equipped);
-  setText(gdockKeyHeavy, equipped ? 'F' : 'RMB');
-  gdockStatHeavy.classList.toggle('on-cd', !active && !ready);
-  gdockStatHeavy.classList.toggle('active-hot', active);
-  if (equipped) setText(gdockStatHeavy, opening ? 'BUKA' : active ? countdown : cooldown > 0 ? time : ready ? 'RDY' : 'MP');
-  tbtnBeam.classList.toggle('deluge-mode', equipped);
-  tbtnBeam.classList.toggle('deluge-firing', equipped && active);
-  tbtnBeam.classList.toggle('deluge-cooling', equipped && !active && !ready);
-  tbtnBeamHint.classList.toggle('hidden', !equipped);
-  if (equipped) setText(tbtnBeamHint, opening ? 'BUKA' : active ? countdown : cooldown > 0 ? time : ready ? 'KETUK' : `${ROYAL_DELUGE.manaCost} MP`);
-  return visible && !active && homing;
-}
-
 function updateHud(state: HudState): void {
   const bossPct = Math.max(0, Math.min(100, (state.bossHp / state.bossMaxHp) * 100));
   bossHpFill.style.width = `${bossPct.toFixed(1)}%`;
@@ -320,47 +228,28 @@ function updateHud(state: HudState): void {
 
   const gateEquipped = state.grimoire.slots.primary.spellId === 'gate_of_babylon';
   const delugeEquipped = state.grimoire.slots.heavy.spellId === 'royal_deluge';
-  const delugeAiming = updateDelugeHud(state, delugeEquipped);
-  const homing = gateEquipped && state.gateAimMode === 'homing';
   const showGate = gateEquipped && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
+  const homing = gateEquipped && state.gateAimMode === 'homing';
   reticleEl.classList.toggle('gate-equipped', showGate);
   reticleEl.classList.toggle('gate-ready', showGate && state.gateReadyRatio >= 0.999);
-  reticleEl.classList.toggle('gate-aiming', (showGate && homing) || delugeAiming);
-  treasuryHudEl.classList.toggle('hidden', !showGate);
+  reticleEl.classList.toggle('gate-aiming', showGate && homing);
   if (showGate) {
     reticleGateEl.setAttribute('stroke-dashoffset', (GATE_RING_CIRCUMFERENCE * (1 - state.gateReadyRatio)).toFixed(1));
-    const { treasuryStacks: marks, treasuryMaxStacks: max, treasuryTimeRatio: time, treasuryDetonating: burst } = state;
-    if (treasuryPipsEl.childElementCount !== max) {
-      treasuryPipsEl.replaceChildren(...Array.from({ length: max }, () => {
-        const pip = document.createElement('span');
-        pip.className = 'treasury-pip';
-        return pip;
-      }));
-    }
-    const pips = treasuryPipsEl.children;
-    for (let i = 0; i < pips.length; i++) pips[i].classList.toggle('filled', i < marks);
-    treasuryHudEl.classList.toggle('primed', marks === max - 1);
-    treasuryHudEl.classList.toggle('expiring', marks > 0 && time < 0.24);
-    treasuryHudEl.classList.toggle('detonating', burst);
-    treasuryTimeFillEl.style.transform = `scaleX(${time.toFixed(3)})`;
-    const count = burst ? 'Burst' : `${marks}/${max}`;
-    if (treasuryCountEl.textContent !== count) {
-      treasuryCountEl.textContent = count;
-    }
-    const marksLabel = `${marks} of ${max} Treasury marks`;
-    if (treasuryPipsEl.getAttribute('aria-label') !== marksLabel) treasuryPipsEl.setAttribute('aria-label', marksLabel);
-    const aim = homing ? 'Homing' : 'Free';
-    gateAimEl.classList.toggle('homing', homing);
-    if (gateAimEl.textContent !== aim) gateAimEl.textContent = aim;
-    const range = state.gateTargetDistance === null ? '—' : `${Math.round(state.gateTargetDistance)} m`;
-    if (gateTargetRangeEl.textContent !== range) gateTargetRangeEl.textContent = range;
-    const { name, remaining } = state.gateNextFormation;
-    const next = name === 'cascade' ? 'Cascade' : 'Fan';
-    const nextCount = remaining === 1 ? 'Next cast' : `${remaining} casts`;
-    if (gateNextEl.textContent !== next) gateNextEl.textContent = next;
-    if (gateNextCountEl.textContent !== nextCount) gateNextCountEl.textContent = nextCount;
-    treasuryHudEl.classList.toggle('formation-ready', remaining === 1 && state.gateReadyRatio >= 0.999);
   }
+
+  // Deluge uses the equipped Heavy slot, with no separate readout or prompts.
+  const { active, cooldown } = state.royalDeluge;
+  const cooling = delugeEquipped && !active && cooldown > 0;
+  const seconds = cooling ? `${Math.ceil(cooldown)}s` : '';
+  if (gdockKeyHeavy.textContent !== (delugeEquipped ? 'F' : 'RMB')) gdockKeyHeavy.textContent = delugeEquipped ? 'F' : 'RMB';
+  gdockStatHeavy.classList.toggle('hidden', !cooling);
+  gdockStatHeavy.classList.toggle('on-cd', cooling);
+  if (gdockStatHeavy.textContent !== seconds) gdockStatHeavy.textContent = seconds;
+  tbtnBeam.classList.toggle('deluge-mode', delugeEquipped);
+  tbtnBeam.classList.toggle('deluge-firing', delugeEquipped && active);
+  tbtnBeam.classList.toggle('deluge-cooling', cooling);
+  tbtnBeamHint.classList.toggle('hidden', !cooling);
+  if (tbtnBeamHint.textContent !== seconds) tbtnBeamHint.textContent = seconds;
 
   // Minimal Status Pills (Mode + Auto-Hex only)
   if (state.isFlying) {
@@ -558,7 +447,7 @@ function updateHud(state: HudState): void {
   }
 
   // Let the contact frame breathe before showing the finishing KO's results.
-  matchBanner.classList.toggle('deluge-ko', state.matchStatus === 'victory' && state.royalDeluge.finale === 'landed');
+  matchBanner.classList.toggle('deluge-ko', state.matchStatus === 'victory' && state.royalDeluge.landed);
   if (state.matchStatus === 'playing') {
     matchBanner.classList.add('hidden');
   } else {
@@ -618,20 +507,6 @@ optFpv.checked = engine.sandbox.firstPerson;
 optRagdoll.checked = engine.sandbox.ragdollCamera;
 optLock.checked = engine.sandbox.targetLock;
 
-function syncDelugeLoadout(): void {
-  const deck = engine.grimoire.getActiveDeckId();
-  const heavy = engine.grimoire.getActiveSlotSpell('heavy');
-  const equipped = heavy?.id === 'royal_deluge';
-  const cast = engine.sandbox.showTouchControls ? 'ketuk DELUGE' : 'tekan F';
-  delugeLoadoutSlot.textContent = `Heavy · Deck ${deck} · ${heavy?.shortLabel ?? 'KOSONG'}`;
-  delugeLoadoutHint.textContent = equipped
-    ? `Mulai duel, lalu ${cast} sekali. Portal langit terpisah muncul di atas sasaran setelah ${DELUGE_RELIC_TOTAL - 1} relik (sekitar ${Math.round(DELUGE_FINALE.gateAt)} detik).`
-    : `Pasang Royal Deluge untuk mengganti Heavy di Deck ${deck} saja. Primary tidak berubah.`;
-  btnEquipDeluge.classList.toggle('hidden', equipped);
-}
-engine.grimoire.subscribe(syncDelugeLoadout);
-syncDelugeLoadout();
-
 // Initialize Grimoire Codex & 2-Deck Builder UI
 const grimoireUi = new GrimoireUI(
   grimoireRoot,
@@ -674,10 +549,6 @@ tabBtnGrimoire.addEventListener('click', () => setMenuTab('grimoire'));
 tabBtnControls.addEventListener('click', () => setMenuTab('controls'));
 
 // ==================== MENU & TOP-CHIP ACTIONS ====================
-btnEquipDeluge.addEventListener('click', () => {
-  if (engine.grimoire.equipSpell(engine.grimoire.getActiveDeckId(), 'royal_deluge')) btnPlay.focus();
-});
-
 btnPlay.addEventListener('click', () => {
   engine.startPlay();
 });
@@ -735,7 +606,6 @@ optTouch.addEventListener('change', () => {
   engine.sandbox.showTouchControls = optTouch.checked;
   engine.input.isTouchMode = optTouch.checked;
   syncTouchUiVisibility(engine.input.isPlayActive);
-  syncDelugeLoadout();
 });
 optFpv.addEventListener('change', () => {
   engine.setFirstPerson(optFpv.checked);
