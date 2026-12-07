@@ -645,7 +645,7 @@ body,
   box-shadow: 0 0 24px rgba(255, 186, 62, 0.78);
 }
 
-#tbtn-beam-hint { font-size: 8px; letter-spacing: .12em; font-weight: 750; }
+#tbtn-beam-hint, #tbtn-salvo-hint { font-size: 8px; letter-spacing: .12em; font-weight: 750; }
 .tbtn-beam.deluge-mode {
   border-color: #f0b967;
   color: #ffefd1;
@@ -725,6 +725,25 @@ body,
   background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(255, 24, 62, 0.94));
   color: #09030c;
   box-shadow: 0 0 32px rgba(255, 36, 78, 0.95);
+}
+
+.tbtn-salvo.enkidu-mode {
+  border-color: #e9ba64;
+  background: radial-gradient(circle at 43% 33%, #735022b5, #241607e8 78%);
+  color: #fff1c8;
+  box-shadow: 0 0 13px #f7b94c48, inset 0 0 0 2px #e7bf602e;
+}
+.tbtn-salvo.enkidu-mode.pressed,
+.tbtn-salvo.enkidu-mode.active-salvo {
+  border-color: #ffdfa0;
+  color: #fff7db;
+  background: radial-gradient(circle at 43% 33%, #ba782aeb, #462711e8 82%);
+  box-shadow: 0 0 18px #ffcc686e, inset 0 0 0 2px #ffe29360;
+}
+.tbtn-salvo.enkidu-mode.cooldown:not(.pressed) {
+  opacity: .65;
+  border-color: #a28653;
+  box-shadow: none;
 }
 
 /* Arcane Blink Mobile Action Button */

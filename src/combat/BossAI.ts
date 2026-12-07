@@ -15,6 +15,8 @@ import { playerBoltContactRadius, sweptContactWindow } from './FlightContact';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { DelugeBossReaction } from '../vfx/DelugeBossReaction';
+import { enkiduAirborne } from './EnkiduFormation';
+import type { EnkiduTarget } from './Enkidu';
 
 type BossAttackMode =
   | 'idle'
@@ -77,7 +79,7 @@ export interface BossCombatHooks {
   onEpicNotice: (text: string, tone: 'cyan' | 'gold' | 'crimson' | 'violet') => void;
 }
 
-export class BossAI {
+export class BossAI implements EnkiduTarget {
   public readonly pos = new THREE.Vector3(0, 34, -52);
   public readonly vel = new THREE.Vector3();
   public readonly radius = 3.2;
@@ -139,6 +141,8 @@ export class BossAI {
   private delugeSwordDrop = false;
   private tumbleSpin = new THREE.Vector3();
   private pendingLaunchVel: THREE.Vector3 | null = null;
+  private enkiduBound = false;
+  private readonly enkiduAnchor = new THREE.Vector3();
 
   // Smooth orientation helpers
   private lookMatrix = new THREE.Matrix4();
@@ -461,6 +465,7 @@ export class BossAI {
   }
 
   public reset(): void {
+    this.enkiduBound = false;
     this.pos.set(0, 36, -54);
     this.vel.set(0, 0, 0);
     this.targetPos.copy(this.pos);
@@ -504,7 +509,7 @@ export class BossAI {
     this.group.visible = true;
     this.mainSigil.setOpacity(1.0);
     this.mainSigil.mesh.visible = true;
-    this.syncDelugeSigilWindow();
+    this.syncCombatSigilWindow();
 
     // 4 Orbiting Blue-Beam + Pink-Orb Magic Circle Funnels active IMMEDIATELY in Phase 1!
     for (let i = 0; i < this.funnels.length; i++) {
@@ -530,7 +535,7 @@ export class BossAI {
   }
 
   public syncIdleVisuals(dt: number, lookAtPos: THREE.Vector3): void {
-    if (this.hp <= 0) return;
+    if (this.hp <= 0 || this.enkiduBound) return;
     this.elapsedTime += dt;
     this.group.position.copy(this.pos);
     this.group.lookAt(lookAtPos);
@@ -569,8 +574,46 @@ export class BossAI {
     return this.hp <= 0;
   }
 
+  public isEnkiduBound(): boolean { return this.enkiduBound; }
+
+  public canEnkiduBind(): boolean {
+    return !this.enkiduBound && this.hp > 0 && !this.delugeSwordDrop && !this.projectiles.isBeamClashActive();
+  }
+
+  /** Commit at chain contact only. Fired projectiles/beams and existing hexes
+   * belong to their own systems and aren't erased when the windup is cut. */
+  public tryEnkiduBind(): boolean {
+    if (!this.canEnkiduBind() || !enkiduAirborne(this.world, this)) return false;
+    this.enkiduBound = true;
+    this.enkiduAnchor.copy(this.pos);
+    this.launchTimer = this.delugeFlinch = this.staggerMeter = 0;
+    this.delugePressure = 0;
+    this.pendingLaunchVel = null;
+    this.vel.set(0, 0, 0);
+    this.interruptAttack(true);
+    this.trail.clear();
+    this.stateLabel = 'ENKIDU · TERIKAT';
+    this.syncCombatSigil();
+    this.syncCombatSigilWindow();
+    return true;
+  }
+
+  public releaseEnkidu(): void {
+    if (!this.enkiduBound) return;
+    this.enkiduBound = false;
+    // Drop any stored impulse, and restart steering from the held position.
+    this.smoothTarget.copy(this.pos);
+    this.vel.set(0, 0, 0);
+    this.shieldCooldown = Math.max(this.shieldCooldown, .24);
+    this.stateLabel = 'ARCANE SOVEREIGN';
+    if (this.hp > 0) {
+      this.syncCombatSigil();
+      this.syncCombatSigilWindow();
+    }
+  }
+
   public releaseQueuedLaunch(): void {
-    if (this.pendingLaunchVel) this.vel.copy(this.pendingLaunchVel);
+    if (this.pendingLaunchVel && !this.enkiduBound) this.vel.copy(this.pendingLaunchVel);
     this.pendingLaunchVel = null;
   }
 
@@ -578,6 +621,8 @@ export class BossAI {
    * or extra damage tick. The terrain landing still owns the payoff. */
   public takeDelugeSwordAirHit(point: THREE.Vector3): void {
     if (this.hp <= 0) return;
+    // Direct contact with the colossal blade cuts through the restraint.
+    this.releaseEnkidu();
     const down = this.upVec.clone().negate();
     this.delugePressure = 0;
     this.cutDelugeWindup(DELUGE_FINALE.airDropSeconds);
@@ -586,7 +631,7 @@ export class BossAI {
     this.hasSlammedThisLaunch = true;
     this.stateLabel = 'ROYAL DELUGE · TERHEMPAS';
     this.delugeReaction.hit('axe', point, down, 0, false);
-    this.syncDelugeSigilWindow();
+    this.syncCombatSigilWindow();
   }
 
   /** The terrain landing owns the only damaging blast, including when lethal. */
@@ -613,7 +658,7 @@ export class BossAI {
     // replace this contact's ink/boom with a second slam cut-in.
     this.hasSlammedThisLaunch = true;
     this.delugeReaction.hit('axe', this.pos.clone().addScaledVector(away, -this.radius), away, 0, true);
-    this.syncDelugeSigilWindow();
+    this.syncCombatSigilWindow();
     return true;
   }
 
@@ -644,12 +689,18 @@ export class BossAI {
     // Keep 3A/3B ambient fade & ground telegraph rings ticking smoothly regardless of state
     this.updateSpecialVfx(dt);
 
-    // Phase transitions escalate the arsenal independently of light hits.
-    this.syncPhase();
+    // Rank changes can queue their next attack, but can't break the chains
+    // or inject a full-screen phase intro into the player's follow-up salvo.
+    this.syncPhase(!this.enkiduBound);
 
     // 3. Movement: a confirmed blade strike drives the Boss down even during
-    // a clash. Otherwise use clash focus, regular launch, or hover AI.
-    if (this.projectiles.isBeamClashActive() && !this.delugeSwordDrop) {
+    // a clash. Otherwise use the restraint, clash focus, launch, or hover AI.
+    if (this.enkiduBound) {
+      this.pos.copy(this.enkiduAnchor);
+      this.vel.set(0, 0, 0);
+      this.stateLabel = 'ENKIDU · TERIKAT';
+      this.syncCombatSigil();
+    } else if (this.projectiles.isBeamClashActive() && !this.delugeSwordDrop) {
       this.vel.multiplyScalar(Math.exp(-8.5 * dt));
       this.telegraphLine.visible = false;
       this.isTelegraphingBigAttack = false;
@@ -772,7 +823,7 @@ export class BossAI {
 
     // 4. Update Visuals with silky-smooth quaternion slerp (zero rotation snap!)
     this.group.position.copy(this.pos);
-    if (this.launchTimer <= 0) {
+    if (this.launchTimer <= 0 && !this.enkiduBound) {
       this.lookMatrix.lookAt(playerPos, this.pos, this.upVec);
       this.targetQuat.setFromRotationMatrix(this.lookMatrix);
       this.group.quaternion.slerp(this.targetQuat, 1 - Math.exp(-8.5 * dt));
@@ -785,11 +836,11 @@ export class BossAI {
     this.delugeReaction.update(dt, this.delugePressure / DELUGE_PRESSURE.staggerThreshold);
     if (this.delugeSigilCut > 0) {
       this.delugeSigilCut = Math.max(0, this.delugeSigilCut - dt);
-      this.syncDelugeSigil();
+      this.syncCombatSigil();
     }
-    this.syncDelugeSigilWindow();
+    this.syncCombatSigilWindow();
     this.bodyMat.emissive.setHex(
-      this.hurtFlash > 0 ? 0xffbb77 : this.phase === 3 ? 0x5c1808 : this.phase === 2 ? 0x421d09 : 0x2a1408
+      this.hurtFlash > 0 ? 0xffbb77 : this.enkiduBound ? 0x665025 : this.phase === 3 ? 0x5c1808 : this.phase === 2 ? 0x421d09 : 0x2a1408
     );
 
     // Stage 9 (B1): Animate Phase II & III Monolith Visual Evolution!
@@ -1765,7 +1816,7 @@ export class BossAI {
     const { bodyFraction, shieldDistance } = sweptContactWindow(
       bolt.pos, end, startCenter, this.pos, playerBoltContactRadius(this.radius, bolt.radius), wallDistance
     );
-    if (!Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.delugeFlinch <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
+    if (!this.enkiduBound && !Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.delugeFlinch <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
       const color = bolt.style === 'royal_weapon' ? 0xffd066 : 0x76e8ff;
       this.hexShields.planDefenseForThreat(this.pos, bolt.id, bolt.pos, bolt.vel, 'boss', color);
     }
@@ -1790,9 +1841,11 @@ export class BossAI {
     const hitDir = bolt.vel.clone().normalize();
     if (bolt.style !== 'royal_weapon') {
       this.applyDamage(bolt.damage, false);
-      this.staggerMeter += 16;
-      this.vel.addScaledVector(hitDir, 24);
-      if (this.hp > 0 && this.staggerMeter >= 52 && this.launchTimer <= 0) {
+      if (!this.enkiduBound) {
+        this.staggerMeter += 16;
+        this.vel.addScaledVector(hitDir, 24);
+      }
+      if (this.hp > 0 && !this.enkiduBound && this.staggerMeter >= 52 && this.launchTimer <= 0) {
         this.staggerMeter = 0;
         this.hooks.onImpactFrame('silhouette', 0.145, hitPoint);
         this.hooks.onHitstop(0.125);
@@ -1812,21 +1865,23 @@ export class BossAI {
     }
     this.applyDamage(bolt.damage, false);
     const spec = gateVariantSpec(variant);
-    this.staggerMeter += spec.staggerWeight;
-    this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * 0.30 : bolt.knockbackForce);
+    if (!this.enkiduBound) {
+      this.staggerMeter += spec.staggerWeight;
+      this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * 0.30 : bolt.knockbackForce);
+    }
     this.projectiles.spawnRoyalImpact(hitPoint, hitDir.clone().negate(), spec.impactScale, variant);
     this.audio.playGateOfBabylonImpact(variant);
 
     const { burst } = this.hooks.onRoyalTreasuryHit();
     if (burst !== null) {
-      this.staggerMeter += 26;
+      if (!this.enkiduBound) this.staggerMeter += 26;
       if (this.hp > 0) this.applyDamage(burst, false);
       this.projectiles.spawnRoyalImpact(hitPoint, hitDir.clone().negate(), GATE_OF_BABYLON.treasury.burstScale, 'royal');
       this.explosions.spawn(hitPoint, 4.3, 0.55, 'energy_clash');
       this.audio.playGateTreasuryDetonation();
       this.hooks.onEpicNotice(`TREASURY DETONATION · +${burst} DAMAGE`, 'gold');
     }
-    if (this.hp > 0 && this.staggerMeter >= 52 && this.launchTimer <= 0) {
+    if (this.hp > 0 && !this.enkiduBound && this.staggerMeter >= 52 && this.launchTimer <= 0) {
       this.staggerMeter = 0;
       this.hooks.onImpactFrame('silhouette', 0.125, hitPoint);
       this.hooks.onHitstop(0.09);
@@ -1846,7 +1901,7 @@ export class BossAI {
     const radial = point.clone().sub(centerAtHit);
     const normal = radial.lengthSq() > 1e-8 ? radial.clone().normalize() : direction.clone().negate();
     let staggered = false;
-    if (this.hp > 0 && this.launchTimer <= 0) {
+    if (this.hp > 0 && !this.enkiduBound && this.launchTimer <= 0) {
       // Short impulses, capped along the hit direction so the rapid pairs
       // can't accelerate the Boss indefinitely or disturb an active launch.
       const push = Math.min(bolt.knockbackForce, Math.max(0, 43 - this.vel.dot(direction)));
@@ -1869,7 +1924,7 @@ export class BossAI {
       // contact point itself stays untouched for the stopped trail and sparks.
       const skinPoint = radial.add(this.pos);
       this.delugeReaction.hit(variant, skinPoint, direction, this.delugePressure / DELUGE_PRESSURE.staggerThreshold, staggered);
-      this.syncDelugeSigilWindow();
+      this.syncCombatSigilWindow();
     }
     this.projectiles.spawnDelugeContact(bolt, point, normal, 'body', staggered);
   }
@@ -1877,19 +1932,19 @@ export class BossAI {
   private cutDelugeWindup(time: number): void {
     this.interruptAttack(true);
     this.delugeSigilCut = Math.max(this.delugeSigilCut, time);
-    this.syncDelugeSigil();
+    this.syncCombatSigil();
   }
 
-  private syncDelugeSigilWindow(): void {
-    // The large additive core otherwise washes out the struck stone. Leave
-    // the charging perimeter intact so players can still read the attack.
-    const view = this.delugeReaction.coreVisibility;
+  private syncCombatSigilWindow(): void {
+    // Keep the body and the surrounding chain links readable under the
+    // additive seal; retain the perimeter runes and rank colors.
+    const view = Math.max(this.delugeReaction.coreVisibility, this.enkiduBound ? .93 : 0);
     this.mainSigil.setCoreWindow(5.15, view);
     this.outerSigil.setCoreWindow(5.15, view);
   }
 
-  private syncDelugeSigil(): void {
-    const light = 1 - THREE.MathUtils.smoothstep(this.delugeSigilCut, 0, .21);
+  private syncCombatSigil(): void {
+    const light = this.enkiduBound ? .28 : 1 - THREE.MathUtils.smoothstep(this.delugeSigilCut, 0, .21);
     this.mainSigil.setOpacity(light);
     const outer = this.phase === 3 ? .92 : this.phase === 2 ? .58 : .28;
     this.outerSigil.setOpacity(outer * (.12 + .88 * light));
@@ -1929,6 +1984,7 @@ export class BossAI {
     duration: number,
     waitForHitstop = false
   ): void {
+    if (this.enkiduBound) return;
     this.launchTimer = Math.max(this.launchTimer, duration);
     this.hasSlammedThisLaunch = false;
     this.delugeSwordDrop = false;
@@ -1964,7 +2020,8 @@ export class BossAI {
         if (snuffWindup) n.sigil.setOpacity(0);
       }
     }
-    if (this.skyPhase === 'ascend' || this.skyPhase === 'rain') {
+    const interruptedSky = this.skyPhase === 'ascend' || this.skyPhase === 'rain';
+    if (interruptedSky) {
       this.skyPhase = snuffWindup ? 'inactive' : 'fade';
       this.skyTimer = snuffWindup ? 0 : this.skyFadeDur * 0.6;
       this.skyDropsRemaining = 0;
@@ -1973,6 +2030,10 @@ export class BossAI {
         this.skySigilInner.setOpacity(0);
         this.skySigilCore.setOpacity(0);
       }
+    }
+    // The last meteor can still be telegraphing after the main seal has
+    // entered its fade. It's not a fired projectile until the slot releases.
+    if (snuffWindup || interruptedSky) {
       for (const s of this.skySlots) {
         if (s.active && !s.fired) {
           if (snuffWindup) this.hideSkyfallSlot(s);
@@ -2007,6 +2068,7 @@ export class BossAI {
   }
 
   private hideDefeatedVisuals(): void {
+    this.releaseEnkidu();
     this.group.visible = false;
     this.mainSigil.setOpacity(0);
     this.outerSigil.setOpacity(0);
@@ -2046,11 +2108,11 @@ export class BossAI {
         this.launchBoss(away.multiplyScalar(195).add(new THREE.Vector3(0, 18, 0)), 1.7, true);
       }
     } else if (outcome === 'draw') {
-      this.vel.copy(away).multiplyScalar(55).add(new THREE.Vector3(0, 8, 0));
+      if (!this.enkiduBound) this.vel.copy(away).multiplyScalar(55).add(new THREE.Vector3(0, 8, 0));
       this.attackMode = 'idle';
       this.attackTimer = 0.8;
     } else {
-      this.vel.copy(away).multiplyScalar(20);
+      if (!this.enkiduBound) this.vel.copy(away).multiplyScalar(20);
       this.attackMode = 'idle';
       this.attackTimer = 0.7;
     }
@@ -2091,6 +2153,7 @@ export class BossAI {
 
     this.applyDamage(finalDamage, isTrueCleave);
 
+    if (this.enkiduBound) return { hit: true, finalDamage, staggered: false };
     const staggerAdd = isTrueCleave ? (isOvercharge ? 28 : 20) : 7;
     this.staggerMeter += staggerAdd;
     let staggered = false;
@@ -2120,7 +2183,7 @@ export class BossAI {
     this.applyDamage(damage, !isBurnTick);
     if (isBurnTick) {
       this.explosions.spawn(this.pos, 7.2, 0.45, 'classic');
-      if (this.hp > 0) {
+      if (this.hp > 0 && !this.enkiduBound) {
         this.vel.y += 14;
       }
       return true;

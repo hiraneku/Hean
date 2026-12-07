@@ -1,6 +1,8 @@
 import { DELUGE_FINALE } from '../spells/gateOfBabylon/RoyalDelugePlan.ts';
 import type { DelugeRelic, DelugeSurface, DelugeWave } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
+import type { EnkiduCue } from '../combat/Enkidu';
+import type { EnkiduRank } from '../spells/EnkiduConfig';
 
 type GateAudioTrack = 'armory' | 'deluge';
 
@@ -191,6 +193,66 @@ export class AudioSystem {
     panner.pan.value = Math.max(-1, Math.min(1, pan));
     panner.connect(track === 'deluge' ? this.delugeOutput() : this.masterGain!);
     return panner;
+  }
+
+  /** Gold ripples, a speeding ratchet of links, then a pitched metal snap.
+   * These are short local cues rather than a loop or a clash-sized explosion. */
+  public playEnkidu(cue: EnkiduCue, pan: number, level: number, rank: EnkiduRank): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const out = this.gatePan(pan * .84);
+    let voices = 0;
+    const track = (node: AudioScheduledSourceNode): void => {
+      voices++;
+      node.onended = () => { if (--voices === 0) out.disconnect(); };
+    };
+    const note = (freq: number, end: number, amount: number, duration: number, delay = 0, type: OscillatorType = 'sine'): void => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const from = t + delay;
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, from);
+      osc.frequency.exponentialRampToValueAtTime(end, from + duration);
+      gain.gain.setValueAtTime(.0001, from);
+      gain.gain.linearRampToValueAtTime(Math.max(.0002, amount * level), from + (cue === 'open' ? .024 : .004));
+      gain.gain.exponentialRampToValueAtTime(.0001, from + duration);
+      osc.connect(gain).connect(out);
+      track(osc);
+      osc.start(from);
+      osc.stop(from + duration + .01);
+    };
+    if (cue === 'open') {
+      note(363, 536, .18, .27, 0, 'triangle');
+      note(727, 1082, .13, .22, .042);
+      note(1597, 2030, .05, .19, .09);
+    } else if (cue === 'lock') {
+      const weight = 1 - (rank - 1) * .075;
+      note(304 * weight, 97, .34, .25, 0, 'triangle');
+      note(988 * weight, 857 * weight, .23, .25);
+      note(1571 * weight, 1385 * weight, .18, .19, .015, 'triangle');
+      note(2461 * weight, 2025 * weight, .09, .21, .028);
+    } else {
+      const flying = cue === 'lash';
+      const peak = flying ? 2420 : cue === 'release' ? 1750 : 1200;
+      for (let i = 0; i < 3; i++) note(peak + i * 317, peak * .73 + i * 341, (flying ? .12 : .071) / (1 + i * .15), .053, i * .026, 'triangle');
+    }
+    if (cue === 'open' || !this.noiseBuffer) return;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = cue === 'lock' ? 1.7 : .92;
+    filter.frequency.setValueAtTime(cue === 'lash' ? 1200 : 3200, t);
+    filter.frequency.exponentialRampToValueAtTime(cue === 'lash' ? 3400 : 430, t + .16);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, t);
+    gain.gain.linearRampToValueAtTime(Math.max(.0002, (cue === 'lash' ? .32 : cue === 'lock' ? .30 : .14) * level), t + .012);
+    gain.gain.exponentialRampToValueAtTime(.0001, t + .19);
+    noise.connect(filter).connect(gain).connect(out);
+    track(noise);
+    noise.start(t, .32);
+    noise.stop(t + .20);
   }
 
   /** Chord on the leading gate; short, panned answering notes on the other apertures. */

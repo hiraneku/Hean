@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { Enkidu, type EnkiduCue, type EnkiduTarget } from '../src/combat/Enkidu.ts';
+import {
+  ENKIDU_LANES, enkiduAirborne, hasEnkiduCrossfire, planEnkiduFormation,
+  type EnkiduWorld,
+} from '../src/combat/EnkiduFormation.ts';
+import { ENKIDU, type EnkiduRank } from '../src/spells/EnkiduConfig.ts';
+import { EnkiduVFX, makeEnkiduLink } from '../src/vfx/EnkiduVFX.ts';
+
+function fixture() {
+  const scene = new THREE.Scene();
+  const caster = new THREE.Vector3(0, 120, 45);
+  const body = { pos: new THREE.Vector3(0, 120, 0), vel: new THREE.Vector3(), radius: 3.2, phase: 1 as EnkiduRank };
+  let bound = false, defeated = false, bindCount = 0, releaseCount = 0;
+  const target: EnkiduTarget = {
+    ...body,
+    isDefeated: () => defeated,
+    isEnkiduBound: () => bound,
+    canEnkiduBind: () => !bound && !defeated,
+    tryEnkiduBind: () => {
+      if (!target.canEnkiduBind()) return false;
+      bound = true;
+      bindCount++;
+      target.vel.set(0, 0, 0);
+      return true;
+    },
+    releaseEnkidu: () => { if (bound) releaseCount++; bound = false; },
+  };
+  const camera = new THREE.PerspectiveCamera(75, 390 / 680, .2, 1300);
+  camera.position.copy(caster);
+  camera.lookAt(body.pos);
+  const meshes: THREE.Mesh[] = [];
+  const boxes: THREE.Box3[] = [];
+  const ray = new THREE.Raycaster();
+  const world: EnkiduWorld = {
+    raycast(origin, direction, distance) {
+      ray.set(origin, direction);
+      ray.far = distance;
+      const hit = ray.intersectObjects(meshes, false)[0];
+      return hit?.face ? { point: hit.point, distance: hit.distance, normal: hit.face.normal.clone(), isGround: false } : null;
+    },
+    checkSphereHit(center, radius) {
+      for (const box of boxes) {
+        const point = box.clampPoint(center, new THREE.Vector3());
+        const normal = center.clone().sub(point);
+        const distance = normal.length();
+        if (distance <= radius) return { point, normal: normal.normalize(), distance, isGround: false };
+      }
+      return null;
+    },
+  };
+  const box = (center: THREE.Vector3, size: THREE.Vector3) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    mesh.position.copy(center);
+    mesh.updateMatrixWorld();
+    meshes.push(mesh);
+    boxes.push(new THREE.Box3().setFromCenterAndSize(center, size));
+  };
+  const cues: EnkiduCue[] = [];
+  const vfx = new EnkiduVFX(scene);
+  const spell = new Enkidu(world, target, (cue, point) => { cues.push(cue); vfx.cue(cue, point); });
+  const advance = (dt: number, flash = 1) => { spell.update(dt); vfx.update(dt, spell.frame, flash); };
+  const cast = () => spell.tryCast(caster, camera);
+  const mesh = (name: string) => scene.getObjectByName(name) as THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  return { caster, target, camera, world, spell, vfx, scene, cues, box, cast, advance, mesh,
+    defeat: () => { defeated = true; }, binds: () => bindCount, releases: () => releaseCount };
+}
+
+test('Enkidu rejects floor, substantial roofs, out of range, cover, and targets behind the player', () => {
+  const f = fixture();
+  f.target.pos.set(0, f.target.radius, 0);
+  assert.ok(!f.cast());
+  assert.equal(f.spell.hint, 'grounded');
+  f.box(new THREE.Vector3(0, 107, 0), new THREE.Vector3(15, 20, 15));
+  f.target.pos.y = 117 + f.target.radius;
+  assert.ok(!f.cast());
+  assert.equal(f.spell.hint, 'grounded');
+  f.target.pos.set(0, 120, -170);
+  assert.ok(!f.cast());
+  assert.equal(f.spell.hint, 'range');
+  f.target.pos.set(0, 130, 0);
+  f.camera.lookAt(0, 119, 100);
+  assert.ok(!f.cast());
+  assert.equal(f.spell.hint, 'sight');
+  f.camera.lookAt(f.target.pos);
+  f.box(new THREE.Vector3(0, 125, 24), new THREE.Vector3(23, 40, 3));
+  assert.ok(!f.cast());
+  assert.equal(f.spell.hint, 'sight');
+  assert.deepEqual(f.cues, []);
+  assert.equal(f.spell.frame, null);
+  f.advance(1);
+  assert.equal(f.spell.hint, null);
+});
+
+test('the side of a rock is not ground, but there must be room for three opposed anchors', () => {
+  const f = fixture();
+  f.box(new THREE.Vector3(4, 120, 0), new THREE.Vector3(1, 36, 23));
+  assert.equal(enkiduAirborne(f.world, f.target), true);
+  f.world.checkSphereHit = (_center, radius) => radius < f.target.radius
+    ? { normal: new THREE.Vector3(1, 0, 0), point: new THREE.Vector3(), distance: 0, isGround: false } : null;
+  assert.ok(!f.cast());
+  assert.equal(f.spell.hint, 'formation');
+  assert.deepEqual(f.cues, []);
+});
+
+test('portal anchors lead ordinary flight, but cannot chase a launch out of their fixed area', () => {
+  const f = fixture();
+  f.target.vel.x = 27;
+  assert.ok(f.cast());
+  const s = f.spell.frame!;
+  assert.equal(s.lanes.length, ENKIDU_LANES);
+  assert.ok(s.focus.x > 11 && s.focus.x <= ENKIDU.maxLead);
+  assert.ok(hasEnkiduCrossfire(s.lanes, s.focus));
+  assert.ok(!hasEnkiduCrossfire(s.lanes.slice(0, 2), s.focus));
+  const mouths = s.lanes.map(lane => lane.mouth.toArray());
+  f.advance(.3);
+  f.target.pos.x = s.focus.x + ENKIDU.captureRadius + 1;
+  f.advance(.3);
+  assert.equal(s.stage, 'release');
+  assert.equal(f.binds(), 0);
+  assert.deepEqual(f.cues, ['open', 'lash', 'miss']);
+  assert.deepEqual(s.lanes.map(lane => lane.mouth.toArray()), mouths);
+});
+
+test('landing during windup breaks the airborne condition even if the target takes off again', () => {
+  const f = fixture();
+  f.box(new THREE.Vector3(0, 102, 0), new THREE.Vector3(25, 20, 25));
+  assert.ok(f.cast());
+  f.target.pos.y = 112 + f.target.radius;
+  f.advance(.15);
+  f.target.pos.y = 120;
+  f.advance(.42);
+  assert.equal(f.binds(), 0);
+  assert.deepEqual(f.cues, ['open', 'lash', 'miss']);
+});
+
+test('silhouette at the edge of a portrait screen counts, and looking away after cast does not move the chains', () => {
+  const f = fixture();
+  f.target.pos.x = 20.5;
+  assert.ok(f.target.pos.clone().project(f.camera).x > 1);
+  assert.ok(f.cast());
+  f.camera.lookAt(-100, 150, 60);
+  f.advance(ENKIDU.contactAt - .003);
+  assert.equal(f.spell.frame?.stage, 'opening');
+  assert.equal(f.binds(), 0);
+  f.advance(.006);
+  assert.equal(f.spell.frame?.stage, 'bound');
+  assert.ok(f.spell.frame?.aim.equals(f.target.pos));
+  assert.deepEqual(f.cues, ['open', 'lash', 'lock']);
+});
+
+test('solid cover truncates each swept path; a blocked wrap never comes back during release', () => {
+  const f = fixture();
+  assert.ok(f.cast());
+  const lane = f.spell.frame!.lanes[0];
+  f.box(lane.points[4].clone(), new THREE.Vector3(1.6, 1.6, 1.6));
+  f.advance(ENKIDU.contactAt + .001);
+  assert.ok(lane.clearLength < lane.entry);
+  assert.equal(lane.caught, false);
+  assert.equal(f.spell.frame?.stage, 'bound', 'the remaining opposing strands can still close');
+  const portal = f.scene.getObjectByName(`enkidu-portal-${lane.index + 1}`)!;
+  f.advance(.3);
+  assert.equal(portal.visible, false);
+  f.advance(ENKIDU.holdSeconds[1] - .3 + .001);
+  assert.equal(f.spell.frame?.stage, 'release');
+  assert.equal(portal.visible, false);
+});
+
+test('if every chain is stopped by cover that appears during opening, there is no lock', () => {
+  const f = fixture();
+  assert.ok(f.cast());
+  for (const lane of f.spell.frame!.lanes) f.box(lane.points[3].clone(), new THREE.Vector3(1.8, 1.8, 1.8));
+  f.advance(ENKIDU.contactAt + .001);
+  assert.ok(f.spell.frame!.lanes.every(lane => lane.clearLength < lane.entry));
+  assert.equal(f.spell.frame?.stage, 'release');
+  assert.equal(f.binds(), 0);
+  assert.equal(f.releases(), 0);
+  assert.deepEqual(f.cues, ['open', 'lash', 'miss']);
+});
+
+test('rank at contact controls hold time and wrap length; a later phase change does not extend the hold', () => {
+  const wrapLength: number[] = [];
+  for (const phase of [1, 2, 3] as const) {
+    const f = fixture();
+    assert.ok(f.cast());
+    f.advance(ENKIDU.windup - .025);
+    assert.deepEqual(f.cues, ['open']);
+    assert.ok(f.mesh('enkidu-lancets').count > 0);
+    assert.equal(f.mesh('enkidu-gold-links').count, 0);
+    f.target.phase = phase;
+    f.advance(.03);
+    assert.deepEqual(f.cues, ['open', 'lash']);
+    f.advance(ENKIDU.contactAt - ENKIDU.windup);
+    const s = f.spell.frame!;
+    assert.equal(s.rank, phase);
+    assert.equal(s.stage, 'bound');
+    wrapLength.push(s.lanes[0].length - s.lanes[0].entry);
+    f.target.phase = phase === 3 ? 1 : 3;
+    f.advance(ENKIDU.holdSeconds[phase] - .001);
+    assert.equal(s.stage, 'bound');
+    assert.equal(f.binds(), 1);
+    f.advance(.002);
+    assert.equal(s.stage, 'release');
+    assert.equal(f.releases(), 1);
+    f.advance(ENKIDU.releaseSeconds + .001);
+    assert.equal(f.spell.frame, null);
+    assert.equal(f.mesh('enkidu-gold-links').count, 0);
+    assert.deepEqual(f.cues, ['open', 'lash', 'lock', 'release']);
+  }
+  assert.ok(wrapLength[0] < wrapLength[1] && wrapLength[1] < wrapLength[2]);
+});
+
+test('preflight paths are clipped only for emerged metal, and their mouths stay outside a roof', () => {
+  const f = fixture();
+  f.box(new THREE.Vector3(0, 108, 0), new THREE.Vector3(66, 12, 70));
+  const formation = planEnkiduFormation(f.world, f.caster, f.target)!;
+  assert.ok(formation.lanes.length >= 3);
+  for (const lane of formation.lanes) assert.ok(lane.mouth.y - lane.size > 113.5);
+  let rays = 0;
+  const raycast = f.world.raycast;
+  f.world.raycast = (...args) => { rays++; return raycast(...args); };
+  assert.ok(f.cast());
+  const planCost = rays;
+  f.advance(.08);
+  assert.equal(f.mesh('enkidu-lancets').count, 0);
+  assert.ok(rays - planCost < 3);
+  f.advance(.25);
+  assert.ok(f.mesh('enkidu-lancets').count >= 3);
+  assert.ok(rays - planCost < 36);
+});
+
+test('metal geometry has real open links; lite quality and reduced flash keep the restraint readable', () => {
+  const geo = makeEnkiduLink();
+  const mat = new THREE.MeshBasicMaterial();
+  const sample = new THREE.Mesh(geo, mat);
+  const ray = new THREE.Raycaster(new THREE.Vector3(0, 2, 0), new THREE.Vector3(0, -1, 0));
+  assert.equal(ray.intersectObject(sample).length, 0);
+  ray.ray.origin.set(.374, 2, 0);
+  assert.ok(ray.intersectObject(sample).length > 0);
+  geo.dispose();
+  mat.dispose();
+
+  const f = fixture();
+  f.vfx.setQuality('lite');
+  assert.ok(f.cast());
+  f.advance(.49, 0);
+  assert.ok(f.mesh('enkidu-gold-links').count > 0);
+  f.advance(.08, 0);
+  assert.equal(f.spell.frame?.stage, 'bound');
+  assert.ok(f.mesh('enkidu-lancets').count >= 3);
+  assert.ok(f.mesh('enkidu-gold-links').count > 45);
+  const sparks = f.scene.getObjectByName('enkidu-glints') as THREE.Points;
+  assert.equal(sparks.geometry.drawRange.count, 16);
+  f.defeat();
+  f.advance(.01, 0);
+  assert.equal(f.spell.frame, null);
+  assert.equal(f.releases(), 1);
+  f.vfx.dispose();
+  assert.equal(f.scene.getObjectByName('enkidu-chains-of-heaven'), undefined);
+});

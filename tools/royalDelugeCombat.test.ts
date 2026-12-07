@@ -9,6 +9,8 @@ import type { DelugeRelic } from '../src/spells/gateOfBabylon/RoyalDelugePlan';
 import { gateVariantSpec } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
 import { GateOfBabylonVFX } from '../src/vfx/GateOfBabylonVFX.ts';
 import { RoyalDeluge } from '../src/combat/RoyalDeluge.ts';
+import { Enkidu } from '../src/combat/Enkidu.ts';
+import { ENKIDU } from '../src/spells/EnkiduConfig.ts';
 import { DELUGE_BOLT_BUDGET, DELUGE_FINALE, DELUGE_PASSES, DELUGE_PRESSURE, DELUGE_RELICS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE } from '../src/spells/gateOfBabylon/RoyalDelugePlan.ts';
 
 import { delugeContactAge, delugeTipY, lockDelugeSword } from '../src/combat/DelugeSwordFall.ts';
@@ -29,7 +31,11 @@ function fixture() {
   const player = new THREE.Vector3(0, 220, 0);
   const forward = new THREE.Vector3(0, 0, -1);
   // Real raycasts and breakable HP, no procedural level decoration.
-  const world = Object.assign(Object.create(ArenaWorld.prototype), { obstacles: [], maxAltitude: 600, arenaHalfSize: 1200, meshRaycaster: new THREE.Raycaster(), tmpNormMat: new THREE.Matrix3() });
+  const world = Object.assign(Object.create(ArenaWorld.prototype), {
+    obstacles: [], maxAltitude: 600, arenaHalfSize: 1200, meshRaycaster: new THREE.Raycaster(), tmpNormMat: new THREE.Matrix3(),
+    tmpInvMat: new THREE.Matrix4(), tmpInvQuat: new THREE.Quaternion(),
+    tmpRayOriginLocal: new THREE.Vector3(), tmpRayDirLocal: new THREE.Vector3(), tmpRayNormLocal: new THREE.Vector3(),
+  });
   const audio = new AudioSystem();
   const explosions = { spawn() {} };
   const craters: number[] = [], breaks: THREE.Vector3[] = [];
@@ -516,4 +522,155 @@ test('a high-speed Deluge drop cannot tunnel through a thin floating slab', () =
   assert.ok(Math.abs(boss.pos.y - box.max.y - boss.radius) < 1e-9);
   assert.equal(world.obstacles[0].hp, 100);
   assert.deepEqual([frames, freezes, shakes, craters, breaks], [[], [], [], [], []]);
+});
+
+// Real Boss/flight integration: Enkidu must not become a second projectile
+// bank, or interfere with how the existing spells resolve their contacts.
+function aimAtBoss(f: ReturnType<typeof fixture>): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(80, 390 / 680, .3, 3200);
+  camera.position.copy(f.player);
+  camera.lookAt(f.boss.pos);
+  return camera;
+}
+
+test('the real Boss can move during opening; a lock cancels a beam windup and leaves existing fire intact', () => {
+  const f = fixture();
+  const { boss, world, player, projectiles } = f;
+  const ai = boss as unknown as {
+    attackMode: string; attackTimer: number; targetPos: THREE.Vector3; smoothTarget: THREE.Vector3;
+    startBeamCharge: (massive: boolean) => void;
+  };
+  ai.targetPos.copy(boss.pos).add(new THREE.Vector3(12, 5, 0));
+  ai.smoothTarget.copy(boss.pos);
+  ai.startBeamCharge(false);
+  const liveBolt = projectiles.spawnBolt({ team: 'boss', origin: boss.pos, direction: new THREE.Vector3(1, 0, 0), speed: 12, maxAge: 5 });
+  const liveBeam = projectiles.spawnBeam({ team: 'boss', origin: boss.pos, direction: new THREE.Vector3(0, 1, 0), duration: 3.3 });
+  const cues: string[] = [];
+  const spell = new Enkidu(world, boss, cue => cues.push(cue));
+  const update = (dt: number) => {
+    boss.update(dt, player, player, new THREE.Vector3(), { bossActive: true, bossDifficulty: 'normal' } as SandboxConfig);
+    projectiles.update(dt, player, player, null);
+    spell.update(dt);
+  };
+  assert.ok(spell.tryCast(player, aimAtBoss(f)));
+  const start = boss.pos.clone();
+  for (let i = 0; i < 20; i++) update(.02);
+  assert.ok(!boss.pos.equals(start));
+  assert.equal(boss.isEnkiduBound(), false);
+  assert.equal(ai.attackMode, 'beam_charge');
+  for (let i = 0; i < 10; i++) update(.02);
+  assert.equal(boss.isEnkiduBound(), true);
+  assert.equal(ai.attackMode, 'idle');
+  assert.equal(boss.isTelegraphingBigAttack, false);
+  const frozen = boss.pos.clone();
+  const shotAtLock = liveBolt.pos.clone();
+  const timerAtLock = ai.attackTimer;
+  for (let i = 0; i < 60; i++) update(.02);
+  assert.ok(boss.pos.equals(frozen));
+  assert.deepEqual(boss.vel.toArray(), [0, 0, 0]);
+  assert.equal(ai.attackTimer, timerAtLock);
+  assert.ok(projectiles.bolts.includes(liveBolt) && !liveBolt.pos.equals(shotAtLock));
+  assert.deepEqual(projectiles.beams.filter((b: { active: boolean }) => b.active), [liveBeam]);
+  assert.equal(boss.hp, boss.maxHp);
+  assert.deepEqual(cues, ['open', 'lash', 'lock']);
+  for (let i = 0; i < 50; i++) update(.02);
+  assert.ok(!boss.isEnkiduBound() && !boss.pos.equals(frozen));
+  assert.equal(cues.at(-1), 'release');
+});
+
+test('bind snuffs a Cage and the last unlaunched Skyfall slot even while the main sky seal fades', () => {
+  const f = fixture();
+  const { boss, player, projectiles } = f;
+  const ai = boss as unknown as {
+    startCrossLaserCage: (target: THREE.Vector3) => void;
+    scheduleSkyfallMeteor: (target: THREE.Vector3, velocity: THREE.Vector3, direct: boolean, grand: boolean) => void;
+    skyPhase: string; skyTimer: number; cagePhase: string;
+    skySlots: { active: boolean; fired: boolean; age: number; telegraphDur: number; portalSigil: { mesh: THREE.Object3D } }[];
+    cageNodes: { line: THREE.Object3D }[];
+  };
+  ai.startCrossLaserCage(player);
+  ai.scheduleSkyfallMeteor(player, new THREE.Vector3(), true, true);
+  ai.skyPhase = 'fade';
+  ai.skyTimer = .7;
+  assert.ok(ai.skySlots.some(s => s.active && !s.fired));
+  for (const slot of ai.skySlots) if (slot.active) slot.age = slot.telegraphDur - .005;
+  assert.ok(boss.tryEnkiduBind());
+  assert.equal(ai.cagePhase, 'inactive');
+  assert.ok(ai.cageNodes.every(n => !n.line.visible));
+  assert.ok(ai.skySlots.every(s => !s.active || s.fired));
+  f.bossStep(.05);
+  assert.equal(projectiles.bolts.length, 0);
+  assert.equal(projectiles.beams.filter((b: { active: boolean }) => b.active).length, 0);
+});
+
+test('while bound the Boss still takes damage and changes phase, but direct impulses and new guards cannot displace it', () => {
+  const f = fixture();
+  const { boss, world, player, forward, hex } = f;
+  boss.hp = boss.maxHp * .65 + 1;
+  const spell = new Enkidu(world, boss, () => {});
+  assert.ok(spell.tryCast(player, aimAtBoss(f)));
+  spell.update(ENKIDU.contactAt + .001);
+  assert.equal(spell.frame?.rank, 1);
+  assert.ok(boss.isEnkiduBound());
+  const contact = boss.pos.clone();
+  let newGuards = 0;
+  boss.shieldCooldown = 0;
+  hex.planDefenseForThreat = () => { newGuards++; return false; };
+  f.panel(23);
+  assert.ok(f.shoot('sword', false).dispersed, 'an already deployed guard still intercepts');
+  assert.equal(f.marks(), 0);
+  f.advance(130, .04);
+  boss.shieldCooldown = 0;
+  f.shoot('sword', false);
+  f.shoot('axe');
+  boss.takeCleaveHit(12, forward, true, false);
+  boss.takeFugaHit(5, forward, true);
+  boss.takeDismantleHit(4, forward);
+  boss.onBeamClashOutcome('draw', contact, player);
+  boss.onBeamClashOutcome('boss_win', contact, player);
+  boss.releaseQueuedLaunch();
+  assert.ok(boss.pos.equals(contact));
+  assert.deepEqual(boss.vel.toArray(), [0, 0, 0]);
+  assert.equal(newGuards, 0);
+  assert.equal(f.marks(), 1);
+  assert.ok(boss.hp < boss.maxHp * .65);
+  f.bossStep(.016);
+  assert.equal(boss.phase, 2);
+  assert.equal(spell.frame?.rank, 1);
+  assert.ok(boss.isEnkiduBound() && boss.pos.equals(contact));
+
+  boss.takeDismantleHit(boss.maxHp, forward);
+  spell.update(.016);
+  assert.equal(boss.isEnkiduBound(), false);
+  assert.equal(spell.frame, null);
+  assert.equal(boss.canEnkiduBind(), false);
+});
+
+test('an angled monolith roof supports the Boss and the Deluge blade has priority over an active bind', () => {
+  const f = fixture();
+  const { boss, world, player } = f;
+  const roof = f.wall(40);
+  const t = .2;
+  roof.mesh.geometry = new THREE.BoxGeometry(24, 10, 24);
+  roof.mesh.geometry.computeBoundingBox();
+  roof.mesh.position.copy(boss.pos).add(new THREE.Vector3(0, -16, 0));
+  roof.mesh.rotation.z = t;
+  roof.mesh.updateMatrixWorld(true);
+  Object.assign(roof, { isRotated: true });
+  roof.box.setFromObject(roof.mesh);
+  roof.box.getCenter(roof.center);
+  boss.pos.y = roof.center.y + 5 / Math.cos(t) + boss.radius;
+  assert.equal(boss.tryEnkiduBind(), false);
+  boss.pos.y = player.y + 30;
+  const spell = new Enkidu(world, boss, () => {});
+  assert.ok(spell.tryCast(player, aimAtBoss(f)));
+  spell.update(ENKIDU.contactAt + .001);
+  assert.ok(boss.isEnkiduBound());
+  const oldHp = boss.hp;
+  boss.takeDelugeSwordAirHit(boss.pos.clone());
+  spell.update(.02);
+  assert.equal(spell.frame?.stage, 'release');
+  assert.equal(boss.hp, oldHp);
+  assert.equal(boss.canEnkiduBind(), false);
+  assert.ok(boss.vel.equals(new THREE.Vector3(0, -DELUGE_FINALE.airDropSpeed, 0)));
 });

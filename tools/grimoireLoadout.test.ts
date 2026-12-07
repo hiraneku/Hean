@@ -53,3 +53,18 @@ test('saved Beam and empty slots are kept; Grimoire equip only changes the chose
     assert.deepEqual(reopened.getDeck('A').slots, decks.A.slots);
   });
 });
+
+test('Enkidu is a manual Signature choice, persists in either deck, and leaves other slots unchanged', () => withStorage(null, storage => {
+  const grimoire = new GrimoireManager();
+  assert.equal(grimoire.getActiveSlotSpellId('signature'), 'homing_zoltraak_barrage');
+  assert.equal(grimoire.getDeck('B').slots.signature, 'world_cutting_slash');
+  const a = { ...grimoire.getDeck('A').slots };
+  const b = { ...grimoire.getDeck('B').slots };
+  assert.ok(grimoire.equipSpell('B', 'enkidu'));
+  assert.ok(grimoire.setActiveDeck('B'));
+  assert.equal(grimoire.buildActiveHudSnapshot().slots.signature.shortLabel, 'ENKIDU');
+  const saved = JSON.parse(storage.get(KEY)!);
+  assert.deepEqual(saved.decks.A.slots, a);
+  assert.deepEqual(saved.decks.B.slots, { ...b, signature: 'enkidu' });
+  assert.equal(new GrimoireManager().getActiveSlotSpellId('signature'), 'enkidu');
+}));

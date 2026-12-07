@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ActiveGrimoireHud } from '../spells/SpellTypes';
+import type { EnkiduRejection } from '../spells/EnkiduConfig';
 import type { RoyalAimMode } from '../spells/gateOfBabylon/RoyalGuidance';
 
 export type Team = 'player' | 'boss';
@@ -91,8 +92,9 @@ export interface HudState {
   playerMana: number;
   playerMaxMana: number;
   dashCooldownRatio: number; // 0 = ready, 1 = just used
-  salvoCooldownRatio: number; // 0 = ready, 1 = just used (2A Homing Zoltraak Barrage)
+  salvoCooldownRatio: number; // 0 = ready, 1 = Signature just used
   salvoActive: boolean;
+  enkiduHint: EnkiduRejection | null;
   wcsChantStage: 0 | 1 | 2 | 3;
   blinkCooldownRatio: number; // 0 = ready, 1 = just used (Stage 10 C3 Arcane Blink)
   blinkCharges: number;

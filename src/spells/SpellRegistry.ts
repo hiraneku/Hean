@@ -1,4 +1,5 @@
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
+import { ENKIDU as enkidu } from './EnkiduConfig.ts';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig.ts';
 import { DELUGE_FINALE, DELUGE_PASSES, DELUGE_RELIC_COUNTS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan.ts';
 
@@ -41,7 +42,7 @@ export const SPELL_SLOT_META: Record<
     label: 'SIGNATURE',
     pcKey: 'E / 3',
     mobileBtn: 'SALVO',
-    roleDesc: 'Jurus ikonik burst / salvo',
+    roleDesc: 'Jurus ikonik: burst, salvo, atau kontrol',
     accentHex: '#7ef3ff',
   },
   utility: {
@@ -265,6 +266,36 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       ],
       proTip:
         'Terbang menyamping sedikit saat men-charge agar sudut tebasan miring secara sinematik — kamu bahkan bisa membelah menara yang sama berkali-kali!',
+    },
+  },
+
+  enkidu: {
+    id: 'enkidu',
+    name: 'Enkidu — Chains of Heaven',
+    arcaneTitle: '天の鎖 · THE BINDING OF THE GODS',
+    shortLabel: 'ENKIDU',
+    slot: 'signature',
+    element: 'Heavenly Gold',
+    castType: 'SEKALI TEKAN · IKAT UDARA',
+    manaCostLabel: `${enkidu.manaCost} MANA`,
+    cooldownLabel: `${enkidu.cooldownSeconds}s CD`,
+    colorHex: '#ffd16d',
+    accentHex: '#fff0bd',
+    sigilPalette: 'gold',
+    sigilVariant: 'enkidu',
+    stats: { power: 0, speed: 76, control: 100, impact: 89 },
+    summary: 'Mata tombak keluar dari riak portal emas. Rantai menyilang, melilit, dan menahan Boss di udara agar kamu bisa menghujaninya dengan relik Gate of Babylon.',
+    guide: {
+      pc: 'Saat Boss terlihat dan sedang terbang, tekan E atau 3 sekali. Tidak perlu menahan atau mengaktifkan CAM LOCK.',
+      mobile: 'Geser pandangan sampai Boss terlihat di udara, lalu ketuk ENKIDU sekali. Setelah rantai menegang, gunakan FIRE untuk relik Gate of Babylon.',
+      mechanics: [
+        `Butuh sasaran terbang yang terlihat dalam ${enkidu.range} m dan ruang untuk portal. Jika belum memenuhi syarat, mana dan cooldown tidak terpakai.`,
+        `Portal membuka sekitar ${enkidu.windup.toFixed(1)} detik sebelum mata tombak menyambar. Boss dapat lolos dengan mendarat, keluar dari formasi, atau berlindung di balik monolit. Cast yang sudah membuka portal tetap memakai mana.`,
+        `Ketika terikat, Boss berhenti tepat di titik tangkapnya dan persiapan serangannya batal. Proyektil dan beam yang sudah lepas tetap aktif. Ikatan bertahan ${enkidu.holdSeconds[1]} / ${enkidu.holdSeconds[2]} / ${enkidu.holdSeconds[3]} detik sesuai fase Boss.`,
+        'Rantai tidak memberi damage atau menambah mark Treasury. Serangan lanjutan tetap memberi damage biasa, tetapi tidak memperpanjang ikatan. Kontak langsung bilah finisher Royal Deluge memutus rantai.',
+        'Cooldown Enkidu dibagi jika jurus dipasang di kedua deck. Mengganti deck tidak membatalkan portal atau ikatan yang sudah aktif.',
+      ],
+      proTip: 'Pasang Gate of Babylon di slot Primary. Tangkap Boss saat mulai menyiapkan serangan, tunggu dentang rantai menegang, lalu tahan FIRE selagi dia masih terikat.',
     },
   },
 
@@ -523,6 +554,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.royal_deluge,
   SPELL_CATALOG.dismantle,
   SPELL_CATALOG.homing_zoltraak_barrage,
+  SPELL_CATALOG.enkidu,
   SPELL_CATALOG.fuga,
   SPELL_CATALOG.world_cutting_slash,
   SPELL_CATALOG.arcane_blink,
@@ -664,6 +696,20 @@ export function renderSpellSigilSvg(
       <line x1="22" y1="22" x2="78" y2="78" stroke="${accentHex}" stroke-width="1.3" opacity="0.82"/>
       <line x1="78" y1="22" x2="22" y2="78" stroke="${colorHex}" stroke-width="1.3" opacity="0.82"/>
       <circle cx="50" cy="50" r="4.5" fill="#ffffff"/>
+    </svg>`;
+  }
+
+  if (variant === 'enkidu') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="44" fill="none" stroke="${colorHex}" stroke-width="1.6" stroke-dasharray="21 7 3 7"/>
+      <circle cx="50" cy="50" r="37" fill="none" stroke="${accentHex}" stroke-width="1" opacity=".63"/>
+      <g transform="rotate(-42 50 50)" stroke-linejoin="round">
+        <rect x="13" y="43" width="30" height="14" rx="5.3" fill="none" stroke="${colorHex}" stroke-width="3.5"/>
+        <rect x="37" y="43" width="29" height="14" rx="5.3" fill="none" stroke="${colorHex}" stroke-width="3.5"/>
+        <path d="M29 50h21m9 0h17" stroke="${accentHex}" stroke-width="4.3" stroke-linecap="round"/>
+        <path d="m75 50-4-7 20 7-20 7z" fill="${colorHex}" stroke="${accentHex}" stroke-width="1.2"/>
+      </g>
+      <path d="M50 12v12m-6-6h12M50 76v12m-6-6h12" stroke="${accentHex}" stroke-width="1.4" opacity=".86"/>
     </svg>`;
   }
 

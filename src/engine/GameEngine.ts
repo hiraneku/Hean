@@ -26,6 +26,8 @@ import { ArcaneBlinkVFX } from '../vfx/ArcaneBlinkVFX';
 import { RctDomainAmpVFX } from '../vfx/RctDomainAmpVFX';
 import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
+import { EnkiduVFX } from '../vfx/EnkiduVFX';
+import { Enkidu } from '../combat/Enkidu';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import type { FlightTarget } from '../combat/HomingFlight';
 import { FUGA_WALL_REACH, resolveFugaImpact } from '../combat/FugaFlight';
@@ -67,6 +69,8 @@ export class GameEngine {
   private rctAmpVfx: RctDomainAmpVFX;
   private airStepVfx: CursedAirStepVFX;
   private shrineVfx: MalevolentShrineVFX;
+  private readonly enkiduVfx: EnkiduVFX;
+  private readonly enkidu: Enkidu;
   private shrineDustStacks = 0;
   private shrineBossTickTimer = 0;
   private shrineMonolithTickTimer = 0;
@@ -197,6 +201,7 @@ export class GameEngine {
     this.rctAmpVfx = new RctDomainAmpVFX(this.scene);
     this.airStepVfx = new CursedAirStepVFX(this.scene);
     this.shrineVfx = new MalevolentShrineVFX(this.scene);
+    this.enkiduVfx = new EnkiduVFX(this.scene);
 
     this.projectiles = new ProjectileSystem(
       this.scene,
@@ -248,6 +253,7 @@ export class GameEngine {
           this.fugaVfx.setBowDraw(vis, pos, fwd, prog, fp, dt);
         },
         onExecuteFuga: (payload) => this.executeFuga(payload),
+        onCastEnkidu: (camera) => this.enkidu.tryCast(this.player.pos, camera),
         onWcsChant: (vis, pos, fwd, norm, prog, fp, dt) => {
           this.worldCuttingSlashVfx.setChantState(vis, pos, fwd, norm, prog, fp, dt);
         },
@@ -368,6 +374,14 @@ export class GameEngine {
       }
     );
 
+    this.enkidu = new Enkidu(this.world, this.boss, (cue, point, rank) => {
+      this.enkiduVfx.cue(cue, point);
+      const offset = point.clone().sub(this.camera.position);
+      const distance = offset.length();
+      const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+      const pan = distance > 0 ? offset.dot(right) / distance : 0;
+      this.audio.playEnkidu(cue, pan, 1 / (1 + distance * .007), rank);
+    });
     this.bossFlight = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), radius: this.boss.radius };
     this.projectiles.bossTarget = () => this.matchStatus === 'playing' && !this.boss.isDefeated() ? this.boss : null;
     this.projectiles.resolvePlayerContact = (bolt, end, wallDistance, stepStart) => {
@@ -413,6 +427,8 @@ export class GameEngine {
     this.rctAmpVfx.reset();
     this.airStepVfx.reset();
     this.shrineVfx.reset();
+    this.enkidu.reset();
+    this.enkiduVfx.reset();
     this.shrineDustStacks = 0;
     this.shrineBossTickTimer = 0;
     this.shrineMonolithTickTimer = 0;
@@ -495,6 +511,7 @@ export class GameEngine {
     // Gate aperture lights and artifact wake detail share the graphics preset.
     this.player.setGateQuality(quality);
     this.projectiles.setRoyalQuality(quality);
+    this.enkiduVfx.setQuality(quality);
     const qScale = quality === 'high' ? 1.0 : quality === 'balanced' ? 0.72 : 0.45;
     this.destruction.setQualityScale(qScale);
     this.world.setQualityScale(qScale);
@@ -1646,14 +1663,19 @@ export class GameEngine {
             this.player.stepRoyalDelugeFinisher(simDt, this.camera, {
               from: this.bossFlight.pos, to: this.boss.pos, radius: this.boss.radius,
             });
+            this.enkidu.update(simDt);
           }
         }
 
         if (this.boss.isDefeated()) {
           this.matchStatus = 'victory';
+          this.enkidu.reset();
+          this.enkiduVfx.reset();
           this.player.abortRoyalDeluge(true);
         } else if (this.player.hp <= 0) {
           this.matchStatus = 'defeat';
+          this.enkidu.reset();
+          this.enkiduVfx.reset();
           this.player.abortRoyalDeluge();
           this.explosions.spawn(this.player.pos, 9.5, 1.0);
           this.audio.playExplosion(1.6);
@@ -1675,6 +1697,7 @@ export class GameEngine {
         this.cleaveVfx.update(simDt, this.camera.position);
         this.fugaVfx.update(simDt);
         this.worldCuttingSlashVfx.update(simDt);
+        this.enkiduVfx.update(simDt, this.enkidu.frame, this.effectFlashScale);
         this.blinkVfx.update(rawDt, this.camera.position);
         this.rctAmpVfx.update(rawDt);
         this.airStepVfx.update(rawDt);
@@ -1731,7 +1754,8 @@ export class GameEngine {
       playerMaxMana: this.player.maxMana,
       dashCooldownRatio: this.player.getDashCooldownRatio(),
       salvoCooldownRatio: this.player.getSalvoCooldownRatio(),
-      salvoActive: this.player.isSalvoActive(),
+      salvoActive: this.grimoire.getActiveSlotSpellId('signature') === 'enkidu' ? this.enkidu.active : this.player.isSalvoActive(),
+      enkiduHint: this.enkidu.hint,
       wcsChantStage: this.player.getWcsChantStage(),
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),
       blinkCharges: this.player.getBlinkCharges(),
@@ -1976,6 +2000,8 @@ export class GameEngine {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     this.input.dispose();
+    this.enkidu.reset();
+    this.enkiduVfx.dispose();
     this.player.disposeGateOfBabylon();
     this.projectiles.disposeRoyalEffects();
     this.boss.disposeDelugeReaction();

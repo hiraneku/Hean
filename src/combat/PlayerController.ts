@@ -44,6 +44,7 @@ import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
 import { DELUGE_SITES, ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { RoyalDeluge } from './RoyalDeluge';
+import { ENKIDU } from '../spells/EnkiduConfig';
 import type { DelugeSwordImpact, DelugeSwordTargetMotion } from './DelugeSwordFall';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
@@ -112,6 +113,7 @@ export interface PlayerCombatHooks {
     dt: number
   ) => void;
   onExecuteFuga: (payload: FugaCastPayload) => void;
+  onCastEnkidu: (camera: THREE.PerspectiveCamera) => boolean;
   onWcsChant: (
     visible: boolean,
     anchorPos: THREE.Vector3,
@@ -248,6 +250,8 @@ export class PlayerController {
   private readonly airStepMaxCharges = 3;
   private readonly airStepRechargeDur = 0.95;
   private readonly salvoMaxCooldown = 5.0;
+  // One restraint cannot be chained into another by equipping it in both decks.
+  private enkiduCooldown = 0;
   private readonly deckCd: Record<DeckId, DeckCooldownState> = {
     A: {
       salvoCooldown: 0,
@@ -589,6 +593,7 @@ export class PlayerController {
     this.landingDip = 0;
     this.squashTimer = 0;
     this.fpCameraOffsetY = 0;
+    this.enkiduCooldown = 0;
     this.dashCooldown = 0;
     this.dashBurstTimer = 0;
     this.boltFireTimer = 0;
@@ -831,6 +836,7 @@ export class PlayerController {
   }
 
   public getSalvoCooldownRatio(): number {
+    if (this.grimoire.getActiveSlotSpellId('signature') === 'enkidu') return this.enkiduCooldown / ENKIDU.cooldownSeconds;
     const cd = this.activeCd;
     return Math.max(0, Math.min(1, cd.salvoCooldown / Math.max(0.1, cd.salvoCurrentMaxCd)));
   }
@@ -1154,6 +1160,8 @@ export class PlayerController {
         this.airStepChainCount = 0;
       }
     }
+
+    this.enkiduCooldown = Math.max(0, this.enkiduCooldown - dt * cdMult);
 
     // INDEPENDENT PER-DECK COOLDOWN & CHARGE TICKING (Deck A & Deck B tick simultaneously in background!)
     for (const id of ['A', 'B'] as const) {
@@ -2268,7 +2276,16 @@ export class PlayerController {
     const holdsHeavyCharge = heavySpell !== 'royal_deluge' && input.isBeamChargeHeld();
     const signatureSpell = this.grimoire.getActiveSlotSpellId('signature');
 
-    // 2A: SIGNATURE SLOT (Key E / 3 / Mobile SALVO/FUGA) — Homing Barrage OR Sukuna's FUGA · DIVINE FLAME!
+    // ENKIDU commits only if an airborne target and a viable lattice were found.
+    if (signatureSpell === 'enkidu' && canCast && this.hp > 0 && bossAlive && input.wasSalvoPressed() &&
+        this.enkiduCooldown <= 0 && (sandbox.infiniteMana || this.mana >= ENKIDU.manaCost) &&
+        this.hooks.onCastEnkidu(camera)) {
+      if (!sandbox.infiniteMana) this.mana -= ENKIDU.manaCost;
+      this.enkiduCooldown = ENKIDU.cooldownSeconds;
+      this.energyStripFlash = Math.max(this.energyStripFlash, .76);
+    }
+
+    // 2A: SIGNATURE SLOT (Key E / 3 or mobile)
     const fugaManaCost = this.perfectDodgeTimer > 0 ? 18 : 34;
     if (signatureSpell === 'fuga') {
       if (

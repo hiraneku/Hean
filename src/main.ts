@@ -1,4 +1,5 @@
 import './style.css';
+import { ENKIDU } from './spells/EnkiduConfig';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
@@ -116,6 +117,8 @@ const tbtnDash = document.getElementById('tbtn-dash') as HTMLButtonElement;
 const tbtnDashLabel = document.getElementById('tbtn-dash-label')!;
 const tbtnSalvo = document.getElementById('tbtn-salvo') as HTMLButtonElement;
 const tbtnSalvoLabel = document.getElementById('tbtn-salvo-label')!;
+const tbtnSalvoHint = document.getElementById('tbtn-salvo-hint')!;
+const enkiduHints = { grounded: 'UDARA', range: 'JAUH', sight: 'LIHAT', formation: 'RUANG', busy: 'SIBUK' } as const;
 const tbtnBlink = document.getElementById('tbtn-blink') as HTMLButtonElement;
 const tbtnBlinkLabel = document.getElementById('tbtn-blink-label')!;
 const tbtnDeck = document.getElementById('tbtn-deck') as HTMLButtonElement;
@@ -321,9 +324,18 @@ function updateHud(state: HudState): void {
   const sigEquipped = gHud.slots.signature.equipped;
   const isFugaSig = gHud.slots.signature.spellId === 'fuga';
   const isWcsSig = gHud.slots.signature.spellId === 'world_cutting_slash';
+  const isEnkiduSig = gHud.slots.signature.spellId === 'enkidu';
   tbtnSalvo.classList.toggle('sealed', !sigEquipped);
   tbtnSalvo.classList.toggle('fuga-mode', isFugaSig);
   tbtnSalvo.classList.toggle('wcs-mode', isWcsSig);
+  tbtnSalvo.classList.toggle('enkidu-mode', isEnkiduSig);
+  const reject = isEnkiduSig && state.enkiduHint ? enkiduHints[state.enkiduHint] : '';
+  const enkiduCd = isEnkiduSig && state.salvoCooldownRatio > 0 ? `${Math.ceil(state.salvoCooldownRatio * ENKIDU.cooldownSeconds)}s` : '';
+  const salvoHint = state.salvoActive ? '' : reject || enkiduCd;
+  tbtnSalvoHint.classList.toggle('hidden', !salvoHint);
+  if (tbtnSalvoHint.textContent !== salvoHint) tbtnSalvoHint.textContent = salvoHint;
+  const sigLabel = isEnkiduSig && salvoHint ? `${gHud.slots.signature.name} · ${salvoHint}` : gHud.slots.signature.name;
+  if (tbtnSalvo.getAttribute('aria-label') !== sigLabel) tbtnSalvo.setAttribute('aria-label', sigLabel);
   if (!sigEquipped) {
     gdockStatSalvo.textContent = '--';
     gdockStatSalvo.className = 'gdock-badge on-cd';
@@ -332,23 +344,28 @@ function updateHud(state: HudState): void {
   } else if (state.salvoActive) {
     const wcsBadge =
       state.wcsChantStage === 3 ? 'METEOR' : state.wcsChantStage === 2 ? 'RECOIL' : 'SCALES';
-    gdockStatSalvo.textContent = isWcsSig ? wcsBadge : isFugaSig ? 'OPEN' : 'FIRE';
+    gdockStatSalvo.textContent = isEnkiduSig ? 'CHAIN' : isWcsSig ? wcsBadge : isFugaSig ? 'OPEN' : 'FIRE';
     gdockStatSalvo.className = 'gdock-badge active-hot';
     tbtnSalvo.classList.remove('cooldown');
     tbtnSalvo.classList.add('active-salvo');
-    tbtnSalvoLabel.textContent = isWcsSig ? `${wcsBadge}!` : isFugaSig ? 'OPEN!' : 'FIRE!';
-  } else if (state.salvoCooldownRatio <= 0.01) {
+    tbtnSalvoLabel.textContent = isEnkiduSig ? 'ENKIDU' : isWcsSig ? `${wcsBadge}!` : isFugaSig ? 'OPEN!' : 'FIRE!';
+  } else if (reject) {
+    gdockStatSalvo.textContent = reject;
+    gdockStatSalvo.className = 'gdock-badge active-hot';
+    tbtnSalvo.classList.remove('cooldown', 'active-salvo');
+    tbtnSalvoLabel.textContent = 'ENKIDU';
+  } else if (state.salvoCooldownRatio <= (isEnkiduSig ? 0 : 0.01)) {
     gdockStatSalvo.textContent = 'RDY';
     gdockStatSalvo.className = 'gdock-badge';
     tbtnSalvo.classList.remove('cooldown', 'active-salvo');
     tbtnSalvoLabel.textContent = gHud.slots.signature.shortLabel;
   } else {
     const pct = Math.round((1 - state.salvoCooldownRatio) * 100);
-    gdockStatSalvo.textContent = `${pct}%`;
+    gdockStatSalvo.textContent = enkiduCd || `${pct}%`;
     gdockStatSalvo.className = 'gdock-badge on-cd';
     tbtnSalvo.classList.add('cooldown');
     tbtnSalvo.classList.remove('active-salvo');
-    tbtnSalvoLabel.textContent = `${pct}%`;
+    tbtnSalvoLabel.textContent = isEnkiduSig ? 'ENKIDU' : `${pct}%`;
   }
 
   const utilEquipped = gHud.slots.utility.equipped;
