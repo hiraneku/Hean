@@ -358,12 +358,24 @@ test('the one recast cooldown accelerates only after release, and reset clears i
   assert.equal(f.spell.cooldownRatio, 0);
   assert.ok(f.spell.deactivate());
   f.spell.update(1, 2);
-  assert.equal(f.spell.cooldownRatio, 12 / 14);
+  assert.equal(f.spell.cooldownRatio, (ENKIDU.cooldownSeconds - 2) / ENKIDU.cooldownSeconds);
   assert.equal(f.spell.frame, null);
   assert.ok(!f.cast());
   f.spell.reset();
   f.vfx.update(0, f.spell.frame, 1);
   assert.equal(f.spell.cooldownRatio, 0);
   assert.ok(!f.scene.getObjectByName('enkidu-chains-of-heaven')!.visible);
+  assert.ok(f.cast());
+});
+
+test('Enkidu can be cast again seven seconds after being switched off', () => {
+  const f = fixture();
+  assert.ok(f.cast());
+  f.advance(ENKIDU.contactAt + .001);
+  assert.ok(f.spell.deactivate());
+  f.advance(6.875);
+  assert.equal(f.spell.frame, null, 'the outro has finished');
+  assert.ok(!f.cast(), 'the recast cooldown is still active');
+  f.advance(.125);
   assert.ok(f.cast());
 });

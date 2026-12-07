@@ -29,7 +29,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 1. Di **Grimoire**, pasang **Enkidu — Chains of Heaven** di slot **Signature** dan **Gate of Babylon · Royal Armory** di slot **Primary** pada deck yang sama. Default dan deck tersimpan tidak diganti otomatis.
 2. Saat Boss **terlihat, terbang, dan dalam 180 m**, tekan **E / 3** atau ketuk **ENKIDU** (**26 mana sekali aktivasi**). Cast ditolak tanpa biaya jika Boss ada di lantai/atap atau tidak terlihat. Kalau portal sudah terbuka, Boss masih bisa lolos sebelum rantai menutup; mana yang terpakai tidak dikembalikan.
 3. Portal terbuka selama sekitar **0,4 dtk**, lalu rantai mengunci Boss setelah benar-benar menyambar. Serangan yang sedang disiapkan batal, tetapi tembakan dan beam yang sudah lepas tetap aktif. Tidak ada timer ikatan atau biaya pemeliharaan; lilitannya makin tebal di fase yang lebih tinggi. Rantai sendiri tidak memberi damage.
-4. Saat terdengar dentang logam, **tahan FIRE / klik kiri** untuk menembakkan relik Gate. Hit biasa tidak melepas Boss; benturan terkonfirmasi seperti stagger break, ledakan Treasury, atau finisher Royal Deluge mematahkan rantai. Untuk melepas manual, tekan **E / 3** atau ketuk **ENKIDU** lagi. **Cooldown 14 dtk** mulai ketika sihir berakhir dan dibagi antar deck.
+4. Saat terdengar dentang logam, **tahan FIRE / klik kiri** untuk menembakkan relik Gate. Hit biasa tidak melepas Boss; benturan terkonfirmasi seperti stagger break, ledakan Treasury, atau finisher Royal Deluge mematahkan rantai. Untuk melepas manual, tekan **E / 3** atau ketuk **ENKIDU** lagi. **Cooldown 7 dtk** mulai ketika sihir berakhir dan dibagi antar deck.
 
 ## Kontrol (Mobile HP & PC)
 
