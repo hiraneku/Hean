@@ -42,8 +42,9 @@ import { targetInSight } from './TargetSight';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import type { DeckId } from '../spells/SpellTypes';
-import { DELUGE_CROWN_WAVE, DELUGE_SITES, ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_SITES, ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { RoyalDeluge } from './RoyalDeluge';
+import type { DelugeSwordImpact, DelugeSwordTargetMotion } from './DelugeSwordFall';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
 
@@ -90,6 +91,8 @@ export interface PlayerCombatHooks {
   onEpicNotice: (text: string, tone: 'cyan' | 'gold' | 'crimson' | 'violet') => void;
   /** Jackpot royal relic left its gate: fire the treasure-evocation flourish. */
   onEvokeRoyalTreasure: (worldPos: THREE.Vector3, direction: THREE.Vector3) => void;
+  onDelugeSwordAirHit: () => void;
+  onDelugeSwordImpact: (impact: DelugeSwordImpact) => void;
   onDismantlePreview: (
     visible: boolean,
     anchorPos: THREE.Vector3,
@@ -509,14 +512,17 @@ export class PlayerController {
     this.group.position.copy(this.pos);
     scene.add(this.group);
     this.gateOfBabylonVfx = new GateOfBabylonVFX(scene, DELUGE_SITES.length);
-    this.royalDeluge = new RoyalDeluge(scene, this.gateOfBabylonVfx, this.world, this.projectiles, this.audio, wave => {
-      // Accents mark the score without dragging the aim around on every shot.
-      const crown = wave === DELUGE_CROWN_WAVE;
-      this.hooks.onCameraShake([.13, .20, .28, .35, .59][wave], crown ? 'impact' : 'spam');
-      this.hooks.onFovPunch([1.65, 1.02, 1.29, 1.58, 2.55][wave]);
-      if (wave === 0 || crown) this.hooks.onFlash(crown ? .10 : .065);
-      this.hooks.onChroma([.14, .21, .28, .33, .44][wave]);
-      this.fpRightRecoil = Math.max(this.fpRightRecoil, crown ? .67 : .25 + wave * .06);
+    this.royalDeluge = new RoyalDeluge(scene, this.gateOfBabylonVfx, this.world, this.projectiles, this.audio, {
+      onWave: wave => {
+        // Accents mark the score without dragging the aim on every shot.
+        this.hooks.onCameraShake([.13, .20, .28, .35][wave], 'spam');
+        this.hooks.onFovPunch([1.65, 1.02, 1.29, 1.58][wave]);
+        if (wave === 0) this.hooks.onFlash(.065);
+        this.hooks.onChroma([.14, .21, .28, .33][wave]);
+        this.fpRightRecoil = Math.max(this.fpRightRecoil, .25 + wave * .06);
+      },
+      onSwordAirHit: () => this.hooks.onDelugeSwordAirHit(),
+      onSwordImpact: impact => this.hooks.onDelugeSwordImpact(impact),
     });
     // Crisp luminous white flight ribbon trail (longer & higher resolution for sweeping curves & crisp wall-drop pivots!)
     this.ribbon = new RibbonTrail(scene, {
@@ -747,8 +753,24 @@ export class PlayerController {
     return this.royalDeluge.hud;
   }
 
-  public abortRoyalDeluge(): void {
-    this.royalDeluge.abort();
+  public getRoyalDelugeSkyTarget() {
+    return this.royalDeluge.skyTarget;
+  }
+
+  public getRoyalDelugeLookAngle(camera: THREE.PerspectiveCamera): number | null {
+    return this.royalDeluge.lookAngle(camera);
+  }
+
+  public stepRoyalDelugeFinisher(dt: number, camera: THREE.PerspectiveCamera, bossMotion: DelugeSwordTargetMotion): void {
+    this.royalDeluge.stepFinisher(dt, camera, this.pos, bossMotion);
+  }
+
+  public settleRoyalDeluge(dt: number): void {
+    this.royalDeluge.updateAftermath(dt);
+  }
+
+  public abortRoyalDeluge(keepAftermath = false): void {
+    this.royalDeluge.abort(keepAftermath);
   }
 
   public disposeGateOfBabylon(): void {
@@ -975,6 +997,7 @@ export class PlayerController {
   public setAccessibilityIntensity(shake: number, flash: number, fovPunch: number): void {
     this.cameraShakeScale = THREE.MathUtils.clamp(shake, 0, 1.5);
     this.screenFlashScale = THREE.MathUtils.clamp(flash, 0, 1.5);
+    this.royalDeluge.setFlashScale(this.screenFlashScale);
     this.fovPunchScale = THREE.MathUtils.clamp(fovPunch, 0, 1.5);
   }
 

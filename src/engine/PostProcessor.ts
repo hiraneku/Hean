@@ -580,31 +580,36 @@ export class PostProcessor {
               // Crisp snap-fade from ghost frame back to full daylight scene
               col = mix(col, ghostCol, uImpactFade);
             }
-            // =======================================================================
-            // MALEVOLENT SHRINE (伏魔御廚子) 5-STAGE HAND-CRAFTED SAKUGA MANGA IMPACT FRAME
-            // =======================================================================
             else if (uImpactMode == 61) {
-              // Amber ink on a single outward shock front. Keep screen edges
-              // and scenery readable instead of repeating a full-screen strobe.
+              // One gilded ink impression, focused at the point of contact.
+              // Preserve the scene's gold highlights and never cut to blank white.
               float phase = 1.0 - uImpactFade;
-              float beat = uImpactFade * (.32 + .68 * uImpactFade);
-              float front = .115 + pow(phase, .73) * .84;
-              float shear = .028 * sin(ang * 19.0 + uImpactSeed) * smoothstep(.02, .14, r);
-              float width = abs(r - front + shear);
-              float crush = exp(-width * width * 187.0) * beat;
-              vec3 warped = texture2D(tScene, uv - radDir * crush * .037 * uDelugeIntensity).rgb;
-              vec3 grade = max(vec3(0.0), warped + bloom * .7);
-              grade = grade / (grade + vec3(.84));
-              float luma = dot(grade, vec3(.21, .72, .07));
-              float ink = smoothstep(.06, .73, luma + (pxHash - .5) * .17);
-              vec3 etched = mix(vec3(.062, .019, .044), vec3(.92, .32, .072), ink);
-              vec3 art = mix(grade, etched, (.71 * crush + .39 * beat) * uDelugeIntensity);
-              float ray = max(pow(rayHashFine, 12.0), pow(rayHashMed, 7.0) * .49);
-              float burst = (1.0 - smoothstep(front, front + .21, r)) * smoothstep(.045, .20, r);
-              float threads = ray * burst * .68 + crush * (1.0 - smoothstep(.0, .018, width));
-              float centerF = exp(-r * r * 218.0) * uImpactFade * uImpactFade;
-              col = mix(art, vec3(1.0, .83, .43), min(.90, (threads * beat + centerF) * uDelugeIntensity));
+              float beat = uImpactFade * (.40 + .60 * uImpactFade);
+              float ring = .072 + pow(phase, .76) * .77;
+              float jag = sin(ang * 17.0 + uImpactSeed) * .008 + sin(ang * 31.0 + uImpactSeed) * .004;
+              float dist = abs(r - ring + jag);
+              float roll = exp(-dist * dist * 540.0) * beat;
+              vec3 tex = texture2D(tScene, uv - radDir * roll * .021 * uDelugeIntensity).rgb;
+              vec3 scenePlate = max(vec3(0.0), tex + bloom * .69);
+              scenePlate /= scenePlate + vec3(.82);
+              float luma = dot(scenePlate, vec3(.22, .69, .09));
+              float grain = (pxHash - .5) * .055;
+              float umber = smoothstep(.13, .51, luma + grain);
+              float gold = smoothstep(.44, .80, luma - grain);
+              vec3 ink = mix(vec3(.026, .012, .027), vec3(.55, .237, .089), umber);
+              ink = mix(ink, vec3(1.0, .77, .39), gold * .94);
+              // Narrow radial tears across the moving edge, not inside the blade.
+              float clearCut = smoothstep(.08, .23, r) * (1.0 - smoothstep(.64, 1.05, r));
+              float rays = pow(rayHashFine, 23.0) * clearCut * (.25 + .75 * roll);
+              float rim = (1.0 - smoothstep(.002, .014 + r * .005, dist)) * (.54 + .46 * cos(ang * 6.0));
+              float snap = exp(-r * r * 360.0) * beat;
+              vec3 etched = mix(scenePlate, ink, min(.84, beat * .44 + roll * .35));
+              etched = mix(etched, vec3(.99, .77, .40), beat * min(.76, rim * .44 + rays * .69 + snap * .74));
+              col = mix(col, etched, uDelugeIntensity * smoothstep(0.0, .31, uImpactFade));
             }
+            // =======================================================================
+            // MALEVOLENT SHRINE (伏魔御廚子) 5-STAGE SAKUGA MANGA IMPACT FRAME
+            // =======================================================================
             else if (uImpactMode >= 51) {
               vec2 texel = 2.4 / max(uResolution, vec2(1.0));
               float darkGeo = sampleDarkGeo(uv);

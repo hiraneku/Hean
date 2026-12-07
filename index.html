@@ -12,7 +12,11 @@
     <title>HEAN — Arcane Aerial Magic Duel</title>
   </head>
   <body>
-    <div id="game-root"></div>
+    <div id="game-root">
+      <div class="deluge-sky-view" aria-hidden="true" hidden>
+        <span><b>700</b> ROYAL TREASURE <em>· PORTAL LANGIT</em></span>
+      </div>
+    </div>
 
     <!-- In-Game Minimal Tactical HUD (Clean & Decluttered!) -->
     <div id="hud" class="hud">
@@ -81,7 +85,7 @@
           <span>I</span><span>II</span><span>III</span><span>IV</span><span>V</span>
         </div>
         <div class="deluge-readout">
-          <span id="deluge-status">Tekan Heavy</span><span class="deluge-crown-short" aria-hidden="true">Crown</span>
+          <span id="deluge-status">Tekan Heavy</span><span class="deluge-status-short" aria-hidden="true">Pedang</span>
           <span id="deluge-rounds" class="deluge-rounds hidden"></span><span id="deluge-value">40 MP</span>
         </div>
       </section>
@@ -100,6 +104,13 @@
         <button id="btn-hud-menu" class="hud-chip hud-chip-icon" type="button" title="Menu (ESC)">
           ☰
         </button>
+      </div>
+
+      <div id="deluge-look" class="deluge-look hidden" aria-hidden="true">
+        <svg id="deluge-look-arrow" viewBox="0 0 20 20" width="16" height="16">
+          <path d="M 4 11 L 10 5 L 16 11 M 10 6 V 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span id="deluge-look-label">Portal Langit</span>
       </div>
 
       <!-- Center 4-Arc Tactical Reticle -->
@@ -150,7 +161,7 @@
             <span class="gdock-roman">II</span>
             <span id="gdock-label-heavy" class="gdock-name">BEAM</span>
             <span id="gdock-stat-heavy" class="gdock-badge hidden">RDY</span>
-            <span class="gdock-key">RMB</span>
+            <span id="gdock-key-heavy" class="gdock-key" title="F / Q / Klik kanan">F</span>
           </div>
           <div id="gdock-slot-signature" class="gdock-slot">
             <span class="gdock-roman">III</span>
@@ -275,6 +286,17 @@
           <button id="btn-reset" class="btn-secondary" type="button">RESET ARENA</button>
           <button id="btn-fullscreen" class="btn-secondary" type="button">FULLSCREEN</button>
         </div>
+
+        <section class="deluge-loadout" aria-labelledby="deluge-loadout-title">
+          <div class="deluge-loadout-copy" aria-live="polite">
+            <p class="deluge-loadout-heading">
+              <span aria-hidden="true">✦</span> <strong id="deluge-loadout-title">Royal Deluge</strong>
+              <span id="deluge-loadout-slot" class="deluge-loadout-slot"></span>
+            </p>
+            <p id="deluge-loadout-hint"></p>
+          </div>
+          <button id="btn-equip-deluge" class="btn-secondary deluge-equip hidden" type="button" aria-describedby="deluge-loadout-hint">PASANG DELUGE</button>
+        </section>
 
         <!-- 3-Tab Menu Switcher (Duel & Visual | Grimoire Codex | Kontrol & Sandbox) -->
         <div class="menu-tabs" role="tablist">

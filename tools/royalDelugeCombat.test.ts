@@ -3,11 +3,15 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { createServer } from 'vite';
 import type { MagicBolt, BoltSpawnOptions } from '../src/combat/ProjectileSystem';
-import type { RoyalWeaponVariant } from '../src/spells/gateOfBabylon/GateOfBabylonConfig';
+import type { SandboxConfig } from '../src/types/game';
+import { playerBoltContactRadius } from '../src/combat/FlightContact.ts';
+import type { DelugeRelic } from '../src/spells/gateOfBabylon/RoyalDelugePlan';
 import { gateVariantSpec } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
 import { GateOfBabylonVFX } from '../src/vfx/GateOfBabylonVFX.ts';
 import { RoyalDeluge } from '../src/combat/RoyalDeluge.ts';
-import { DELUGE_BOLT_BUDGET, DELUGE_PRESSURE, DELUGE_RELICS, DELUGE_SHOT_COUNT, DELUGE_SITES } from '../src/spells/gateOfBabylon/RoyalDelugePlan.ts';
+import { DELUGE_BOLT_BUDGET, DELUGE_FINALE, DELUGE_PASSES, DELUGE_PRESSURE, DELUGE_RELICS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE } from '../src/spells/gateOfBabylon/RoyalDelugePlan.ts';
+
+import { delugeContactAge, delugeTipY, lockDelugeSword } from '../src/combat/DelugeSwordFall.ts';
 
 // Load the runtime's extensionless imports without opening a port or a browser.
 const vite = await createServer({
@@ -25,7 +29,7 @@ function fixture() {
   const player = new THREE.Vector3(0, 220, 0);
   const forward = new THREE.Vector3(0, 0, -1);
   // Real raycasts and breakable HP, no procedural level decoration.
-  const world = Object.assign(Object.create(ArenaWorld.prototype), { obstacles: [], maxAltitude: 600, arenaHalfSize: 1200 });
+  const world = Object.assign(Object.create(ArenaWorld.prototype), { obstacles: [], maxAltitude: 600, arenaHalfSize: 1200, meshRaycaster: new THREE.Raycaster(), tmpNormMat: new THREE.Matrix3() });
   const audio = new AudioSystem();
   const explosions = { spawn() {} };
   const craters: number[] = [], breaks: THREE.Vector3[] = [];
@@ -44,15 +48,18 @@ function fixture() {
     else Reflect.deleteProperty(globalThis, 'document');
   }
   const projectiles = new ProjectileSystem(scene, world, destruction, explosions, audio);
-  const freezes: number[] = [], notices: string[] = [], frames: string[] = [];
+  const freezes: number[] = [], notices: string[] = [], frames: string[] = [], shakes: number[] = [], sounds: string[] = [];
+  audio.playDelugeBreak = surface => sounds.push(`break:${surface}`);
   let marks = 0;
   const boss = new BossAI(scene, world, destruction, audio, hex, explosions, projectiles, {
     onRoyalTreasuryHit: () => ({ stacks: ++marks, burst: null }),
     onHitstop: (time: number) => freezes.push(time),
-    onCameraShake() {}, onFlash() {}, onImpactFrame: (style: string) => frames.push(style),
+    onCameraShake: (amount: number) => shakes.push(amount), onFlash() {}, onImpactFrame: (style: string) => frames.push(style),
     onEpicNotice: (label: string) => notices.push(label),
   });
   boss.pos.copy(player).addScaledVector(forward, 40);
+  boss.group.position.copy(boss.pos);
+  boss.shieldCooldown = 30; // only the panels explicitly placed by a test
   projectiles.resolvePlayerContact = (bolt: MagicBolt, end: THREE.Vector3, wall: number) =>
     boss.resolvePlayerBoltSweep(bolt, end, wall, boss.pos);
   const advance = (steps: number, dt = .04) => {
@@ -61,16 +68,20 @@ function fixture() {
       hex.update(dt);
     }
   };
-  const shoot = (weaponVariant: RoyalWeaponVariant, royalDeluge = true) => {
+  const spawnRelic = (weaponVariant: DelugeRelic, royalDeluge = true, origin = player, withTrail = false) => {
     const relic = DELUGE_RELICS[weaponVariant];
-    const bolt = projectiles.spawnBolt({
-      team: 'player', style: 'royal_weapon', weaponVariant, royalDeluge, origin: player, direction: forward,
+    return projectiles.spawnBolt({
+      team: 'player', style: 'royal_weapon', weaponVariant, royalDeluge, origin, direction: forward,
       speed: relic.speed, damage: relic.damage, knockbackForce: relic.knockback, radius: gateVariantSpec(weaponVariant).radius,
-      explosiveScale: weaponVariant === 'royal' ? 4.8 : 1.15, withTrail: false,
+      explosiveScale: 1.15, withTrail,
     });
+  };
+  const shoot = (weaponVariant: DelugeRelic, royalDeluge = true) => {
+    const bolt = spawnRelic(weaponVariant, royalDeluge);
     advance(6);
     return bolt;
   };
+  const bossStep = (dt: number) => boss.update(dt, player, player, new THREE.Vector3(), { bossActive: false, bossDifficulty: 'normal' } as SandboxConfig);
   const centerAt = (distance: number) => player.clone().addScaledVector(forward, distance);
   const panel = (distance: number) => hex.spawnCluster(centerAt(distance), forward.clone().negate(), { team: 'boss', scale: 10, duration: 5 });
   const wall = (distance: number) => {
@@ -79,7 +90,10 @@ function fixture() {
     world.obstacles.push(obs);
     return obs;
   };
-  return { scene, projectiles, audio, world, player, forward, boss, hex, advance, shoot, panel, wall, freezes, notices, frames, craters, breaks, marks: () => marks };
+  const strikes = scene.getObjectByName('royal-deluge-relic-contacts') as THREE.InstancedMesh;
+  const cracks = scene.getObjectByName('royal-deluge-pressure-cracks') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  const pivot = scene.getObjectByName('royal-deluge-body-recoil') as THREE.Group;
+  return { scene, projectiles, audio, world, player, forward, boss, hex, advance, spawnRelic, shoot, bossStep, panel, wall, freezes, notices, frames, shakes, sounds, craters, breaks, marks: () => marks, strikes, cracks, pivot };
 }
 
 test('the real projectile bank releases and retains all seven passes under saturation, including shots that miss', () => {
@@ -115,6 +129,7 @@ test('the real projectile bank releases and retains all seven passes under satur
     deluge.update(dt, 1, i === 0, true, true, camera, player, () => ({ mode: 'free', focus: player.clone().addScaledVector(forward, 480) }));
     gates.update(dt);
     projectiles.update(dt, player, player, null);
+    deluge.stepFinisher(dt, camera, player);
     const live = new Set<MagicBolt>(projectiles.bolts.filter((b: MagicBolt) => b.royalDeluge));
     for (const bolt of previousBolts) {
       if (live.has(bolt)) continue;
@@ -132,7 +147,8 @@ test('the real projectile bank releases and retains all seven passes under satur
     fromMouth.set(mouth, (fromMouth.get(mouth) ?? 0) + 1);
   }
   assert.equal(fromMouth.size, 100);
-  assert.ok([...fromMouth.values()].every(n => n === 7));
+  assert.equal([...fromMouth.values()].filter(n => n === DELUGE_PASSES).length, 99);
+  assert.equal([...fromMouth.values()].filter(n => n === DELUGE_PASSES - 1).length, 1);
   assert.ok(peakDeluge > 181 && peakDeluge <= DELUGE_BOLT_BUDGET);
   assert.equal(projectiles.bolts.length, 181);
   assert.ok(projectiles.bolts.includes(sentinel));
@@ -160,53 +176,338 @@ test('Hex gets real pressure only from intercepted Deluge relics, and the breaki
   assert.equal(marks(), 0);
 });
 
-test('stone chips under the barrage and stops Crown before any panel or body behind it can take damage', () => {
-  const { boss, panel, wall, shoot, hex, player, forward, freezes, breaks, craters } = fixture();
+test('stone ahead of a panel or body absorbs the full barrage contact until the wall breaks', () => {
+  const { boss, panel, wall, shoot, hex, player, forward, freezes, breaks, craters, cracks, pivot, sounds, frames } = fixture();
   const cover = wall(11);
   panel(24);
   for (let i = 0; i < 3; i++) shoot('axe');
   assert.equal(cover.hp, 26);
   assert.equal(cover.intact, true);
+  assert.ok(hex.interceptBeam(player, forward, 40, 'boss'));
+  assert.equal(boss.hp, boss.maxHp);
   shoot('axe');
   assert.equal(cover.intact, false);
   assert.equal(breaks.length, 1);
-  const secondWall = wall(11);
-  assert.equal(shoot('royal').dispersed, false);
-  assert.equal(secondWall.intact, false);
-  assert.equal(breaks.length, 2);
-  assert.ok(craters.some(r => r > 6));
-  assert.ok(hex.interceptBeam(player, forward, 40, 'boss'));
+  assert.ok(hex.interceptBeam(player, forward, 40, 'boss'), 'the shattering bolt does not cross the wall');
+  assert.equal(shoot('axe').dispersed, true, 'only the next shot reaches Hex');
   assert.equal(boss.hp, boss.maxHp);
-  assert.deepEqual(freezes, []);
-  assert.equal(shoot('royal').dispersed, true);
-  assert.equal(hex.interceptBeam(player, forward, 40, 'boss'), null);
-  assert.equal(boss.hp, boss.maxHp);
-  assert.deepEqual(freezes, []);
+  assert.equal(cracks.visible, false);
+  assert.equal(pivot.position.length(), 0);
+  assert.deepEqual([freezes, frames, craters, sounds], [[], [], [], []]);
 });
 
-test('real body pressure interrupts a telegraph once per recovery; the solo Crown freezes and launches on contact', () => {
-  const { boss, panel, shoot, freezes, notices, frames, marks } = fixture();
-  // A panel behind the body is not eligible. Start inside a real attack wind-up.
-  panel(50);
-  boss.attackMode = 'beam_charge';
-  boss.isTelegraphingBigAttack = true;
+test('each relic marks its swept trail endpoint with a distinct, bounded strike, without flashing the whole body', () => {
+  for (const [mode, kind] of (['sword', 'spear', 'axe'] as const).entries()) {
+    const { boss, projectiles, spawnRelic, advance, forward, strikes, shakes, freezes, frames, pivot } = fixture();
+    let tailEnd = new THREE.Vector3();
+    const trace = projectiles.traceBoltTrail.bind(projectiles);
+    projectiles.traceBoltTrail = (b: MagicBolt, from: THREE.Vector3, to: THREE.Vector3, dt: number, camera: THREE.Vector3) => {
+      trace(b, from, to, dt, camera);
+      tailEnd = to.clone();
+    };
+    const bolt = spawnRelic(kind, true, undefined, true);
+    for (let i = 0; i < 7 && projectiles.bolts.length; i++) advance(1, .028);
+    assert.equal(projectiles.bolts.length, 0);
+    assert.ok(Math.abs(tailEnd.distanceTo(boss.pos) - playerBoltContactRadius(boss.radius, bolt.radius)) < 1e-8);
+    const m = new THREE.Matrix4();
+    strikes.getMatrixAt(0, m);
+    const point = new THREE.Vector3().setFromMatrixPosition(m).addScaledVector(forward, .09);
+    assert.ok(point.distanceTo(tailEnd) < 1e-5, 'strike matches the true stopped trail');
+    if (kind === 'spear') assert.ok(new THREE.Vector3().setFromMatrixColumn(m, 0).normalize().dot(forward) < -.999);
+    assert.equal(strikes.geometry.getAttribute('aStrike').getY(0), mode);
+    assert.equal(boss.hp, boss.maxHp - DELUGE_RELICS[kind].damage);
+    assert.equal(boss.hurtFlash, 0);
+    assert.equal(projectiles.royalImpactEffects.length, 0, 'Deluge never spends the Primary ring pool');
+    assert.ok(pivot.position.length() > .1 && pivot.position.length() < .3);
+    assert.deepEqual([shakes, freezes, frames], [[], [], []]);
+  }
+});
+
+test('a paired light flash may be shared without merging body damage or pressure', () => {
+  const { boss, spawnRelic, advance, projectiles, strikes, marks, cracks } = fixture();
+  projectiles.setRoyalQuality('lite');
+  spawnRelic('sword');
+  spawnRelic('sword');
+  advance(4);
+  assert.equal(strikes.count, 1);
+  assert.ok(Math.abs(boss.hp - (boss.maxHp - 2 * DELUGE_RELICS.sword.damage)) < 1e-8);
+  assert.equal(cracks.material.uniforms.uPressure.value, 2 * DELUGE_RELICS.sword.stagger / DELUGE_PRESSURE.staggerThreshold);
+  assert.equal(marks(), 0);
+  advance(7);
+  assert.equal(strikes.visible, false);
+});
+
+test('real pressure grows on the body, then breaks the active beam wind-up with one pose, snuff and crack', () => {
+  const { boss, player, panel, shoot, bossStep, freezes, notices, shakes, sounds, cracks, pivot, projectiles } = fixture();
+  panel(50); // behind the body
+  boss.startBeamCharge(false);
+  boss.updateAttacks(.65, player, new THREE.Vector3());
+  assert.ok(boss.isTelegraphingBigAttack && boss.telegraphLine.visible && boss.mainSigil.mesh.visible);
   const axesToBreak = Math.ceil(DELUGE_PRESSURE.staggerThreshold / DELUGE_RELICS.axe.stagger);
-  for (let i = 0; i < axesToBreak - 1; i++) shoot('axe');
+  const pressure = cracks.material.uniforms.uPressure;
+  let last = 0;
+  for (let i = 0; i < axesToBreak - 1; i++) {
+    shoot('axe');
+    assert.ok(pressure.value > last, 'each landed axe raises the amount shown, before the break');
+    last = pressure.value;
+  }
+  assert.ok(cracks.visible && cracks.parent === boss.bodyMesh && boss.bodyMesh.parent === pivot);
   assert.equal(boss.isTelegraphingBigAttack, true);
+  assert.deepEqual(sounds, []);
   shoot('axe');
   assert.equal(boss.isTelegraphingBigAttack, false);
-  assert.ok(boss.vel.length() > 40);
+  assert.equal(boss.telegraphLine.visible, false);
+  assert.equal(boss.mainSigil.getOpacity(), 0);
+  assert.equal(boss.mainSigil.frontMat.uniforms.uCharge.value, 0);
+  assert.ok(pivot.position.length() > .7 && boss.vel.length() > 40);
+  assert.equal(pressure.value, 0);
+  assert.equal(cracks.material.uniforms.uBreak.value, 1);
   for (let i = 0; i < 24; i++) shoot('axe');
   assert.deepEqual(notices, ['ROYAL DELUGE · STAGGER BREAK']);
+  assert.deepEqual(sounds, ['break:body']);
+  assert.deepEqual(shakes, [.43]);
   assert.deepEqual(freezes, []);
+  for (let i = 0; i < 28; i++) bossStep(.025);
+  assert.equal(projectiles.beams.length, 0, 'no beam after the elapsed wind-up');
+  assert.equal(boss.mainSigil.getOpacity(), 1);
+  assert.equal(cracks.visible, false);
+  assert.equal(pivot.position.length(), 0);
+});
+
+test('pressure cools with gameplay time; reset clears the skin and the last visual beat', () => {
+  const { boss, shoot, bossStep, projectiles, cracks, strikes, pivot } = fixture();
+  for (let i = 0; i < 4; i++) shoot('axe');
+  const before = cracks.material.uniforms.uPressure.value;
+  bossStep(.04);
+  assert.ok(Math.abs(cracks.material.uniforms.uPressure.value - (before - .04 * DELUGE_PRESSURE.staggerDecay / DELUGE_PRESSURE.staggerThreshold)) < 1e-8);
+  boss.reset();
+  projectiles.reset();
+  assert.equal(boss.delugePressure, 0);
+  assert.equal(cracks.visible, false);
+  assert.equal(strikes.visible, false);
+  assert.equal(pivot.position.length(), 0);
+});
+
+test('stagger snuffs Cage and unsent Skyfall sigils without letting their queued attacks fire', () => {
+  for (const special of ['cage', 'sky'] as const) {
+    const { boss, player, shoot, bossStep, projectiles } = fixture();
+    const idle = new THREE.Vector3();
+    if (special === 'cage') {
+      boss.startCrossLaserCage(player);
+      boss.updateAttacks(.63, player, idle);
+      assert.ok(boss.cageNodes.every(n => n.sigil.mesh.visible));
+    } else {
+      boss.startSkyfallMeteorRain(player);
+      boss.updateAttacks(.86, player, idle);
+      boss.scheduleSkyfallMeteor(player, idle, true, false);
+      assert.ok(boss.skySigilMain.mesh.visible && boss.skySlots.some(s => s.active && !s.fired));
+    }
+    for (let i = 0; i < Math.ceil(DELUGE_PRESSURE.staggerThreshold / DELUGE_RELICS.axe.stagger); i++) shoot('axe');
+    assert.ok(boss.cageNodes.every(n => !n.sigil.mesh.visible && !n.line.visible));
+    assert.ok(!boss.skySigilMain.mesh.visible && boss.skySlots.every(s => !s.portalSigil.mesh.visible && !s.beam.visible));
+    for (let i = 0; i < 38; i++) bossStep(.025);
+    assert.ok(!projectiles.bolts.some((bolt: MagicBolt) => bolt.team === 'boss'));
+    assert.equal(projectiles.beams.length, 0);
+  }
+});
+
+test('the terrain explosion checks a finite footprint and height, independently of a Hex panel', () => {
+  const { boss, player, panel, hex, forward, marks, frames, freezes } = fixture();
+  const point = boss.pos.clone().setY(boss.pos.y - 15);
+  const impact = { point, normal: new THREE.Vector3(0, 1, 0), heading: forward, airHit: false };
   const hp = boss.hp;
-  shoot('royal');
-  assert.equal(boss.hp, hp - DELUGE_RELICS.royal.damage);
-  assert.deepEqual(frames, ['deluge']);
-  assert.deepEqual(freezes, [DELUGE_PRESSURE.crownHitstop]);
-  assert.equal(notices.at(-1), 'ROYAL TREASURE · DIRECT HIT');
-  assert.equal(boss.vel.length(), 0, 'launch waits for hitstop to finish');
-  boss.releaseQueuedLaunch();
-  assert.ok(boss.vel.z <= -DELUGE_RELICS.royal.knockback);
-  assert.equal(marks(), 0);
+  panel(23);
+  boss.pos.x += DELUGE_FINALE.radius + boss.radius + .5;
+  assert.equal(boss.takeDelugeSwordHit(impact), false);
+  boss.pos.copy(point).setY(point.y + DELUGE_FINALE.height + boss.radius + .5);
+  assert.equal(boss.takeDelugeSwordHit(impact), false, 'too high above the wave');
+  boss.pos.copy(point).setY(point.y - boss.radius - .1);
+  assert.equal(boss.takeDelugeSwordHit(impact), false, 'a roof blast does not reach the floor below');
+  assert.equal(boss.hp, hp);
+  boss.pos.copy(point).add(new THREE.Vector3(82, 56, 0));
+  boss.startBeamCharge(false);
+  boss.updateAttacks(.65, player, new THREE.Vector3());
+  assert.equal(boss.isTelegraphingBigAttack, true);
+  assert.ok(boss.takeDelugeSwordHit(impact));
+  assert.equal(boss.hp, hp - DELUGE_FINALE.damage);
+  assert.equal(boss.isTelegraphingBigAttack, false);
+  assert.equal(boss.mainSigil.getOpacity(), 0);
+  assert.deepEqual(boss.vel.toArray(), [DELUGE_FINALE.knockback, DELUGE_FINALE.lift, 0]);
+  assert.equal(boss.pendingLaunchVel, null, 'the launch does not wait on hitstop');
+  assert.equal(!!hex.interceptBeam(player, forward, 40, 'boss'), true, 'the sky sword is not a projectile for Hex');
+  assert.deepEqual([frames, freezes, marks()], [[], [], 0]);
+});
+
+test('sword KO and phase crossing leave the landing as the sole payoff', () => {
+  for (const lethal of [false, true]) {
+    const { boss, frames, shakes, freezes, sounds, craters, forward } = fixture();
+    boss.hp = lethal ? 100 : boss.maxHp * .65 + 2;
+    const impact = { point: boss.pos.clone().add(new THREE.Vector3(0, -8, 0)), normal: new THREE.Vector3(0, 1, 0), heading: forward, airHit: false };
+    assert.ok(boss.takeDelugeSwordHit(impact));
+    assert.equal(boss.isDefeated(), lethal);
+    assert.equal(boss.phase, lethal ? 1 : 2);
+    assert.equal(boss.group.visible, !lethal);
+    assert.deepEqual([craters, frames, freezes, sounds, shakes], [[], [], [], [], []]);
+    if (lethal) assert.equal(boss.takeDelugeSwordHit(impact), false);
+    else {
+      assert.equal(boss.vel.z, -DELUGE_FINALE.knockback);
+      assert.ok(boss.hasSlammedThisLaunch, 'nearby scenery cannot trigger a second impact frame immediately');
+    }
+  }
+});
+
+test('a sliced roof uses the real contact triangle; if removed mid-drop, the tip continues below it', () => {
+  for (const destroyRoof of [false, true]) {
+    const { scene, projectiles, audio, world, player } = fixture();
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(34, 3, 24), new THREE.MeshBasicMaterial());
+    roof.position.set(20, 26, -30);
+    roof.rotation.z = -.30;
+    roof.geometry.computeBoundingBox();
+    roof.updateMatrixWorld();
+    const target = new THREE.Vector3(25, 40, -30);
+    const box = new THREE.Box3().setFromObject(roof);
+    world.obstacles.push({ mesh: roof, intact: true, box, isSlicedChunk: true });
+    const analytic = new THREE.Raycaster(new THREE.Vector3(target.x, 90, target.z), new THREE.Vector3(0, -1, 0));
+    const intersection = analytic.intersectObject(roof)[0];
+    assert.ok(intersection && intersection.point.y + 1 < box.max.y);
+    const plan = lockDelugeSword(world, target, player, new THREE.Vector3(0, 0, -1));
+    assert.ok(plan.surface.point.distanceTo(intersection.point) < 1e-6);
+    assert.ok(Math.abs(delugeTipY(plan, delugeContactAge(plan)) - intersection.point.y) < 1e-6);
+    const camera = new THREE.PerspectiveCamera(75, 1, .3, 3200);
+    camera.position.copy(player);
+    camera.updateMatrixWorld();
+    const gates = new GateOfBabylonVFX(scene, DELUGE_SITES.length);
+    let landing;
+    let impacts = 0;
+    const deluge = new RoyalDeluge(scene, gates, world, projectiles, audio, { onSwordImpact: hit => { landing = hit; impacts++; } });
+    const blade = scene.getObjectByName('royal-deluge-sword')!;
+    const lip = scene.getObjectByName('royal-deluge-sky-gate')!;
+    const dt = .02;
+    const run = (pressed = false) => {
+      deluge.update(dt, 1, pressed, true, true, camera, player, () => ({ mode: 'free', focus: target }));
+      gates.update(dt);
+      projectiles.update(dt, player, player, null);
+      deluge.stepFinisher(dt, camera, player);
+    };
+    run(true);
+    const beforeContact = Math.floor((ROYAL_DELUGE.durationSeconds - .29) / dt);
+    for (let i = 1; i < beforeContact; i++) run();
+    assert.ok(deluge.hud.active && blade.visible && impacts === 0);
+    const gateY = lip.position.y;
+    const y = blade.position.y;
+    const remaining = deluge.hud.remaining;
+    if (destroyRoof) world.obstacles[0].intact = false;
+    run();
+    assert.equal(lip.position.y, gateY);
+    const expectedY = delugeTipY(plan, (beforeContact + 1) * dt - DELUGE_FINALE.gateAt);
+    assert.ok(blade.position.y < y && Math.abs(blade.position.y - expectedY) < 1e-6, 'unchanged path when the surface moves');
+    if (destroyRoof) {
+      const extended = delugeContactAge({ ...plan, surface: { ...plan.surface, point: target.clone().setY(0) } });
+      assert.ok(Math.abs(deluge.hud.remaining - (remaining - dt) - (extended - delugeContactAge(plan))) < 1e-6);
+    }
+    for (let i = 0; i < 150 && !landing; i++) run();
+    assert.ok(landing && impacts === 1);
+    assert.ok(blade.position.equals(landing.point), 'exact endpoint on the first impact frame');
+    const expected = destroyRoof ? 0 : intersection.point.y;
+    assert.ok(Math.abs(landing.point.y - expected) < 1e-6);
+    const normal = destroyRoof ? new THREE.Vector3(0, 1, 0) : intersection.face!.normal.clone().applyQuaternion(roof.quaternion);
+    assert.ok(landing.normal.distanceTo(normal) < 1e-8);
+    assert.equal(deluge.hud.active, false);
+    assert.equal(deluge.hud.remaining, 0);
+    for (let i = 0; i < 20; i++) run();
+    assert.equal(impacts, 1);
+    assert.equal(ROYAL_DELUGE.manaCost, 40);
+    deluge.dispose();
+    gates.dispose();
+    projectiles.disposeRoyalEffects();
+  }
+});
+
+test('the air strike launches once; the uninterrupted tip lands for one damage and FX beat', () => {
+  const { scene, projectiles, audio, world, player, boss, bossStep, frames, freezes, shakes, sounds, craters } = fixture();
+  world.maxAltitude = 320;
+  projectiles.resolvePlayerContact = undefined;
+  const focus = new THREE.Vector3(0, 0, -40);
+  boss.pos.copy(focus).setY(145);
+  const hp = boss.hp;
+  const dt = .04;
+  let age = 0, airAge = 0, landAge = 0, airY = 0;
+  const events: string[] = [];
+  audio.playDelugeSwordSeal = () => events.push('gate');
+  audio.playDelugeSwordDescent = () => events.push('descent');
+  audio.playDelugeSwordImpact = () => events.push('boom');
+  const camera = new THREE.PerspectiveCamera(75, 1, .3, 3200);
+  camera.position.copy(player);
+  camera.updateMatrixWorld();
+  const gates = new GateOfBabylonVFX(scene, DELUGE_SITES.length);
+  const deluge = new RoyalDeluge(scene, gates, world, projectiles, audio, {
+    onSwordAirHit: () => {
+      events.push('air');
+      airAge = age;
+      airY = boss.pos.y;
+      assert.deepEqual([front.visible, dome.visible], [false, false]);
+      assert.equal(deluge.hud.fired, DELUGE_SHOT_COUNT);
+      boss.launchBoss(new THREE.Vector3(100, 20, -50), .2, true);
+      boss.takeDelugeSwordAirHit();
+      assert.equal(boss.vel.y, -DELUGE_FINALE.airDropSpeed);
+      assert.equal(Math.hypot(boss.vel.x, boss.vel.z), 0);
+      assert.equal(boss.pendingLaunchVel, null);
+      assert.equal(boss.hp, hp, 'air contact has no extra damage tick');
+    },
+    onSwordImpact: impact => {
+      events.push('land');
+      landAge = age;
+      assert.ok(impact.airHit);
+      assert.ok(blade.position.equals(impact.point));
+      assert.ok(front.visible && dome.visible);
+      assert.ok(boss.takeDelugeSwordHit(impact));
+      assert.ok(boss.vel.y <= 0, 'the wave does not bounce the Boss back up');
+    },
+  });
+  const blade = scene.getObjectByName('royal-deluge-sword')!;
+  const front = scene.getObjectByName('royal-deluge-ground-front')!;
+  const dome = scene.getObjectByName('royal-deluge-burst-dome')!;
+  for (let i = 0; i < 505; i++) {
+    age = (i + 1) * dt;
+    deluge.update(dt, 1, i === 0, true, true, camera, player, () => ({ mode: 'free', focus }));
+    const before = boss.pos.clone();
+    bossStep(dt);
+    gates.update(dt);
+    projectiles.update(dt, player, player, null);
+    if (age > airAge && airAge > 0 && !landAge) {
+      assert.equal(boss.pos.x, focus.x);
+      assert.equal(boss.pos.z, focus.z);
+      if (age - airAge < .055) assert.ok(airY - boss.pos.y > 21, 'the first step after contact is a fast vertical drop');
+    }
+    const lastTip = blade.position.y;
+    deluge.stepFinisher(dt, camera, player, { from: before, to: boss.pos, radius: boss.radius });
+    if (airAge > 0 && age > airAge && !landAge) assert.ok(blade.position.y < lastTip, 'no hold after air contact');
+  }
+  assert.ok(airAge > DELUGE_FINALE.gateAt + DELUGE_FINALE.gateLead);
+  assert.ok(landAge > airAge && landAge - ROYAL_DELUGE.durationSeconds < dt);
+  assert.deepEqual(events, ['gate', 'descent', 'air', 'boom', 'land']);
+  assert.equal(boss.hp, hp - DELUGE_FINALE.damage);
+  assert.equal(boss.pos.y, boss.radius);
+  assert.deepEqual([frames, freezes, shakes, sounds, craters], [[], [], [], [], []], 'no Boss slam FX when he hits the floor first');
+  deluge.dispose();
+  gates.dispose();
+  projectiles.disposeRoyalEffects();
+});
+
+test('a high-speed Deluge drop cannot tunnel through a thin floating slab', () => {
+  const { boss, bossStep, world, projectiles, frames, freezes, shakes, craters, breaks } = fixture();
+  projectiles.isBeamClashActive = () => true; // the clash's hover lock must not cancel a confirmed plunge
+  const center = boss.pos.clone().setY(90);
+  const size = new THREE.Vector3(20, .5, 20);
+  const box = new THREE.Box3().setFromCenterAndSize(center, size);
+  world.obstacles.push({ center, box, mesh: new THREE.Mesh(), size, breakable: true, intact: true, hp: 100 });
+  boss.pos.copy(center).setY(107);
+  boss.takeDelugeSwordAirHit();
+  bossStep(.04); // the full step would put even the top of the body below the slab
+  assert.ok(Math.abs(boss.pos.y - box.max.y - boss.radius) < 1e-9);
+  assert.equal(boss.vel.lengthSq(), 0);
+  bossStep(.04);
+  assert.ok(Math.abs(boss.pos.y - box.max.y - boss.radius) < 1e-9);
+  assert.equal(world.obstacles[0].hp, 100);
+  assert.deepEqual([frames, freezes, shakes, craters, breaks], [[], [], [], [], []]);
 });

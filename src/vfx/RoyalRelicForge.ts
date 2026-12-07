@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
+import type { DelugeBladeProfile } from '../combat/DelugeSwordFall';
 
 export interface ForgedRelic {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -31,6 +32,9 @@ const VERTEX = /* glsl */ `
   varying vec3 vNormal;
   varying vec3 vEye;
   varying float vPolish;
+  #ifdef DELUGE_SWORD
+    varying vec2 vEngraving;
+  #endif
   #include <clipping_planes_pars_vertex>
   void main() {
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
@@ -39,6 +43,9 @@ const VERTEX = /* glsl */ `
     vEye = -mvPosition.xyz;
     vPolish = aPolish;
     vAlong = (position.z - uForgeSpan.x) * uForgeSpan.y;
+    #ifdef DELUGE_SWORD
+      vEngraving = position.xz;
+    #endif
     #include <clipping_planes_vertex>
     gl_Position = projectionMatrix * mvPosition;
   }
@@ -54,9 +61,18 @@ const FRAGMENT = /* glsl */ `
   varying vec3 vNormal;
   varying vec3 vEye;
   varying float vPolish;
+  #ifdef DELUGE_SWORD
+    uniform float uForgeBurn;
+    varying vec2 vEngraving;
+  #endif
   #include <clipping_planes_pars_fragment>
   void main() {
     #include <clipping_planes_fragment>
+    #ifdef DELUGE_SWORD
+      vec2 grain = floor(vEngraving * vec2(31.0, 28.0));
+      float cut = uForgeBurn - vAlong + .038 * (fract(sin(dot(grain, vec2(82.4, 27.9))) * 14813.3) - .5);
+      if (cut < 0.0) discard;
+    #endif
     vec3 n = normalize(vNormal);
     vec3 v = normalize(vEye);
     vec3 reflection = reflect(-v, n);
@@ -73,6 +89,11 @@ const FRAGMENT = /* glsl */ `
     color += goldLight * (foil * 0.18 + sparkle * 0.83 + rim * 0.29) * polished;
     color += goldLight * (sweep * (0.14 + 0.26 * foil) + uForgeHeat * (0.085 + 0.25 * rim)) * polished;
     color += vMetal * max(0.0, vPolish - 1.0) * (0.65 + key * 0.59 + rim * 0.31);
+    #ifdef DELUGE_SWORD
+      // Read as gold against the sky before the contact light comes on.
+      color += vMetal * .28 + goldLight * (rim * .25 + sweep * .15) * polished;
+      color += vec3(2.12, .93, .25) * (1.0 - smoothstep(0.0, .043, cut));
+    #endif
     gl_FragColor = vec4(color, 1.0);
   }
 `;
@@ -245,7 +266,106 @@ function forgeRegalia(b: RelicBuilder): void {
   b.stone(0, 0.67, 0.34, 0.31, 0.52, ruby);
 }
 
+/** The heavy finale has its own cast: a tapered greatblade, pierced wings,
+ * sun relief, and a faceted amber heart. All ornament is actual geometry. */
+export function forgeDelugeSword(length: number): ForgedRelic & { bladeProfile: DelugeBladeProfile } {
+  const b = new RelicBuilder();
+  const velvet: Alloy = [0x512213, .25];
+  const amber: Alloy = [0xffb047, 1.58];
+  const chased: Alloy = [0xc78631, .78];
+  const flare = .55;
+  const outline: Point[] = [[0, 4.38], [.30, 3.89], [.46, 3.35], [.52, 1.02], [.59, flare], [.49, .15],
+    [.29, -.09], [-.29, -.09], [-.49, .15], [-.59, flare], [-.52, 1.02], [-.46, 3.35], [-.30, 3.89]];
+  const bladeThickness = .22;
+  b.cast(outline, bladeThickness, .065, edge);
+  b.cast([[0, 4.22], [.25, 3.79], [.35, 3.33], [.39, 1.02], [.45, .58], [.34, .22], [0, -.03],
+    [-.34, .22], [-.45, .58], [-.39, 1.02], [-.35, 3.33], [-.25, 3.79]], .315, .038, blade);
+  b.inlay([[0, 4.01], [.132, 3.71], [.147, 1.17], [.274, .65], [0, .38], [-.274, .65], [-.147, 1.17], [-.132, 3.71]], .186, relief);
+  b.inlay(diamond(0, 2.56, .043, 1.29), .201, edge);
+  for (let i = 0; i < 6; i++) {
+    const z = 1.29 + i * .382;
+    b.inlay([[0, z + .112], [.106, z], [0, z - .087], [-.106, z]], .207, i % 2 ? chased : edge);
+    for (const side of [-1, 1]) b.inlay(diamond(side * .242, z - .074, .021, .101), .186, chased);
+  }
+
+  const wing: Point[] = [[.19, -.20], [.46, -.29], [.96, -.14], [1.21, .125], [1.18, .45],
+    [.94, .31], [.75, .19], [.83, .46], [.65, .26], [.55, .21], [.32, .24]];
+  const vent: Point[] = [[.48, .043], [.65, -.065], [.876, .042], [.680, .084]];
+  const feather: Point[] = [[.37, -.15], [.60, -.198], [.89, -.09], [1.10, .126], [.92, .11], [.75, -.006], [.61, -.073]];
+  for (const side of [-1, 1]) {
+    const orient = (poly: Point[]) => side < 0 ? mirror(poly) : poly;
+    const aperture = path(orient(wing));
+    aperture.holes.push(path(orient(vent)));
+    b.plate(aperture, .295, .053, gold);
+    b.inlay(orient(feather), .185, edge);
+    b.inlay(orient([[.50, .152], [.72, .185], [.876, .326], [.67, .226]]), .18, edge);
+    b.inlay(diamond(side * 1.017, .139, .071, .126), .191, brass);
+    b.stone(side * 1.017, .139, .042, .204, .072, amber);
+  }
+  b.cast([[0, .77], [.30, .45], [.403, .098], [.265, -.35], [0, -.48], [-.265, -.35], [-.403, .098], [-.30, .45]], .43, .07, brass);
+  b.cast([[0, .66], [.24, .36], [.32, .087], [.19, -.23], [0, -.35], [-.19, -.23], [-.32, .087], [-.24, .36]], .53, .044, edge);
+  b.inlay(diamond(0, .145, .239, .353), .302, velvet);
+  b.stone(0, .145, .169, .334, .264, amber);
+  for (const y of [-.325, .325]) b.stone(0, .153, .085, .043, .138, citrine, y);
+  b.hilt(-.97, 1.30, .181);
+  // Dark leather panels leave the alternating gilt bands legible in profile.
+  for (let i = 0; i < 5; i++) b.rod(-.55 - i * .181, .118, .186, velvet);
+  b.cast([[0, -1.62], [.36, -1.78], [.28, -1.99], [0, -2.19], [-.28, -1.99], [-.36, -1.78]], .36, .068, gold);
+  b.inlay(diamond(0, -1.887, .226, .199), .226, edge);
+  b.stone(0, -1.894, .121, .245, .128, amber);
+
+  const geometry = b.build();
+  // The foremost vertex, including the bevel, is the collision origin.
+  const tip = geometry.boundingBox!.max.z;
+  geometry.translate(0, 0, -tip);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  const model = forgedMesh(geometry, 'royal-deluge-sword', true);
+  const scale = length / -geometry.boundingBox!.min.z;
+  model.mesh.scale.setScalar(scale);
+  // Use the visible blade's metal core, without the cosmetic bevel or the
+  // two small concave shoulder flares. Guard and hilt don't enlarge the lane.
+  const bladeProfile: DelugeBladeProfile = {
+    outline: outline.filter(([, z]) => z !== flare).map(([x, z]) => [x * scale, (tip - z) * scale]),
+    halfThickness: bladeThickness * scale * .5,
+  };
+  return { ...model, bladeProfile };
+}
+
 const FORGE = { sword: forgeSword, spear: forgeSpear, axe: forgeAxe, royal: forgeRegalia };
+
+function forgedMesh(geometry: THREE.BufferGeometry, name: string, deluge = false): ForgedRelic {
+  const clip = new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e5);
+  const { min, max } = geometry.boundingBox!;
+  const material = new THREE.ShaderMaterial({
+    vertexColors: true,
+    // Armory relics draw after the translucent aperture but depth test against
+    // opaque scenery. The giant blade is opaque and occludes its own corona.
+    transparent: !deluge,
+    blending: THREE.NoBlending,
+    clipping: true,
+    clippingPlanes: [clip],
+    defines: deluge ? { DELUGE_SWORD: 1 } : {},
+    uniforms: {
+      uForgeSpan: { value: new THREE.Vector2(min.z, 1 / (max.z - min.z)) },
+      uForgeSweep: { value: -1 },
+      uForgeHeat: { value: 0 },
+      uForgeBurn: { value: 2 },
+    },
+    vertexShader: VERTEX,
+    fragmentShader: FRAGMENT,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = name;
+  mesh.renderOrder = deluge ? 0 : 3;
+  const width = Math.max(Math.abs(min.x), Math.abs(max.x));
+  const thickness = Math.max(Math.abs(min.y), Math.abs(max.y));
+  return {
+    mesh, clip, clipUntil: 0,
+    frontReach: Math.hypot(width, thickness, max.z),
+    span: Math.hypot(max.x - min.x, max.z - min.z),
+  };
+}
 
 export class RoyalRelicForge {
   private readonly geometry = new Map<RoyalWeaponVariant, THREE.BufferGeometry>();
@@ -258,35 +378,7 @@ export class RoyalRelicForge {
       geometry = builder.build();
       this.geometry.set(variant, geometry);
     }
-    const clip = new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e5);
-    const { min, max } = geometry.boundingBox!;
-    const material = new THREE.ShaderMaterial({
-      vertexColors: true,
-      // Draw the opaque relic after the translucent aperture, but still depth
-      // test against stone and other opaque geometry. The rear camera can see
-      // the silhouette emerging instead of seeing it washed out by the lens.
-      transparent: true,
-      blending: THREE.NoBlending,
-      clipping: true,
-      clippingPlanes: [clip],
-      uniforms: {
-        uForgeSpan: { value: new THREE.Vector2(min.z, 1 / (max.z - min.z)) },
-        uForgeSweep: { value: -1 },
-        uForgeHeat: { value: 0 },
-      },
-      vertexShader: VERTEX,
-      fragmentShader: FRAGMENT,
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.name = `armory-${variant}`;
-    mesh.renderOrder = 3;
-    const width = Math.max(Math.abs(min.x), Math.abs(max.x));
-    const thickness = Math.max(Math.abs(min.y), Math.abs(max.y));
-    return {
-      mesh, clip, clipUntil: 0,
-      frontReach: Math.hypot(width, thickness, max.z),
-      span: Math.hypot(max.x - min.x, max.z - min.z),
-    };
+    return forgedMesh(geometry, `armory-${variant}`);
   }
 }
 

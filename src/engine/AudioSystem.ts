@@ -1,11 +1,14 @@
-import { DELUGE_CROWN_WAVE } from '../spells/gateOfBabylon/RoyalDelugePlan';
-import type { DelugeWave } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import type { DelugeRelic, DelugeSurface, DelugeWave } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 
 type GateAudioTrack = 'armory' | 'deluge';
 
 export class AudioSystem {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private delugeGain: GainNode | null = null;
+  private delugeSwordGain: GainNode | null = null;
+  private delugeSwordPan: StereoPannerNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
   private windGain: GainNode | null = null;
@@ -18,7 +21,9 @@ export class AudioSystem {
   private lastDeflectTime = 0;
   private lastBoltTime = 0;
   private readonly lastGateLaunchTime = { armory: -Infinity, deluge: -Infinity };
-  private readonly lastGateImpactTime = { armory: -Infinity, deluge: -Infinity };
+  private lastGateImpactTime = -Infinity;
+  private lastDelugeTickTime = -Infinity;
+  private lastDelugeThudTime = -Infinity;
   private lastDelugeRippleTime = -Infinity;
 
   // Pentatonic harmonic scale ratios for anime hex-shield parry chimes
@@ -172,10 +177,18 @@ export class AudioSystem {
     osc2.stop(t + 0.16);
   }
 
-  private gatePan(pan: number): StereoPannerNode {
+  private delugeOutput(): GainNode {
+    if (!this.delugeGain) {
+      this.delugeGain = this.ctx!.createGain();
+      this.delugeGain.connect(this.masterGain!);
+    }
+    return this.delugeGain;
+  }
+
+  private gatePan(pan: number, track: GateAudioTrack = 'armory'): StereoPannerNode {
     const panner = this.ctx!.createStereoPanner();
     panner.pan.value = Math.max(-1, Math.min(1, pan));
-    panner.connect(this.masterGain!);
+    panner.connect(track === 'deluge' ? this.delugeOutput() : this.masterGain!);
     return panner;
   }
 
@@ -225,7 +238,7 @@ export class AudioSystem {
     gain.gain.linearRampToValueAtTime(0.036, t + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
     osc.connect(gain);
-    gain.connect(this.gatePan(pan * 0.78));
+    gain.connect(this.gatePan(pan * 0.78, track));
     osc.start(t);
     osc.stop(t + 0.14);
   }
@@ -237,10 +250,9 @@ export class AudioSystem {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
     // Each bank keeps its own transient when Primary fires during the barrage.
-    const delugeCrown = track === 'deluge' && variant === 'royal';
-    if (!delugeCrown && t - this.lastGateLaunchTime[track] < .025) return;
+    if (t - this.lastGateLaunchTime[track] < .025) return;
     this.lastGateLaunchTime[track] = t;
-    const out = this.gatePan(pan * 0.66);
+    const out = this.gatePan(pan * 0.66, track);
 
     const base = (variant === 'spear' ? 1320 : variant === 'axe' ? 760 : variant === 'royal' ? 1480 : 1010) * pitch;
     const metal = this.ctx.createOscillator();
@@ -299,16 +311,15 @@ export class AudioSystem {
   }
 
   /** One grounded chord before the high answering notes travel across the curtain. */
-  public playRoyalDelugeSeal(crown = false): void {
+  public playRoyalDelugeSeal(): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
-    const notes = crown ? [92, 276, 828] : [86, 344, 688, 1032];
+    const notes = [86, 344, 688, 1032];
     const pans = [0, -.73, .73, .12];
     notes.forEach((note, i) => {
-      const start = t + (crown ? .027 * i : 0);
-      const end = note * (i === 0 ? .53 : crown ? 1.22 : .86);
-      this.delugeTone(start, note, end, i === 0 || crown ? .36 : .25, i === 0 ? .154 : .071,
-        this.gatePan(pans[i]), i === 0 ? 'sine' : 'triangle');
+      const end = note * (i === 0 ? .53 : .86);
+      this.delugeTone(t, note, end, i === 0 ? .36 : .25, i === 0 ? .154 : .071,
+        this.gatePan(pans[i], 'deluge'), i === 0 ? 'sine' : 'triangle');
     });
   }
 
@@ -319,19 +330,18 @@ export class AudioSystem {
     if (t - this.lastDelugeRippleTime < .045) return;
     this.lastDelugeRippleTime = t;
     const frequency = 362 * 2 ** (progress * 1.24);
-    const out = this.gatePan(pan * .73);
+    const out = this.gatePan(pan * .73, 'deluge');
     this.delugeTone(t, frequency, frequency * .82, .172, .067 - progress * .024, out, 'triangle');
     this.delugeTone(t + .014, frequency * 2.41, frequency * 1.76, .142, .029, out, 'sine');
   }
 
-  /** Mirrored cracks, steel rake, rolling thunder, rising brass, then the finale. */
+  /** Mirrored cracks, steel rake, rolling thunder and rising brass. */
   public playRoyalDelugeWave(wave: DelugeWave, pan: number): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
-    const crown = wave === DELUGE_CROWN_WAVE;
-    const base = [218, 172, 121, 144, 104][wave];
-    const duration = [.19, .36, .37, .49, .53][wave];
-    const out = this.gatePan(wave === 1 ? -.83 : wave === 3 ? .84 : pan * .61);
+    const base = [218, 172, 121, 144][wave];
+    const duration = [.19, .36, .37, .49][wave];
+    const out = this.gatePan(wave === 1 ? -.83 : wave === 3 ? .84 : pan * .61, 'deluge');
     if (wave === 1) {
       out.pan.setValueAtTime(-.83, t);
       out.pan.linearRampToValueAtTime(.81, t + .32);
@@ -339,32 +349,29 @@ export class AudioSystem {
       out.pan.setValueAtTime(.84, t);
       out.pan.linearRampToValueAtTime(-.80, t + .44);
     }
-    this.delugeTone(t, base, base * (crown ? .31 : .43), duration, crown ? .36 : .166, out, crown ? 'sine' : 'triangle');
+    this.delugeTone(t, base, base * .43, duration, .166, out, 'triangle');
     if (wave === 0) {
-      this.delugeTone(t + .018, 521, 159, .15, .103, this.gatePan(-pan * .73), 'triangle');
+      this.delugeTone(t + .018, 521, 159, .15, .103, this.gatePan(-pan * .73, 'deluge'), 'triangle');
     } else if (wave === 1) {
       this.delugeTone(t + .031, 789, 413, .31, .142, out, 'triangle');
     } else if (wave === 2) {
-      this.delugeTone(t + .088, 162, 52, .323, .17, this.gatePan(-pan * .67), 'triangle');
-      this.delugeTone(t + .163, 173, 57, .32, .115, this.gatePan(.47), 'sine');
+      this.delugeTone(t + .088, 162, 52, .323, .17, this.gatePan(-pan * .67, 'deluge'), 'triangle');
+      this.delugeTone(t + .163, 173, 57, .32, .115, this.gatePan(.47, 'deluge'), 'sine');
     } else if (wave === 3) {
       this.delugeTone(t + .026, 476, 688, .40, .124, out, 'triangle');
-      this.delugeTone(t + .105, 923, 1337, .33, .087, this.gatePan(.35), 'sine');
-      this.delugeTone(t + .170, 171, 56, .39, .15, this.gatePan(0), 'sine');
-    } else {
-      this.delugeTone(t + .012, 163, 42, .35, .24, out, 'triangle');
-      this.delugeTone(t + .026, 1385, 465, .40, .126, out, 'sine');
+      this.delugeTone(t + .105, 923, 1337, .33, .087, this.gatePan(.35, 'deluge'), 'sine');
+      this.delugeTone(t + .170, 171, 56, .39, .15, this.gatePan(0, 'deluge'), 'sine');
     }
     const sheet = this.ctx.createBufferSource();
     sheet.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime([3920, 2840, 1640, 1780, 2660][wave], t);
-    filter.frequency.exponentialRampToValueAtTime([1250, 820, 340, 3910, 235][wave], t + duration);
+    filter.frequency.setValueAtTime([3920, 2840, 1640, 1780][wave], t);
+    filter.frequency.exponentialRampToValueAtTime([1250, 820, 340, 3910][wave], t + duration);
     filter.Q.value = wave === 1 ? 1.45 : .80;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(.0001, t);
-    gain.gain.linearRampToValueAtTime(crown ? .51 : .28, t + (wave === 1 ? .058 : .013));
+    gain.gain.linearRampToValueAtTime(.28, t + (wave === 1 ? .058 : .013));
     gain.gain.exponentialRampToValueAtTime(.0001, t + duration);
     sheet.connect(filter);
     filter.connect(gain);
@@ -373,27 +380,145 @@ export class AudioSystem {
     sheet.stop(t + duration + .01);
   }
 
-  /** Crown and pressure-break cues are earned by contact, never by the score timer. */
-  public playRoyalDelugeContact(surface: 'body' | 'stone' | 'hex', crown = true): void {
+  /** Light foil ticks share a limiter. An axe's low transient has its own
+   * space, so a blade on the same sim beat can't mask it. */
+  public playDelugeRelicContact(kind: DelugeRelic, surface: DelugeSurface): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
-    const hex = surface === 'hex';
-    const stone = surface === 'stone';
-    const level = crown ? 1 : .48;
-    this.delugeTone(t, hex ? 427 : stone ? 114 : 155, hex ? 183 : 38, crown ? .42 : .22, (hex ? .15 : .32) * level,
-      this.masterGain, hex ? 'triangle' : 'sine');
-    this.delugeTone(t + .025, hex ? 1390 : stone ? 220 : 553, hex ? 960 : stone ? 68 : 209,
-      crown ? .32 : .16, .115 * level, this.masterGain, hex ? 'sine' : 'triangle');
+    const axe = kind === 'axe', spear = kind === 'spear';
+    if (axe) {
+      if (t - this.lastDelugeThudTime < .092) return;
+      this.lastDelugeThudTime = t;
+    } else {
+      if (t - this.lastDelugeTickTime < .056) return;
+      this.lastDelugeTickTime = t;
+    }
+    const stone = surface === 'stone', hex = surface === 'hex';
+    const pitch = stone ? .71 : hex ? 1.29 : 1;
+    const out = this.delugeOutput();
+    if (axe) {
+      this.delugeTone(t, (hex ? 245 : 144) * pitch, hex ? 101 : 48, .149, hex ? .081 : .134, out, 'triangle', .004);
+      this.delugeNoise(t, 1700 * pitch, 385 * pitch, .128, stone ? .24 : .17, out);
+    } else if (spear) {
+      this.delugeTone(t, 2445 * pitch, 1440 * pitch, .062, .054, out, 'sine', .002);
+      this.delugeNoise(t, 5020 * pitch, 2020 * pitch, .049, .088, out);
+    } else {
+      this.delugeTone(t, 1570 * pitch, 645 * pitch, .088, .059, out, 'triangle', .003);
+      this.delugeNoise(t, 4180 * pitch, 1150 * pitch, .082, .104, out);
+    }
   }
 
-  private delugeTone(t: number, start: number, end: number, life: number, level: number, out: AudioNode, type: OscillatorType): void {
+  /** One dry crack for the break, not an additional clang on the same hit. */
+  public playDelugeBreak(surface: 'body' | 'hex'): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime, hex = surface === 'hex';
+    const out = this.delugeOutput();
+    this.delugeNoise(t, hex ? 4650 : 2860, hex ? 860 : 460, .168, hex ? .40 : .50, out);
+    this.delugeTone(t, hex ? 612 : 173, hex ? 208 : 55, .172, hex ? .14 : .23, out, 'triangle', .002);
+    this.delugeTone(t, hex ? 1682 : 838, hex ? 983 : 265, .095, .074, out, 'sine', .002);
+  }
+
+  private swordOutput(): StereoPannerNode {
+    if (!this.delugeSwordPan) {
+      this.delugeSwordGain = this.ctx!.createGain();
+      this.delugeSwordPan = this.ctx!.createStereoPanner();
+      this.delugeSwordPan.connect(this.delugeSwordGain);
+      this.delugeSwordGain.connect(this.masterGain!);
+    }
+    return this.delugeSwordPan;
+  }
+
+  /** Pull only the barrage out of the mix. Armory and the arena stay live. */
+  public playDelugeSwordSeal(pan: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const bus = this.delugeOutput().gain;
+    bus.cancelScheduledValues(t);
+    bus.setTargetAtTime(.13, t, .05);
+    const out = this.swordOutput();
+    out.pan.setValueAtTime(pan, t);
+    const cue = this.delugeSwordGain!.gain;
+    cue.cancelScheduledValues(t);
+    cue.setValueAtTime(1, t);
+    if (this.muted) return;
+    this.delugeTone(t, 150, 72, .59, .22, out, 'sine', .055);
+    this.delugeTone(t + .026, 414, 396, .71, .112, out, 'triangle', .018);
+    this.delugeTone(t + .066, 623, 607, .85, .083, out, 'sine', .017);
+    this.delugeTone(t + .101, 1248, 1177, .57, .049, out, 'sine', .010);
+  }
+
+  public playDelugeSwordDescent(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const out = this.swordOutput();
+    this.delugeNoise(t, 370, 145, 1.19, .22, out, .29);
+    this.delugeTone(t + .04, 188, 49, 1.15, .155, out, 'triangle', .31);
+    this.delugeTone(t + .15, 482, 690, .83, .070, out, 'sine', .13);
+  }
+
+  /** Called only on terrain contact. Metal snap, sub drop, then stone tail. */
+  public playDelugeSwordImpact(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    this.delugeGain?.gain.setTargetAtTime(1, t + .36, .10);
+    if (this.muted) return;
+    const out = this.swordOutput();
+    this.delugeTone(t, 174, 27, .94, .81, out, 'sine', .016);
+    this.delugeTone(t, 318, 53, .56, .38, out, 'triangle', .009);
+    this.delugeTone(t, 1680, 572, .16, .19, out, 'sine', .002);
+    this.delugeNoise(t, 3150, 440, .49, .56, out);
+    // One continuous pressure tail follows the snap, not a second strike.
+    this.delugeNoise(t + .041, 680, 79, 1.38, .67, out, .11);
+    this.delugeTone(t + .075, 84, 36, 1.50, .32, out, 'sine', .12);
+    this.delugeNoise(t + .13, 193, 51, 1.43, .25, out, .22);
+  }
+
+  /** Reset/interruption clears the scheduled cue tails, not other spells. */
+  public cancelDelugeSword(): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const cue = this.delugeSwordGain?.gain;
+    cue?.cancelScheduledValues(t);
+    cue?.setTargetAtTime(0, t, .012);
+    const bus = this.delugeGain?.gain;
+    bus?.cancelScheduledValues(t);
+    bus?.setValueAtTime(1, t);
+  }
+
+  public resetDelugeContactAudio(): void {
+    this.lastDelugeTickTime = this.lastDelugeThudTime = -Infinity;
+    this.cancelDelugeSword();
+  }
+
+  private delugeNoise(t: number, start: number, end: number, life: number, level: number, out: AudioNode, attack = .002): void {
+    if (!this.noiseBuffer) return;
+    const ctx = this.ctx!;
+    const grit = ctx.createBufferSource();
+    grit.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(start, t);
+    filter.frequency.exponentialRampToValueAtTime(end, t + life);
+    filter.Q.value = 1.1;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, t);
+    gain.gain.linearRampToValueAtTime(level, t + attack);
+    gain.gain.exponentialRampToValueAtTime(.0001, t + life);
+    grit.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    grit.start(t);
+    grit.stop(t + life + .01);
+  }
+
+  private delugeTone(t: number, start: number, end: number, life: number, level: number, out: AudioNode, type: OscillatorType, attack = .018): void {
     const osc = this.ctx!.createOscillator();
     const gain = this.ctx!.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(start, t);
     osc.frequency.exponentialRampToValueAtTime(end, t + life);
     gain.gain.setValueAtTime(.0001, t);
-    gain.gain.linearRampToValueAtTime(level, t + .018);
+    gain.gain.linearRampToValueAtTime(level, t + attack);
     gain.gain.exponentialRampToValueAtTime(.0001, t + life);
     osc.connect(gain);
     gain.connect(out);
@@ -403,12 +528,12 @@ export class AudioSystem {
 
   /** Gold-metal clang with a low body hit, lightly rate-limited for rapid royal tap-spam. */
   public playGateOfBabylonImpact(
-    variant: 'sword' | 'spear' | 'axe' | 'royal', surface: 'body' | 'stone' | 'hex' = 'body', level = 1, track: GateAudioTrack = 'armory',
+    variant: RoyalWeaponVariant, surface: DelugeSurface = 'body', level = 1,
   ): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime;
-    if (t - this.lastGateImpactTime[track] < (level < 1 ? .055 : .028) && level <= 1) return;
-    this.lastGateImpactTime[track] = t;
+    if (t - this.lastGateImpactTime < (level < 1 ? .055 : .028) && level <= 1) return;
+    this.lastGateImpactTime = t;
 
     const stone = surface === 'stone';
     const base = (variant === 'spear' ? 1480 : variant === 'axe' ? 680 : variant === 'royal' ? 1260 : 1040) * (stone ? 0.64 : surface === 'hex' ? 1.27 : 1);

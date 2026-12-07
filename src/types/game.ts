@@ -83,7 +83,8 @@ export interface RoyalDelugeHud {
   active: boolean;
   remaining: number;
   cooldown: number;
-  wave: number; // 0 during the opening sweep, then 1–5
+  wave: number; // 0 during the opening sweep, 1–4 barrage, 5 sky gate
+  finale: 'opening' | 'descending' | 'landed' | null;
   opened: number;
   fired: number;
   lockedAim: RoyalAimMode | null;
@@ -118,6 +119,7 @@ export interface HudState {
   isSliding: boolean;
   beamChargeRatio: number; // 0..1
   royalDeluge: RoyalDelugeHud;
+  royalDelugeLookAngle: number | null;
   /** 「王の財宝」 gate readiness 0..1 and live treasury marks. */
   gateReadyRatio: number;
   gateAimMode: RoyalAimMode;

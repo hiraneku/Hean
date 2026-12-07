@@ -7,11 +7,14 @@ import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { MagicBolt, ProjectileSystem, PlayerSweepContact } from './ProjectileSystem';
 import { GATE_OF_BABYLON, gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
-import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
-import { DELUGE_PRESSURE, DELUGE_RELICS } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_FINALE, DELUGE_PRESSURE, DELUGE_RELICS, delugeRelicVariant } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import type { DelugeRelic } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import { isWithinDelugeImpact } from './DelugeSwordFall';
+import type { DelugeSwordImpact } from './DelugeSwordFall';
 import { playerBoltContactRadius, sweptContactWindow } from './FlightContact';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { RibbonTrail } from '../vfx/RibbonTrail';
+import { DelugeBossReaction } from '../vfx/DelugeBossReaction';
 
 type BossAttackMode =
   | 'idle'
@@ -131,7 +134,9 @@ export class BossAI {
   private delugePressure = 0;
   private delugeFlinch = 0;
   private delugeStaggerRecovery = 0;
+  private delugeSigilCut = 0;
   private hasSlammedThisLaunch = false;
+  private delugeSwordDrop = false;
   private tumbleSpin = new THREE.Vector3();
   private pendingLaunchVel: THREE.Vector3 | null = null;
 
@@ -144,6 +149,7 @@ export class BossAI {
   public readonly group: THREE.Group;
   private bodyMesh: THREE.Mesh;
   private bodyMat: THREE.MeshStandardMaterial;
+  private readonly delugeReaction: DelugeBossReaction;
   // Stage 9 (B1): Phase II & III Monolith Visual Evolution (cracks, orbital halos, awakened energy wings)
   private phase2CrackMesh: THREE.LineSegments;
   private phase2CrackMat: THREE.LineBasicMaterial;
@@ -196,7 +202,8 @@ export class BossAI {
     this.hooks = hooks;
 
     this.group = new THREE.Group();
-    const bodyGeo = new THREE.BoxGeometry(4.4, 4.4, 4.4);
+    const bodySize = 4.4;
+    const bodyGeo = new THREE.BoxGeometry(bodySize, bodySize, bodySize);
     this.bodyMat = new THREE.MeshStandardMaterial({
       color: 0x1e1d26,
       emissive: 0x2a1408,
@@ -205,7 +212,8 @@ export class BossAI {
     });
     this.bodyMesh = new THREE.Mesh(bodyGeo, this.bodyMat);
     this.bodyMesh.castShadow = true;
-    this.group.add(this.bodyMesh);
+    this.delugeReaction = new DelugeBossReaction(this.bodyMesh, bodySize / 2);
+    this.group.add(this.delugeReaction.pivot);
 
     // Stage 9 (B1): Phase II Glowing Fracture Seams + Orbital Halo & Phase III Awakened Wings + Outer Halo
     const crackEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(4.52, 4.52, 4.52));
@@ -474,8 +482,10 @@ export class BossAI {
     this.shieldCooldown = 0;
     this.launchTimer = 0;
     this.staggerMeter = 0;
-    this.delugePressure = this.delugeFlinch = this.delugeStaggerRecovery = 0;
+    this.delugePressure = this.delugeFlinch = this.delugeStaggerRecovery = this.delugeSigilCut = 0;
+    this.delugeReaction.reset();
     this.hasSlammedThisLaunch = false;
+    this.delugeSwordDrop = false;
     this.pendingLaunchVel = null;
     this.telegraphLine.visible = false;
     this.outerSigil.setOpacity(0.28);
@@ -494,6 +504,7 @@ export class BossAI {
     this.group.visible = true;
     this.mainSigil.setOpacity(1.0);
     this.mainSigil.mesh.visible = true;
+    this.syncDelugeSigilWindow();
 
     // 4 Orbiting Blue-Beam + Pink-Orb Magic Circle Funnels active IMMEDIATELY in Phase 1!
     for (let i = 0; i < this.funnels.length; i++) {
@@ -558,13 +569,52 @@ export class BossAI {
     return this.hp <= 0;
   }
 
-  /**
-   * Called on the exact tick hitstop freeze ends -> Boss snaps instantly into supersonic launch!
-   */
   public releaseQueuedLaunch(): void {
-    if (!this.pendingLaunchVel) return;
-    this.vel.copy(this.pendingLaunchVel);
+    if (this.pendingLaunchVel) this.vel.copy(this.pendingLaunchVel);
     this.pendingLaunchVel = null;
+  }
+
+  /** A direct blade contact throws the Boss down without a boom, freeze,
+   * or extra damage tick. The terrain landing still owns the payoff. */
+  public takeDelugeSwordAirHit(): void {
+    if (this.hp <= 0) return;
+    const down = this.upVec.clone().negate();
+    this.delugePressure = 0;
+    this.cutDelugeWindup(DELUGE_FINALE.airDropSeconds);
+    this.launchBoss(down.clone().multiplyScalar(DELUGE_FINALE.airDropSpeed), DELUGE_FINALE.airDropSeconds);
+    this.delugeSwordDrop = true;
+    this.hasSlammedThisLaunch = true;
+    this.stateLabel = 'ROYAL DELUGE · TERHEMPAS';
+    this.delugeReaction.hit('axe', this.pos.clone().addScaledVector(this.upVec, this.radius), down, 0, false);
+    this.syncDelugeSigilWindow();
+  }
+
+  /** The terrain landing owns the only flash and boom, including when lethal. */
+  public takeDelugeSwordHit(impact: DelugeSwordImpact): boolean {
+    if (this.hp <= 0 || !isWithinDelugeImpact(impact.point, this)) return false;
+    this.hp = Math.max(0, this.hp - DELUGE_FINALE.damage);
+    this.delugePressure = 0;
+    if (this.hp <= 0) {
+      this.vel.set(0, 0, 0);
+      this.pendingLaunchVel = null;
+      this.hideDefeatedVisuals();
+      return true;
+    }
+    // Don't insert a phase intro or contact hold into the ground impact. In
+    // particular, don't bounce a Boss who was just driven down by the blade.
+    this.syncPhase(false);
+    if (impact.airHit) return true;
+    const away = this.pos.clone().sub(impact.point).setY(0);
+    if (away.lengthSq() < 1) away.copy(impact.heading);
+    away.normalize();
+    this.cutDelugeWindup(.39);
+    this.launchBoss(away.clone().multiplyScalar(DELUGE_FINALE.knockback).setY(DELUGE_FINALE.lift), DELUGE_FINALE.launchSeconds);
+    // The arena still stops the launch, but a nearby wall must not immediately
+    // replace this contact's ink/boom with a second slam cut-in.
+    this.hasSlammedThisLaunch = true;
+    this.delugeReaction.hit('axe', this.pos.clone().addScaledVector(away, -this.radius), away, 0, true);
+    this.syncDelugeSigilWindow();
+    return true;
   }
 
   public update(
@@ -575,16 +625,7 @@ export class BossAI {
     sandbox: SandboxConfig
   ): void {
     if (this.hp <= 0) {
-      this.group.visible = false;
-      this.mainSigil.setOpacity(0);
-      this.outerSigil.setOpacity(0);
-      this.telegraphLine.visible = false;
-      this.clearSpecialVfx();
-      for (const f of this.funnels) {
-        f.mesh.visible = false;
-        f.sigil.mesh.visible = false;
-        f.tether.visible = false;
-      }
+      this.hideDefeatedVisuals();
       return;
     }
 
@@ -603,33 +644,40 @@ export class BossAI {
     // Keep 3A/3B ambient fade & ground telegraph rings ticking smoothly regardless of state
     this.updateSpecialVfx(dt);
 
-    // 2. Phase Transitions (escalate funnel count & aggression — full arsenal already unlocked from Phase 1!)
-    const hpRatio = this.hp / this.maxHp;
-    if (this.phase === 1 && hpRatio <= 0.65) {
-      this.enterPhase(2);
-    } else if (this.phase === 2 && hpRatio <= 0.32) {
-      this.enterPhase(3);
-    }
+    // Phase transitions escalate the arsenal independently of light hits.
+    this.syncPhase();
 
-    // 3. Movement: BEAM CLASH FOCUS / LAUNCHED ("Terhempas") / Silky-Smooth Exponential Hover AI
-    if (this.projectiles.isBeamClashActive()) {
+    // 3. Movement: a confirmed blade strike drives the Boss down even during
+    // a clash. Otherwise use clash focus, regular launch, or hover AI.
+    if (this.projectiles.isBeamClashActive() && !this.delugeSwordDrop) {
       this.vel.multiplyScalar(Math.exp(-8.5 * dt));
       this.telegraphLine.visible = false;
       this.isTelegraphingBigAttack = false;
       this.stateLabel = 'BEAM CLASH!';
     } else if (this.launchTimer > 0) {
       this.launchTimer = Math.max(0, this.launchTimer - dt);
-      this.stateLabel = 'STAGGERED / LAUNCHED!';
+      this.stateLabel = this.delugeSwordDrop ? 'ROYAL DELUGE · TERHEMPAS' : 'STAGGERED / LAUNCHED!';
       this.telegraphLine.visible = false;
       this.isTelegraphingBigAttack = false;
 
       this.vel.y -= 32 * dt;
       this.vel.multiplyScalar(Math.exp(-0.34 * dt));
 
+      // The blade drives the Boss much faster than an ordinary launch.
+      // Body-sized substeps keep thin/sliced roofs solid even at low FPS.
+      if (this.delugeSwordDrop) this.vel.set(0, Math.min(0, this.vel.y), 0);
       const velBefore = this.vel.clone();
-      this.pos.addScaledVector(this.vel, dt);
       const hitNormal = new THREE.Vector3();
-      const slammed = this.world.resolveSphereCollision(this.pos, this.vel, this.radius, hitNormal);
+      const steps = this.delugeSwordDrop ? Math.max(1, Math.ceil(-this.vel.y * dt / this.radius)) : 1;
+      let slammed = false;
+      for (let i = 0; i < steps; i++) {
+        this.pos.addScaledVector(this.vel, dt / steps);
+        if (this.world.resolveSphereCollision(this.pos, this.vel, this.radius, hitNormal)) {
+          slammed = true;
+          if (this.delugeSwordDrop) this.vel.set(0, 0, 0);
+          break;
+        }
+      }
 
       if (slammed) {
         const impact = -velBefore.dot(hitNormal);
@@ -652,10 +700,11 @@ export class BossAI {
         }
       }
 
-      const bossSurf = this.world.sampleGroundSurfaceHeight(this.pos, 8.5);
-      if (bossSurf !== null && this.vel.length() > 16) {
-        this.destruction.spawnSkimDebris(this.pos, this.vel, 1.75, bossSurf.y);
+      if (!this.delugeSwordDrop && this.vel.length() > 16) {
+        const bossSurf = this.world.sampleGroundSurfaceHeight(this.pos, 8.5);
+        if (bossSurf) this.destruction.spawnSkimDebris(this.pos, this.vel, 1.75, bossSurf.y);
       }
+      if (this.launchTimer <= 0) this.delugeSwordDrop = false;
 
       this.bodyMesh.rotation.x += this.tumbleSpin.x * dt;
       this.bodyMesh.rotation.y += this.tumbleSpin.y * dt;
@@ -733,6 +782,12 @@ export class BossAI {
       this.bodyMesh.rotation.y = THREE.MathUtils.lerp(this.bodyMesh.rotation.y, 0, rotDamp);
       this.bodyMesh.rotation.z += dt * (0.45 + this.phase * 0.28);
     }
+    this.delugeReaction.update(dt, this.delugePressure / DELUGE_PRESSURE.staggerThreshold);
+    if (this.delugeSigilCut > 0) {
+      this.delugeSigilCut = Math.max(0, this.delugeSigilCut - dt);
+      this.syncDelugeSigil();
+    }
+    this.syncDelugeSigilWindow();
     this.bodyMat.emissive.setHex(
       this.hurtFlash > 0 ? 0xffbb77 : this.phase === 3 ? 0x5c1808 : this.phase === 2 ? 0x421d09 : 0x2a1408
     );
@@ -769,23 +824,31 @@ export class BossAI {
     this.trail.update(dt, cameraPos);
   }
 
-  private enterPhase(next: 2 | 3): void {
+  private syncPhase(showIntro = true): void {
+    const hpRatio = this.hp / this.maxHp;
+    if (this.phase === 1 && hpRatio <= .65) this.enterPhase(2, showIntro);
+    else if (this.phase === 2 && hpRatio <= .32) this.enterPhase(3, showIntro);
+  }
+
+  private enterPhase(next: 2 | 3, showIntro: boolean): void {
     this.phase = next;
     this.attackMode = 'idle';
     this.attackTimer = 0.75;
     this.telegraphLine.visible = false;
     this.isTelegraphingBigAttack = false;
 
-    this.explosions.spawn(this.pos, next === 3 ? 11.5 : 8.0, 0.9, 'energy_clash');
-    this.audio.playExplosion(1.45);
-    this.hooks.onImpactFrame('halftone', 0.11, this.pos);
-    this.hooks.onHitstop(0.085);
-    this.hooks.onCameraShake(1.45);
-    this.hooks.onFlash(0.42);
+    if (showIntro) {
+      this.explosions.spawn(this.pos, next === 3 ? 11.5 : 8.0, 0.9, 'energy_clash');
+      this.audio.playExplosion(1.45);
+      this.hooks.onImpactFrame('halftone', 0.11, this.pos);
+      this.hooks.onHitstop(0.085);
+      this.hooks.onCameraShake(1.45);
+      this.hooks.onFlash(0.42);
+    }
 
     if (next === 2) {
       this.stateLabel = 'SIX-CIRCLE FUNNEL STORM';
-      this.hooks.onEpicNotice('PHASE II · FUNNEL STORM', 'gold');
+      if (showIntro) this.hooks.onEpicNotice('PHASE II · FUNNEL STORM', 'gold');
       // Stage 9 (B1): Reveal Phase II Glowing Fracture Seams & Orbital Amber Halo!
       this.phase2CrackMesh.visible = true;
       this.phase2CrackMat.color.setHex(0xffa438);
@@ -805,7 +868,7 @@ export class BossAI {
       this.outerSigil.setOpacity(0.58);
     } else {
       this.stateLabel = 'CATACLYSM OVERDRIVE';
-      this.hooks.onEpicNotice('PHASE III · CATACLYSM OVERDRIVE', 'crimson');
+      if (showIntro) this.hooks.onEpicNotice('PHASE III · CATACLYSM OVERDRIVE', 'crimson');
       // Stage 9 (B1): Full Awakened Phase III Form — Crimson-Violet Fracture Core + Dual Halos + Energy Wings!
       this.phase2CrackMesh.visible = true;
       this.phase2CrackMat.color.setHex(0xff2c68);
@@ -1580,13 +1643,7 @@ export class BossAI {
 
         s.beamMat.opacity = Math.max(0, (1 - postT * 2.2) * 0.8);
 
-        if (postT >= 1) {
-          s.active = false;
-          s.portalSigil.mesh.visible = false;
-          s.airRing.visible = false;
-          s.groundRing.visible = false;
-          s.beam.visible = false;
-        }
+        if (postT >= 1) this.hideSkyfallSlot(s);
       }
     }
   }
@@ -1610,14 +1667,17 @@ export class BossAI {
     this.skySigilCore.setOpacity(0);
     this.skySigilCore.mesh.visible = false;
     for (const s of this.skySlots) {
-      s.active = false;
       s.fired = false;
-      s.portalSigil.setOpacity(0);
-      s.portalSigil.mesh.visible = false;
-      s.airRing.visible = false;
-      s.groundRing.visible = false;
-      s.beam.visible = false;
+      this.hideSkyfallSlot(s);
     }
+  }
+
+  private hideSkyfallSlot(s: SkyfallSlot): void {
+    s.active = false;
+    s.portalSigil.setOpacity(0);
+    s.airRing.visible = false;
+    s.groundRing.visible = false;
+    s.beam.visible = false;
   }
 
   private updateFunnels(dt: number, playerPos: THREE.Vector3, playerVel: THREE.Vector3): void {
@@ -1712,16 +1772,15 @@ export class BossAI {
     // No panel behind a wall or the would-be body contact can consume a hit.
     const shield = this.hexShields.interceptBolt(bolt.pos, end, bolt.radius, 'boss', 'bolt', shieldDistance);
     if (shield) {
-      const relic = bolt.royalDeluge ? DELUGE_RELICS[bolt.weaponVariant ?? 'sword'] : null;
+      const relic = bolt.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(bolt.weaponVariant)] : null;
       const shattered = !!relic && this.hexShields.stressBarrierAt(shield.barrierIndex, relic.guard / DELUGE_PRESSURE.guardCapacity);
-      // The bolt that breaks the panel still spends itself on the panel, even the Crown.
+      // The bolt that breaks the panel still spends itself on the panel.
       this.projectiles.absorbBoltOnShield(bolt, shield.point, shield.normal, shattered);
-      this.audio.playHexDeflect(false);
+      if (!relic) this.audio.playHexDeflect(false);
       this.shieldCooldown = Math.max(this.shieldCooldown, shattered ? DELUGE_PRESSURE.guardBreakRecovery : .72);
       if (shattered) {
-        const crown = bolt.weaponVariant === 'royal';
-        this.hooks.onCameraShake(crown ? .76 : .30);
-        this.hooks.onEpicNotice(crown ? 'ROYAL TREASURE · HEX SHATTERED' : 'ROYAL DELUGE · HEX BREAK', 'gold');
+        this.hooks.onCameraShake(.30);
+        this.hooks.onEpicNotice('ROYAL DELUGE · HEX BREAK', 'gold');
       }
       return { kind: 'shield', point: shield.point };
     }
@@ -1745,14 +1804,15 @@ export class BossAI {
     }
 
     const variant = bolt.weaponVariant ?? 'sword';
-    this.applyDamage(bolt.damage, false);
     if (bolt.royalDeluge) {
-      this.resolveDelugeBodyHit(bolt, variant, hitPoint, hitDir);
+      this.applyDamage(bolt.damage, false, 'deluge');
+      const centerAtHit = startCenter.clone().lerp(this.pos, bodyFraction);
+      this.resolveDelugeBodyHit(bolt, delugeRelicVariant(variant), hitPoint, hitDir, centerAtHit);
       return { kind: 'body', point: hitPoint };
     }
+    this.applyDamage(bolt.damage, false);
     const spec = gateVariantSpec(variant);
     this.staggerMeter += spec.staggerWeight;
-    // Affect the launched target as well, but don't let a held volley pin it in hitstop.
     this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * 0.30 : bolt.knockbackForce);
     this.projectiles.spawnRoyalImpact(hitPoint, hitDir.clone().negate(), spec.impactScale, variant);
     this.audio.playGateOfBabylonImpact(variant);
@@ -1782,27 +1842,13 @@ export class BossAI {
     return { kind: 'body', point: hitPoint };
   }
 
-  private resolveDelugeBodyHit(bolt: MagicBolt, variant: RoyalWeaponVariant, point: THREE.Vector3, direction: THREE.Vector3): void {
-    const normal = direction.clone().negate();
-    if (variant === 'royal') {
-      this.projectiles.spawnDelugeContact(bolt, point, normal, 'body');
-      // The finisher still launches if it catches the Boss during a stagger.
-      // Never apply this hit-pause to a miss, a shield, or a staged relic.
-      this.hooks.onImpactFrame('deluge', .210, point);
-      this.hooks.onHitstop(DELUGE_PRESSURE.crownHitstop);
-      this.hooks.onCameraShake(1.38);
-      this.hooks.onEpicNotice('ROYAL TREASURE · DIRECT HIT', 'gold');
-      this.delugePressure = 0;
-      if (this.hp > 0) {
-        this.launchBoss(direction.multiplyScalar(bolt.knockbackForce).addScaledVector(this.upVec, 18), DELUGE_PRESSURE.crownLaunchSeconds, true);
-      }
-      return;
-    }
-
+  private resolveDelugeBodyHit(bolt: MagicBolt, variant: DelugeRelic, point: THREE.Vector3, direction: THREE.Vector3, centerAtHit: THREE.Vector3): void {
+    const radial = point.clone().sub(centerAtHit);
+    const normal = radial.lengthSq() > 1e-8 ? radial.clone().normalize() : direction.clone().negate();
     let staggered = false;
     if (this.hp > 0 && this.launchTimer <= 0) {
       // Short impulses, capped along the hit direction so the rapid pairs
-      // can't accelerate the Boss indefinitely or disturb a Crown launch.
+      // can't accelerate the Boss indefinitely or disturb an active launch.
       const push = Math.min(bolt.knockbackForce, Math.max(0, 43 - this.vel.dot(direction)));
       this.vel.addScaledVector(direction, push);
       if (this.delugeStaggerRecovery <= 0) {
@@ -1811,15 +1857,46 @@ export class BossAI {
           this.delugePressure = 0;
           this.delugeFlinch = DELUGE_PRESSURE.staggerSeconds;
           this.delugeStaggerRecovery = DELUGE_PRESSURE.staggerRecovery;
-          this.interruptAttack();
           this.vel.copy(direction).multiplyScalar(DELUGE_PRESSURE.staggerImpulse).addScaledVector(this.upVec, 6);
+          this.cutDelugeWindup(this.delugeFlinch);
+          this.stateLabel = 'ROYAL DELUGE · STAGGERED';
           this.hooks.onCameraShake(.43);
           this.hooks.onEpicNotice('ROYAL DELUGE · STAGGER BREAK', 'gold');
           staggered = true;
         }
       }
+      // Carry the swept radial offset to the current rendered body. The
+      // contact point itself stays untouched for the stopped trail and sparks.
+      const skinPoint = radial.add(this.pos);
+      this.delugeReaction.hit(variant, skinPoint, direction, this.delugePressure / DELUGE_PRESSURE.staggerThreshold, staggered);
+      this.syncDelugeSigilWindow();
     }
     this.projectiles.spawnDelugeContact(bolt, point, normal, 'body', staggered);
+  }
+
+  private cutDelugeWindup(time: number): void {
+    this.interruptAttack(true);
+    this.delugeSigilCut = Math.max(this.delugeSigilCut, time);
+    this.syncDelugeSigil();
+  }
+
+  private syncDelugeSigilWindow(): void {
+    // The large additive core otherwise washes out the struck stone. Leave
+    // the charging perimeter intact so players can still read the attack.
+    const view = this.delugeReaction.coreVisibility;
+    this.mainSigil.setCoreWindow(5.15, view);
+    this.outerSigil.setCoreWindow(5.15, view);
+  }
+
+  private syncDelugeSigil(): void {
+    const light = 1 - THREE.MathUtils.smoothstep(this.delugeSigilCut, 0, .21);
+    this.mainSigil.setOpacity(light);
+    const outer = this.phase === 3 ? .92 : this.phase === 2 ? .58 : .28;
+    this.outerSigil.setOpacity(outer * (.12 + .88 * light));
+    if (this.attackMode === 'idle') {
+      this.mainSigil.setCharge(.25 * light);
+      this.mainSigil.mesh.scale.setScalar(.72 + .28 * light);
+    }
   }
 
   private processIncomingBeams(playerPos: THREE.Vector3): void {
@@ -1854,6 +1931,7 @@ export class BossAI {
   ): void {
     this.launchTimer = Math.max(this.launchTimer, duration);
     this.hasSlammedThisLaunch = false;
+    this.delugeSwordDrop = false;
     this.delugeFlinch = 0;
     this.interruptAttack();
     if (waitForHitstop) {
@@ -1870,44 +1948,50 @@ export class BossAI {
     );
   }
 
-  private interruptAttack(): void {
+  private interruptAttack(snuffWindup = false): void {
     this.attackMode = 'idle';
     this.attackTimer = 0.9;
+    this.subTimer = 0;
+    this.shotsRemaining = 0;
     this.telegraphLine.visible = false;
     this.isTelegraphingBigAttack = false;
     // Cancel active telegraph smoothly if Boss is interrupted mid-cast.
     if (this.cagePhase === 'telegraph') {
-      this.cagePhase = 'fade';
-      this.cageTimer = this.cageFadeDur * 0.6;
-      for (const n of this.cageNodes) n.line.visible = false;
+      this.cagePhase = snuffWindup ? 'inactive' : 'fade';
+      this.cageTimer = snuffWindup ? 0 : this.cageFadeDur * 0.6;
+      for (const n of this.cageNodes) {
+        n.line.visible = false;
+        if (snuffWindup) n.sigil.setOpacity(0);
+      }
     }
     if (this.skyPhase === 'ascend' || this.skyPhase === 'rain') {
-      this.skyPhase = 'fade';
-      this.skyTimer = this.skyFadeDur * 0.6;
+      this.skyPhase = snuffWindup ? 'inactive' : 'fade';
+      this.skyTimer = snuffWindup ? 0 : this.skyFadeDur * 0.6;
       this.skyDropsRemaining = 0;
+      if (snuffWindup) {
+        this.skySigilMain.setOpacity(0);
+        this.skySigilInner.setOpacity(0);
+        this.skySigilCore.setOpacity(0);
+      }
       for (const s of this.skySlots) {
         if (s.active && !s.fired) {
-          s.fired = true;
-          s.age = s.telegraphDur;
+          if (snuffWindup) this.hideSkyfallSlot(s);
+          else {
+            s.fired = true;
+            s.age = s.telegraphDur;
+          }
         }
       }
     }
   }
 
-  private applyDamage(amount: number, heavy: boolean): void {
+  private applyDamage(amount: number, heavy: boolean, reaction: 'standard' | 'deluge' = 'standard'): void {
     this.hp = Math.max(0, this.hp - amount);
-    this.hurtFlash = 0.14;
-    if (heavy) {
-      this.hooks.onCameraShake(0.55);
-    }
+    if (reaction === 'standard') this.hurtFlash = 0.14;
+    if (heavy) this.hooks.onCameraShake(0.55);
 
     if (this.hp <= 0) {
-      this.explosions.spawn(this.pos, 14.5, 1.35);
-      this.destruction.spawnCrater(
-        new THREE.Vector3(this.pos.x, 0, this.pos.z),
-        new THREE.Vector3(0, 1, 0),
-        9.5
-      );
+      this.spawnDefeatDebris();
       this.audio.playExplosion(2.0);
       this.audio.playImpactFrameSnap();
       this.hooks.onImpactFrame('halftone', 0.16, this.pos);
@@ -1915,6 +1999,28 @@ export class BossAI {
       this.hooks.onCameraShake(2.2);
       this.hooks.onFlash(0.65);
     }
+  }
+
+  private spawnDefeatDebris(): void {
+    this.explosions.spawn(this.pos, 14.5, 1.35);
+    this.destruction.spawnCrater(new THREE.Vector3(this.pos.x, 0, this.pos.z), this.upVec, 9.5);
+  }
+
+  private hideDefeatedVisuals(): void {
+    this.group.visible = false;
+    this.mainSigil.setOpacity(0);
+    this.outerSigil.setOpacity(0);
+    this.telegraphLine.visible = false;
+    this.clearSpecialVfx();
+    for (const f of this.funnels) {
+      f.mesh.visible = false;
+      f.sigil.mesh.visible = false;
+      f.tether.visible = false;
+    }
+  }
+
+  public disposeDelugeReaction(): void {
+    this.delugeReaction.dispose();
   }
 
   /**

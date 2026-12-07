@@ -1,7 +1,7 @@
 import './style.css';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
-import { DELUGE_CROWN_DRAW_AT, DELUGE_CROWN_WAVE, DELUGE_SHOT_COUNT, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_FINALE, DELUGE_RELIC_TOTAL, DELUGE_SITES, DELUGE_WAVES, ROYAL_DELUGE } from './spells/gateOfBabylon/RoyalDelugePlan';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
@@ -12,8 +12,12 @@ const btnPlay = document.getElementById('btn-play') as HTMLButtonElement;
 const btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
 const btnFullscreen = document.getElementById('btn-fullscreen') as HTMLButtonElement;
 const btnRematch = document.getElementById('btn-rematch') as HTMLButtonElement;
+const btnEquipDeluge = document.getElementById('btn-equip-deluge') as HTMLButtonElement;
+const delugeLoadoutSlot = document.getElementById('deluge-loadout-slot')!;
+const delugeLoadoutHint = document.getElementById('deluge-loadout-hint')!;
 
 // HUD DOM references
+const hudEl = document.getElementById('hud')!;
 const bossHpFill = document.getElementById('boss-hp-fill')!;
 const bossPhaseEl = document.getElementById('boss-phase')!;
 const bossStateEl = document.getElementById('boss-state')!;
@@ -41,9 +45,13 @@ const delugeHudEl = document.getElementById('deluge-hud')!;
 const delugeAimEl = document.getElementById('deluge-aim')!;
 const delugeWavesEl = document.getElementById('deluge-waves')!;
 const delugeStatusEl = document.getElementById('deluge-status')!;
+const delugeStatusShortEl = document.querySelector<HTMLElement>('.deluge-status-short')!;
 const delugeValueEl = document.getElementById('deluge-value')!;
 const delugeRoundsEl = document.getElementById('deluge-rounds')!;
 const delugeFillEl = document.getElementById('deluge-progress-fill')!;
+const delugeLookEl = document.getElementById('deluge-look')!;
+const delugeLookArrow = document.getElementById('deluge-look-arrow')!;
+const delugeLookLabel = document.getElementById('deluge-look-label')!;
 
 const sliderShake = document.getElementById('slider-shake') as HTMLInputElement;
 const valShake = document.getElementById('val-shake')!;
@@ -77,6 +85,7 @@ const gdockLabelHeavy = document.getElementById('gdock-label-heavy')!;
 const gdockLabelSignature = document.getElementById('gdock-label-signature')!;
 const gdockLabelUtility = document.getElementById('gdock-label-utility')!;
 const gdockStatHeavy = document.getElementById('gdock-stat-heavy')!;
+const gdockKeyHeavy = document.getElementById('gdock-key-heavy')!;
 const gdockStatSalvo = document.getElementById('gdock-stat-salvo')!;
 const gdockStatBlink = document.getElementById('gdock-stat-blink')!;
 const gdockStatDash = document.getElementById('gdock-stat-dash')!;
@@ -170,32 +179,46 @@ function syncTouchUiVisibility(playing: boolean): void {
 }
 
 function updateDelugeHud(state: HudState, equipped: boolean): boolean {
-  const { active, remaining, cooldown, wave, fired, opened, lockedAim } = state.royalDeluge;
+  const { active, remaining, cooldown, wave, fired, opened, finale, lockedAim } = state.royalDeluge;
   const opening = active && wave === 0;
-  const visible = (equipped || active) && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
+  const visible = (equipped || active || finale === 'landed') && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
   const homing = (lockedAim ?? state.gateAimMode) === 'homing';
   const manaReady = engine.sandbox.infiniteMana || state.playerMana >= ROYAL_DELUGE.manaCost;
   const ready = !active && cooldown <= 0 && manaReady;
-  const crownDraw = active && remaining <= ROYAL_DELUGE.durationSeconds - DELUGE_CROWN_DRAW_AT;
+  const skyGate = finale === 'opening';
+  const swordFall = finale === 'descending';
+  const finishing = active && (skyGate || swordFall);
+  // Announce the finale before the downward-facing sky mouth opens.
+  const gateNext = active && !finishing && remaining <= DELUGE_FINALE.gateLead + DELUGE_FINALE.descentSeconds + 1.2;
   const countdown = `${(Math.ceil(remaining * 10) / 10).toFixed(1)}s`;
   const time = `${Math.ceil(cooldown)}s`;
+  const castPrompt = engine.sandbox.showTouchControls ? 'Ketuk DELUGE' : 'Tekan F';
   const setText = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
+  const lookAngle = visible ? state.royalDelugeLookAngle : null;
+  delugeLookEl.classList.toggle('hidden', lookAngle === null);
+  if (lookAngle !== null) {
+    setText(delugeLookLabel, skyGate ? 'Portal Langit' : swordFall ? 'Pedang Turun' : 'Pedang Menancap');
+    delugeLookArrow.style.transform = `rotate(${lookAngle.toFixed(3)}rad)`;
+  }
+  hudEl.classList.toggle('deluge-finale-view', visible && (gateNext || finishing || finale === 'landed'));
   delugeHudEl.classList.toggle('hidden', !visible);
   if (visible) {
     delugeHudEl.classList.toggle('ready', ready);
     delugeHudEl.classList.toggle('awakening', opening);
     delugeHudEl.classList.toggle('barrage', active && !opening);
-    delugeHudEl.classList.toggle('crown-draw', crownDraw);
-    delugeAimEl.classList.toggle('homing', homing);
-    setText(delugeAimEl, homing ? 'Homing' : 'Free');
-    setText(delugeStatusEl, active ? (opening ? 'Buka Portal' : crownDraw ? 'Royal Treasure' : DELUGE_WAVES[wave - 1].name) :
-      cooldown > 0 ? 'Cooldown' : manaReady ? 'Tekan Heavy' : 'Mana kurang');
+    delugeHudEl.classList.toggle('finale-drop', gateNext || finishing);
+    delugeAimEl.classList.toggle('homing', !finishing && homing);
+    setText(delugeAimEl, finishing ? 'Area' : homing ? 'Homing' : 'Free');
+    const phase = opening ? 'Buka Portal' : skyGate ? 'Portal Langit' : swordFall ? 'Pedang Turun' : gateNext ? 'Portal Langit Segera' : DELUGE_WAVES[wave - 1]?.name;
+    setText(delugeStatusEl, active ? phase ?? '' : cooldown > 0 ? 'Cooldown' : manaReady ? castPrompt : 'Mana kurang');
     setText(delugeValueEl, active ? countdown : cooldown > 0 ? `${cooldown.toFixed(1)}s` : `${ROYAL_DELUGE.manaCost} MP`);
-    const finished = fired === DELUGE_SHOT_COUNT;
+    const finished = fired === DELUGE_RELIC_TOTAL;
+    delugeHudEl.classList.toggle('has-short-status', gateNext || finishing || finished);
+    setText(delugeStatusShortEl, gateNext ? 'Langit' : skyGate ? 'Portal' : swordFall ? 'Pedang' : 'CD');
     delugeRoundsEl.classList.toggle('hidden', !active && !finished);
     const openedRatio = opened / DELUGE_SITES.length;
-    if (active || finished) setText(delugeRoundsEl, opening ? `${opened}/${DELUGE_SITES.length}` : `${fired}/${DELUGE_SHOT_COUNT}`);
-    const progress = opening ? openedRatio : active ? remaining / (ROYAL_DELUGE.durationSeconds - ROYAL_DELUGE.firstFireAt) :
+    if (active || finished) setText(delugeRoundsEl, opening ? `${opened}/${DELUGE_SITES.length}` : `${fired}/${DELUGE_RELIC_TOTAL}`);
+    const progress = opening ? openedRatio : finishing ? Math.min(1, remaining / (DELUGE_FINALE.gateLead + DELUGE_FINALE.descentSeconds)) : active ? remaining / (ROYAL_DELUGE.durationSeconds - ROYAL_DELUGE.firstFireAt) :
       cooldown > 0 ? 1 - cooldown / ROYAL_DELUGE.cooldownSeconds : Number(ready);
     delugeFillEl.style.transform = `scaleX(${progress.toFixed(3)})`;
     const front = openedRatio * delugeWavesEl.children.length;
@@ -203,12 +226,13 @@ function updateDelugeHud(state: HudState, equipped: boolean): boolean {
     for (let i = 0; i < delugeWavesEl.children.length; i++) {
       const chip = delugeWavesEl.children[i];
       chip.classList.toggle('spent', finished || (opening ? i + 1 <= front : active && i < wave - 1));
-      chip.classList.toggle('firing', active && i === wave - 1);
-      chip.classList.toggle('drawn', (opening && i === openingChip) || (crownDraw && i === DELUGE_CROWN_WAVE));
+      chip.classList.toggle('firing', active && !skyGate && i === wave - 1);
+      chip.classList.toggle('drawn', (opening && i === openingChip) || (skyGate && i === DELUGE_WAVES.length));
     }
   }
 
   gdockStatHeavy.classList.toggle('hidden', !equipped);
+  setText(gdockKeyHeavy, equipped ? 'F' : 'RMB');
   gdockStatHeavy.classList.toggle('on-cd', !active && !ready);
   gdockStatHeavy.classList.toggle('active-hot', active);
   if (equipped) setText(gdockStatHeavy, opening ? 'BUKA' : active ? countdown : cooldown > 0 ? time : ready ? 'RDY' : 'MP');
@@ -267,7 +291,7 @@ function updateHud(state: HudState): void {
     lastEpicNoticeId = state.epicNotice.id;
     const { text, tone } = state.epicNotice;
     const compact = text.startsWith('ROYAL DELUGE · ') ? text.slice('ROYAL DELUGE · '.length) :
-      text.startsWith('ROYAL TREASURE · ') ? text.replace('ROYAL TREASURE', 'Crown') : '';
+      text.startsWith('ROYAL TREASURE · ') ? text.replace('ROYAL TREASURE', 'Treasure') : '';
     epicNotifyFullEl.textContent = text;
     epicNotifyCompactEl.textContent = compact;
     epicNotifyEl.className = `epic-notify tone-${tone}${compact ? ' has-compact' : ''}`;
@@ -533,7 +557,8 @@ function updateHud(state: HudState): void {
     tbtnDashLabel.textContent = `${pct}%`;
   }
 
-  // Victory / Defeat banner with Duel Stats & Rank (S / A / B / C)
+  // Let the contact frame breathe before showing the finishing KO's results.
+  matchBanner.classList.toggle('deluge-ko', state.matchStatus === 'victory' && state.royalDeluge.finale === 'landed');
   if (state.matchStatus === 'playing') {
     matchBanner.classList.add('hidden');
   } else {
@@ -593,6 +618,20 @@ optFpv.checked = engine.sandbox.firstPerson;
 optRagdoll.checked = engine.sandbox.ragdollCamera;
 optLock.checked = engine.sandbox.targetLock;
 
+function syncDelugeLoadout(): void {
+  const deck = engine.grimoire.getActiveDeckId();
+  const heavy = engine.grimoire.getActiveSlotSpell('heavy');
+  const equipped = heavy?.id === 'royal_deluge';
+  const cast = engine.sandbox.showTouchControls ? 'ketuk DELUGE' : 'tekan F';
+  delugeLoadoutSlot.textContent = `Heavy · Deck ${deck} · ${heavy?.shortLabel ?? 'KOSONG'}`;
+  delugeLoadoutHint.textContent = equipped
+    ? `Mulai duel, lalu ${cast} sekali. Portal langit terpisah muncul di atas sasaran setelah ${DELUGE_RELIC_TOTAL - 1} relik (sekitar ${Math.round(DELUGE_FINALE.gateAt)} detik).`
+    : `Pasang Royal Deluge untuk mengganti Heavy di Deck ${deck} saja. Primary tidak berubah.`;
+  btnEquipDeluge.classList.toggle('hidden', equipped);
+}
+engine.grimoire.subscribe(syncDelugeLoadout);
+syncDelugeLoadout();
+
 // Initialize Grimoire Codex & 2-Deck Builder UI
 const grimoireUi = new GrimoireUI(
   grimoireRoot,
@@ -635,6 +674,10 @@ tabBtnGrimoire.addEventListener('click', () => setMenuTab('grimoire'));
 tabBtnControls.addEventListener('click', () => setMenuTab('controls'));
 
 // ==================== MENU & TOP-CHIP ACTIONS ====================
+btnEquipDeluge.addEventListener('click', () => {
+  if (engine.grimoire.equipSpell(engine.grimoire.getActiveDeckId(), 'royal_deluge')) btnPlay.focus();
+});
+
 btnPlay.addEventListener('click', () => {
   engine.startPlay();
 });
@@ -692,6 +735,7 @@ optTouch.addEventListener('change', () => {
   engine.sandbox.showTouchControls = optTouch.checked;
   engine.input.isTouchMode = optTouch.checked;
   syncTouchUiVisibility(engine.input.isPlayActive);
+  syncDelugeLoadout();
 });
 optFpv.addEventListener('change', () => {
   engine.setFirstPerson(optFpv.checked);

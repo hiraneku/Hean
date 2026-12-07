@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { relicExitClearance, RoyalRelicForge } from '../src/vfx/RoyalRelicForge.ts';
+import { forgeDelugeSword, relicExitClearance, RoyalRelicForge } from '../src/vfx/RoyalRelicForge.ts';
 import { RoyalArtifactTrail } from '../src/vfx/RoyalArtifactTrail.ts';
 import { RoyalGoldDust } from '../src/vfx/RoyalGoldDust.ts';
+import { DelugeStrikeFX } from '../src/vfx/DelugeStrikeFX.ts';
+import { DELUGE_FINALE } from '../src/spells/gateOfBabylon/RoyalDelugePlan.ts';
 
 test('forged relics batch real bevels and inlays into one reusable geometry per silhouette', () => {
   const forge = new RoyalRelicForge();
@@ -32,6 +34,34 @@ test('forged relics batch real bevels and inlays into one reusable geometry per 
   const other = forge.create('sword');
   assert.equal(sword.mesh.geometry, other.mesh.geometry);
   assert.notEqual(sword.clip, other.clip);
+});
+
+test('the finale is a separate gilt greatblade with its actual tip at the contact origin', () => {
+  const { mesh, clip } = forgeDelugeSword(DELUGE_FINALE.swordLength);
+  const box = mesh.geometry.boundingBox!;
+  assert.equal(box.max.z, 0);
+  assert.ok(Math.abs(-box.min.z * mesh.scale.z - DELUGE_FINALE.swordLength) < 1e-6);
+  assert.ok(-box.min.z * mesh.scale.z > 268, 'the greatblade towers above the arena spires');
+  assert.ok((box.max.x - box.min.x) * mesh.scale.x > 96, 'the wide sculpted guard is also built at arena scale');
+  assert.equal(mesh.material.transparent, false);
+  assert.equal(mesh.material.clippingPlanes![0], clip);
+  const { position, color, normal, aPolish } = mesh.geometry.attributes;
+  assert.ok(position.count > 2200);
+  assert.ok(position.array.every(Number.isFinite) && normal.array.every(Number.isFinite));
+  assert.equal(position.count, color.count);
+  const alloys = new Set<string>();
+  let gems = 0;
+  for (let i = 0; i < color.count; i++) {
+    if (aPolish.getX(i) > 1) gems++;
+    else {
+      const [r, g, b] = [color.getX(i), color.getY(i), color.getZ(i)];
+      assert.ok(r >= g && g >= b);
+      alloys.add(`${r},${g},${b}`);
+    }
+  }
+  assert.ok(gems > 100 && alloys.size >= 6, 'faceted hearts and multiple gold finishes survive batching');
+  mesh.geometry.dispose();
+  mesh.material.dispose();
 });
 
 test('the complete gilt hilt clears the portal plane at showcase and release angles', () => {
@@ -186,5 +216,59 @@ test('the longer Deluge gets its own gold budget, sheds on the aperture rim and 
   assert.ok([primary, deluge].every(bank => !bank.points.visible && bank.points.geometry.drawRange.count === 0));
   primary.dispose();
   deluge.dispose();
+  assert.equal(scene.children.length, 0);
+});
+
+
+test('Deluge contact flecks originate at the sweep and spear ejects a narrow back-spray', () => {
+  const dust = new RoyalGoldDust(new THREE.Scene(), 'deluge');
+  const point = new THREE.Vector3(20, 37, -18);
+  const normal = new THREE.Vector3(0, 0, 1);
+  const incoming = new THREE.Vector3(.18, .11, -1).normalize();
+  dust.impact(point, normal, incoming, 'spear');
+  const geo = dust.points.geometry;
+  const start = point.clone().addScaledVector(normal, .04);
+  const sample = new THREE.Vector3();
+  dust.update(0);
+  assert.ok(geo.drawRange.count > 0);
+  for (let i = 0; i < geo.drawRange.count; i++) {
+    assert.ok(sample.fromBufferAttribute(geo.attributes.position, i).distanceTo(start) < 1e-5);
+  }
+  dust.update(.033);
+  for (let i = 0; i < geo.drawRange.count; i++) {
+    sample.fromBufferAttribute(geo.attributes.position, i).sub(start).normalize();
+    assert.ok(sample.dot(incoming) < -.90 && sample.dot(normal) > 0);
+  }
+  dust.dispose();
+});
+
+test('the instanced strike bank stays bounded under multiple surfaces and protects the break beat', () => {
+  const scene = new THREE.Scene();
+  const fx = new DelugeStrikeFX(scene);
+  const point = new THREE.Vector3(0, 32, -35);
+  const incoming = new THREE.Vector3(0, 0, -1);
+  const normal = incoming.clone().negate();
+  for (const [quality, cap] of [['high', 24], ['balanced', 15], ['lite', 9]] as const) {
+    fx.clear();
+    fx.setQuality(quality);
+    fx.emit(point, normal, incoming, 'break', 'body', 0, 1);
+    let peak = 0;
+    for (let i = 1; i <= 53; i++) {
+      const t = i * .005;
+      for (const surface of ['body', 'hex', 'stone'] as const) {
+        fx.emit(point, normal, incoming, 'sword', surface, t, i);
+        fx.emit(point, normal, incoming, 'axe', surface, t, i);
+      }
+      fx.update(t);
+      peak = Math.max(peak, fx.mesh.count);
+      const data = fx.mesh.geometry.attributes.aStrike;
+      assert.ok(Array.from({ length: fx.mesh.count }, (_, j) => data.getY(j)).includes(3));
+    }
+    assert.ok(peak >= 7 && peak <= cap);
+    assert.equal(scene.children.length, 1);
+    fx.update(.6);
+    assert.equal(fx.mesh.visible, false);
+  }
+  fx.dispose();
   assert.equal(scene.children.length, 0);
 });

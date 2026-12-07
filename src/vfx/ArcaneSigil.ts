@@ -28,6 +28,7 @@ const SIGIL_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
   uniform float uCharge;
+  uniform vec2 uCoreWindow;
   uniform vec3 uPrimary;
   uniform vec3 uSecondary;
   uniform vec3 uAccent;
@@ -85,6 +86,8 @@ const SIGIL_FRAG = /* glsl */ `
     vec2 p = vUv * 2.0 - 1.0;
     float r = length(p);
     if (r > 1.0) discard;
+    float coreView = mix(1.0, smoothstep(uCoreWindow.x * .84, uCoreWindow.x * 1.18, r), uCoreWindow.y);
+    if (coreView < .006) discard;
 
     float spin = uTime * (0.95 + uCharge * 2.6);
     vec2 p1 = rot2(spin) * p;
@@ -160,7 +163,7 @@ const SIGIL_FRAG = /* glsl */ `
 
     float intensity = 1.25 + uCharge * 1.45;
     float alpha = clamp((frame + coreGlow + softHalo + compRing) * uOpacity, 0.0, 1.0);
-    alpha *= (1.0 - smoothstep(0.93, 1.0, r));
+    alpha *= (1.0 - smoothstep(0.93, 1.0, r)) * coreView;
 
     gl_FragColor = vec4(col * intensity, alpha);
   }
@@ -173,9 +176,11 @@ export class ArcaneSigil {
   private frontMat: THREE.ShaderMaterial;
   private backMat: THREE.ShaderMaterial;
   private time = 0;
+  private readonly radius: number;
 
   constructor(palette: SigilPalette = 'gold', initialRadius = 4.5) {
     const colors = PALETTE_COLORS[palette];
+    this.radius = initialRadius;
 
     this.frontMat = new THREE.ShaderMaterial({
       transparent: true,
@@ -186,6 +191,7 @@ export class ArcaneSigil {
         uTime: { value: 0 },
         uOpacity: { value: 1.0 },
         uCharge: { value: 0.0 },
+        uCoreWindow: { value: new THREE.Vector2(.1, 0) },
         uPrimary: { value: new THREE.Color(colors.primary) },
         uSecondary: { value: new THREE.Color(colors.secondary) },
         uAccent: { value: new THREE.Color(colors.accent) },
@@ -200,6 +206,7 @@ export class ArcaneSigil {
       uTime: { value: 0 },
       uOpacity: { value: 0.45 },
       uCharge: { value: 0.0 },
+      uCoreWindow: { value: new THREE.Vector2(.1, 0) },
       uPrimary: { value: new THREE.Color(colors.secondary) },
       uSecondary: { value: new THREE.Color(colors.accent) },
       uAccent: { value: new THREE.Color(colors.primary) },
@@ -234,6 +241,13 @@ export class ArcaneSigil {
     this.frontMat.uniforms.uCharge.value = c;
     this.backMat.uniforms.uCharge.value = c;
     this.backMesh.position.z = -0.35 - c * 0.55;
+  }
+
+  /** Open a local view of the body without replacing charge or rim runes. */
+  public setCoreWindow(worldRadius: number, openness: number): void {
+    const r = worldRadius / (this.radius * this.mesh.scale.x);
+    this.frontMat.uniforms.uCoreWindow.value.set(r, openness);
+    this.backMat.uniforms.uCoreWindow.value.set(r / this.backMesh.scale.x, openness);
   }
 
   public setOpacity(opacity: number): void {

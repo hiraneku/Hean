@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GATE_OPEN_SECONDS } from './GateOfBabylonConfig.ts';
+import { GATE_OF_BABYLON, GATE_OPEN_SECONDS } from './GateOfBabylonConfig.ts';
 import type { RoyalWeaponVariant } from './GateOfBabylonConfig';
 
 export interface DelugeSite {
@@ -36,37 +36,69 @@ const PAIRED_SITES = BANDS.flatMap(({ lanes, y, bend, depth, radius }, band) =>
   })),
 );
 const SUMMIT_SLOT = PAIRED_SITES.length;
-const CROWN_SLOT = SUMMIT_SLOT + 1;
+const CENTER_SLOT = SUMMIT_SLOT + 1;
 export const DELUGE_SITES: readonly DelugeSite[] = [
   ...PAIRED_SITES,
   { x: 0, y: 1.431, depth: 37, radius: .073 },
-  { x: 0, y: .318, depth: 3.5, radius: .163 }, // The Crown reuses the central blade’s mouth.
+  { x: 0, y: .318, depth: 3.5, radius: .163 }, // A larger mouth at the heart of the curtain.
 ];
 
 export const DELUGE_PASSES = 7;
-export const DELUGE_SHOT_COUNT = DELUGE_SITES.length * DELUGE_PASSES;
+export const DELUGE_RELIC_TOTAL = DELUGE_SITES.length * DELUGE_PASSES;
+// The final relic belongs to the sky gate, not the projectile bank.
+export const DELUGE_SHOT_COUNT = DELUGE_RELIC_TOTAL - 1;
 const PORTAL_SWEEP = 1.318;
 const FIRST_FIRE = PORTAL_SWEEP + GATE_OPEN_SECONDS;
 const BEAT_SECONDS = .044;
 const RELICS_PER_BEAT = 2;
-// The last beat splits: its blade fires first, then the Crown gets its own beat.
-const LAST_FIRE = FIRST_FIRE + DELUGE_SHOT_COUNT / RELICS_PER_BEAT * BEAT_SECONDS;
+const LAST_FIRE = FIRST_FIRE + Math.floor((DELUGE_SHOT_COUNT - 1) / RELICS_PER_BEAT) * BEAT_SECONDS;
 const FLIGHT_SECONDS = 4.6;
+const FINALE_GAP = .32;
 export const DELUGE_DISPERSE_SECONDS = .18;
+
+export const DELUGE_FINALE = {
+  gateAt: LAST_FIRE + FINALE_GAP,
+  gateCoverage: .50,
+  flightClearance: 24,
+  // Only raise the descent path further when a high barrage needs the room.
+  barrageClearance: 100,
+  targetClearance: 320,
+  gateOpenSeconds: .24,
+  // Leave a full aperture on screen for a beat before any metal exits.
+  gateLead: .90,
+  descentSeconds: 1.36,
+  swordLength: 288,
+  hiltClearance: 88,
+  airDropSpeed: 660,
+  airDropSeconds: .82,
+  // The seal marks the damage footprint; the visible pressure front rolls beyond it.
+  radius: 108,
+  height: 84,
+  waveReach: 280,
+  damage: 160,
+  stoneRadius: 58,
+  knockback: 184,
+  lift: 46,
+  launchSeconds: 1.34,
+  aftermathSeconds: 2.8,
+} as const;
 
 export const ROYAL_DELUGE = {
   manaCost: 40,
   cooldownSeconds: 21,
-  durationSeconds: LAST_FIRE + .008,
+  // Nominal time to contact. A moving or destroyed roof can change it in play.
+  durationSeconds: DELUGE_FINALE.gateAt + DELUGE_FINALE.gateLead + DELUGE_FINALE.descentSeconds,
+  lastFireAt: LAST_FIRE,
   openingSweepSeconds: PORTAL_SWEEP,
   firstFireAt: FIRST_FIRE,
   beatSeconds: BEAT_SECONDS,
   relicsPerBeat: RELICS_PER_BEAT,
   maxFlightSeconds: FLIGHT_SECONDS,
   refillSeconds: .18,
-  portalTailSeconds: .42,
-  closingSweepSeconds: .50,
-  settleSeconds: 1.13,
+  // Sweep the closing lips away before the separate sky mouth appears.
+  portalTailSeconds: GATE_OF_BABYLON.portalLifeHeadroom,
+  closingSweepSeconds: FINALE_GAP - GATE_OF_BABYLON.portalLifeHeadroom,
+  settleSeconds: 1.12,
 } as const;
 
 // An independent, finite bank leaves Armory and boss bolts their original room.
@@ -78,7 +110,6 @@ export const DELUGE_WAVES = [
   { name: 'Sword Sweep', drawIn: .126, peekHold: .058, windUp: .066, snap: .036 },
   { name: 'High Volley', drawIn: .141, peekHold: .058, windUp: .080, snap: .042 },
   { name: 'Goldfall', drawIn: .154, peekHold: .073, windUp: .094, snap: .044 },
-  { name: 'Royal Treasure', drawIn: .244, peekHold: .148, windUp: .203, snap: .068 },
 ] as const;
 
 export const DELUGE_PRESSURE = {
@@ -89,22 +120,25 @@ export const DELUGE_PRESSURE = {
   staggerSeconds: .46,
   staggerRecovery: 2.4,
   staggerImpulse: 45,
-  crownHitstop: .104,
-  crownLaunchSeconds: 1.4,
 } as const;
 
-// Axes crack guard/stone faster; the Crown spends its power in one real hit.
+export type DelugeRelic = Exclude<RoyalWeaponVariant, 'royal'>;
+export type DelugeSurface = 'body' | 'stone' | 'hex';
+
+export function delugeRelicVariant(variant?: RoyalWeaponVariant): DelugeRelic {
+  return variant === 'axe' || variant === 'spear' ? variant : 'sword';
+}
+
+// Axes crack guard/stone faster, spears overtake the other relics.
 export const DELUGE_RELICS = {
   spear: { damage: 1.45, knockback: 3.1, guard: 1.65, stagger: 2.2, stone: 10, speed: 289, trail: .51, width: .87 },
   sword: { damage: 1.85, knockback: 3.8, guard: 1.35, stagger: 2.45, stone: 15, speed: 242, trail: .58, width: 1.17 },
   axe: { damage: 2.8, knockback: 6.2, guard: 3.6, stagger: 5.2, stone: 28, speed: 212, trail: .66, width: 1.47 },
-  royal: { damage: 160, knockback: 174, guard: DELUGE_PRESSURE.guardCapacity, stagger: 0, stone: 160, speed: 320, trail: .99, width: 3.14 },
-} as const satisfies Record<RoyalWeaponVariant, {
+} as const satisfies Record<DelugeRelic, {
   damage: number; knockback: number; guard: number; stagger: number; stone: number; speed: number; trail: number; width: number;
 }>;
 
-export const DELUGE_CROWN_WAVE = 4;
-export type DelugeWave = 0 | 1 | 2 | 3 | typeof DELUGE_CROWN_WAVE;
+export type DelugeWave = 0 | 1 | 2 | 3;
 
 export interface DelugeOpening {
   slot: number;
@@ -132,11 +166,11 @@ export interface DelugeShot {
   seed: number;
   wave: DelugeWave;
   pass: number;
-  variant: RoyalWeaponVariant;
+  variant: DelugeRelic;
   bank: number;
   spread: number;
   accent: boolean;
-  /** One audible transient for the pair (or for the single Crown). */
+  /** One audible transient per beat. */
   lead: boolean;
 }
 
@@ -145,8 +179,7 @@ const SALVOS = [
   { count: 2 * DELUGE_SITES.length - 20, variants: ['sword'] },
   { count: 2 * DELUGE_SITES.length, variants: ['sword', 'sword', 'spear', 'sword', 'axe', 'sword', 'sword', 'spear', 'sword', 'axe', 'sword'] },
   { count: (DELUGE_PASSES - 4) * DELUGE_SITES.length - 1, variants: ['sword', 'sword', 'sword', 'axe', 'sword', 'spear', 'sword', 'sword', 'sword', 'sword'] },
-  { count: 1, variants: ['royal'] },
-] as const satisfies readonly { count: number; variants: readonly RoyalWeaponVariant[] }[];
+] as const satisfies readonly { count: number; variants: readonly DelugeRelic[] }[];
 
 const SCORE = SALVOS.flatMap(({ count, variants }, wave) =>
   Array.from({ length: count }, (_, i) => ({ wave: wave as DelugeWave, variant: variants[i % variants.length] })),
@@ -155,10 +188,7 @@ const SCORE = SALVOS.flatMap(({ count, variants }, wave) =>
 export const DELUGE_RELIC_COUNTS = SCORE.reduce((counts, { variant }) => {
   counts[variant]++;
   return counts;
-}, { spear: 0, sword: 0, axe: 0, royal: 0 });
-
-const crownBeat = DELUGE_WAVES[DELUGE_CROWN_WAVE];
-export const DELUGE_CROWN_DRAW_AT = LAST_FIRE - crownBeat.drawIn - crownBeat.peekHold - crownBeat.windUp - crownBeat.snap;
+}, { spear: 0, sword: 0, axe: 0 });
 
 function gcd(a: number, b: number): number {
   while (b !== 0) [a, b] = [b, a % b];
@@ -176,12 +206,12 @@ function passOrder(pass: number): number[] {
     const left = pair * 2;
     return (pass + i) % 2 === 1 ? [left + 1, left] : [left, left + 1];
   }).flat();
-  if (pass === DELUGE_PASSES - 1) order.push(SUMMIT_SLOT, CROWN_SLOT);
-  else order.splice(pass === 0 ? 28 : 18, 0, CROWN_SLOT, SUMMIT_SLOT);
+  if (pass === DELUGE_PASSES - 1) order.push(SUMMIT_SLOT);
+  else order.splice(pass === 0 ? 28 : 18, 0, CENTER_SLOT, SUMMIT_SLOT);
   return order;
 }
 
-/** Seven visits to each aperture, with at most one relic staged in any mouth. */
+/** Seven passes, with one visit reserved for the finale and no stacked draws. */
 export function planDelugeShots(openings: readonly DelugeOpening[]): DelugeShot[] {
   const readyAt = new Array<number>(DELUGE_SITES.length);
   for (const opening of openings) readyAt[opening.slot] = opening.at + GATE_OPEN_SECONDS;
@@ -189,16 +219,14 @@ export function planDelugeShots(openings: readonly DelugeOpening[]): DelugeShot[
   return SCORE.map(({ wave, variant }, index) => {
     const pass = Math.floor(index / DELUGE_SITES.length);
     if (index % DELUGE_SITES.length === 0) order = passOrder(pass);
-    const crown = wave === DELUGE_CROWN_WAVE;
     const beatIndex = Math.floor(index / RELICS_PER_BEAT);
-    const fireAt = crown ? LAST_FIRE : FIRST_FIRE + beatIndex * BEAT_SECONDS;
+    const fireAt = FIRST_FIRE + beatIndex * BEAT_SECONDS;
     const beat = DELUGE_WAVES[wave];
     const motion = beat.drawIn + beat.windUp + beat.snap;
     const latestDraw = fireAt - motion - beat.peekHold;
-    // A late-opening or recently fired gate can fall back in the braid. Never
-    // wait for it (or steal the Crown's final mouth) at the cost of a beat.
-    const next = order.findIndex(slot => readyAt[slot] <= latestDraw &&
-      (slot !== CROWN_SLOT || crown || (pass === 0 ? wave === 1 : pass < DELUGE_PASSES - 1)));
+    // A late-opening or recently fired gate can fall back in the braid.
+    // Save the broad central mouth for the first clear sword presentation.
+    const next = order.findIndex(slot => readyAt[slot] <= latestDraw && (slot !== CENTER_SLOT || pass > 0 || wave === 1));
     if (next < 0) throw new Error('Royal Deluge score has no ready aperture');
     const [slot] = order.splice(next, 1);
     // The forming curtain starts full. Returns use short, rolling draw windows
@@ -206,17 +234,17 @@ export function planDelugeShots(openings: readonly DelugeOpening[]): DelugeShot[
     const jitter = ((slot * 3 + pass) % 5) * .022;
     const window = 1.1 + pass * .028;
     const revealAt = pass === 0 ? readyAt[slot] + jitter : Math.max(readyAt[slot], fireAt - window + jitter);
-    const drawAt = crown ? DELUGE_CROWN_DRAW_AT : Math.min(latestDraw, revealAt);
+    const drawAt = Math.min(latestDraw, revealAt);
     readyAt[slot] = fireAt + ROYAL_DELUGE.refillSeconds;
     const { x, y } = DELUGE_SITES[slot];
     const overhead = wave === 2 || wave === 3;
     return {
       slot, pass, wave, variant, drawAt, fireAt, peekHold: fireAt - drawAt - motion,
       seed: (slot * 1.618 + index * .51) % 9.7,
-      bank: crown ? -.10 : overhead ? .11 + .12 * THREE.MathUtils.clamp(y, 0, 1) : Math.sign(x) * (wave === 0 ? .13 : .19),
-      spread: crown ? 0 : ((index % 5) - 2) * (wave === 3 ? .53 : .42),
-      lead: index % RELICS_PER_BEAT === 0 || crown,
-      accent: index % (RELICS_PER_BEAT * 5) === 0 || crown,
+      bank: overhead ? .11 + .12 * THREE.MathUtils.clamp(y, 0, 1) : Math.sign(x) * (wave === 0 ? .13 : .19),
+      spread: ((index % 5) - 2) * (wave === 3 ? .53 : .42),
+      lead: index % RELICS_PER_BEAT === 0,
+      accent: index % (RELICS_PER_BEAT * 5) === 0,
     };
   });
 }
@@ -270,6 +298,6 @@ export function delugeFreeHeading(
   const delta = focus.clone().sub(origin);
   const freeSpread = Math.min(8, Math.max(0, delta.dot(frame.forward)) * .031);
   return delta.addScaledVector(frame.right, shot.spread * freeSpread)
-    .addScaledVector(frame.up, shot.pass > 0 && shot.variant !== 'royal' ? shot.spread * freeSpread * .61 : 0)
+    .addScaledVector(frame.up, shot.pass > 0 ? shot.spread * freeSpread * .61 : 0)
     .normalize();
 }

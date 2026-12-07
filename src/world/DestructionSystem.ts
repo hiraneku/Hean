@@ -192,6 +192,22 @@ function createAnimeDustTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+// A cosmetic fragment touching the lens can cover the entire arena even when
+// the camera is outside all solid terrain. Keep its world scale away from the eye.
+export function rubbleViewScale(eye: THREE.Vector3, centre: THREE.Vector3, radius: number): number {
+  const inner = radius + .75;
+  const outer = radius * 2.6 + 3.0;
+  return THREE.MathUtils.smoothstep(eye.distanceToSquared(centre), inner * inner, outer * outer);
+}
+
+const BLOCK_SIZE = [1.12, .96, 1.12] as const;
+const CHUNK_SIZE = [.94, .90, .94] as const;
+const EDGE_SIZE = [1.9, 1.48, 1.9] as const;
+const blockRadius = Math.hypot(...BLOCK_SIZE) * .5;
+const chunkRadius = Math.hypot(...CHUNK_SIZE) * .5;
+const edgeRadius = Math.hypot(...EDGE_SIZE) * .5;
+const largestAxis = (scale: THREE.Vector3) => Math.max(scale.x, scale.y, scale.z);
+
 export class DestructionSystem {
   private readonly maxStaticSlabs = 960;
   private readonly maxFlyingChunks = 380;
@@ -225,7 +241,7 @@ export class DestructionSystem {
       (window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
 
     // Sharp angular dark-charcoal concrete block/cube rubble (exact match to reference2.mp4 f48-f68 & reference.mp4 f28-f42!)
-    const blockGeo = new THREE.BoxGeometry(1.12, 0.96, 1.12);
+    const blockGeo = new THREE.BoxGeometry(...BLOCK_SIZE);
     const blockMat = new THREE.MeshStandardMaterial({
       color: 0x1b1e25,
       roughness: 0.86,
@@ -239,7 +255,7 @@ export class DestructionSystem {
     this.staticMesh.frustumCulled = false;
     scene.add(this.staticMesh);
 
-    const chunkGeo = new THREE.BoxGeometry(0.94, 0.9, 0.94);
+    const chunkGeo = new THREE.BoxGeometry(...CHUNK_SIZE);
     this.flyingMesh = new THREE.InstancedMesh(chunkGeo, blockMat, this.maxFlyingChunks);
     this.flyingMesh.castShadow = !isMobile;
     this.flyingMesh.receiveShadow = false;
@@ -247,7 +263,7 @@ export class DestructionSystem {
     scene.add(this.flyingMesh);
 
     // Section 2.3B: Heavy architectural falling monolith edge slabs (matches arena concrete monolith color!)
-    const edgeBlockGeo = new THREE.BoxGeometry(1.9, 1.48, 1.9);
+    const edgeBlockGeo = new THREE.BoxGeometry(...EDGE_SIZE);
     const edgeBlockMat = new THREE.MeshStandardMaterial({
       color: 0x3b424f,
       roughness: 0.8,
@@ -480,6 +496,42 @@ export class DestructionSystem {
     if (radius >= 4.2) {
       this.spawnScorchDecal(point, n, radius * 1.15);
     }
+  }
+
+  /** Toss a crown of stone and rolling dust out from the buried tip. Keep
+   * the centre clear of static crater rubble so the giant blade stays visible. */
+  public spawnDelugeLanding(point: THREE.Vector3, normal: THREE.Vector3, radius: number): void {
+    const align = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+    const outward = new THREE.Vector3();
+    const start = new THREE.Vector3();
+    const speed = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    const pieces = Math.round(88 * this.qualityScale);
+    const angleStart = Math.random() * Math.PI * 2;
+    for (let i = 0; i < pieces; i++) {
+      const a = angleStart + i / pieces * Math.PI * 2 + Math.random() * .28;
+      const heavy = i % 4 === 0;
+      outward.set(Math.cos(a), 0, Math.sin(a)).applyQuaternion(align);
+      const s = radius * (heavy ? .040 + Math.random() * .057 : .012 + Math.random() * .031);
+      start.copy(point).addScaledVector(outward, radius * (.065 + Math.random() * .18)).addScaledVector(normal, s * .56 + .6);
+      const outwardSpeed = radius * (heavy ? .37 + Math.random() * .45 : .64 + Math.random() * .82);
+      const lift = radius * (heavy ? .56 + Math.random() * .41 : .21 + Math.random() * .69);
+      speed.copy(outward).multiplyScalar(outwardSpeed).addScaledVector(normal, lift);
+      this.spawnFlyingChunk(start, speed, size.set(s * 1.38, s * .69, s), 2.0 + Math.random() * 1.26);
+    }
+    const puffs = Math.round(54 * this.qualityScale);
+    for (let i = 0; i < puffs; i++) {
+      const a = angleStart + i / puffs * Math.PI * 2 + .13 * Math.random();
+      const low = i % 3 !== 0;
+      outward.set(Math.cos(a), 0, Math.sin(a)).applyQuaternion(align);
+      start.copy(point).addScaledVector(outward, radius * (low ? .16 + Math.random() * .19 : .10 + Math.random() * .13));
+      start.addScaledVector(normal, low ? 2.1 : 5.8 + 9 * Math.random());
+      speed.copy(outward).multiplyScalar(radius * (low ? 1.13 + Math.random() * .56 : .64 + Math.random() * .42));
+      speed.addScaledVector(normal, low ? 7.5 : 44 + Math.random() * 28);
+      this.spawnDust(start, speed, radius * (low ? .123 : .107), radius * (.38 + Math.random() * .15),
+        1.76 + Math.random() * .76, low ? .65 : .54, low, low ? 0xc3aa92 : 0xb18d73);
+    }
+    this.spawnScorchDecal(point, normal, radius * .43);
   }
 
   /**
@@ -919,7 +971,7 @@ export class DestructionSystem {
     }
   }
 
-  public update(dt: number): void {
+  public update(dt: number, eye: THREE.Vector3): void {
     // 1. Static crater / trench boulders
     let staticDirty = false;
     for (let i = this.staticSlabs.length - 1; i >= 0; i--) {
@@ -936,7 +988,7 @@ export class DestructionSystem {
         const s = this.staticSlabs[i];
         const fadeOut = s.age > s.maxAge - 1.5 ? Math.max(0, (s.maxAge - s.age) / 1.5) : 1;
         const popIn = Math.min(1, s.age / 0.06);
-        const mult = fadeOut * popIn;
+        const mult = fadeOut * popIn * rubbleViewScale(eye, s.pos, blockRadius * largestAxis(s.scale));
         this.dummy.position.copy(s.pos);
         this.dummy.quaternion.copy(s.quat);
         this.dummy.scale.copy(s.scale).multiplyScalar(mult);
@@ -978,7 +1030,7 @@ export class DestructionSystem {
       const fade = c.age > c.maxAge - 0.55 ? Math.max(0, (c.maxAge - c.age) / 0.55) : 1;
       this.dummy.position.copy(c.pos);
       this.dummy.rotation.copy(c.rot);
-      this.dummy.scale.copy(c.scale).multiplyScalar(fade);
+      this.dummy.scale.copy(c.scale).multiplyScalar(fade * rubbleViewScale(eye, c.pos, chunkRadius * largestAxis(c.scale)));
       this.dummy.updateMatrix();
       this.flyingMesh.setMatrixAt(activeFlying++, this.dummy.matrix);
     }
@@ -1032,7 +1084,7 @@ export class DestructionSystem {
       const fade = b.age > b.maxAge - 0.8 ? Math.max(0, (b.maxAge - b.age) / 0.8) : 1;
       this.dummy.position.copy(b.pos);
       this.dummy.rotation.copy(b.rot);
-      this.dummy.scale.copy(b.scale).multiplyScalar(fade);
+      this.dummy.scale.copy(b.scale).multiplyScalar(fade * rubbleViewScale(eye, b.pos, edgeRadius * largestAxis(b.scale)));
       this.dummy.updateMatrix();
       this.edgeBlockMesh.setMatrixAt(activeEdge++, this.dummy.matrix);
     }

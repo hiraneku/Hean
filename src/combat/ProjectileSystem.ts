@@ -8,11 +8,11 @@ import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { RoyalArtifactTrail } from '../vfx/RoyalArtifactTrail';
 import { RoyalGoldDust } from '../vfx/RoyalGoldDust';
-import { RoyalDelugeBurst } from '../vfx/RoyalDelugeBurst';
-import type { DelugeSurface } from '../vfx/RoyalDelugeBurst';
+import { DelugeStrikeFX } from '../vfx/DelugeStrikeFX';
+import type { DelugeSurface } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { relicExitClearance, RoyalRelicForge } from '../vfx/RoyalRelicForge';
 import type { ForgedRelic } from '../vfx/RoyalRelicForge';
-import { DELUGE_BOLT_BUDGET, DELUGE_DISPERSE_SECONDS, DELUGE_RELIC_COUNTS, DELUGE_RELICS, DELUGE_SITES } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import { DELUGE_BOLT_BUDGET, DELUGE_DISPERSE_SECONDS, DELUGE_RELIC_COUNTS, DELUGE_RELICS, DELUGE_SITES, delugeRelicVariant } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { resolveRoyalFlightMode, steerRoyalVelocity } from '../spells/gateOfBabylon/RoyalGuidance';
@@ -30,7 +30,6 @@ import { playerBoltContactRadius } from './FlightContact';
 export type { RoyalWeaponVariant };
 
 const STANDARD_BOLT_BUDGET = 181;
-const DELUGE_CONTACT_SPACING: Record<GraphicsQuality, number> = { high: .020, balanced: .034, lite: .062 };
 const RELIC_PITCH_AXIS = new THREE.Vector3(1, 0, 0);
 const revealTurn = new THREE.Quaternion();
 const revealStep = new THREE.Quaternion();
@@ -534,8 +533,8 @@ export class ProjectileSystem {
   private readonly royalDust: RoyalGoldDust;
   private delugeBoltCount = 0;
   private readonly delugeDust: RoyalGoldDust;
-  private readonly delugeContactBurst: RoyalDelugeBurst;
-  private readonly lastDelugeRing: Record<DelugeSurface, number> = { body: -Infinity, stone: -Infinity, hex: -Infinity };
+  private readonly delugeStrikes: DelugeStrikeFX;
+  private readonly delugeIncoming = new THREE.Vector3();
   private readonly royalWakeStart = new THREE.Vector3();
   private readonly royalTrailPool: RoyalArtifactTrail[] = [];
   private readonly fadingRoyalTrails: { trail: RoyalArtifactTrail; remaining: number }[] = [];
@@ -597,7 +596,7 @@ export class ProjectileSystem {
     this.scene = scene;
     this.royalDust = new RoyalGoldDust(scene);
     this.delugeDust = new RoyalGoldDust(scene, 'deluge');
-    this.delugeContactBurst = new RoyalDelugeBurst(scene, 'royal-deluge-crown-contact');
+    this.delugeStrikes = new DelugeStrikeFX(scene);
     this.world = world;
     this.destruction = destruction;
     this.explosions = explosions;
@@ -959,23 +958,15 @@ export class ProjectileSystem {
     this.delugeDust.shedRim(point, normal, radius, amount);
   }
 
-  /** A local bloom at the real contact; no render- or timeline-driven damage. */
+  /** Called by swept contact, never by flight guidance or score time. */
   public spawnDelugeContact(bolt: MagicBolt, point: THREE.Vector3, normal: THREE.Vector3, surface: DelugeSurface, pressureBreak = false): void {
-    const variant = bolt.weaponVariant ?? 'sword';
-    const crown = variant === 'royal';
-    if (crown) {
-      this.delugeContactBurst.ignite(point, normal, surface, surface === 'body' ? 19.4 : surface === 'hex' ? 15.8 : 18.7);
-      if (surface === 'stone') this.destruction.spawnDust(point, normal.clone().multiplyScalar(19), 6.8, 19.8, .84);
-    } else if (pressureBreak || this.globalTime - this.lastDelugeRing[surface] >= DELUGE_CONTACT_SPACING[this.royalQuality]) {
-      // Nearby-in-time contacts share the flash/ring budget. Every resolved
-      // hit still sheds gold; stagger breaks and Crown always get their bloom.
-      this.lastDelugeRing[surface] = this.globalTime;
-      const size = gateVariantSpec(variant).impactScale * (pressureBreak ? 2.8 : variant === 'axe' ? 1.22 : .95);
-      this.spawnRoyalImpact(point, normal, size, variant);
-    }
-    if (crown || pressureBreak) this.audio.playRoyalDelugeContact(surface, crown);
-    this.delugeDust.burst(point, normal, crown ? 3.16 : pressureBreak ? 1.64 : .79, crown ? 1.62 : pressureBreak ? 1.03 : .58);
-    this.audio.playGateOfBabylonImpact(variant, surface, crown ? 1.32 : pressureBreak ? .87 : .39, 'deluge');
+    const variant = delugeRelicVariant(bolt.weaponVariant);
+    const incoming = this.delugeIncoming.copy(bolt.vel).normalize();
+    const strike = pressureBreak ? 'break' : variant;
+    this.delugeStrikes.emit(point, normal, incoming, strike, surface, this.globalTime, bolt.id);
+    this.delugeDust.impact(point, normal, incoming, strike);
+    if (pressureBreak) this.audio.playDelugeBreak(surface === 'hex' ? 'hex' : 'body');
+    else this.audio.playDelugeRelicContact(variant, surface);
   }
 
   private createRoyalImpact(variant: RoyalWeaponVariant): RoyalImpactEffect {
@@ -1126,7 +1117,7 @@ export class ProjectileSystem {
     }
     bolt.trail?.addPoint(point);
     if (bolt.trail instanceof RoyalArtifactTrail) {
-      if (bolt.royalDeluge) this.delugeDust.burst(point, direction, bolt.trail.emissionWidth, bolt.weaponVariant === 'royal' ? 1.6 : .73);
+      if (bolt.royalDeluge) this.delugeDust.burst(point, direction, bolt.trail.emissionWidth, .73);
       else this.royalDust.burst(point, direction, bolt.trail.emissionWidth);
     }
     reveal.onLaunch(point, direction);
@@ -1760,7 +1751,6 @@ export class ProjectileSystem {
     this.globalTime += dt;
     this.updateFadingRoyalTrails(dt, cameraPos);
     this.updateRoyalImpacts(dt);
-    this.delugeContactBurst.update(dt);
     for (const sm of this.sharedShaderMats) {
       sm.uniforms.uTime.value = this.globalTime;
     }
@@ -1882,12 +1872,11 @@ export class ProjectileSystem {
             this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword', 'stone');
           }
         }
-        const crown = b.royalDeluge && b.weaponVariant === 'royal';
-        if (!b.royalDeluge || crown) this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : crown ? .72 : .4);
+        if (!b.royalDeluge) this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : .4);
         const broken = this.world.damageBreakableNear(
           envHit.point,
-          b.heavyOrb ? 10.5 : crown ? 6.8 : 3.2,
-          b.heavyOrb ? 140 : b.royalDeluge ? DELUGE_RELICS[b.weaponVariant ?? 'sword'].stone : 28
+          b.heavyOrb ? 10.5 : 3.2,
+          b.heavyOrb ? 140 : b.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(b.weaponVariant)].stone : 28
         );
         for (const p of broken) {
           this.destruction.shatterPillar(p.center, p.size);
@@ -1955,6 +1944,7 @@ export class ProjectileSystem {
 
       this.traceBoltTrail(b, traceStart, nextPos, flightDt, cameraPos);
     }
+    this.delugeStrikes.update(this.globalTime);
     this.royalDust.update(dt);
     this.delugeDust.update(dt);
 
@@ -2033,7 +2023,7 @@ export class ProjectileSystem {
       const model = b.royalModel;
       model.mesh.removeFromParent();
       const pool = this.royalModelPool.get(b.weaponVariant) ?? [];
-      const reserve = Math.max(10, Math.min(DELUGE_SITES.length, DELUGE_RELIC_COUNTS[b.weaponVariant]));
+      const reserve = Math.max(10, Math.min(DELUGE_SITES.length, b.weaponVariant === 'royal' ? 1 : DELUGE_RELIC_COUNTS[b.weaponVariant]));
       if (pool.length < reserve) {
         pool.push(model);
         this.royalModelPool.set(b.weaponVariant, pool);
@@ -2073,7 +2063,7 @@ export class ProjectileSystem {
     this.royalQuality = quality;
     this.royalDust.setQuality(quality);
     this.delugeDust.setQuality(quality);
-    this.delugeContactBurst.setQuality(quality);
+    this.delugeStrikes.setQuality(quality);
     for (const b of this.bolts) if (b.trail instanceof RoyalArtifactTrail) b.trail.setQuality(quality);
     for (const { trail } of this.fadingRoyalTrails) trail.setQuality(quality);
   }
@@ -2162,14 +2152,15 @@ export class ProjectileSystem {
   }
 
   public disposeRoyalEffects(): void {
-    this.delugeContactBurst.dispose();
+    this.delugeStrikes.dispose();
+    this.audio.resetDelugeContactAudio();
     this.delugeDust.dispose();
     this.royalDust.dispose();
   }
 
   public reset(): void {
-    this.delugeContactBurst.clear();
-    this.lastDelugeRing.body = this.lastDelugeRing.stone = this.lastDelugeRing.hex = -Infinity;
+    this.delugeStrikes.clear();
+    this.audio.resetDelugeContactAudio();
     this.clashActive = false;
     this.clashPlayerBeam = null;
     this.clashBossBeam = null;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ArenaTheme, BoxObstacle, RayHit } from '../types/game';
+import { DELUGE_SKY_LAYER } from '../vfx/DelugeSkyView.ts';
 
 export class ArenaWorld {
   // Vast 1,120m x 1,120m Titanic Monolith Arena (over 4.6x larger area!)
@@ -47,6 +48,7 @@ export class ArenaWorld {
   constructor(scene: THREE.Scene, isMobile = false) {
     // 1. Crisp Daylight Lighting scaled for Titanic monoliths & vast horizon
     this.hemiLight = new THREE.HemisphereLight(0xcfe4ff, 0x676f7d, 0.96);
+    this.hemiLight.layers.enable(DELUGE_SKY_LAYER);
     scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff7ec, 1.65);
@@ -62,6 +64,7 @@ export class ArenaWorld {
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.layers.enable(DELUGE_SKY_LAYER);
     scene.add(this.sunLight);
 
     // Lighter atmospheric haze so distant Titanic spires remain crisp and imposing!
@@ -182,6 +185,7 @@ export class ArenaWorld {
     });
 
     this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(2250, 32, 20), this.skyMat);
+    this.skyMesh.layers.enable(DELUGE_SKY_LAYER);
     scene.add(this.skyMesh);
 
     // 3. Expansive 1,120m x 1,120m Clean Gridded Arena Floor
@@ -196,6 +200,7 @@ export class ArenaWorld {
     const floor = new THREE.Mesh(floorGeo, this.floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
+    floor.layers.enable(DELUGE_SKY_LAYER);
     scene.add(floor);
 
     // 4. Titanic Brutalist Monolith Arena — 100% SOLID ROCKS, ZERO GHOST BLOCKS!
@@ -459,6 +464,7 @@ export class ArenaWorld {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.updateMatrixWorld(true);
+      mesh.layers.enable(DELUGE_SKY_LAYER);
       scene.add(mesh);
 
       const box = new THREE.Box3().setFromObject(mesh);
@@ -534,6 +540,7 @@ export class ArenaWorld {
       pillar.castShadow = true;
       pillar.receiveShadow = true;
       pillar.updateMatrixWorld(true);
+      pillar.layers.enable(DELUGE_SKY_LAYER);
       scene.add(pillar);
 
       const box = new THREE.Box3().setFromObject(pillar);

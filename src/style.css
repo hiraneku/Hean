@@ -30,6 +30,43 @@ body,
   touch-action: none;
 }
 
+/* Live Royal Treasure cutaway: the renderer draws the arena into this frame. */
+#game-root { position: relative; }
+.deluge-sky-view {
+  position: absolute;
+  z-index: 1;
+  top: calc(max(12px, env(safe-area-inset-top)) + 53px);
+  right: max(14px, env(safe-area-inset-right));
+  width: min(420px, 36vw, 64vh);
+  aspect-ratio: 16 / 9;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px #e1ab62, 0 3px 16px #100b0b96;
+}
+.deluge-sky-view span {
+  position: absolute;
+  inset: auto 1px 1px;
+  padding: 6px 8px 4px;
+  background: linear-gradient(transparent, #160e08df);
+  text-shadow: 0 1px 4px #130c07;
+  color: #ffebb3;
+  font: 800 clamp(8px, .95vw, 11px)/1.2 'Inter', sans-serif;
+  letter-spacing: .085em;
+  white-space: nowrap;
+}
+.deluge-sky-view b { margin-right: .32em; color: #ffe08a; }
+.deluge-sky-view em { font-style: normal; color: #e5c58f; }
+@media (max-height: 440px) and (orientation: landscape) {
+  .deluge-sky-view { top: calc(max(12px, env(safe-area-inset-top)) + 38px); }
+  .deluge-sky-view em { display: none; }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  .deluge-sky-view {
+    top: calc(max(10px, env(safe-area-inset-top)) + 183px);
+    width: min(76vw, max(39vw, calc(88vh - 414px)));
+  }
+  .deluge-sky-view em { display: none; }
+}
+
 /* ==================== HUD ==================== */
 .hud {
   position: fixed;
@@ -448,7 +485,7 @@ body,
 .deluge-wave-row .firing { color: #241506; border-color: #ffedc2; background: #ffd17e; box-shadow: 0 0 6px #ffbc6760; }
 .deluge-readout { margin-top: 4px; line-height: 12px; }
 #deluge-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.deluge-crown-short { display: none; }
+.deluge-status-short { display: none; }
 .deluge-rounds, #deluge-value { flex-shrink: 0; }
 .deluge-rounds { margin-left: auto; color: #ddb78a; font-size: 8px; letter-spacing: .025em; }
 .deluge-rounds:not(.hidden) + #deluge-value { margin-left: 0; }
@@ -458,8 +495,38 @@ body,
 .deluge-hud.awakening .deluge-progress span { background: linear-gradient(90deg, #a95e26, #ffd382 69%, #fff6dc); }
 .deluge-hud.awakening .deluge-rounds { color: #ffe9bd; }
 .deluge-hud.barrage .deluge-progress span { background: linear-gradient(90deg, #d68d48, #ffeabb); }
-.deluge-hud.crown-draw { border-color: #f5c67f; box-shadow: 0 0 17px #d7974752, inset 0 1px 0 #e9c38953; }
-.deluge-hud.crown-draw #deluge-value { color: #fff1c9; }
+.deluge-hud.finale-drop { border-color: #f5c67f; box-shadow: 0 0 17px #d7974752, inset 0 1px 0 #e9c38953; }
+.deluge-hud.finale-drop .deluge-readout { letter-spacing: .025em; gap: 3px; }
+.deluge-hud.finale-drop #deluge-value { color: #fff1c9; }
+.deluge-hud.finale-drop .deluge-progress span { background: linear-gradient(90deg, #bd7834, #ffe6a3 88%, #fffae1); }
+.deluge-hud.finale-drop .treasury-aim { color: #fff3d6; border-color: #ae8456; }
+
+.deluge-look {
+  position: fixed;
+  z-index: 12;
+  pointer-events: none;
+  left: 50%;
+  top: calc(50% - 44px);
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px 3px 5px;
+  border: 1px solid #e3ac6494;
+  border-radius: 6px;
+  background: #221709e8;
+  color: #ffe5ae;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+@media (max-width: 690px) and (orientation: landscape), (max-width: 360px) and (orientation: portrait) {
+  #hud:has(.touch-ui:not(.hidden)) .has-short-status .deluge-status-short { display: inline; }
+  #hud:has(.touch-ui:not(.hidden)) .has-short-status #deluge-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
 
 /* ==================== ROYAL ARMORY HUD ==================== */
 .gate-ring {
@@ -512,6 +579,15 @@ body,
 }
 
 .treasury-hud.hidden { display: none; }
+
+/* Keep the contact point clear of the Primary forecast, without hiding it. */
+#hud.deluge-finale-view:not(:has(.touch-ui:not(.hidden))) .treasury-hud {
+  top: auto;
+  bottom: max(70px, calc(env(safe-area-inset-bottom) + 64px));
+  left: auto;
+  right: max(18px, env(safe-area-inset-right));
+  transform: none;
+}
 
 /* Keep telemetry out of the upper portal bank. Touch landscape uses the
    strip between the joystick and the action arc instead of the desktop dock. */
@@ -568,8 +644,6 @@ body,
   #hud:has(.touch-ui:not(.hidden)) .deluge-heading strong { letter-spacing: .04em; }
   #hud:has(.touch-ui:not(.hidden)) .deluge-readout { letter-spacing: .03em; }
   #hud:has(.touch-ui:not(.hidden)) .deluge-mark { display: none; }
-  #hud:has(.touch-ui:not(.hidden)) .crown-draw .deluge-crown-short { display: inline; }
-  #hud:has(.touch-ui:not(.hidden)) .crown-draw #deluge-status { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 
   #hud:has(.touch-ui:not(.hidden)) .hud-top {
     left: max(184px, calc(env(safe-area-inset-left) + 176px));
@@ -1975,7 +2049,7 @@ body,
 
 #epic-notify-compact { display: none; }
 
-/* Keep stagger/guard notices compact so they don't cover the drawn Crown. */
+/* Keep stagger/guard notices compact so they don't cover the clash or the falling blade. */
 @media (max-height: 420px) and (orientation: landscape), (max-width: 420px) and (orientation: portrait) {
   #hud:has(.touch-ui:not(.hidden)) .epic-notify.has-compact {
     margin-top: 0;
@@ -2065,6 +2139,12 @@ body,
   box-shadow: 0 20px 54px rgba(0, 0, 0, 0.65);
   pointer-events: auto;
   z-index: 25;
+}
+
+.match-banner.deluge-ko { animation: deluge-result-in .23s ease-out .32s both; }
+@keyframes deluge-result-in {
+  from { opacity: 0; visibility: hidden; }
+  to { opacity: 1; visibility: visible; }
 }
 
 .banner-head {
@@ -2315,6 +2395,33 @@ body,
 .btn-primary:active {
   transform: scale(0.97);
 }
+
+.deluge-loadout {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px 15px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #c9954a69;
+  border-left: 3px solid #e5af57;
+  border-radius: 8px;
+  background: linear-gradient(110deg, #583b1c52, #1a1924);
+}
+
+.deluge-loadout-copy { flex: 1 1 245px; color: #e1cfb2; font-size: 12px; line-height: 1.4; }
+.deluge-loadout-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; color: #ffde9c; margin-bottom: 3px; }
+.deluge-loadout-heading strong { font-size: 13px; }
+.deluge-loadout-slot { color: #e8cfad; font-size: 10px; font-weight: 700; }
+.btn-secondary.deluge-equip {
+  padding: 9px 12px;
+  min-height: 39px;
+  border-color: #eabb6d91;
+  background: #55391d;
+  color: #fff0cc;
+  font-size: 11px;
+}
+.btn-secondary.deluge-equip:hover { background: #694a26; }
 
 .btn-secondary {
   background: rgba(255, 255, 255, 0.09);

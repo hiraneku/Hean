@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GraphicsQuality } from '../types/game';
+import type { DelugeRelic } from '../spells/gateOfBabylon/RoyalDelugePlan';
 
 type GoldDustBank = 'armory' | 'deluge';
 interface DustBudget { capacity: number; burst: number; spacing: number }
@@ -19,7 +20,15 @@ const DUST_BUDGETS: Record<GoldDustBank, Record<GraphicsQuality, DustBudget>> = 
   },
 };
 
-type GoldMote = { pos: THREE.Vector3; vel: THREE.Vector3; age: number; life: number; size: number; turn: number; flare: number };
+type ContactKind = DelugeRelic | 'break';
+const CONTACT_DUST = {
+  sword: { count: .46, thrust: 6.5, fan: 17, size: .65, life: .32, gravity: 9 },
+  spear: { count: .40, thrust: 18, fan: 4.3, size: .51, life: .28, gravity: 4 },
+  axe: { count: .66, thrust: 10, fan: 22, size: .87, life: .41, gravity: 23 },
+  break: { count: 1.18, thrust: 15, fan: 30, size: 1.2, life: .47, gravity: 26 },
+} as const;
+
+type GoldMote = { pos: THREE.Vector3; vel: THREE.Vector3; age: number; life: number; size: number; turn: number; flare: number; gravity: number };
 
 const VERTEX = /* glsl */ `
   attribute vec4 aDust;
@@ -80,7 +89,7 @@ export class RoyalGoldDust {
     if (this.deluge) this.seed = 0x6d352afd;
     const capacity = this.budgets.high.capacity;
     this.motes = Array.from({ length: capacity }, () => ({
-      pos: new THREE.Vector3(), vel: new THREE.Vector3(), age: 0, life: 0, size: 0, turn: 0, flare: 0,
+      pos: new THREE.Vector3(), vel: new THREE.Vector3(), age: 0, life: 0, size: 0, turn: 0, flare: 0, gravity: 0,
     }));
     this.centers = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.looks = new THREE.BufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
@@ -120,6 +129,33 @@ export class RoyalGoldDust {
     for (let i = 0; i < Math.round(this.budget.burst * amount); i++) this.emit(origin, width, true);
   }
 
+  /** Contact flecks all start at the sweep. Spear spray hugs the reversed
+   * shaft; heavier chips travel wider and fall instead of floating like wake. */
+  public impact(origin: THREE.Vector3, normal: THREE.Vector3, incoming: THREE.Vector3, kind: ContactKind): void {
+    const dust = CONTACT_DUST[kind];
+    this.axis.copy(kind === 'spear' ? incoming : normal);
+    if (kind === 'spear') this.axis.negate();
+    this.makeBasis();
+    const count = Math.max(1, Math.round(this.budget.burst * dust.count));
+    for (let i = 0; i < count; i++) {
+      const mote = this.takeMote();
+      const a = this.random() * Math.PI * 2;
+      mote.pos.copy(origin).addScaledVector(normal, .04);
+      mote.vel.copy(this.axis).multiplyScalar(dust.thrust * (.54 + this.random() * .87));
+      const spread = dust.fan * (.32 + this.random() * .65);
+      mote.vel.addScaledVector(this.across, Math.cos(a) * spread).addScaledVector(this.up, Math.sin(a) * spread);
+      // Glancing hits can be almost tangent. Never eject flecks into a wall.
+      const inward = mote.vel.dot(normal);
+      if (inward < 0) mote.vel.addScaledVector(normal, -2 * inward);
+      mote.size = dust.size * (.43 + this.random() * .67);
+      mote.age = 0;
+      mote.life = dust.life * (.65 + this.random() * .61);
+      mote.gravity = dust.gravity;
+      mote.turn = a;
+      mote.flare = kind === 'spear' || this.random() < .39 ? 1 : 0;
+    }
+  }
+
   /** Kick a few flecks off the actual rim as liquid gold turns over in the mouth. */
   public shedRim(origin: THREE.Vector3, normal: THREE.Vector3, radius: number, amount: number): void {
     this.axis.copy(normal).normalize();
@@ -157,10 +193,15 @@ export class RoyalGoldDust {
     return this.seed / 0x100000000;
   }
 
-  private emit(origin: THREE.Vector3, width: number, burst: boolean, rim = 0): void {
+  private takeMote(): GoldMote {
     this.hasMotes = true;
     const mote = this.motes[this.next];
     this.next = (this.next + 1) % this.budget.capacity;
+    return mote;
+  }
+
+  private emit(origin: THREE.Vector3, width: number, burst: boolean, rim = 0): void {
+    const mote = this.takeMote();
     const angle = this.random() * Math.PI * 2;
     this.radial.copy(this.across).multiplyScalar(Math.cos(angle)).addScaledVector(this.up, Math.sin(angle));
     const spread = rim > 0 ? rim * (.68 + this.random() * .25) : width * (0.32 + this.random() * (burst ? 2.0 : 1.44));
@@ -170,6 +211,7 @@ export class RoyalGoldDust {
     mote.vel.addScaledVector(this.axis, burst ? -3.7 + this.random() * 5.4 : this.random() * 3.8);
     mote.vel.y += 0.45 + this.random() * 1.5;
     mote.age = 0;
+    mote.gravity = 0;
     mote.life = 0.29 + this.random() * 0.36 + (this.deluge ? (burst ? .12 : .16) : 0);
     mote.flare = this.random() < (burst ? 0.40 : 0.26) + (this.deluge ? .10 : 0) ? 1 : 0;
     mote.size = Math.sqrt(width) * (mote.flare ? 0.54 + this.random() * 0.34 : 0.20 + this.random() * 0.27);
@@ -187,6 +229,7 @@ export class RoyalGoldDust {
       mote.age += dt;
       if (mote.age >= mote.life) continue;
       mote.vel.multiplyScalar(drag);
+      mote.vel.y -= mote.gravity * dt;
       mote.pos.addScaledVector(mote.vel, dt);
       const t = mote.age / mote.life;
       const fade = (1 - t) * (0.62 + 0.38 * (1 - t));

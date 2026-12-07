@@ -11,6 +11,7 @@ import type {
 import { detectTouchDevice, InputManager } from './InputManager';
 import { AudioSystem } from './AudioSystem';
 import { PostProcessor } from './PostProcessor';
+import { constrainCameraBoom } from './CameraBoom';
 import { ArenaWorld } from '../world/ArenaWorld';
 import { DestructionSystem } from '../world/DestructionSystem';
 import { MonolithSlicer } from '../world/MonolithSlicer';
@@ -29,6 +30,9 @@ import { ProjectileSystem } from '../combat/ProjectileSystem';
 import type { FlightTarget } from '../combat/HomingFlight';
 import { FUGA_WALL_REACH, resolveFugaImpact } from '../combat/FugaFlight';
 import { targetInSight } from '../combat/TargetSight';
+import type { DelugeSwordImpact } from '../combat/DelugeSwordFall';
+import { DELUGE_FINALE } from '../spells/gateOfBabylon/RoyalDelugePlan';
+import { DelugeSkyView } from '../vfx/DelugeSkyView';
 import {
   PlayerController,
   type CleaveCastPayload,
@@ -46,6 +50,7 @@ export class GameEngine {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private post: PostProcessor;
+  private readonly delugeSkyView: DelugeSkyView | null;
 
   public readonly input: InputManager;
   public readonly audio: AudioSystem;
@@ -181,6 +186,9 @@ export class GameEngine {
     });
 
     this.world = new ArenaWorld(this.scene, this.isMobile);
+    const skyPanel = container.querySelector<HTMLElement>('.deluge-sky-view');
+    const roofTop = this.world.obstacles.reduce((y, { box }) => Math.max(y, box.max.y), 0);
+    this.delugeSkyView = skyPanel ? new DelugeSkyView(skyPanel, roofTop) : null;
     this.destruction = new DestructionSystem(this.scene);
     this.monolithSlicer = new MonolithSlicer(this.scene, this.destruction, this.audio);
     this.hexShields = new HexShieldSystem(this.scene);
@@ -333,6 +341,11 @@ export class GameEngine {
         onExecuteMalevolentShrine: (anchorPos, facingYaw) => {
           this.executeMalevolentShrine(anchorPos, facingYaw);
         },
+        onDelugeSwordAirHit: () => {
+          this.boss.takeDelugeSwordAirHit();
+          this.pushEpicNotice('ROYAL DELUGE · BOSS TERHEMPAS', 'gold', .85);
+        },
+        onDelugeSwordImpact: impact => this.resolveDelugeSwordImpact(impact),
         onEvokeRoyalTreasure: (worldPos, direction) => {
           // A rare seal, local to the aperture. Save freeze frames for confirmed breaks / marks.
           this.projectiles.spawnRoyalImpact(worldPos, direction.clone().negate(), 0.78, 'royal');
@@ -459,6 +472,7 @@ export class GameEngine {
     this.effectShakeScale = s;
     this.effectFlashScale = f;
     this.effectFovScale = p;
+    if (f === 0) this.post.clearDelugeImpact();
     this.player.setAccessibilityIntensity(s, f, p);
   }
 
@@ -534,6 +548,19 @@ export class GameEngine {
     this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, deckId === 'B' ? 'violet' : 'cyan', 1.35);
   }
 
+  private resolveDelugeSwordImpact(impact: DelugeSwordImpact): void {
+    const { point, normal } = impact;
+    const hit = this.boss.takeDelugeSwordHit(impact);
+    this.destruction.spawnDelugeLanding(point, normal, DELUGE_FINALE.radius);
+    const broken = this.world.damageBreakableNear(point, DELUGE_FINALE.stoneRadius, DELUGE_FINALE.damage);
+    for (const p of broken) this.destruction.shatterPillar(p.center, p.size);
+    this.triggerImpactFrame('deluge', .27, point);
+    const near = 1 - THREE.MathUtils.smoothstep(point.distanceTo(this.player.pos), 75, DELUGE_FINALE.waveReach * 1.8);
+    this.addCameraShake(2.4 * near, 'impact');
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, 4.2 * near * this.effectFovScale);
+    this.pushEpicNotice(hit ? 'ROYAL TREASURE · TELAK' : 'ROYAL TREASURE · BENTURAN', 'gold', 1.15);
+  }
+
   /**
    * Manual showcase trigger for testing both impact frame styles on demand.
    */
@@ -546,7 +573,8 @@ export class GameEngine {
       if (ndc.z < -1 || ndc.z > 1 || Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) return;
     }
     this.post.triggerImpactFrame(style, duration, worldPos, this.camera, Math.min(1, this.effectFlashScale));
-    this.audio.playImpactFrameSnap();
+    // The sword's contact sound comes from the landing edge, even with ink off.
+    if (style !== 'deluge') this.audio.playImpactFrameSnap();
   }
 
   /**
@@ -1620,11 +1648,18 @@ export class GameEngine {
               this.pushEpicNotice('DECOY BAITED!', 'violet', 1.25);
             }
           );
+          // Sweep against the boss's movement this step, capped by the terrain
+          // still standing. A KO during the barrage cancels an unfallen blade.
+          if (!this.boss.isDefeated() && this.player.hp > 0) {
+            this.player.stepRoyalDelugeFinisher(simDt, this.camera, {
+              from: this.bossFlight.pos, to: this.boss.pos, radius: this.boss.radius,
+            });
+          }
         }
 
         if (this.boss.isDefeated()) {
           this.matchStatus = 'victory';
-          this.player.abortRoyalDeluge();
+          this.player.abortRoyalDeluge(true);
         } else if (this.player.hp <= 0) {
           this.matchStatus = 'defeat';
           this.player.abortRoyalDeluge();
@@ -1635,11 +1670,11 @@ export class GameEngine {
       } else if (simDt > 0) {
         // Keep VFX/projectiles settling smoothly after victory or defeat
         this.projectiles.update(simDt * 0.45, this.camera.position, this.player.pos, null);
+        this.player.settleRoyalDeluge(simDt);
         this.audio.updateWind(0);
       }
 
       if (simDt > 0) {
-        this.destruction.update(simDt);
         this.monolithSlicer.update(simDt);
         this.hexShields.update(simDt);
         this.explosions.update(simDt, this.camera.position);
@@ -1658,12 +1693,12 @@ export class GameEngine {
       }
 
       this.updateCamera(rawDt, true);
+      this.destruction.update(simDt, this.camera.position);
     } else {
       // Live scenic preview when paused / on title screen (always show player monolith in 3rd-person showcase)
       this.player.setFirstPersonVisualMode(false);
       this.demoOrbitTime += rawDt;
       this.boss.syncIdleVisuals(rawDt, this.player.pos);
-      this.destruction.update(rawDt);
       this.monolithSlicer.update(rawDt);
       this.hexShields.update(rawDt);
       this.explosions.update(rawDt, this.camera.position);
@@ -1687,12 +1722,15 @@ export class GameEngine {
         this.player.pos.z + Math.cos(angle) * dist
       );
       this.camera.lookAt(0, 17, -28);
+      this.destruction.update(rawDt, this.camera.position);
       this.post.setSpeedLines(0);
     }
 
     if (this.input.isPlayActive) this.player.refreshGateTargeting(this.camera);
     this.player.updateGateReadability(this.camera);
     this.post.render(this.scene, this.camera);
+    this.delugeSkyView?.render(this.renderer, this.scene,
+      this.input.isPlayActive && this.matchStatus === 'playing' ? this.player.getRoyalDelugeSkyTarget() : null);
     this.input.endFrame();
 
     // Emit HUD state
@@ -1725,6 +1763,7 @@ export class GameEngine {
       isSliding: this.player.isSliding(),
       beamChargeRatio: this.player.getHeavyChargeRatio(),
       royalDeluge: this.player.getRoyalDelugeHud(),
+      royalDelugeLookAngle: this.player.getRoyalDelugeLookAngle(this.camera),
       gateReadyRatio: this.player.getGateReadyRatio(),
       gateAimMode: this.player.getGateAimMode(),
       gateTargetDistance: this.player.getGateTargetDistance(),
@@ -1910,9 +1949,7 @@ export class GameEngine {
       if (desiredCamPos.y < 3.5) desiredCamPos.y = 3.5;
       desiredLook = midPoint.clone();
     } else {
-      const camHit = this.world.raycast(pivot, backDir, this.currentCamDist);
-      const safeDist = camHit ? Math.max(5.5, camHit.distance - 0.85) : this.currentCamDist;
-      desiredCamPos = pivot.clone().addScaledVector(backDir, safeDist);
+      desiredCamPos = pivot.clone().addScaledVector(backDir, this.currentCamDist);
       if (desiredCamPos.y < 2.6) desiredCamPos.y = 2.6;
 
       // During knockback launch: keep eyes locked squarely on the rocketing player so you watch yourself streak across the arena!
@@ -1936,12 +1973,16 @@ export class GameEngine {
       this.currentLookTarget.lerp(desiredLook, 1 - Math.exp(-lookRate * dt));
     }
 
+    // Resolve the actual smoothed eye, not just its destination: during a
+    // launch the interpolated camera can otherwise pass through a monolith.
+    if (!clashActive) constrainCameraBoom(this.world, pivot, this.player.pos, this.currentCamPos);
     const finalPos = this.currentCamPos.clone();
     if (applyShake && this.cameraShake > 0.005) {
       const s = this.cameraShake * this.cameraShake * 0.48;
       finalPos.x += (Math.random() - 0.5) * s;
       finalPos.y += (Math.random() - 0.5) * s;
       finalPos.z += (Math.random() - 0.5) * s;
+      if (!clashActive) constrainCameraBoom(this.world, pivot, this.player.pos, finalPos);
     }
 
     this.camera.position.copy(finalPos);
@@ -1954,6 +1995,8 @@ export class GameEngine {
     this.input.dispose();
     this.player.disposeGateOfBabylon();
     this.projectiles.disposeRoyalEffects();
+    this.boss.disposeDelugeReaction();
+    this.delugeSkyView?.hide();
     this.post.dispose();
     this.renderer.dispose();
   }

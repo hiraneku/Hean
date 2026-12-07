@@ -10,7 +10,7 @@ const PALETTE: Record<RoyalWeaponVariant, [r: number, g: number, b: number, weav
   royal: [2.90, 1.59, 0.46, 0.88],
 };
 
-const DELUGE_PROFILE = { spear: 1, sword: 2, axe: 3, royal: 4 } as const;
+const DELUGE_PROFILE = { spear: 1, sword: 2, axe: 3 } as const;
 
 const VERTEX = /* glsl */ `
   attribute float aTravel;
@@ -50,23 +50,22 @@ const FRAGMENT = /* glsl */ `
     float phase = vTravel * 0.51 * uWeave - uTime * 8.4 + uSeed;
     float aa = min(0.14, fwidth(across) * 0.37);
     float deluge = step(0.5, uDelugeProfile);
-    float crown = step(3.5, uDelugeProfile);
-    float axe = step(2.5, uDelugeProfile) * (1.0 - crown);
+    float axe = step(2.5, uDelugeProfile);
     float twist = sin(phase);
     float neck = 0.24 + 0.76 * smoothstep(0.0, 0.35, remaining);
 
     // Both banks use the same white-hot spine, braided gold and foil.
     // Deluge's heavy variants widen the mantle without washing out its filaments.
-    float drift = deluge * (0.042 + axe * 0.055 + crown * 0.031) * sin(phase * 0.67) * (1.0 - neck * 0.6);
-    float spine = stroke(across - drift, 0.114 + aa + axe * 0.057 + crown * 0.049) * (0.80 + 0.20 * cos(phase * 1.56));
-    float mantle = stroke(across, 0.48 + aa * 0.60 + axe * 0.12 + crown * 0.16);
+    float drift = deluge * (0.042 + axe * 0.055) * sin(phase * 0.67) * (1.0 - neck * 0.6);
+    float spine = stroke(across - drift, 0.114 + aa + axe * 0.057) * (0.80 + 0.20 * cos(phase * 1.56));
+    float mantle = stroke(across, 0.48 + aa * 0.60 + axe * 0.12);
     float halo = stroke(across, 0.98);
     float goldThread = stroke(across - 0.52 * twist, 0.064 + aa) * (0.47 + 0.53 * neck);
     float foilQuality = max(uDetail, deluge * 0.53);
     float detail = 0.0;
     if (foilQuality > 0.0) {
       float pairedThread = stroke(across + 0.55 * sin(phase + 0.47), 0.058 + aa * 0.73);
-      goldThread += pairedThread * foilQuality * (0.84 + crown * 0.55);
+      goldThread += pairedThread * foilQuality * 0.84;
       float segment = vTravel * (0.26 + 0.05 * deluge) + uSeed;
       float seed = hash(floor(segment));
       float acrossMote = sign(seed - 0.5) * (0.48 + 0.35 * fract(seed * 7.1));
@@ -76,7 +75,7 @@ const FRAGMENT = /* glsl */ `
     }
     float life = smoothstep(0.0, 0.26, remaining) * (0.20 + 0.80 * remaining) * uFade;
     // The launch streak resolves into fine threads; it does not linger as a beam.
-    float ignition = (1.0 - smoothstep(0.035, 0.20 + deluge * 0.024, uTime)) * (1.0 - smoothstep(0.0, 12.0 + crown * 10.0, vTravel));
+    float ignition = (1.0 - smoothstep(0.035, 0.20 + deluge * 0.024, uTime)) * (1.0 - smoothstep(0.0, 12.0, vTravel));
     float muzzle = mantle * ignition * (1.0 + deluge * 0.32);
     float alpha = (halo * 0.12 + mantle * 0.24 + goldThread * (0.31 + 0.08 * deluge) + spine * 0.70 + detail * 0.65 + muzzle * 0.56) * life;
     if (alpha < 0.009) discard;
@@ -152,7 +151,7 @@ export class RoyalArtifactTrail {
     u.uGold.value.setRGB(r, g, b);
     u.uSeed.value = (seed % 191) * 0.512;
     u.uWeave.value = weave;
-    u.uDelugeProfile.value = deluge ? DELUGE_PROFILE[variant] : 0;
+    u.uDelugeProfile.value = deluge && variant !== 'royal' ? DELUGE_PROFILE[variant] : 0;
     this.setFade(1);
     this.setQuality(quality);
   }

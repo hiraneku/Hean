@@ -3,7 +3,7 @@ import {
   SPELL_SLOT_META,
   SPELL_SLOT_ORDER,
   createDefaultDecks,
-} from './SpellRegistry';
+} from './SpellRegistry.ts';
 import type {
   ActiveDeckSlotHud,
   ActiveGrimoireHud,
