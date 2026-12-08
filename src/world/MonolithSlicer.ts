@@ -211,6 +211,7 @@ export class MonolithSlicer {
   private audio: AudioSystem;
   private chunks: SlicedBuildingChunk[] = [];
   private activeGlowObstacles: BoxObstacle[] = [];
+  private readonly pulverizedMonoliths = new Set<BoxObstacle>();
   private readonly maxDynamicChunks = 140;
 
   constructor(scene: THREE.Scene, destruction: DestructionSystem, audio: AudioSystem) {
@@ -584,6 +585,23 @@ export class MonolithSlicer {
     }
   }
 
+  /** Remove real cover, not just its render mesh. Dynamic slices must also
+   * leave the simulation; an original monolith is restored on arena reset. */
+  public pulverize(obstacle: BoxObstacle, obstacles: BoxObstacle[]): void {
+    if (obstacle.intact === false) return;
+    obstacle.intact = false;
+    obstacle.mesh.visible = false;
+    const glow = this.activeGlowObstacles.indexOf(obstacle);
+    if (glow >= 0) this.activeGlowObstacles.splice(glow, 1);
+    const index = this.chunks.findIndex(chunk => chunk.obs === obstacle);
+    if (index >= 0) {
+      this.disposeChunk(this.chunks[index], obstacles);
+      this.chunks.splice(index, 1);
+    } else {
+      this.pulverizedMonoliths.add(obstacle);
+    }
+  }
+
   /**
    * Restores every monolith back to its original pristine un-sliced geometry and removes all dynamic chunks!
    */
@@ -593,6 +611,11 @@ export class MonolithSlicer {
     }
     this.chunks = [];
     this.activeGlowObstacles = [];
+    for (const obs of this.pulverizedMonoliths) {
+      obs.intact = true;
+      obs.mesh.visible = true;
+    }
+    this.pulverizedMonoliths.clear();
 
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const obs = obstacles[i];

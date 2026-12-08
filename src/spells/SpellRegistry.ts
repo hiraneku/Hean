@@ -1,5 +1,6 @@
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
 import { ENKIDU as enkidu } from './EnkiduConfig.ts';
+import { EA as ea } from './EaConfig.ts';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig.ts';
 import { DELUGE_FINALE, DELUGE_PASSES, DELUGE_RELIC_COUNTS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan.ts';
 
@@ -405,6 +406,33 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     },
   },
 
+  ea_enuma_elish: {
+    id: 'ea_enuma_elish',
+    name: 'Ea — Enuma Elish',
+    arcaneTitle: '天地乖離す開闢の星 · THE STAR OF CREATION THAT SPLIT HEAVEN AND EARTH',
+    shortLabel: 'EA',
+    slot: 'utility',
+    element: 'Ruptur Ruang · Anti-World',
+    castType: 'TAP · PUSARAN TERARAH',
+    manaCostLabel: `${ea.manaCost} MANA`,
+    cooldownLabel: `${ea.cooldown}s · ANTAR DECK`,
+    colorHex: '#ff4068',
+    accentHex: '#ffd080',
+    sigilPalette: 'crimson',
+    sigilVariant: 'ea',
+    stats: { power: 94, speed: 61, control: 82, impact: 99 },
+    summary: 'Panggil Ea: tiga drum silinder berukiran merah berputar saling berlawanan dan menyedot angin. Saat tekanan memuncak, Enuma Elish melepaskan pusaran merah-hitam yang meretakkan ruang dan melumat monolit di jalurnya.',
+    guide: {
+      pc: `Tekan X / 2 / B sekali. Terus bidik selama Ea menyedot angin; pusaran lepas otomatis setelah ${(ea.summonTime + ea.drawTime).toFixed(1)} detik ke arah bidikan saat itu.`,
+      mobile: 'Ketuk EA sekali, lalu geser untuk membidik. Tetap bisa bergerak di lantai, atap, atau udara. Tidak perlu menahan tombol.',
+      mechanics: [
+        `PUSARAN MERAH-HITAM PEMBELAH LANGIT & BUMI: Muka pusaran bergerak hingga ${ea.range} m, melebar dari radius ${ea.startRadius} ke ${ea.endRadius} m. Arah terkunci saat lepas; tembakan menukik berhenti saat sumbunya mencapai lantai.`,
+        `Yang tersentuh muka pusaran: Boss terkena ${ea.damage} damage sekali melewati Hex Guard, proyektil musuh tercerai, dan monolit (termasuk yang solid atau sudah terbelah) jadi puing tanpa collider. Retakan susulan hanya visual.`,
+        `Biaya ${ea.manaCost} mana dan cooldown ${ea.cooldown} detik sejak aktivasi, dibagi antar deck. Terhempas atau mengganti Utility sebelum lepas membatalkan ritual, bukan pusaran yang sudah lepas. Reset Arena memulihkan monolit.`,
+      ],
+      proTip: 'Bidik sejajar lantai untuk membelah jalur panjang. Gunakan Cam Free untuk membidik monolit tertentu; dinding tidak menghentikan Ea, tetapi monolit di luar koridor, termasuk di belakang pemain, tetap utuh.',
+    },
+  },
   arcane_blink: {
     id: 'arcane_blink',
     name: 'Arcane Blink',
@@ -557,6 +585,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.enkidu,
   SPELL_CATALOG.fuga,
   SPELL_CATALOG.world_cutting_slash,
+  SPELL_CATALOG.ea_enuma_elish,
   SPELL_CATALOG.arcane_blink,
   SPELL_CATALOG.rct_domain_amp,
   SPELL_CATALOG.cursed_air_step,
@@ -608,6 +637,21 @@ export function renderSpellSigilSvg(
       <circle cx="50" cy="50" r="24" fill="none" stroke="rgba(160,185,220,0.2)" stroke-width="1.2"/>
       <line x1="36" y1="50" x2="64" y2="50" stroke="rgba(160,185,220,0.32)" stroke-width="1.5"/>
       <line x1="50" y1="36" x2="50" y2="64" stroke="rgba(160,185,220,0.32)" stroke-width="1.5"/>
+    </svg>`;
+  }
+
+  if (variant === 'ea') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="44" fill="#1a0717" stroke="${colorHex}" stroke-width="1.8"/>
+      <path d="M16 41 Q36 9 72 24 T73 60 M84 57 Q65 92 29 78 T30 42" fill="none" stroke="${colorHex}" stroke-width="2"/>
+      <path d="M12 54 Q39 32 65 45 M88 43 Q64 68 37 55" fill="none" stroke="${accentHex}" stroke-width="1" opacity=".65"/>
+      <g transform="rotate(24 50 50)">
+        <path d="M46 19 Q50 12 54 19 V61 H46 Z" fill="#211722" stroke="${accentHex}" stroke-width="1.8"/>
+        <path d="M47 22 L53 25 L47 30 M53 35 L47 39 L53 44 M47 49 L53 53 L47 58 M46 32 H54 M46 46 H54"
+          fill="none" stroke="${colorHex}" stroke-width="2"/>
+        <path d="M37 60 L44 63 H56 L64 59 L57 69 L53 71 V83 H47 V71 L42 68 Z" fill="${accentHex}"/>
+        <path d="M42 64 L50 67 L58 64 L52 70 H48 Z" fill="#204883"/>
+      </g>
     </svg>`;
   }
 

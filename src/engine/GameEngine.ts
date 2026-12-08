@@ -28,6 +28,10 @@ import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
 import { EnkiduVFX } from '../vfx/EnkiduVFX';
 import { Enkidu } from '../combat/Enkidu';
+import { Ea } from '../combat/Ea';
+import { eaObstacleContacts, eaSphereContact, lockEaPath, type EaPath, type EaSweep } from '../combat/EaSweep';
+import { EA, eaRadius } from '../spells/EaConfig';
+import { EaVFX } from '../vfx/EaVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import type { FlightTarget } from '../combat/HomingFlight';
 import { FUGA_WALL_REACH, resolveFugaImpact } from '../combat/FugaFlight';
@@ -71,6 +75,8 @@ export class GameEngine {
   private shrineVfx: MalevolentShrineVFX;
   private readonly enkiduVfx: EnkiduVFX;
   private readonly enkidu: Enkidu;
+  private readonly ea = new Ea();
+  private readonly eaVfx: EaVFX;
   private shrineDustStacks = 0;
   private shrineBossTickTimer = 0;
   private shrineMonolithTickTimer = 0;
@@ -202,6 +208,7 @@ export class GameEngine {
     this.airStepVfx = new CursedAirStepVFX(this.scene);
     this.shrineVfx = new MalevolentShrineVFX(this.scene);
     this.enkiduVfx = new EnkiduVFX(this.scene);
+    this.eaVfx = new EaVFX(this.scene);
 
     this.projectiles = new ProjectileSystem(
       this.scene,
@@ -409,6 +416,7 @@ export class GameEngine {
 
   public pausePlay(): void {
     this.input.pauseSession();
+    this.audio.setEaIntake(null);
   }
 
   public resetMatch(): void {
@@ -433,6 +441,9 @@ export class GameEngine {
     this.shrineVfx.reset();
     this.enkidu.reset();
     this.enkiduVfx.reset();
+    this.ea.reset();
+    this.eaVfx.reset();
+    this.audio.setEaIntake(null);
     this.shrineDustStacks = 0;
     this.shrineBossTickTimer = 0;
     this.shrineMonolithTickTimer = 0;
@@ -516,6 +527,7 @@ export class GameEngine {
     this.player.setGateQuality(quality);
     this.projectiles.setRoyalQuality(quality);
     this.enkiduVfx.setQuality(quality);
+    this.eaVfx.setQuality(quality);
     const qScale = quality === 'high' ? 1.0 : quality === 'balanced' ? 0.72 : 0.45;
     this.destruction.setQualityScale(qScale);
     this.world.setQualityScale(qScale);
@@ -1511,6 +1523,75 @@ export class GameEngine {
     this.post.resize(Math.floor(width * dpr), Math.floor(height * dpr));
   };
 
+  private lockEaAim(): EaPath {
+    const forward = this.player.getCameraForward();
+    const origin = this.player.pos.clone().add(new THREE.Vector3(0, .88, 0)).addScaledVector(forward, .56);
+    const toBoss = this.boss.pos.clone().sub(origin);
+    const distance = toBoss.length();
+    // Honor the existing camera lock, without pulling a free-aim cast toward
+    // an off-axis Boss or steering the storm once it is released.
+    if (this.sandbox.targetLock && !this.boss.isDefeated() && distance > 2 && distance <= EA.range &&
+      forward.dot(toBoss) / distance > .987) return lockEaPath(origin, toBoss);
+    // The face is already wider than the third-person shoulder offset. A
+    // nearby wall must not bend a free-aim cast away from the chosen pitch.
+    return lockEaPath(origin, forward);
+  }
+
+  private canAffordEa(): boolean { return this.sandbox.infiniteMana || this.player.mana >= EA.manaCost; }
+
+  private stepEa(dt: number, inDuel: boolean): EaSweep | null {
+    const equipped = this.grimoire.getActiveSlotSpellId('utility') === 'ea_enuma_elish';
+    const canRitual = inDuel && equipped && this.player.hp > 0 && !this.boss.isDefeated() &&
+      !this.player.isLaunched() && !this.projectiles.isBeamClashActive();
+    if (!canRitual) this.ea.cancelRitual();
+    const sweep = this.ea.step(dt, this.player.getSpellCooldownRate(), () => {
+      const path = this.lockEaAim();
+      this.audio.playEa('release');
+      this.addCameraShake(.95, 'impact');
+      this.post.addFlash(.13 * this.effectFlashScale);
+      this.pushEpicNotice('ENUMA ELISH · LANGIT & BUMI TERBELAH', 'crimson', 1.65);
+      return path;
+    });
+    if (this.input.wasBlinkPressed() && this.ea.tryBegin(canRitual, this.canAffordEa())) {
+      if (!this.sandbox.infiniteMana) this.player.mana -= EA.manaCost;
+      this.audio.playEa('summon', .20);
+      this.pushEpicNotice('EA · PEDANG PEMBELAH', 'gold', 1.08);
+    }
+    return sweep;
+  }
+
+  private resolveEaSweep(sweep: EaSweep, inDuel: boolean): void {
+    const { path } = sweep;
+    for (const { obstacle, point } of eaObstacleContacts(sweep, this.world.obstacles)) {
+      this.destruction.spawnEaPulverization(obstacle, point, path.dir);
+      const size = THREE.MathUtils.clamp(obstacle.size.length() * .15, 5.6, 22);
+      this.monolithSlicer.pulverize(obstacle, this.world.obstacles);
+      this.eaVfx.impact(point, path.rotation, size);
+      const offset = point.clone().sub(this.camera.position), distance = offset.length();
+      const pan = offset.dot(this.player.getCameraRight()) / Math.max(distance, 1);
+      this.audio.playEa('rubble', pan, 1 / (1 + distance * .008));
+    }
+    const frame = this.ea.frame;
+    if (inDuel && frame && 'path' in frame && !frame.bossContact && !this.boss.isDefeated()) {
+      const t = eaSphereContact(sweep, this.bossFlight.pos, this.boss.pos, this.boss.radius);
+      if (t !== null) {
+        frame.bossContact = true;
+        const point = this.bossFlight.pos.clone().lerp(this.boss.pos, t);
+        this.boss.takeEaHit(point, path.dir);
+        this.eaVfx.impact(point, path.rotation, 11.7);
+        this.audio.playEa('rubble', 0, .88);
+      }
+    }
+    if (path.hitsFloor && sweep.to === path.length) {
+      const point = path.origin.clone().addScaledVector(path.dir, path.length).setY(.22);
+      const radius = eaRadius(path.length);
+      this.destruction.spawnGroundDustRing(point, 0, radius * 1.8);
+      this.destruction.spawnDust(point, path.dir.clone().setY(.22).multiplyScalar(21), 2, radius, 1.05, .65, false, 0x732437);
+      this.eaVfx.impact(point, path.rotation, Math.max(7, radius));
+      this.audio.playEa('rubble', 0, .72);
+    }
+  }
+
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
 
@@ -1609,9 +1690,11 @@ export class GameEngine {
         if (simDt > 0) {
           this.stepMalevolentShrine(simDt);
           this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox);
+          const eaSweep = this.stepEa(simDt, true);
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
+          if (eaSweep) this.resolveEaSweep(eaSweep, this.player.hp > 0);
           // Release against the camera view currently shown on screen. The HUD
           // samples once more after the camera moves; no extra rays while idle.
           if (this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null && !bolt.royalDeluge)) {
@@ -1667,7 +1750,8 @@ export class GameEngine {
               this.blinkVfx.shatterDecoy();
               this.audio.playDecoyShatter();
               this.pushEpicNotice('DECOY BAITED!', 'violet', 1.25);
-            }
+            },
+            eaSweep
           );
           // Sweep against the boss's movement this step, capped by the terrain
           // still standing. A KO during the barrage cancels an unfallen blade.
@@ -1681,10 +1765,12 @@ export class GameEngine {
 
         if (this.boss.isDefeated()) {
           this.matchStatus = 'victory';
+          this.ea.cancelRitual();
           this.enkidu.deactivate();
           this.player.abortRoyalDeluge(true);
         } else if (this.player.hp <= 0) {
           this.matchStatus = 'defeat';
+          this.ea.cancelRitual();
           this.enkidu.deactivate();
           this.player.abortRoyalDeluge();
           this.explosions.spawn(this.player.pos, 9.5, 1.0);
@@ -1693,7 +1779,9 @@ export class GameEngine {
         }
       } else if (simDt > 0) {
         // Keep VFX/projectiles settling smoothly after victory or defeat
-        this.projectiles.update(simDt * 0.45, this.camera.position, this.player.pos, null);
+        const eaSweep = this.stepEa(simDt, false);
+        if (eaSweep) this.resolveEaSweep(eaSweep, false);
+        this.projectiles.update(simDt * 0.45, this.camera.position, this.player.pos, null, undefined, undefined, eaSweep);
         this.player.settleRoyalDeluge(simDt);
         this.enkidu.update(simDt);
         this.boss.settleEnkiduSeal(simDt);
@@ -1720,8 +1808,12 @@ export class GameEngine {
 
       this.enkiduVfx.update(simDt, this.enkidu.frame, this.effectFlashScale);
       this.updateCamera(rawDt, true);
+      this.eaVfx.update(simDt, this.ea.frame, this.camera, this.player.pos, fpVisualNow, this.effectFlashScale);
+      this.audio.setEaIntake(this.ea.frame?.phase === 'draw' ? this.ea.frame.age / EA.drawTime : null);
       this.destruction.update(simDt, this.camera.position);
     } else {
+      this.eaVfx.hide();
+      this.audio.setEaIntake(null);
       // Live scenic preview when paused / on title screen (always show player monolith in 3rd-person showcase)
       this.player.setFirstPersonVisualMode(false);
       this.demoOrbitTime += rawDt;
@@ -1770,6 +1862,7 @@ export class GameEngine {
       salvoActive: enkiduEquipped ? this.enkidu.active : this.player.isSalvoActive(),
       enkiduStatus: enkiduEquipped ? this.enkidu.status : null,
       enkiduHint: this.enkidu.hint,
+      ea: this.ea.status(this.canAffordEa()),
       wcsChantStage: this.player.getWcsChantStage(),
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),
       blinkCharges: this.player.getBlinkCharges(),
@@ -2016,6 +2109,8 @@ export class GameEngine {
     this.input.dispose();
     this.enkidu.reset();
     this.enkiduVfx.dispose();
+    this.eaVfx.dispose();
+    this.audio.setEaIntake(null);
     this.player.disposeGateOfBabylon();
     this.projectiles.disposeRoyalEffects();
     this.boss.disposeDelugeReaction();

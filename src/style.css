@@ -801,6 +801,21 @@ body,
   box-shadow: 0 0 30px rgba(255, 48, 82, 0.95);
 }
 
+.tbtn-blink.ea-mode {
+  border-color: #ef8c79;
+  background: radial-gradient(ellipse at 35% 16%, #673146, #170811 70%);
+  color: #ffe1a3;
+  box-shadow: 0 0 16px rgba(228, 29, 64, .46), inset 0 0 10px rgba(255, 200, 128, .16);
+}
+
+.tbtn-blink.ea-mode.pressed,
+.tbtn-blink.ea-mode.active-ea {
+  background: radial-gradient(ellipse at 35% 10%, #a83d50, #380b20 72%);
+  color: #fff1d6;
+  border-color: #ffbd8a;
+  box-shadow: 0 0 23px rgba(255, 36, 76, .69), inset 0 0 11px rgba(255, 217, 165, .32);
+}
+
 .tbtn-blink.shrine-mode {
   border-color: rgba(255, 42, 68, 0.96);
   background: radial-gradient(circle, rgba(78, 8, 22, 0.92), rgba(14, 3, 9, 0.96));

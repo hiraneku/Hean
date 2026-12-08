@@ -9,6 +9,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 - **Gate of Babylon · Royal Armory**: Primary 0 mana dengan portal riak emas, empat relik emas bergagang yang tampil utuh sebelum melesat, dan jejak serat cahaya dengan taburan bintang emas. Gate masuk `HOMING` saat boss terlihat di layar tanpa batas jarak penguncian atau `CAM LOCK`, dan beralih ke `FREE` saat boss keluar layar atau tertutup monolith. Akuisisi diperbarui sampai relik lepas; relik `HOMING` tetap mengejar walau kamera menoleh, dan relik `FREE` tetap lurus. **Cascade** konvergen pada cast ke-8 dan **Fan** menyebar pada cast ke-16 (berulang). Enam hit tubuh memicu detonasi; Hex Guard maupun monolith tetap bisa menghentikan relik.
 - **Gate of Babylon · Royal Deluge**: Pilihan **Heavy** yang bisa dipasang lewat **Grimoire**, terpisah dari Royal Armory. Tekan **RMB/F/Q** atau ketuk **DELUGE** sekali (**40 mana / 21 dtk cooldown sejak aktivasi**). **100 portal** terbuka dari dekat ke jauh; **699 relik** (559 pedang ilahi) melesat dalam tujuh lintasan, berpasangan tiap **44 ms**. Sayatan pedang, percikan tombak, dan dentuman kapak menambah retakan tekanan; stagger break memadamkan sigil persiapan dan mendorong Boss. Setelah Goldfall, **Royal Treasure** menjadi relik ke-700: formasi rentetan menutup. **Satu portal langit terpisah** terbuka di atas kolom Boss saat itu (`HOMING`) atau titik bidik awal (`FREE`), bukan menempel di atas pemain. Mulutnya mendatar, **menghadap ke tanah**, menaungi separuh arena, dan berada setidaknya **100 m** di atas portal rentetan tertinggi. Lingkaran portal terbentuk bertahap sebelum pedang emas **312 m** keluar dari ujungnya dan turun selama **2,68 dtk**. Kontak langsung dengan Boss di udara memicu impact frame ala proyektil dan menghempaskannya ke bawah tanpa damage tambahan. Saat ujung menyentuh lantai atau atap, muncul impact frame benturan dan satu ledakan emas. Gelombang permukaan dan dinding debu merambat hingga sekitar **280 m** sambil melontarkan puing; bilah menancap sebentar sebelum memudar, meninggalkan bekas tusukan emas hingga reset. Boss di dalam area yang ditandai (radius **108 m**) menerima **160 damage** dari benturan. Boss yang sudah terhempas ke bawah tidak dilontarkan kembali ke atas oleh gelombang itu. Durasi normal sekitar **20,9 dtk**. Pemain tetap bebas bergerak dan memakai Primary. Preset hanya mengubah detail visual. Deluge tidak mengisi mark Treasury.
 - **Enkidu — Chains of Heaven (天の鎖)**: Signature pengikat Boss di tanah, di atap, maupun di udara. Celah cahaya merekah jadi portal beriak, lalu mata tombak dan rantai emas 3D mengunci Boss di titik kontak. Rantai ditarik kembali jika dilepas; benturan kuat mematahkannya dan melontarkan serpihan logam. Kamera tetap di bawah kendali pemain.
+- **Ea — Enuma Elish (天地乖離す開闢の星)**: Utility terarah. Tiga drum berukiran merah berputar berlawanan, menyedot angin ke ujung Ea, lalu melepas pusaran merah-hitam yang meretakkan ruang dan meremukkan monolit yang tersentuh. [Catatan referensi](references/ea-enuma-elish.md).
 - **Zoltraak Offensive Magic**: Tembakan cepat *magic bolts* (**Klik Kiri**) dan *Charged Giant Piercing Beam* (**Tahan `F` / `Q`**) dari lingkaran sihir berputar (*rotating ornate arcane sigil shader*).
 - **Koreksi sihir pelacak**: Relik Babylon, Fuga, Rapid Lance, dan Octa-Halo Barrage mempertahankan lengkungan terbang semula. Jika lintasan akhir nyaris meleset, proyektil mengoreksi arah secara bertahap, dengan sedikit antisipasi saat boss menyilang cepat. Kontak dihitung sepanjang lintasan terhadap boss yang bergerak; pada hit langsung, pilar Fuga berpusat tepat di bawah posisi boss saat benturan.
 - **Anime "Sakuga" VFX Pipeline**:
@@ -31,6 +32,13 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 3. Portal terbuka selama sekitar **0,4 dtk**, lalu rantai mengunci Boss setelah benar-benar menyambar. Serangan yang sedang disiapkan batal, tetapi tembakan dan beam yang sudah lepas tetap aktif. Tidak ada timer ikatan atau biaya pemeliharaan; lilitannya makin tebal di fase yang lebih tinggi. Rantai sendiri tidak memberi damage.
 4. Saat terdengar dentang logam, **tahan FIRE / klik kiri** untuk menembakkan relik Gate. Hit biasa tidak melepas Boss; benturan terkonfirmasi seperti stagger break, ledakan Treasury, atau finisher Royal Deluge mematahkan rantai. Untuk melepas manual, tekan **E / 3** atau ketuk **ENKIDU** lagi. **Cooldown 3 dtk** mulai ketika sihir berakhir dan dibagi antar deck.
 
+## Mencoba Ea — Enuma Elish
+
+1. Pilih **Grimoire → Utility → Ea — Enuma Elish** dan pasang di deck yang diinginkan. Utility bawaan dan deck tersimpan tidak diganti otomatis.
+2. Tekan **X / 2 / B** atau ketuk **EA** sekali (**52 mana**, **19 detik cooldown** sejak aktivasi, dibagi antar deck). Kamu tetap bisa bergerak dan mengubah bidikan selama ritual **1,9 detik**. Tidak perlu menahan tombol.
+3. Saat lepas, arah dikunci. Pusaran melaju sampai **300 m** (atau berhenti di lantai jika menukik); radius mukanya membesar dari **6,4 m** ke **32 m**. Boss yang tersentuh menerima **420 damage** sekali, proyektil musuh musnah, dan monolit solid maupun potongan monolit menjadi puing yang tidak menghalangi gerak. Di luar lintasan, arena tetap utuh. **Reset Arena** memulihkan monolit.
+4. Jika kamu terhempas atau berganti ke Utility lain sebelum pelepasan, ritual batal. Pusaran yang sudah lepas terus melaju meski kamu mengubah arah atau deck.
+
 ## Kontrol (Mobile HP & PC)
 
 ### Mobile (HP — Otomatis Aktif di Layar Sentuh)
@@ -40,6 +48,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 - **DASH**: Ketuk untuk *Sonic Air-Dash* + *shockwave*.
 - **Heavy**: Ketuk **DELUGE** untuk rentetan otomatis. Tahan **BEAM** sampai penuh, atau tahan lalu lepas **DISMANTLE**.
 - **Signature**: Ketuk **ENKIDU** untuk mengikat Boss di tanah atau di udara, lalu ketuk lagi untuk melepas.
+- **Utility**: Ketuk **EA** sekali untuk memulai ritual. Arahkan kamera sebelum pusaran dilepas.
 - **REFLECT**: Tahan untuk mengaktifkan *Overguard Reflect* (memantulkan proyektil Auto-Hex Shield langsung balik ke Boss).
 - **▲ NAIK / ▼ TURUN**: Atur ketinggian vertikal secara instan.
 - **Tombol Cepat Atas**: `LOCK` (Target Lock-On), `SLOW` (Slow-Mo), `R` (Reset Arena), `☰` (Menu & Sandbox).
@@ -53,6 +62,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 | `Klik Kiri` | Tembak Zoltraak Bolts |
 | `RMB`, `F` atau `Q` | Tekan sekali untuk Royal Deluge; tahan untuk Beam / Dismantle |
 | `E` / `3` | Gunakan Signature terpasang (toggle Enkidu) |
+| `X` / `2` / `B` | Gunakan Utility terpasang (Ea: tekan sekali, lalu bidik) |
 | `Auto` | Auto-Defense Hex Shield (aktif otomatis saat serangan mendekat) |
 | `Tahan Klik Kanan` | Overguard Reflect (pantulkan proyektil balik ke Boss) |
 | `TAB` | Toggle Target Lock-On Boss |
@@ -63,7 +73,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 ```bash
 npm install
 npm run dev      # Dev server lokal
-npm test         # Regresi orbit, formasi, homing, kontak, dan VFX Gate (Node 22+)
+npm test         # Regresi combat, geometri, dan Grimoire (Node 22+)
 npm run build    # Typecheck + build produksi ke dist/
 ```
 

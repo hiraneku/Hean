@@ -26,6 +26,7 @@ import type { RevealPose, RevealTimeline } from '../spells/gateOfBabylon/GateOrb
 import { correctHomingApproach, steerSoftHoming } from './HomingFlight';
 import type { FlightTarget } from './HomingFlight';
 import { playerBoltContactRadius } from './FlightContact';
+import { eaSphereContact, type EaSweep } from './EaSweep';
 
 export type { RoyalWeaponVariant };
 
@@ -1746,7 +1747,8 @@ export class ProjectileSystem {
     playerPos: THREE.Vector3,
     bossMotion: FlightTarget | null,
     decoyPos?: THREE.Vector3 | null,
-    onDecoyHit?: () => void
+    onDecoyHit?: () => void,
+    eaSweep?: EaSweep | null,
   ): void {
     this.globalTime += dt;
     this.updateFadingRoyalTrails(dt, cameraPos);
@@ -1755,6 +1757,7 @@ export class ProjectileSystem {
       sm.uniforms.uTime.value = this.globalTime;
     }
 
+    let eaSparks = 0;
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i];
       if (!b.active) {
@@ -1841,7 +1844,10 @@ export class ProjectileSystem {
       const nextPos = (b.royalExit ?? b.pos).clone().addScaledVector(b.vel, flightDt);
       const moveDir = nextPos.clone().sub(b.pos);
       const stepDist = moveDir.length();
-      if (stepDist < 1e-7) continue;
+      if (stepDist < 1e-7) {
+        if (eaSweep && b.team === 'boss' && eaSphereContact(eaSweep, b.pos, b.pos, b.radius) !== null) this.removeBoltAt(i);
+        continue;
+      }
       moveDir.divideScalar(stepDist);
       const grace = b.radius * 0.9;
       // Use the same segment and movement beat for wall, shield and body. The
@@ -1851,6 +1857,18 @@ export class ProjectileSystem {
       const rayHit = startOverlap ? null : this.world.raycast(b.pos, moveDir, stepDist + grace);
       const envHit = startOverlap ?? rayHit ?? this.world.checkSphereHit(nextPos, radius);
       const wallDistance = startOverlap ? 0 : rayHit ? Math.max(0, rayHit.distance - grace) : envHit ? stepDist : Infinity;
+      if (eaSweep && b.team === 'boss') {
+        const wallTime = wallDistance / stepDist;
+        const t = eaSphereContact(eaSweep, b.pos, nextPos, b.radius, wallTime);
+        if (t !== null && t < wallTime) {
+          if (eaSparks++ < 6) {
+            this.destruction.spawnDust(b.pos.clone().lerp(nextPos, t), eaSweep.path.dir.clone().multiplyScalar(26),
+              .6, 3.4 + b.radius * .7, .46, .72, false, 0x9f1939);
+          }
+          this.removeBoltAt(i);
+          continue;
+        }
+      }
       b.royalExit = undefined;
       // A shield can reposition the absorbed bolt, so keep the true trail origin.
       const traceStart = b.trail instanceof RoyalArtifactTrail ? this.royalWakeStart.copy(b.pos) : b.pos;

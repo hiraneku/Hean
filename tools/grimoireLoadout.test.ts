@@ -68,3 +68,18 @@ test('Enkidu is a manual Signature choice, persists in either deck, and leaves o
   assert.deepEqual(saved.decks.B.slots, { ...b, signature: 'enkidu' });
   assert.equal(new GrimoireManager().getActiveSlotSpellId('signature'), 'enkidu');
 }));
+
+test('Ea is opt-in Utility and round-trips without replacing either default Utility', () => withStorage(null, () => {
+  const grimoire = new GrimoireManager();
+  assert.equal(grimoire.getDeck('A').slots.utility, 'arcane_blink');
+  assert.equal(grimoire.getDeck('B').slots.utility, 'malevolent_shrine');
+  const b = { ...grimoire.getDeck('B').slots };
+  assert.ok(grimoire.equipSpell('B', 'ea_enuma_elish'));
+  assert.ok(grimoire.setActiveDeck('B'));
+  const reopened = new GrimoireManager();
+  const hud = reopened.buildActiveHudSnapshot();
+  assert.equal(hud.slots.utility.shortLabel, 'EA');
+  assert.equal(hud.slots.utility.spellId, 'ea_enuma_elish');
+  assert.deepEqual(reopened.getDeck('B').slots, { ...b, utility: 'ea_enuma_elish' });
+  assert.equal(reopened.getDeck('A').slots.utility, 'arcane_blink');
+}));

@@ -17,6 +17,11 @@ export class AudioSystem {
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
 
+  private eaIntake: {
+    wind: AudioBufferSourceNode; rotor: OscillatorNode; gain: GainNode; filter: BiquadFilterNode;
+  } | null = null;
+  private lastEaRubble = -Infinity;
+
   private muted = false;
   private deflectPitchIndex = 0;
   private lastGateOpenTime = -Infinity;
@@ -51,6 +56,7 @@ export class AudioSystem {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted) this.stopEaIntake();
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.45, this.ctx.currentTime, 0.04);
     }
@@ -193,6 +199,98 @@ export class AudioSystem {
     panner.pan.value = Math.max(-1, Math.min(1, pan));
     panner.connect(track === 'deluge' ? this.delugeOutput() : this.masterGain!);
     return panner;
+  }
+
+  /** Loop follows simulated drum acceleration, rather than finishing a queued
+   * crescendo after a deck swap, pause or interrupted ritual. */
+  public setEaIntake(progress: number | null): void {
+    if (progress === null || this.muted) {
+      this.stopEaIntake();
+      return;
+    }
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    if (!this.eaIntake) {
+      const wind = ctx.createBufferSource(), rotor = ctx.createOscillator();
+      const gain = ctx.createGain(), filter = ctx.createBiquadFilter(), motorLevel = ctx.createGain();
+      wind.buffer = this.noiseBuffer;
+      wind.loop = true;
+      rotor.type = 'triangle';
+      motorLevel.gain.value = .24;
+      filter.type = 'bandpass';
+      filter.Q.value = 1.2;
+      gain.gain.value = 0;
+      wind.connect(filter).connect(gain);
+      rotor.connect(motorLevel).connect(gain);
+      gain.connect(this.masterGain);
+      wind.start();
+      rotor.start();
+      this.eaIntake = { wind, rotor, gain, filter };
+    }
+    const { gain, filter, rotor } = this.eaIntake;
+    gain.gain.setTargetAtTime(.025 + .37 * progress, t, .035);
+    filter.frequency.setTargetAtTime(285 + 2380 * progress ** 1.6, t, .045);
+    rotor.frequency.setTargetAtTime(38 + 116 * progress ** 1.9, t, .045);
+  }
+
+  private stopEaIntake(): void {
+    if (!this.eaIntake || !this.ctx) return;
+    const { wind, rotor, filter, gain } = this.eaIntake;
+    this.eaIntake = null;
+    const t = this.ctx.currentTime;
+    gain.gain.cancelScheduledValues(t);
+    gain.gain.setTargetAtTime(0, t, .018);
+    wind.stop(t + .098);
+    rotor.stop(t + .098);
+    wind.onended = () => { wind.disconnect(); filter.disconnect(); gain.disconnect(); };
+    rotor.onended = () => rotor.disconnect();
+  }
+
+  public playEa(cue: 'summon' | 'release' | 'rubble', pan = 0, level = 1): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    if (cue === 'rubble') {
+      if (t - this.lastEaRubble < .12) return;
+      this.lastEaRubble = t;
+    }
+    const out = this.gatePan(pan * .8);
+    let active = 0;
+    const send = (node: AudioScheduledSourceNode, conduit: AudioNode, peak: number, seconds: number, offset = 0): void => {
+      const at = t + offset, g = ctx.createGain();
+      g.gain.setValueAtTime(.0001, at);
+      g.gain.exponentialRampToValueAtTime(Math.max(.001, peak * level), at + (cue === 'summon' ? .019 : .008));
+      g.gain.exponentialRampToValueAtTime(.0001, at + seconds);
+      conduit.connect(g).connect(out);
+      active++;
+      node.onended = () => { if (--active === 0) out.disconnect(); };
+      node.start(at);
+      node.stop(at + seconds + .01);
+    };
+    const tone = (start: number, end: number, peak: number, seconds: number, offset = 0): void => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(start, t + offset);
+      osc.frequency.exponentialRampToValueAtTime(end, t + offset + seconds);
+      send(osc, osc, peak, seconds, offset);
+    };
+    if (cue === 'summon') {
+      tone(415, 536, .16, .31);
+      tone(1140, 1310, .12, .26, .051);
+      tone(2210, 1992, .075, .24, .113);
+      return;
+    }
+    const big = cue === 'release';
+    tone(big ? 102 : 178, big ? 29 : 48, big ? .64 : .29, big ? .86 : .33);
+    if (big) tone(308, 69, .23, .50, .016);
+    const noise = ctx.createBufferSource(), bp = ctx.createBiquadFilter();
+    noise.buffer = this.noiseBuffer;
+    bp.type = 'bandpass';
+    bp.Q.value = .72;
+    bp.frequency.setValueAtTime(big ? 4870 : 1200, t);
+    bp.frequency.exponentialRampToValueAtTime(big ? 210 : 85, t + (big ? .83 : .34));
+    noise.connect(bp);
+    send(noise, bp, big ? .70 : .41, big ? 1.18 : .40);
   }
 
   /** Gold ripples, a speeding ratchet of links, then a pitched metal snap.

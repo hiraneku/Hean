@@ -11,6 +11,8 @@ import { GateOfBabylonVFX } from '../src/vfx/GateOfBabylonVFX.ts';
 import { RoyalDeluge } from '../src/combat/RoyalDeluge.ts';
 import { Enkidu } from '../src/combat/Enkidu.ts';
 import { ENKIDU } from '../src/spells/EnkiduConfig.ts';
+import { EA } from '../src/spells/EaConfig.ts';
+import { lockEaPath, eaObstacleContacts } from '../src/combat/EaSweep.ts';
 import { DELUGE_BOLT_BUDGET, DELUGE_FINALE, DELUGE_PASSES, DELUGE_PRESSURE, DELUGE_RELICS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE } from '../src/spells/gateOfBabylon/RoyalDelugePlan.ts';
 
 import { delugeContactAge, delugeTipY, lockDelugeSword } from '../src/combat/DelugeSwordFall.ts';
@@ -21,8 +23,8 @@ const vite = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true, include: [] },
 });
-const [{ BossAI }, { ProjectileSystem }, { HexShieldSystem }, { ArenaWorld }, { AudioSystem }] = await Promise.all(
-  ['combat/BossAI', 'combat/ProjectileSystem', 'vfx/HexShieldSystem', 'world/ArenaWorld', 'engine/AudioSystem']
+const [{ BossAI }, { ProjectileSystem }, { HexShieldSystem }, { ArenaWorld }, { AudioSystem }, { MonolithSlicer }] = await Promise.all(
+  ['combat/BossAI', 'combat/ProjectileSystem', 'vfx/HexShieldSystem', 'world/ArenaWorld', 'engine/AudioSystem', 'world/MonolithSlicer']
     .map(path => vite.ssrLoadModule(`/src/${path}.ts`)),
 ).finally(() => vite.close());
 
@@ -827,4 +829,67 @@ test('a beam that misses has no effect; confirmed Beam, Dismantle, and Fuga blas
     next.boss.releaseQueuedLaunch();
     assert.ok(next.boss.vel.length() > 100, strike);
   }
+});
+
+
+test('Ea resolves opposing bolts on their real flight segments and leaves friendly/off-axis bolts in flight', () => {
+  const { projectiles, player, forward } = fixture();
+  const path = lockEaPath(player, forward);
+  projectiles.resolvePlayerContact = undefined; // isolate the storm from normal Boss contact
+  const spawn = (team: 'player' | 'boss', x: number, z: number) => projectiles.spawnBolt({
+    team, origin: player.clone().setX(x).setZ(z), direction: forward.clone().negate(),
+    speed: 950, damage: 1, knockbackForce: 1, radius: .5, maxAge: 2, withTrail: false,
+  });
+  const inPath = spawn('boss', 0, -63), outOfPath = spawn('boss', 35, -63), ally = spawn('player', 0, -63);
+  projectiles.update(.04, player, player, null, undefined, undefined, { path, from: 20, to: 36, endTime: 1 });
+  assert.ok(!projectiles.bolts.includes(inPath));
+  assert.ok(projectiles.bolts.includes(outOfPath));
+  assert.ok(projectiles.bolts.includes(ally));
+});
+
+test('pulverizing true solid cover removes ray, body and slice collision, then restores the original monolith', () => {
+  const { scene, world, audio } = fixture();
+  const dust = { spawnSkimDebris() {} };
+  const slicer = new MonolithSlicer(scene, dust, audio);
+  const geometry = new THREE.BoxGeometry(12, 24, 12);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }));
+  mesh.position.set(0, 12, -46);
+  mesh.updateMatrixWorld();
+  geometry.computeBoundingBox();
+  scene.add(mesh);
+  const box = new THREE.Box3().setFromObject(mesh);
+  const original = { mesh, box: box.clone(), center: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()) };
+  world.obstacles.push(original);
+  const at = new THREE.Vector3(0, 12, 0), dir = new THREE.Vector3(0, 0, -1);
+  const testRay = () => world.raycast(at, dir, 80);
+  assert.equal(testRay()?.obstacle, original);
+  assert.equal(slicer.sliceObstaclesAlongBlade(world.obstacles, at, dir, new THREE.Vector3(0, 1, 0)).slicedCount, 1);
+  assert.equal(world.obstacles.length, 2);
+  const path = lockEaPath(at, dir);
+  const hits = eaObstacleContacts({ path, from: 34, to: 43, endTime: 1 }, world.obstacles);
+  assert.equal(hits.length, 2);
+  for (const h of hits) slicer.pulverize(h.obstacle, world.obstacles);
+  assert.equal(world.obstacles.length, 1, 'the dynamic slice leaves the world, not just the render list');
+  assert.ok(!original.mesh.visible);
+  assert.equal(testRay(), null);
+  assert.equal(world.checkSphereHit(at.clone().addScaledVector(dir, 46), 1), null);
+  assert.equal(world.resolveSphereCollision(at.clone().addScaledVector(dir, 46), new THREE.Vector3(), 1), false);
+  assert.equal(eaObstacleContacts({ path, from: 34, to: 43, endTime: 1 }, world.obstacles).length, 0);
+  slicer.reset(world.obstacles);
+  assert.deepEqual(world.obstacles, [original]);
+  assert.equal(original.mesh.geometry, geometry);
+  assert.ok(original.mesh.visible);
+  assert.equal(testRay()?.obstacle, original);
+  assert.ok(world.resolveSphereCollision(at.clone().addScaledVector(dir, 46), new THREE.Vector3(), 1));
+});
+
+test('a confirmed Ea body contact gives its fixed damage and breaks an existing Enkidu bind', () => {
+  const { boss, forward, chainBreaks } = fixture();
+  assert.ok(boss.tryEnkiduBind());
+  assert.ok(boss.isEnkiduBound());
+  const hp = boss.hp;
+  boss.takeEaHit(boss.pos, forward);
+  assert.equal(boss.hp, hp - EA.damage);
+  assert.equal(boss.isEnkiduBound(), false);
+  assert.equal(chainBreaks.length, 1);
 });

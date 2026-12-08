@@ -1,5 +1,6 @@
 import './style.css';
 import { ENKIDU } from './spells/EnkiduConfig';
+import { EA } from './spells/EaConfig';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
@@ -203,7 +204,8 @@ function updateHud(state: HudState): void {
     lastEpicNoticeId = state.epicNotice.id;
     const { text, tone } = state.epicNotice;
     const compact = text.startsWith('ROYAL DELUGE · ') ? text.slice('ROYAL DELUGE · '.length) :
-      text.startsWith('ROYAL TREASURE · ') ? text.replace('ROYAL TREASURE', 'Treasure') : '';
+      text.startsWith('ROYAL TREASURE · ') ? text.replace('ROYAL TREASURE', 'Treasure') :
+      text.startsWith('ENUMA ELISH · ') ? 'ENUMA ELISH' : '';
     epicNotifyFullEl.textContent = text;
     epicNotifyCompactEl.textContent = compact;
     epicNotifyEl.className = `epic-notify tone-${tone}${compact ? ' has-compact' : ''}`;
@@ -382,6 +384,11 @@ function updateHud(state: HudState): void {
   const isRctUtil = gHud.slots.utility.spellId === 'rct_domain_amp';
   const isAirStepUtil = gHud.slots.utility.spellId === 'cursed_air_step';
   const isShrineUtil = gHud.slots.utility.spellId === 'malevolent_shrine';
+  const isEaUtil = gHud.slots.utility.spellId === 'ea_enuma_elish';
+  const utilLabel = gHud.slots.utility.name;
+  if (tbtnBlink.getAttribute('aria-label') !== utilLabel) tbtnBlink.setAttribute('aria-label', utilLabel);
+  tbtnBlink.classList.toggle('ea-mode', isEaUtil);
+  tbtnBlink.classList.toggle('active-ea', isEaUtil && state.ea.phase !== null);
   tbtnBlink.classList.toggle('sealed', !utilEquipped);
   tbtnBlink.classList.toggle('rct-mode', isRctUtil);
   tbtnBlink.classList.toggle('active-amp', isRctUtil && state.domainAmpActive);
@@ -394,6 +401,15 @@ function updateHud(state: HudState): void {
     gdockStatBlink.className = 'gdock-badge on-cd';
     tbtnBlink.classList.remove('cooldown');
     tbtnBlinkLabel.textContent = 'SEALED';
+  } else if (isEaUtil) {
+    const { phase, cooldown, hasMana } = state.ea;
+    const phaseLabel = phase === 'summon' ? 'EA' : phase === 'draw' ? 'SEDOT' : phase === 'release' ? 'BELAH' : phase === 'wake' ? 'REDUP' : '';
+    const ready = !phase && cooldown <= 0.00001 && hasMana;
+    const label = phaseLabel || (ready ? 'EA' : cooldown > 0.00001 ? `${Math.ceil(cooldown * EA.cooldown)}s` : 'MANA');
+    gdockStatBlink.textContent = ready ? 'RDY' : label;
+    gdockStatBlink.className = phase ? 'gdock-badge active-hot' : ready ? 'gdock-badge' : 'gdock-badge on-cd';
+    tbtnBlink.classList.toggle('cooldown', !phase && !ready);
+    tbtnBlinkLabel.textContent = label;
   } else if (isShrineUtil) {
     if (state.shrineActiveTimer > 0) {
       gdockStatBlink.textContent = `${state.shrineActiveTimer.toFixed(1)}s`;

@@ -16,6 +16,7 @@ import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { DelugeBossReaction } from '../vfx/DelugeBossReaction';
 import type { EnkiduTarget } from './Enkidu';
+import { EA } from '../spells/EaConfig';
 
 type BossAttackMode =
   | 'idle'
@@ -680,6 +681,19 @@ export class BossAI implements EnkiduTarget {
     this.delugeReaction.hit('axe', this.pos.clone().addScaledVector(away, -this.radius), away, 0, true);
     this.syncCombatSigilWindow();
     return true;
+  }
+
+  /** The pressure face already swept the body in world space; normal hex
+   * interception is for bolts/beams. No repeat ticks or execution bonus. */
+  public takeEaHit(point: THREE.Vector3, dir: THREE.Vector3): void {
+    if (this.hp <= 0) return;
+    this.applyDamage(EA.damage, true);
+    const knock = dir.clone().multiplyScalar(76);
+    knock.y += 11;
+    this.launchBoss(knock, .54, false, point);
+    this.hasSlammedThisLaunch = true;
+    this.stateLabel = 'ENUMA ELISH · TERHEMPAS';
+    if (this.hp <= 0) this.hideDefeatedVisuals();
   }
 
   public update(

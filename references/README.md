@@ -2,6 +2,10 @@
 
 Taruh video atau gambar referensi tambahan di folder ini agar bisa langsung dianalisis frame-per-frame untuk pengembangan **HEAN**.
 
+## Catatan pengembangan
+
+- [Ea — Enuma Elish: lore, model dan pusaran](ea-enuma-elish.md).
+
 ## Cara Menambahkan Referensi Baru
 1. Buka repository `hiraneku/Hean` di GitHub, pastikan memilih branch **`arena/33d2f7fa-hean`** (atau branch **`main`**).
 2. Masuk ke folder **`references/`** ini, lalu klik **Add file → Upload files**.

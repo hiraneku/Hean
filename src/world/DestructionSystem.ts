@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BoxObstacle } from '../types/game';
 
 interface FlyingChunk {
   active: boolean;
@@ -909,6 +910,37 @@ export class DestructionSystem {
         0xd8d4cd
       );
     }
+  }
+
+  /** Break the silhouette up into spinning rock and soot carried downstream.
+   * The same capped debris pools are used even if a cast grazes several towers. */
+  public spawnEaPulverization(obstacle: BoxObstacle, contact: THREE.Vector3, dir: THREE.Vector3): void {
+    const { box, center, size, mesh } = obstacle;
+    const extent = largestAxis(size);
+    const count = Math.round(THREE.MathUtils.clamp(extent * .52, 14, 52) * this.qualityScale);
+    const p = new THREE.Vector3(), radial = new THREE.Vector3(), v = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+    const bounds = mesh.geometry.boundingBox;
+    for (let i = 0; i < count; i++) {
+      const b = bounds ?? box;
+      p.set(THREE.MathUtils.lerp(b.min.x, b.max.x, Math.random()),
+        THREE.MathUtils.lerp(b.min.y, b.max.y, Math.random()),
+        THREE.MathUtils.lerp(b.min.z, b.max.z, Math.random()));
+      if (bounds) p.applyMatrix4(mesh.matrixWorld);
+      if (i < count * .28) p.lerp(contact, .76);
+      radial.subVectors(p, center).addScaledVector(dir, -radial.dot(dir)).normalize();
+      v.crossVectors(dir, radial).multiplyScalar(12 + Math.random() * 31)
+        .addScaledVector(radial, 10 + Math.random() * 26).addScaledVector(dir, 22 + Math.random() * 45);
+      v.y += 6 + Math.random() * 11;
+      const chunk = Math.min(extent * .12, 12) * (.16 + .84 * Math.random() ** 2);
+      this.spawnFlyingChunk(p, v, scale.set(chunk * 1.4, chunk * 1.8, chunk), 1.3 + Math.random() * 1.7);
+      if (i % 2 === 0) {
+        const cloud = THREE.MathUtils.clamp(extent * .17, 4, 26);
+        this.spawnDust(p, v.multiplyScalar(.43), cloud * .30, cloud * 1.42, 1.15 + Math.random() * .8,
+          .65, false, i % 4 === 0 ? 0x513340 : 0x736570);
+      }
+    }
+    this.spawnDust(contact, v.copy(dir).multiplyScalar(27), 2.8, 14, 1.1, .8, false, 0x702036);
   }
 
   public spawnDust(
