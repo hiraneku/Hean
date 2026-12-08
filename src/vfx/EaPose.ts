@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { EaFrame } from '../combat/Ea.ts';
-import { EA_OFFSETS, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaGlide } from '../spells/EaConfig.ts';
+import { EA_OFFSETS, EA_PATTERN, EA_TIMES, eaBeamPower, eaGlide } from '../spells/EaConfig.ts';
 
 export const EA_DRUMS = [{ r: .328, h: 1.30 }, { r: .305, h: 1.23 }, { r: .282, h: 1.17 }] as const;
 export const EA_DRUM_GAP = .072;
@@ -78,8 +78,25 @@ export function poseEa(beat: Beat, player: THREE.Vector3, forward: THREE.Vector3
   };
 }
 
+/** Correct the lateral offset of the floating blade. Solve from its anchor
+ * rather than its tip so a close target can't flip the bearing back and forth. */
+export function aimEaAt(phase: 'focus' | 'beam', age: number, player: THREE.Vector3,
+  forward: THREE.Vector3, right: THREE.Vector3, target: THREE.Vector3): THREE.Vector3 {
+  const aim = target.clone().sub(player);
+  if (aim.lengthSq() < 1) return forward;
+  aim.normalize();
+  const axis = new THREE.Vector3();
+  for (let i = 0; i < 4; i++) {
+    const anchor = poseEa({ phase, age, direction: aim }, player, forward, right).floatAnchor;
+    axis.subVectors(target, anchor);
+    if (axis.dot(aim) <= .25) break;
+    aim.copy(axis).normalize();
+  }
+  return aim;
+}
+
 interface EaShot { weight: number; back: number; side: number; eye: number; look: number; ahead: number; pitch: number; fov: number; grade: number }
-const SHOTS: Record<'combat' | 'key' | 'hover' | 'raise' | 'foundation' | 'vault' | 'crown' | 'forgeLead' | 'forge' | 'storm' | 'ready' | 'strike' | 'beam' | 'coda', EaShot> = {
+const SHOTS: Record<'combat' | 'key' | 'hover' | 'raise' | 'foundation' | 'vault' | 'crown' | 'forgeLead' | 'forge' | 'storm' | 'tempest' | 'ready' | 'strike' | 'beam' | 'coda', EaShot> = {
   combat: { weight: 0, back: 22, side: 0, eye: 4.4, look: 4.4, ahead: 58, pitch: 0, fov: 0, grade: 0 },
   key: { weight: .99, back: 3.85, side: 2.48, eye: .93, look: 2.93, ahead: 3.84, pitch: .57, fov: -4, grade: .64 },
   hover: { weight: 1, back: 2.75, side: 2.20, eye: 1.11, look: 1.70, ahead: 3.34, pitch: .16, fov: -7.5, grade: .66 },
@@ -89,7 +106,8 @@ const SHOTS: Record<'combat' | 'key' | 'hover' | 'raise' | 'foundation' | 'vault
   crown: { weight: .99, back: 55.8, side: 17.1, eye: 18.8, look: 60.5, ahead: 49.0, pitch: .94, fov: 13.0, grade: .93 },
   forgeLead: { weight: .99, back: 19.1, side: 6.9, eye: 2.12, look: 11.8, ahead: 13.2, pitch: .59, fov: 3.5, grade: .85 },
   forge: { weight: .99, back: 6.35, side: 3.10, eye: .86, look: 3.54, ahead: 4.95, pitch: .44, fov: -2.5, grade: .82 },
-  storm: { weight: .98, back: 8.32, side: 4.24, eye: 1.05, look: 4.70, ahead: 5.6, pitch: .43, fov: 1.8, grade: .97 },
+  storm: { weight: .98, back: 9.1, side: 4.40, eye: 1.36, look: 4.86, ahead: 5.6, pitch: .43, fov: 3.8, grade: .97 },
+  tempest: { weight: .98, back: 10.25, side: 4.92, eye: 2.15, look: 5.34, ahead: 5.6, pitch: .43, fov: 5.0, grade: .97 },
   ready: { weight: .96, back: 9.61, side: 9.15, eye: 3.14, look: 1.42, ahead: 18.5, pitch: -.035, fov: -2.6, grade: .95 },
   strike: { weight: .98, back: 7.95, side: 18.2, eye: 6.75, look: 2.31, ahead: 27.0, pitch: -.035, fov: 6.7, grade: .90 },
   beam: { weight: .98, back: 11.1, side: 32.9, eye: 12.8, look: 5.72, ahead: 48.2, pitch: -.013, fov: 7.0, grade: .82 },
@@ -121,8 +139,8 @@ export function eaShot(frame: EaFrame | null): EaShot {
     case 'recall': return move('crown', 'forgeLead', (p - .44) / .56);
     case 'forge': return move('forgeLead', 'forge', p / .72);
     case 'reveal': return move('forge', 'storm');
-    case 'charge': return blend(SHOTS.storm, { ...SHOTS.storm, back: 7.50, side: 5.42, eye: 1.41 }, eaEase(p));
-    case 'aim': return blend({ ...SHOTS.storm, back: 7.50, side: 5.42, eye: 1.41 }, SHOTS.ready, eaGlide(p));
+    case 'charge': return move('storm', 'tempest');
+    case 'aim': return move('tempest', 'ready');
     case 'focus': return SHOTS.ready;
     case 'beam': {
       const t = frame.age;

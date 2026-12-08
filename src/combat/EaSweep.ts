@@ -18,11 +18,13 @@ export interface EaPath {
   stop: EaStop | null;
 }
 
-/** Tapered, translating 3D volume. After the leading edge arrives, all
+/** Tapered, steering 3D volume. After the leading edge arrives, all
  * occupied sections stay live until they collapse with the beam. */
 export interface EaVolume {
   path: EaPath;
   previousOrigin: THREE.Vector3;
+  /** Align the preceding bearing with the current frustum before sweeping. */
+  turn?: THREE.Quaternion;
   front: number;
   previousFront: number;
   radiusScale: number;
@@ -54,7 +56,11 @@ export function eaSphereContact(
   let a = Math.max(0, (afterTime - startTime) / span), b = Math.min(1, (limitTime - startTime) / span);
   if (b < a) return null;
   const offset = from.clone().lerp(to, startTime).sub(previousOrigin);
-  const delta = to.clone().sub(from).multiplyScalar(span).add(previousOrigin).sub(path.origin);
+  // Interpolate the relative endpoints in the rotating beam's frame. Taking
+  // both endpoints in the new bearing would miss a lateral sweep (or hit a
+  // target at the new location before the beam actually turned there).
+  if (volume.turn) offset.applyQuaternion(volume.turn);
+  const delta = from.clone().lerp(to, endTime).sub(path.origin).sub(offset);
   const depth = offset.dot(path.dir), velocity = delta.dot(path.dir);
   const maxFront = Math.max(front, previousFront);
   if (depth + Math.min(velocity * a, velocity * b) > maxFront + radius || depth + Math.max(velocity * a, velocity * b) < -radius) return null;
@@ -92,6 +98,14 @@ export function eaSphereContact(
     else a = m;
   }
   return startTime + b * span;
+}
+
+/** Direction of the impulse at contact, rather than at the end of a turn. */
+export function eaContactBearing(volume: EaVolume, time: number): THREE.Vector3 {
+  const { path, turn, startTime, endTime } = volume;
+  if (!turn) return path.dir;
+  const t = THREE.MathUtils.clamp((time - startTime) / (endTime - startTime), 0, 1);
+  return path.dir.clone().applyQuaternion(new THREE.Quaternion().slerp(turn, 1 - t).invert());
 }
 
 function clipPlane(poly: THREE.Vector3[], offset: number, side: 1 | -1, normal?: THREE.Vector3): THREE.Vector3[] {

@@ -13,7 +13,9 @@ import { EA_GLINT_FRAG, EA_HAZE_FRAG, EA_NOVA_FRAG, EA_PORTAL_FRAG, EA_PRESSURE_
   EA_STORM_FRAG, EA_STORM_VERT, eaShader } from './EaShaders';
 
 const UP = new THREE.Vector3(0, 1, 0), MX = new THREE.Vector3(1, 0, 0);
-const Q = { high: [15, 44, 38], balanced: [11, 34, 52], lite: [7, 26, 69] } as const;
+const Q = {
+  high: [18, 52, 38, 54], balanced: [13, 40, 52, 36], lite: [9, 29, 69, 22],
+} as const;
 const PRE_FORGE = new Set(['summon', 'hover', 'raise', 'unseal', 'lattice', 'recall']);
 const LATTICE = new Set(['unseal', 'lattice', 'recall']);
 const GOLD = new THREE.Color(0xff9b2e), RED = new THREE.Color(0xff2b42);
@@ -64,8 +66,8 @@ export class EaVFX {
     this.portal = plane('Babylon · downward aperture', EA_PORTAL_FRAG, { uTime: 0, uLife: 0 });
     this.portal.rotation.x = Math.PI / 2;
     this.forgeRing = plane('Ea · golden transformation shell', EA_PRESSURE_FRAG, { uTime: 0, uLife: 0, uGold: 1 }, true);
-    this.nova = plane('Ea · condensed star at the crown', EA_NOVA_FRAG, { uTime: 0, uLife: 0, uGold: 0, uHot: 1 });
-    this.glint = plane('Ea · anamorphic glint', EA_GLINT_FRAG, { uLife: 0, uGold: 1 }, true);
+    this.nova = plane('Ea · condensed star at the crown', EA_NOVA_FRAG, { uTime: 0, uLife: 0, uGold: 0, uHot: 1, uOrb: 0 });
+    this.glint = plane('Ea · anamorphic glint', EA_GLINT_FRAG, { uLife: 0, uGold: 1, uSpark: 0 }, true);
     this.redHaze = plane('Ea · red pressure haze', EA_HAZE_FRAG, { uTime: 0, uLife: 0, uGold: 0 });
     this.seals = [0, 1, 2].map(i => plane(`Ea · orbital seal ${i + 1}`, EA_SEAL_FRAG, { uTime: 0, uLife: 0, uGold: 1 }, true));
     this.glint.renderOrder = 8;
@@ -254,16 +256,18 @@ export class EaVFX {
     if (this.nova.visible) {
       this.nova.position.copy(this.anchor);
       this.nova.quaternion.copy(camera.quaternion);
-      const size = forge ? 1.30 + 3.04 * gold : beam ? (4.68 + 3.23 * eaGlide(age, 0, .19)) : .35 + 4.33 * ball;
-      this.nova.scale.set(size * (forge ? .74 : .91), size * (forge ? 1.23 : 1.02), 1);
+      const size = forge ? 1.30 + 3.04 * gold : beam ? (5.31 + 3.63 * eaGlide(age, 0, .19))
+        : (.36 + 4.78 * ball) * (1 + .036 * ball * Math.sin(this.clock * 9.4));
+      this.nova.scale.set(size * (forge ? .74 : 1), size * (forge ? 1.23 : 1), 1);
       const u = this.nova.material.uniforms;
       u.uTime.value = this.clock;
       u.uLife.value = flare * (.74 + .26 * highlight);
       u.uGold.value = Math.max(gold, full * .94, muzzle * .96);
-      u.uHot.value = (.75 + .25 * highlight) * (.85 + .29 * Math.max(full, gold, muzzle));
+      u.uHot.value = (.75 + .25 * highlight) * (.95 + .31 * Math.max(full, gold, muzzle));
+      u.uOrb.value = Number(ball > .01);
     }
     const patternStar = lattice ? .51 * eaEase(open, .36, .92) * (1 - eaEase(shut, .46, 1)) : 0;
-    const glint = Math.max(gold * .89, readyStar, patternStar, bloom * .35, muzzle * .92);
+    const glint = Math.max(gold * .89, readyStar * .87, ball * .27, patternStar, bloom * .35, muzzle * .92);
     this.glint.visible = glint > .01;
     if (this.glint.visible) {
       this.glint.position.copy(this.anchor);
@@ -274,7 +278,8 @@ export class EaVFX {
       else this.glint.scale.set((fp ? 10.8 : 17.4) * (.41 + .59 * glint), 1.27 + glint * .82, 1);
       const u = this.glint.material.uniforms;
       u.uLife.value = glint * (.49 + .51 * highlight);
-      u.uGold.value = patternStar > 0 ? .65 : 1;
+      u.uGold.value = patternStar > 0 ? .42 : 1;
+      u.uSpark.value = ball * (.44 + .56 * Math.sin(this.clock * 7.1) ** 2);
     }
     this.forgeRing.visible = gold > .01 || bloom > .02;
     if (this.forgeRing.visible) {
@@ -294,7 +299,7 @@ export class EaVFX {
     if (!blade && !forge) this.light.position.addScaledVector(pose.heading, -2.2);
     if (beam) this.light.position.addScaledVector(beam.direction, Math.min(12.5, beam.volume.front * .28));
     this.light.color.copy(GOLD).lerp(RED, Math.max(power * .79, storm * (1 - full * .74), livePattern * .64));
-    this.light.intensity = shedding ? 26 * (1 - p) : 22 + opening * 42 + gold * 123 + storm * 62 + ball * 72 + muzzle * 120 + power * 155 + livePattern * 56;
+    this.light.intensity = shedding ? 26 * (1 - p) : 22 + opening * 42 + gold * 123 + storm * 75 + ball * 108 + muzzle * 129 + power * 170 + livePattern * 78;
     this.phase = phase;
   }
 
@@ -332,9 +337,9 @@ export class EaVFX {
     const u = this.winds.material.uniforms;
     u.uTime.value = this.clock;
     u.uAngle.value = angle;
-    u.uLife.value = amount * (.83 + .14 * ball);
+    u.uLife.value = amount * (.89 + .18 * ball);
     u.uSpan.value = amount;
-    this.lightning.update(this.clock, amount, ball, Math.min(1.5, flash), this.quality);
+    this.lightning.update(this.clock, amount, ball, angle, Math.min(1.5, flash), this.quality);
     this.redHaze.position.copy(pose.guard).addScaledVector(pose.axis, 2.29).addScaledVector(pose.heading, 5.4);
     this.redHaze.quaternion.copy(camera.quaternion);
     this.redHaze.scale.set(12.5 + 2.9 * ball, 7.1 + 2.3 * ball, 1);
@@ -370,7 +375,7 @@ export class EaVFX {
         this.temp.set(x + Math.sin(angle) * fall * 1.89, y, -eaPatternDepth(h) + Math.sin(az) * r * .51)
           .applyQuaternion(this.lattice.root.quaternion).add(this.lattice.root.position);
         gold = Math.max(Math.exp(-h * .062), .88 * fall);
-        strength *= bloom * live * (.69 + .31 * Math.sin(angle + flow) ** 2);
+        strength *= bloom * live * (.65 + .52 * Math.sin(angle + flow) ** 4);
       } else if (frame.phase === 'summon' || frame.phase === 'hover' || frame.phase === 'raise') {
         const corona = Math.max(portal, .32);
         const r = (1.47 - flow * .57) * (.48 + .50 * s) * (.62 + .38 * portal);
@@ -389,16 +394,19 @@ export class EaVFX {
         gold = i % 5 === 0 ? .83 : eaSeed(i * .64) * .45 + .41 * full;
         strength *= .67 + .33 * full;
       }
-      const starSlice = full > .1 && i < 14;
+      const starSlice = ball > .13 && i < Q[this.quality][3];
       if (starSlice) {
-        const a = angle + this.clock * 3.13;
-        const r = (.21 + s * .66) * flow;
-        this.temp.set(Math.cos(a) * r, .33 + flow * (1.18 + s * .84), Math.sin(a) * r)
+        const a = az + this.clock * (3.0 + 2.7 * q) + flow * (3.6 + 3.1 * s);
+        const eject = i % 4 === 0;
+        const r = (.44 + .65 * s + (eject ? 2.15 * flow : .49 * flow)) * (.52 + .69 * ball);
+        const h = (.30 + .89 * flow + (q - .42) * 2.21) * ball;
+        this.temp.set(Math.cos(a)*r, h + Math.sin(a * .91) * .31, Math.sin(a)*r)
           .applyQuaternion(pose.rotation).add(pose.tip);
-        strength *= full * .95;
-        gold = 1;
+        strength *= ball * (.76 + full * .46) * (.31 + .69 * Math.sin(angle * 1.47 + this.clock * 5.6) ** 2);
+        gold = .61 + .39 * s;
       }
-      this.sparks.set(i, this.temp.x, this.temp.y, this.temp.z, (isPattern ? .205 + .39 * s * s : (starSlice ? .146 : .043) + .25 * s * s), energy * strength, gold);
+      const size = isPattern ? .23 + .48 * s * s : (starSlice ? .17 : .052) + .26 * s * s;
+      this.sparks.set(i, this.temp.x, this.temp.y, this.temp.z, size, energy * strength, gold);
     }
     this.sparks.upload(count, pixels);
   }

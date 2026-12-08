@@ -421,17 +421,17 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilPalette: 'crimson',
     sigilVariant: 'ea',
     stats: { power: 94, speed: 39, control: 82, impact: 99 },
-    summary: 'Kunci Babylon melayang dari portal dan membuka kisi merah-emas berbentuk kipas. Panel baru bercabang sampai ke langit tanpa meregangkan pola awal. Kisi pudar dari atas ke bawah, lalu cahaya emas menempa Ea sebelum Enuma Elish dilepas.',
+    summary: 'Kunci Babylon membuka kipas kisi merah berkilau yang bercabang sampai ke langit. Setelah kisi pudar, Ea diputar di tengah pusaran dan petir untuk menyalakan bola api di mahkotanya. Enuma Elish bisa diarahkan sambil menyala.',
     guide: {
-      pc: `Tekan X / 2 / B sekali. Tetap bergerak dan bidik selama ritual sekitar ${Math.round(EA_RITUAL_TIME)} detik. Arah terkunci saat EA bertuliskan SIAP, sesaat sebelum beam menyala.`,
-      mobile: 'Ketuk EA sekali, lalu geser untuk membidik. Di Cam Lock, Ea diarahkan ke Boss yang berada di dekat pusat bidikan. Cam Free mengikuti arah bidikmu.',
+      pc: `Tekan X / 2 / B sekali. Setelah ritual sekitar ${Math.round(EA_RITUAL_TIME)} detik, gerakkan mouse untuk mengarahkan beam selama tembakan. Tekan tombol EA lagi saat beam menyala untuk melepaskan lock dan membidik bebas.`,
+      mobile: 'Ketuk EA sekali, lalu geser layar untuk membidik sebelum dan selama tembakan. Ketuk lagi saat beam menyala untuk melepaskan lock; ini tidak membatalkan tembakan.',
       mechanics: [
-        `ENUMA ELISH: Beam merah-hitam menyala ${EA_TIMES.beam} detik dan menjalar sampai menabrak permukaan, tanpa batas jarak tetap. Ujung Ea tetap menjadi sumbernya walau kamu bergerak; arah terkunci saat SIAP.`,
-        `Kontak memberi ${ea.damagePerPulse} damage, lalu mengulang tiap ${ea.pulseInterval.toString().replace('.', ',')} detik selama Boss menyentuh beam. Hanya kontak pertama yang menghempaskan. Bolt musuh yang tersentuh terurai.`,
+        `ENUMA ELISH: Beam merah-hitam menyala ${EA_TIMES.beam} detik dan mengikuti ujung Ea tanpa batas jarak tetap. Boss di depan yang terlihat terkunci dan tetap diikuti saat kamu bergerak. Cam Lock membantu menangkap Boss dari sudut lebih lebar.`,
+        `Kontak pertama mendorong Boss searah beam, lalu menahannya sampai beam padam walau arahmu berubah. Kontak memberi ${ea.damagePerPulse} damage tiap ${ea.pulseInterval.toString().replace('.', ',')} detik; menyapu keluar menghentikan damage, bukan tahanannya. Bolt musuh yang tersentuh terurai.`,
         'Beam tertahan di dinding gunung atau lantai. Jika monolit remuk, beam lanjut dari permukaannya. Bekas hangus dan retakan di lantai bertahan sampai Reset Arena.',
         `Biaya ${ea.manaCost} mana. Kunci dan Ea bisa hilang jika kamu terhempas atau mengganti Utility sebelum beam menyala. Cooldown ${ea.cooldown} detik dibagi antar deck, dimulai setelah serpihan Ea lenyap atau setelah ritual batal.`,
       ],
-      proTip: 'Gunakan jeda sebelum tembakan untuk membidik sepanjang jalur di antara monolit. Jangan berdiri dekat tepi atap yang akan kamu hancurkan.',
+      proTip: 'Saat badge LOCK muncul, kamu bisa terbang menyamping tanpa kehilangan sasaran. Arahkan ke lantai atau ketuk EA lagi saat menyala untuk menyapu arena sendiri.',
     },
   },
   arcane_blink: {

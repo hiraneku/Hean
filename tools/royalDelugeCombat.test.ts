@@ -12,7 +12,7 @@ import { RoyalDeluge } from '../src/combat/RoyalDeluge.ts';
 import { Enkidu } from '../src/combat/Enkidu.ts';
 import { ENKIDU } from '../src/spells/EnkiduConfig.ts';
 import { EA } from '../src/spells/EaConfig.ts';
-import { lockEaPath, eaObstacleContacts } from '../src/combat/EaSweep.ts';
+import { clipEaPath, lockEaPath, eaObstacleContacts } from '../src/combat/EaSweep.ts';
 import { DELUGE_BOLT_BUDGET, DELUGE_FINALE, DELUGE_PASSES, DELUGE_PRESSURE, DELUGE_RELICS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE } from '../src/spells/gateOfBabylon/RoyalDelugePlan.ts';
 
 import { delugeContactAge, delugeTipY, lockDelugeSword } from '../src/combat/DelugeSwordFall.ts';
@@ -97,7 +97,7 @@ function fixture() {
     advance(6);
     return bolt;
   };
-  const bossStep = (dt: number) => boss.update(dt, player, player, new THREE.Vector3(), { bossActive: false, bossDifficulty: 'normal' } as SandboxConfig);
+  const bossStep = (dt: number, bossActive = false) => boss.update(dt, player, player, new THREE.Vector3(), { bossActive, bossDifficulty: 'normal' } as SandboxConfig);
   const centerAt = (distance: number) => player.clone().addScaledVector(forward, distance);
   const panel = (distance: number) => hex.spawnCluster(centerAt(distance), forward.clone().negate(), { team: 'boss', scale: 10, duration: 5 });
   const wall = (distance: number) => {
@@ -848,6 +848,42 @@ test('Ea resolves opposing bolts on their real flight segments and leaves friend
   assert.ok(projectiles.bolts.includes(ally));
 });
 
+test('a turning Ea intercepts a hostile bolt only where the swept volume reaches', () => {
+  const { projectiles, player, world, forward } = fixture();
+  const up = new THREE.Vector3(0, 1, 0);
+  const oldDir = forward.clone().applyAxisAngle(up, -.23);
+  const newDir = forward.clone().applyAxisAngle(up, .23);
+  const current = lockEaPath(player, newDir);
+  const turn = new THREE.Quaternion().setFromUnitVectors(oldDir, newDir);
+  projectiles.resolvePlayerContact = undefined;
+  const at = player.clone().addScaledVector(forward, 180);
+  const spawn = () => projectiles.spawnBolt({
+    origin: at, direction: up, team: 'boss', speed: .5, damage: 1,
+    knockbackForce: 0, radius: .5, maxAge: 2, withTrail: false,
+  });
+  const update = (path: typeof current, front: number, rotating: boolean) => projectiles.update(.04,
+    player, player, null, undefined, undefined, { path, front, previousFront: front, previousOrigin: path.origin,
+      ...(rotating ? { turn } : {}), radiusScale: 1, startTime: 0, endTime: 1 });
+  const hostile = spawn();
+  update(current, 200, false);
+  assert.ok(projectiles.bolts.includes(hostile), 'the new bearing alone misses');
+
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(80, 25, 3));
+  mesh.position.copy(player).addScaledVector(newDir, 90);
+  mesh.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(mesh);
+  const cover = { mesh, box, center: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()), intact: true };
+  world.obstacles.push(cover);
+  const clipped = clipEaPath(current, 200, 1, [cover]);
+  assert.equal(clipped.stop?.kind, 'terrain');
+  assert.ok(clipped.length < 100);
+  update(clipped, clipped.length, true);
+  assert.ok(projectiles.bolts.includes(hostile), 'the swept cap cannot affect a bolt behind the rock');
+  cover.intact = false;
+  update(clipEaPath(current, 200, 1, [cover]), 200, true);
+  assert.ok(!projectiles.bolts.includes(hostile), 'the turn catches it before reaching the end bearing');
+});
+
 test('a live Ea volume does not consume ordinary beams or enter their Beam Clash', () => {
   const { projectiles, player, forward, boss } = fixture();
   const path = lockEaPath(player, forward);
@@ -911,24 +947,61 @@ test('pulverizing true solid cover removes ray, body and slice collision, then r
   assert.ok(world.resolveSphereCollision(at.clone().addScaledVector(dir, 46), new THREE.Vector3(), 1));
 });
 
-test('Ea only launches on first contact; later pulses still hurt without throwing or severing another bind', () => {
-  const { boss, forward, chainBreaks } = fixture();
+test('Ea pushes in the struck bearing, pins the live Boss until release, and only damages on later pulses', () => {
+  const { boss, bossStep, forward, chainBreaks, projectiles } = fixture();
   assert.ok(boss.tryEnkiduBind());
-  assert.ok(boss.isEnkiduBound());
-  const hp = boss.hp;
-  boss.takeEaHit(boss.pos, forward, true);
+  const before = boss.pos.clone(), hp = boss.hp;
+  const axis = forward.clone().setX(.25).setY(.13).normalize();
+  boss.takeEaHit(boss.pos, axis, true);
   assert.equal(boss.hp, hp - EA.damagePerPulse);
   assert.equal(boss.isEnkiduBound(), false);
+  assert.ok(boss.isEaPinned());
   assert.equal(chainBreaks.length, 1);
-  const before = boss.vel.clone().multiplyScalar(.7);
-  boss.vel.copy(before);
+  for (let i = 0; i < 14; i++) bossStep(.04, true);
+  const resting = boss.pos.clone();
+  assert.ok(resting.distanceTo(before.addScaledVector(axis, EA.pushSpeed * EA.pushTime * .5)) < 1e-6);
+  assert.equal(boss.vel.lengthSq(), 0);
+  assert.match(boss.stateLabel, /TERTAHAN/);
+  assert.equal(boss.tryEnkiduBind(), false);
   boss.takeEaHit(boss.pos, forward, false);
   assert.equal(boss.hp, hp - 2 * EA.damagePerPulse);
-  assert.deepEqual(boss.vel.toArray(), before.toArray());
-  (boss as any).launchTimer = 0;
-  assert.ok(boss.tryEnkiduBind());
-  boss.takeEaHit(boss.pos, forward, false);
-  assert.equal(boss.hp, hp - 3 * EA.damagePerPulse);
-  assert.equal(boss.isEnkiduBound(), true);
+  boss.takeBlackFlashHit(4, forward);
+  boss.releaseQueuedLaunch();
+  assert.equal(boss.vel.lengthSq(), 0);
+  // No pulses during this time, as if the player aimed away from the Boss.
+  for (let i = 0; i < 140; i++) bossStep(.04, true);
+  assert.ok(boss.isEaPinned());
+  assert.equal(boss.pos.distanceTo(resting), 0);
+  assert.equal(boss.isTelegraphingBigAttack, false);
+  assert.equal(projectiles.bolts.length + projectiles.beams.length, 0, 'no attacks while restrained');
+  boss.releaseEaPin();
+  assert.ok(!boss.isEaPinned() && boss.canEnkiduBind());
+  assert.equal(boss.vel.lengthSq(), 0, 'no stored launch');
+  for (let i = 0; i < 25; i++) bossStep(.04, true);
+  assert.ok(boss.pos.distanceTo(resting) > .5, 'AI resumes after the beam disappears');
   assert.equal(chainBreaks.length, 1);
+});
+
+test('the Ea push cannot tunnel through cover, and reset clears a pinned Boss', () => {
+  const { boss, bossStep, wall, forward } = fixture();
+  const rock = wall(48);
+  boss.takeEaHit(boss.pos, forward, true);
+  bossStep(.35);
+  const stop = rock.box.max.z + boss.radius;
+  assert.ok(Math.abs(boss.pos.z - stop) < 1e-6);
+  assert.ok(boss.isEaPinned() && boss.vel.lengthSq() === 0);
+  boss.reset();
+  assert.ok(!boss.isEaPinned());
+  assert.equal(boss.hp, boss.maxHp);
+});
+
+test('defeating the Boss before the beam ends clears the Ea restraint immediately', () => {
+  const { boss, forward } = fixture();
+  boss.takeEaHit(boss.pos, forward, true);
+  assert.ok(boss.isEaPinned());
+  boss.hp = EA.damagePerPulse;
+  boss.takeCleaveHit(100, forward, true);
+  assert.ok(boss.isDefeated());
+  assert.ok(!boss.isEaPinned());
+  assert.equal(boss.vel.lengthSq(), 0);
 });

@@ -109,7 +109,7 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 const BUDGET = { high: { samples: 7, sparks: 148 }, balanced: { samples: 5, sparks: 86 }, lite: { samples: 3, sparks: 49 } } as const;
 
 /** Continuous beam: white-gold turbulent body under a crimson/ink mantle,
- * translating with the actual barrel on the one committed bearing. */
+ * turning with the current gameplay barrel. */
 export class EaBeamVFX {
   public readonly root = new THREE.Group();
   private readonly ray = new THREE.Group();

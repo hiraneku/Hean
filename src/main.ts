@@ -403,8 +403,8 @@ function updateHud(state: HudState): void {
     tbtnBlink.classList.remove('cooldown');
     tbtnBlinkLabel.textContent = 'SEALED';
   } else if (isEaUtil) {
-    const { phase, cooldown, hasMana } = state.ea;
-    const phaseLabel = phase ? EA_LABEL[phase] : '';
+    const { phase, cooldown, hasMana, bossLocked } = state.ea;
+    const phaseLabel = phase === 'beam' && bossLocked ? 'LOCK' : phase ? EA_LABEL[phase] : '';
     const ready = !phase && cooldown <= 0.00001 && hasMana;
     const label = phaseLabel || (ready ? 'EA' : cooldown > 0.00001 ? `${Math.ceil(cooldown * EA.cooldown)}s` : 'MANA');
     gdockStatBlink.textContent = ready ? 'RDY' : label;

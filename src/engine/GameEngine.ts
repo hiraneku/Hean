@@ -28,11 +28,11 @@ import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
 import { EnkiduVFX } from '../vfx/EnkiduVFX';
 import { Enkidu } from '../combat/Enkidu';
-import { Ea, eaBossPulse, type EaBeamFrame } from '../combat/Ea';
-import { clipEaPath, lockEaPath, type EaPath } from '../combat/EaSweep';
+import { Ea, eaBossPulse, type EaBearing, type EaBeamFrame } from '../combat/Ea';
+import { clipEaPath, eaContactBearing, lockEaPath, type EaPath } from '../combat/EaSweep';
 import { EA, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaPatternHalfSpan, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
 import { EaVFX } from '../vfx/EaVFX';
-import { eaShot, poseEa } from '../vfx/EaPose';
+import { aimEaAt, eaShot, poseEa } from '../vfx/EaPose';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import type { FlightTarget } from '../combat/HomingFlight';
 import { FUGA_WALL_REACH, resolveFugaImpact } from '../combat/FugaFlight';
@@ -1533,21 +1533,24 @@ export class GameEngine {
     this.post.resize(Math.floor(width * dpr), Math.floor(height * dpr));
   };
 
-  private eaAim(): THREE.Vector3 {
+  private eaAim(phase: 'focus' | 'beam', age: number, tracking = false, allowLock = true): EaBearing {
     const forward = this.player.getCameraForward();
-    if (!this.sandbox.targetLock || this.boss.isDefeated()) return forward;
-    const aim = this.boss.pos.clone().sub(this.player.pos);
-    const distance = aim.length();
-    // Deliberate free aim stays free, including steep floor shots. With Cam
-    // Lock, account for the lateral barrel so it really points at the target.
-    if (distance < 6 || forward.dot(aim) / distance < .967) return forward;
-    aim.normalize();
+    const free = { direction: forward, bossLocked: false };
+    if (!allowLock || this.boss.isDefeated()) return free;
+    const toBoss = this.boss.pos.clone().sub(this.player.pos);
+    const distance = toBoss.length();
+    const cone = this.sandbox.targetLock ? EA.assistCosine : EA.lockCosine;
+    if (!tracking && (distance < 6 || forward.dot(toBoss) < cone * distance)) return free;
     const right = this.player.getCameraRight();
-    for (let i = 0; i < 2; i++) {
-      const pose = poseEa({ phase: 'focus', age: 0, direction: aim }, this.player.pos, forward, right);
-      aim.subVectors(this.boss.pos, pose.tip).normalize();
+    const aim = aimEaAt(phase, age, this.player.pos, forward, right, this.boss.pos);
+    if (!tracking) {
+      const { tip } = poseEa({ phase, age, direction: aim }, this.player.pos, forward, right);
+      // Require a clear shot to acquire. Existing locks survive strafing or
+      // momentary cover; real surfaces still clip the beam before damage.
+      const reach = this.boss.pos.clone().sub(tip).dot(aim) - this.boss.radius * .6;
+      if (reach > 0 && this.world.raycast(tip, aim, reach)) return free;
     }
-    return aim.lengthSq() > .99 ? aim : forward;
+    return { direction: aim, bossLocked: true };
   }
 
   private eaBarrel(direction: THREE.Vector3, age: number): EaPath {
@@ -1586,17 +1589,26 @@ export class GameEngine {
       !this.player.isLaunched() && !this.projectiles.isBeamClashActive();
     if (!canRitual) this.ea.cancelRitual();
     const previousCharge = this.ea.frame?.phase === 'charge' ? this.ea.frame.age : 0;
+    const pressed = equipped && this.input.wasBlinkPressed();
+    if (pressed) this.ea.steerManually();
     const beam = this.ea.step(dt, this.player.getSpellCooldownRate(), {
-      aim: () => this.eaAim(), barrel: (dir, age) => this.eaBarrel(dir, age), beat: b => this.cueEa(b),
+      aim: (phase, age, locked, allow) => {
+        const active = this.ea.frame;
+        if ((!inDuel || this.player.hp <= 0) && active?.phase === 'beam') return { direction: active.direction, bossLocked: false };
+        return this.eaAim(phase, age, locked, allow);
+      },
+      barrel: (dir, age) => this.eaBarrel(dir, age), beat: b => this.cueEa(b),
       stopAtSurface: (path, reach, width) => clipEaPath(path, reach, width, this.world.obstacles),
     });
     const charge = this.ea.frame?.phase === 'charge' ? this.ea.frame.age : 0;
     if ([.72, 1.46, 2.10].some(t => previousCharge < t && charge >= t)) this.audio.playEa('spark', .27, .76);
-    if (this.input.wasBlinkPressed() && this.ea.tryBegin(canRitual, this.canAffordEa())) {
+    if (pressed && this.ea.tryBegin(canRitual, this.canAffordEa())) {
       if (!this.sandbox.infiniteMana) this.player.mana -= EA.manaCost;
       this.audio.playEa('summon', .20);
       this.pushEpicNotice('BABYLON · KUNCI PERBENDAHARAAN', 'gold', 1.15);
     }
+    if (beam) this.resolveEaBeam(beam, dt, inDuel && this.player.hp > 0);
+    if (this.ea.frame?.phase !== 'beam') this.boss.releaseEaPin();
     return beam;
   }
 
@@ -1608,13 +1620,14 @@ export class GameEngine {
         const pulse = eaBossPulse(beam, dt, this.bossFlight.pos, this.boss.pos, this.boss.radius);
         if (!pulse) break;
         const point = this.bossFlight.pos.clone().lerp(this.boss.pos, pulse.time);
-        this.boss.takeEaHit(point, path.dir, pulse.first);
+        const push = pulse.first ? eaContactBearing(volume, pulse.time) : path.dir;
+        this.boss.takeEaHit(point, push, pulse.first);
         if (!pulse.first) {
           this.eaVfx.burnPulse(point, path.rotation);
           continue;
         }
         this.eaVfx.impact(point, path.rotation, 15.8);
-        this.destruction.spawnDust(point, path.dir.clone().multiplyScalar(36), 2.1, 18.2, 1.04, .81, false, 0xac2b38);
+        this.destruction.spawnDust(point, push.clone().multiplyScalar(36), 2.1, 18.2, 1.04, .81, false, 0xac2b38);
         this.audio.playEa('rubble', 0, 1.07);
         this.addCameraShake(1.27, 'impact');
         this.post.addImpactDust(.44 * this.effectFlashScale);
@@ -1785,12 +1798,13 @@ export class GameEngine {
         )) this.enkidu.deactivate();
         if (simDt > 0) {
           this.stepMalevolentShrine(simDt);
-          this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox);
-          const eaBeam = this.stepEa(simDt, true);
+          const eaFrame = this.ea.frame;
+          const autoLook = eaFrame?.phase !== 'beam' || eaFrame.bossLocked;
+          this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox, autoLook);
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
-          if (eaBeam) this.resolveEaBeam(eaBeam, simDt, this.player.hp > 0);
+          const eaBeam = this.stepEa(simDt, true);
           // Release against the camera view currently shown on screen. The HUD
           // samples once more after the camera moves; no extra rays while idle.
           if (this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null && !bolt.royalDeluge)) {
@@ -1873,10 +1887,10 @@ export class GameEngine {
           this.audio.playExplosion(1.6);
           this.triggerImpactFrame('halftone', 0.17, this.player.pos);
         }
+        if (this.matchStatus !== 'playing' && this.ea.frame?.phase === 'beam') this.ea.frame.bossLocked = false;
       } else if (simDt > 0) {
         // Keep VFX/projectiles settling smoothly after victory or defeat
         const eaBeam = this.stepEa(simDt, false);
-        if (eaBeam) this.resolveEaBeam(eaBeam, simDt, false);
         this.projectiles.update(eaBeam ? simDt : simDt * .45, this.camera.position, this.player.pos, null, undefined, undefined, eaBeam?.volume);
         this.player.settleRoyalDeluge(simDt);
         this.enkidu.update(simDt);
@@ -1911,7 +1925,7 @@ export class GameEngine {
       this.world.setEaSky(eaGrade * .91, eaFrame && 'direction' in eaFrame ? eaFrame.direction : casterForward, rawDt);
       if (eaFrame) this.player.hideEaFocusSigil();
       this.eaVfx.update(simDt, eaFrame, this.camera, this.player.pos, casterForward, this.player.getCameraRight(),
-        eaFrame?.phase === 'aim' ? this.eaAim() : null, fpVisualNow, this.effectFlashScale, this.renderer.domElement.height);
+        eaFrame?.phase === 'aim' ? this.eaAim('focus', 0).direction : null, fpVisualNow, this.effectFlashScale, this.renderer.domElement.height);
       this.updateEaAudio();
       this.destruction.update(simDt, this.camera.position);
     } else {

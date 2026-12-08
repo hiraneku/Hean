@@ -110,11 +110,37 @@ export const EA_HAZE_FRAG = /* glsl */ `
 // rather than a single blown-out circle. Charge glint never changes aim.
 export const EA_NOVA_FRAG = /* glsl */ `
   varying vec2 vUv;
-  uniform float uTime, uLife, uGold, uHot;
+  uniform float uTime, uLife, uGold, uHot, uOrb;
   ${EA_NOISE}
   void main() {
     vec2 p = vUv*2.0-1.0;
     float r = length(p), a = atan(p.y,p.x);
+    if (uOrb > .5) {
+      // The centre is a rolling sphere of plasma, with a separate feathered
+      // corona: high luminance without turning the whole orb into white UI.
+      float gust = noise(vec2(cos(a),sin(a))*3.3 + vec2(uTime*.71,-uTime*.62));
+      float rim = .287 + (gust-.5)*.045;
+      vec2 d = p / rim;
+      float lip = sqrt(max(0.0,1.0-dot(d,d)));
+      vec2 flow = d*4.4 + vec2(lip*1.42 - uTime*.93,lip*2.05 + uTime*1.75);
+      float scorch = noise(flow + vec2(0.0,noise(flow*.53)*1.8));
+      float cells = noise(flow*1.86 + vec2(uTime*.38,scorch*2.37));
+      float lace = exp(-abs(scorch + .22*cells - .59)*12.0);
+      float disc = (1.0-smoothstep(rim-.020,rim+.013,r));
+      float knot = (1.0-smoothstep(.0,.207,length(p-vec2(-.051,.041)))) * (.69+.31*cells);
+      float skin = exp(-abs(r-rim)*47.0);
+      float twists = pow(.5+.5*cos(8.0*a - r*26.0 + uTime*5.6+gust*4.9),3.0);
+      float flames = max(.0,exp(-abs(r-rim-.055-gust*.09)*12.4)*(.22+.78*twists));
+      float aureole = exp(-r*r*6.15)*(1.0-smoothstep(.77,1.0,r));
+      vec3 licks = mix(vec3(2.58,.083,.021),vec3(3.42,.60,.062),uGold*.62);
+      vec3 coal = mix(vec3(1.31,.072,.014),vec3(2.85,.79,.096),smoothstep(.17,.84,scorch));
+      vec3 core = mix(coal,vec3(4.4,2.85,1.45),clamp(.82*knot+.40*lace+.47*skin,0.0,1.0));
+      float halo = (.33*flames+.27*aureole+.31*skin)*(1.0-disc);
+      float coverage = clamp(disc+halo,0.0,1.0)*uLife;
+      if (coverage<.012) discard;
+      gl_FragColor = vec4(mix(licks+skin*vec3(.47,.62,.20),core,disc)*uHot,coverage);
+      return;
+    }
     float n = noise(p*6.1 + vec2(uTime*1.9,-uTime*2.97));
     float rag = .213 + .027*sin(5.0*a+uTime*10.0) + .056*(n-.45);
     float inner = 1.0 - smoothstep(rag-.065,rag+.045,r);
@@ -133,17 +159,18 @@ export const EA_NOVA_FRAG = /* glsl */ `
 // Camera-horizontal anamorphic gold filament, localized to the charge point.
 export const EA_GLINT_FRAG = /* glsl */ `
   varying vec2 vUv;
-  uniform float uLife, uGold;
+  uniform float uLife, uGold, uSpark;
   void main() {
     vec2 p = abs(vUv*2.0-1.0);
     float tail = pow(max(0.0,1.0-p.x),.71);
     float needle = exp(-p.y*(68.0+84.0*p.x)) * tail;
     float star = exp(-p.x*21.0-p.y*9.5) * (1.0-smoothstep(.41,1.0,p.y));
     float veil = exp(-p.y*10.0-p.x*2.7)*tail*.28;
-    float alpha = (needle*.90+star*.68+veil)*uLife;
+    float prism = exp(-p.x*37.0-p.y*4.2)*uSpark;
+    float alpha = (needle*.90+star*.68+veil+.68*prism)*uLife;
     if(alpha < .009) discard;
-    vec3 hot = mix(vec3(2.9,.14,.31),vec3(3.2,1.88,.56),uGold);
-    gl_FragColor = vec4(mix(hot,vec3(4.2,3.2,1.9),needle*.6+star*.24),min(alpha,1.0));
+    vec3 hot = mix(vec3(3.15,.085,.22),vec3(3.2,1.88,.56),uGold);
+    gl_FragColor = vec4(mix(hot,vec3(4.4,3.45,2.18),clamp(needle*.62+star*.25+prism*.27,0.0,1.0)),min(alpha,1.0));
   }
 `;
 
@@ -154,12 +181,14 @@ export const EA_STORM_VERT = /* glsl */ `
   varying float vLane, vT, vSide;
   void main() {
     float t = position.y, w = position.x, id = position.z;
-    float s = fract(id*.6180339), sense = mod(id,2.0) < .5 ? 1.0 : -1.0;
-    float a = id*2.399963 + sense*(t*(5.3+s*6.7)+uAngle*(.27+.13*s));
-    a += .31*sin(t*10.0 + id*.82 + uTime*.72) + w*(.15+.16*s);
-    float r = (1.25+s*4.42) * (.35+.75*pow(sin(t*3.14159),.63));
-    r *= (.50 + .50*uSpan)*(1.0 + .22*sin(t*10.0+id) + .13*w);
-    float y = -.25 + t*(4.93 + .76*s) + .36 * sin(a*1.64+id) + w*(.27+s*.56);
+    float s = fract(id*.6180339), bank = mod(id,3.0);
+    float sense = mod(id,2.0) < .5 ? 1.0 : -1.0;
+    float a = id*2.399963 + sense*(t*(6.6+s*8.0)+uAngle*(.33+.15*s));
+    a += .35*sin(t*11.0 + id*.82 + uTime*.93) + w*(.143+.18*s);
+    float waist = pow(max(0.0,sin(t*3.14159)),.68);
+    float r = (1.34+s*4.57+bank*.39) * (.28+.86*waist);
+    r *= (.44 + .56*uSpan)*(1.0 + .18*sin(t*11.0+id) + .17*w);
+    float y = -.28 + t*(5.16 + 1.16*s) + .37*sin(a*1.73+id) + w*(.37+s*.71);
     vLane = id; vT = t; vSide = w;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(cos(a)*r,y,sin(a)*r,1.0);
   }
@@ -170,21 +199,25 @@ export const EA_STORM_FRAG = /* glsl */ `
   uniform float uTime, uLife, uSpan;
   ${EA_NOISE}
   void main() {
-    float t = vT, s = vSide;
-    float flow = t*15.0-uTime*(3.9+uSpan*4.6)+vLane*3.9;
-    float n = noise(vec2(flow,s*2.4+vLane*.45));
-    float grain = noise(vec2(flow*2.47+.7,s*5.0));
-    float edge = abs(s+(n-.50)*.51);
-    float cut = .77+.19*n;
-    float veil = (1.0-smoothstep(cut-.37,cut+.20,edge))*smoothstep(.11,.65,n+.27*grain);
-    float curl = exp(-abs(edge-cut+.19)*9.0)*(.48+.52*grain)*smoothstep(.20,.68,n+.24*grain);
-    float thread = pow(.5+.5*cos(14.7*s+n*5.1),6.0)*smoothstep(.35,.84,n+.29*grain)*veil;
-    float edges = smoothstep(0.0,.135,t)*(1.0-smoothstep(.84,1.0,t));
-    float alpha = (veil*.73+curl*.68+thread*.65)*edges*uLife;
+    float t = vT, s = vSide, shadow = step(1.5,mod(vLane,3.0));
+    float flow = t*19.0-uTime*(4.7+uSpan*5.7)+vLane*3.9;
+    float n = noise(vec2(flow,s*3.1+vLane*.48));
+    float grain = noise(vec2(flow*2.13+.7,s*5.2));
+    float edge = abs(s+(n-.50)*.45);
+    float cut = .76+.15*n;
+    float veil = (1.0-smoothstep(cut-.43,cut+.12,edge))*smoothstep(.14,.68,n+.27*grain);
+    float curl = exp(-abs(edge-cut+.15)*11.6)*(.44+.56*grain)*smoothstep(.19,.70,n+.29*grain);
+    float ribbon = exp(-abs(s+.23+(n-.5)*.59)*10.0);
+    float thread = (ribbon*.56 + .44*pow(.5+.5*cos(19.4*s+n*4.9),7.0)) * veil;
+    float knot = smoothstep(.51,.88,n*.60+grain*.4) * ribbon;
+    float edges = smoothstep(0.0,.136,t)*(1.0-smoothstep(.81,1.0,t));
+    float alpha = (veil*(.68+.12*shadow)+curl*.73+thread*.67)*edges*uLife;
     if(alpha < .021) discard;
-    vec3 obsidian = mix(vec3(.010,.0019,.011),vec3(.41,.005,.027),n);
-    vec3 crimson = mix(vec3(1.64,.019,.042),vec3(3.2,.25,.24),grain*grain);
-    gl_FragColor = vec4(mix(obsidian,crimson,min(1.0,curl*1.9+thread*.88)),min(alpha,1.0));
+    vec3 ink = mix(vec3(.017,.0009,.010),vec3(.58,.007,.039),n*(1.0-.53*shadow));
+    vec3 crimson = mix(vec3(2.34,.021,.047),vec3(3.75,.246,.146),grain*grain);
+    vec3 col = mix(ink,crimson,clamp(curl*1.92+thread*1.01,0.0,1.0)*(1.0-.62*shadow));
+    col += vec3(1.46,.56,.22)*knot*(1.0-shadow);
+    gl_FragColor = vec4(col,min(alpha,1.0));
   }
 `;
 
@@ -269,7 +302,7 @@ export const EA_BEAM_FRAG = /* glsl */ `
       vec3 p=uEye+direction*distance;
       float z=p.z;
       float r=(uBase+uSpread*z)*uScale;
-      float muzzle=mix(.19,1.0,smoothstep(0.0,9.6,z));
+      float muzzle=mix(.21,1.0,smoothstep(0.0,10.8,z));
       float dissolve=smoothstep(uLength-max(1.9,r*.29),uLength,z);
       float end=(1.0-dissolve*mix(.82,.05,uStop))*(1.0-smoothstep(uHorizon*.62,uHorizon,z));
       vec2 uv=p.xy / max(r*muzzle,.016);
@@ -281,7 +314,7 @@ export const EA_BEAM_FRAG = /* glsl */ `
       float swirl=sin(z*.092-uTime*10.0)*uv.x + cos(z*.092-uTime*10.0)*uv.y;
       float fold=radial + (coarse-.53)*.38 + (.5-fine)*.116 + swirl*.113;
       float brim=1.0-smoothstep(.74,1.31,fold);
-      float core=1.0-smoothstep(.10,.77,fold + .08*(fine-.5));
+      float core=1.0-smoothstep(.16,.81,fold + .08*(fine-.5));
       float bubble=smoothstep(.29,.87,coarse*.59+fine*.41);
       float lick=exp(-abs(fold-.86)*9.2)*smoothstep(.28,.88,coarse+.15*fine);
       float braid=pow(.5+.5*sin(swirl*10.6+coarse*3.5+z*.070-uTime*6.8),6.0);

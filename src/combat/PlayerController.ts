@@ -1102,7 +1102,8 @@ export class PlayerController {
     camera: THREE.PerspectiveCamera,
     bossPos: THREE.Vector3,
     bossAlive: boolean,
-    sandbox: SandboxConfig
+    sandbox: SandboxConfig,
+    autoLook = true
   ): void {
     // 1. Mouse / Touch Look + Smart Soft Target Lock-On
     const mouse = input.consumeMouseDelta();
@@ -1122,7 +1123,7 @@ export class PlayerController {
     this.fpRightRecoil = Math.max(0, this.fpRightRecoil - dt * 5.8);
     this.fpPitchKick *= Math.exp(-14.0 * dt);
 
-    if (sandbox.targetLock && this.manualLookCooldown <= 0) {
+    if (autoLook && sandbox.targetLock && this.manualLookCooldown <= 0) {
       const toBoss = bossPos.clone().sub(this.pos);
       const horiz = Math.hypot(toBoss.x, toBoss.z);
       if (horiz > 1.5) {

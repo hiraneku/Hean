@@ -36,24 +36,31 @@ const EA_FILAMENT_FRAG = /* glsl */ `
   ${MASK}
   void main() {
     float edge = abs(vSide);
-    float vein = exp(-edge*edge*(uMode>.5 ? 8.2 : 6.1));
-    float prism = exp(-abs(vSide + .44)*12.0)*.35;
-    float corona = exp(-edge*edge*2.7)*(1.0-smoothstep(.70,1.0,edge));
-    float mask = uMode>.5 ? 1.0 : gate(vHeight,vSeed);
+    float vein = exp(-edge*edge*(uMode>.5 ? 12.5 : 7.9));
+    float corona = exp(-edge*edge*(uMode>.5 ? 2.5 : 3.3))*(1.0-smoothstep(.72,1.0,edge));
+    if (uMode>.5) {
+      float bolt = (.78*vein+.42*corona)*vWeight*uLife;
+      if (bolt<.013) discard;
+      vec3 current = mix(vec3(3.4,.018,.065),vec3(5.55,3.38,2.35),pow(vein,1.35));
+      gl_FragColor=vec4(current,min(bolt,1.0));
+      return;
+    }
+    float mask = gate(vHeight,vSeed);
     if(mask<.01) discard;
-    float packet = mod(vHeight-uTime*18.0+vSeed*1.24,34.0);
-    float scan = exp(-abs(packet-16.0)*.48);
+    float packet = mod(vHeight-uTime*29.0+vSeed*2.43,53.0);
+    float scan = exp(-abs(packet-26.0)*.47);
     float rim = exp(-abs(vHeight-min(uReveal,uDrop)+1.9)*.56);
-    float root = exp(-vHeight*.064);
-    float flicker = .82+.18*noise(vec2(vSeed*.91+vHeight*.64, uTime*3.0));
-    float level = uMode>.5 ? vWeight : vWeight * (.65 + .36*scan + .49*rim + .19*root)*flicker;
-    float alpha = (.93*vein+.35*corona+.31*prism)*mask*level*uLife;
+    float root = exp(-vHeight*.079);
+    float facet = noise(vec2(vSeed*2.61+vHeight*.35,uTime*2.4));
+    float jewel = smoothstep(.69,.97,facet) * (.38 + .62*scan);
+    float prism = exp(-abs(vSide + .39 - .13*facet)*21.0);
+    float level = vWeight * (.69 + .39*scan + .53*rim + .14*root) * (.83 + .17*facet);
+    float alpha = (.94*vein+.42*corona+.22*prism)*mask*level*uLife;
     if(alpha<.014) discard;
-    vec3 red = mix(vec3(1.04,.008,.055),vec3(2.37,.135,.204),pow(vein,.85));
-    vec3 gold = mix(vec3(1.77,.23,.041),vec3(3.84,1.54,.46),vein);
-    vec3 color=mix(red,gold, clamp(root*.79+rim*.52+scan*.16,0.0,1.0));
-    color += vec3(1.43,.37,.22)*prism*(.26+.74*scan);
-    if (uMode>.5) color=mix(vec3(1.69,.04,.10),vec3(4.3,2.28,1.99),vein*.88);
+    vec3 red = mix(vec3(1.38,.008,.046),vec3(3.15,.062,.157),vein);
+    vec3 gold = mix(vec3(2.03,.13,.023),vec3(4.36,1.32,.44),vein);
+    vec3 color=mix(red,gold, clamp(root*.83+rim*.49,0.0,1.0));
+    color += vec3(1.32,.64,.42)*prism*(.20+.54*scan) + vec3(1.25,.87,.83)*jewel*vein;
     gl_FragColor=vec4(color,min(alpha,1.0));
   }
 `;
@@ -85,11 +92,11 @@ const GLASS_FRAG = /* glsl */ `
     float stipple = noise(vec2(floor(u*12.0)+vSeed,floor(vHeight*2.5)));
     float trace = pow(.5+.5*sin(u*35.0),14.0)*smoothstep(.67,.91,stipple);
     float vanish = exp(-abs(vHeight-uDrop+1.2)*.69)*uDecay;
-    vec3 coal = mix(vec3(.23,.007,.049),vec3(1.22,.061,.103),light);
-    vec3 gold = vec3(1.99,.54,.080);
-    vec3 col = mix(coal,gold, min(1.0,.32*packet+.25*prismatic+.48*vanish+exp(-vHeight*.17)*.7));
-    col += trace*vec3(.37,.11,.023);
-    float alpha = (.105 + .13*seam + (.049+.16*light)*sheet + .13*packet*prismatic)*mask;
+    vec3 coal = mix(vec3(.31,.005,.025),vec3(1.52,.029,.095),light);
+    vec3 gold = vec3(2.2,.47,.085);
+    vec3 col = mix(coal,gold, min(1.0,.14*packet+.21*prismatic+.47*vanish+exp(-vHeight*.17)*.7));
+    col += trace*vec3(.49,.11,.052) + packet*prismatic*vec3(1.20,.48,.33);
+    float alpha = (.097 + .14*seam + (.05+.15*light)*sheet + .15*packet*prismatic)*mask;
     gl_FragColor = vec4(col,alpha);
   }
 `;
@@ -110,7 +117,7 @@ const VAULT_AIR_FRAG = /* glsl */ `
     float r=exp(-abs(p.y+.03+.23*cos(p.x*4.6))*4.5);
     float veil=gate(vHeight,vSeed)*edge*scroll;
     float band=exp(-abs(vHeight-uDrop+2.7)*.43)*uDecay;
-    vec3 light=mix(vec3(.78,.040,.11),vec3(2.26,.43,.096),r*.63+band*.33);
+    vec3 light=mix(vec3(.89,.016,.098),vec3(2.05,.235,.061),r*.63+band*.33);
     float alpha=(.28+.26*r+.51*band)*veil*uLife;
     if(alpha<.012) discard;
     gl_FragColor=vec4(light,alpha);
@@ -395,7 +402,7 @@ const hash = (n: number): number => { const x = Math.sin(n * 92.314 + 1.9) * 437
  * Each packet keeps its geometry during its short lifetime; no full-screen strobe. */
 export class EaLightning {
   public readonly mesh: Filaments['mesh'];
-  private readonly f = new Filaments(276, true);
+  private readonly f = new Filaments(240, true);
   private readonly start = new THREE.Vector3();
   private readonly end = new THREE.Vector3();
   private readonly a = new THREE.Vector3();
@@ -404,40 +411,54 @@ export class EaLightning {
 
   constructor() { this.mesh = this.f.mesh; this.mesh.name = 'Ea · forked red lightning'; }
 
-  public update(time: number, storm: number, orb: number, flashes: number, quality: GraphicsQuality): void {
+  public update(time: number, storm: number, orb: number, angle: number, flashes: number, quality: GraphicsQuality): void {
     this.mesh.visible = storm > .04;
     if (!this.mesh.visible) return;
     const u = this.mesh.material.uniforms;
-    u.uLife.value = storm * (.83 + .14 * flashes);
+    u.uLife.value = storm * (.91 + .19 * flashes);
     u.uTime.value = time;
-    u.uWidth.value = .055 + .082 * orb;
+    u.uWidth.value = .073 + .101 * orb;
     this.f.count = 0;
-    const arcs = quality === 'high' ? 13 : quality === 'balanced' ? 9 : 6;
+    const arcs = quality === 'high' ? 17 : quality === 'balanced' ? 12 : 8;
     for (let j = 0; j < arcs; j++) {
-      const tick = time * (3.9 + j * .31) + j * .64;
+      const tick = time * (2.8 + j * .21) + j * .616;
       const cycle = Math.floor(tick), age = tick - cycle, seed = j * 9.3 + cycle * .71;
-      const a = hash(seed) * Math.PI * 2 + .28 * age, tilt = hash(seed + 1.1);
-      const reach = (1.22 + hash(seed + .47) * 4.30) * (.58 + .68 * storm);
-      const atTip = j % 3 !== 1 && orb > .16;
-      const height = atTip ? 4.03 + orb * .47 : .22 + tilt * 3.60;
-      const baseAngle = a + .41 * hash(seed + 7.2);
-      this.start.set(Math.cos(baseAngle) * .31, height, Math.sin(baseAngle) * .31);
-      this.end.set(Math.cos(a) * reach, Math.max(-1, height + (tilt - .42) * 5.2), Math.sin(a) * reach);
-      const pulse = Math.sin(Math.PI * age) ** 2 * (.47 + .51 * hash(seed + 1.7));
-      const links = j % 3 === 0 ? 9 : 7;
+      const major = j % 4 === 0;
+      const a = hash(seed) * Math.PI * 2 + Math.sin(angle * .13 + j) * .23 + .41 * age;
+      const tilt = hash(seed + 1.1), spin = j % 2 === 0 ? -1 : 1;
+      const reach = (1.65 + hash(seed + .47) * 4.72 + (major ? 1.05 : 0)) * (.58 + .61 * storm);
+      const atTip = j % 3 === 0 && orb > .11;
+      const height = atTip ? 4.10 + orb * .20 : .52 + tilt * 3.26;
+      const baseAngle = a + spin * (.55 + .36 * hash(seed + 7.2));
+      this.start.set(Math.cos(baseAngle) * .32, height, Math.sin(baseAngle) * .32);
+      this.end.set(Math.cos(a) * reach, Math.max(-.75, height + (tilt - .37) * 5.7), Math.sin(a) * reach);
+      // In/out envelopes overlap across lanes. The longer main arcs read as
+      // moving forks, not a new full-screen flash on every tick.
+      const pulse = eaEase(age, 0, .17) * (1 - eaEase(age, .49, 1)) * (.53 + .46 * hash(seed + 1.7));
+      const links = major ? 13 : 9;
       this.a.copy(this.start);
       for (let k = 1; k <= links; k++) {
-        const n = k / links, sway = Math.sin(n * Math.PI) * (.19 + orb * .20);
+        const n = k / links;
+        const bend = Math.sin(n * Math.PI), sway = bend * (.38 + orb * .24 + (major ? .22 : 0));
+        const side = spin * (bend * .76 + sway * (hash(seed + k * 4.3) * 2 - 1));
+        const radial = (hash(seed + k * 9.3) - .5) * sway * 1.37;
         this.b.copy(this.start).lerp(this.end, n);
-        this.b.x += (hash(seed + k * 4.3) - .5) * sway * 2;
-        this.b.z += (hash(seed + k * 9.3) - .5) * sway * 2;
-        this.b.y += (hash(seed + k * 7.4) - .5) * sway * 2.4;
-        this.f.add(this.a, this.b, (.66 + .70 * hash(seed) + (j % 3 === 0 ? .57 : 0)) * (1 - n * .45), pulse * (1 - .32 * n), seed);
-        if (k === 3 || (k === 5 && j % 2 === 0)) {
-          this.branch.copy(this.b).addScaledVector(this.end, .13).add(new THREE.Vector3(-.17 * Math.sin(a), (tilt - .32) * .79, .29 * Math.cos(a)));
-          this.f.add(this.b, this.branch, .42, pulse * .64, seed + 2);
-          this.a.copy(this.branch).add(new THREE.Vector3(-.19 * Math.sin(a), -.22 + tilt * .49, .33 * Math.cos(a)));
-          this.f.add(this.branch, this.a, .31, pulse * .39, seed + 3);
+        this.b.x += -Math.sin(a) * side + Math.cos(a) * radial;
+        this.b.z += Math.cos(a) * side + Math.sin(a) * radial;
+        this.b.y += (hash(seed + k * 7.4) - .5) * sway * 2.65;
+        const taper = 1 - n * .52;
+        this.f.add(this.a, this.b, (major ? 1.72 : .94 + .28 * tilt) * taper, pulse * (.98 - .31 * n), seed);
+        if (k === 3 || (major && k === 7)) {
+          let from = this.b, to = this.branch;
+          for (let fork = 0; fork < 3; fork++) {
+            const forkBend = a + spin * (.62 + .52 * hash(seed + k + fork * 2.94));
+            const l = reach * (.115 + .082 * hash(seed + k + fork * 1.76));
+            to.copy(from);
+            to.x += Math.cos(forkBend) * l; to.z += Math.sin(forkBend) * l;
+            to.y += (hash(seed + fork * 3.87 + k) - .46) * l * 2.3;
+            this.f.add(from, to, (.63 - .13 * fork) * taper, pulse * (.68 - .17 * fork), seed + k);
+            from = to; to = to === this.a ? this.branch : this.a;
+          }
         }
         this.a.copy(this.b);
       }

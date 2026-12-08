@@ -93,6 +93,7 @@ export class EaGroundScorch {
   private readonly cell: number;
   private readonly axis = new THREE.Vector3();
   private readonly lastOrigin = new THREE.Vector3();
+  private readonly lastBearing = new THREE.Vector3();
   private lastFront = -Infinity;
   private lastScale = 0;
   private nextSample = 0;
@@ -126,11 +127,15 @@ export class EaGroundScorch {
     const { front, path, radiusScale } = volume;
     if (front < .1 || radiusScale < .25) return;
     const drift = path.origin.distanceToSquared(this.lastOrigin);
-    if (age < this.nextSample && drift < 36) return;
-    if (front <= this.lastFront + 3 && radiusScale <= this.lastScale + .025 && drift < 4) return;
+    // A sweep can reach fresh floor even if the caster never translates.
+    const turn = path.dir.distanceToSquared(this.lastBearing);
+    if (age < this.nextSample && drift < 36 && turn < EA.spread ** 2) return;
+    if (front <= this.lastFront + 3 && radiusScale <= this.lastScale + .025 &&
+        drift + turn * Math.min(front, this.half) ** 2 < 4) return;
     this.lastFront = front;
     this.lastScale = radiusScale;
     this.lastOrigin.copy(path.origin);
+    this.lastBearing.copy(path.dir);
     this.nextSample = age + .105;
     const bounds = floorBounds(volume, this.half);
     if (!bounds) return;

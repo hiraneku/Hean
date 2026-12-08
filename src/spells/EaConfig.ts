@@ -3,8 +3,14 @@ export const EA = {
   manaCost: 52,
   cooldown: 5,
   speed: 1340,
-  startRadius: 6.8,
-  spread: .093,
+  startRadius: 10.2,
+  spread: .132,
+  steerSpeed: 4.6, // radians per simulated second
+  trackSpeed: 8.2,
+  lockCosine: .979,
+  assistCosine: .957,
+  pushSpeed: 96,
+  pushTime: .48,
   damagePerPulse: 32,
   pulseInterval: .25,
   fadeTime: 1.48,
@@ -42,6 +48,7 @@ export const EA_LABEL: Record<EaPhase, string> = {
 };
 
 export interface EaStatus {
+  bossLocked: boolean;
   phase: EaPhase | null;
   cooldown: number; // 0 = ready, 1 = just started
   hasMana: boolean;
