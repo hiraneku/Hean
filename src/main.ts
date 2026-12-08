@@ -1,6 +1,6 @@
 import './style.css';
 import { ENKIDU } from './spells/EnkiduConfig';
-import { EA } from './spells/EaConfig';
+import { EA, EA_LABEL } from './spells/EaConfig';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
@@ -205,7 +205,8 @@ function updateHud(state: HudState): void {
     const { text, tone } = state.epicNotice;
     const compact = text.startsWith('ROYAL DELUGE · ') ? text.slice('ROYAL DELUGE · '.length) :
       text.startsWith('ROYAL TREASURE · ') ? text.replace('ROYAL TREASURE', 'Treasure') :
-      text.startsWith('ENUMA ELISH · ') ? 'ENUMA ELISH' : '';
+      text.startsWith('ENUMA ELISH · ') ? 'ENUMA ELISH' :
+      text.startsWith('BABYLON · KUNCI') ? 'KUNCI BABYLON' : '';
     epicNotifyFullEl.textContent = text;
     epicNotifyCompactEl.textContent = compact;
     epicNotifyEl.className = `epic-notify tone-${tone}${compact ? ' has-compact' : ''}`;
@@ -403,7 +404,7 @@ function updateHud(state: HudState): void {
     tbtnBlinkLabel.textContent = 'SEALED';
   } else if (isEaUtil) {
     const { phase, cooldown, hasMana } = state.ea;
-    const phaseLabel = phase === 'summon' ? 'EA' : phase === 'draw' ? 'SEDOT' : phase === 'release' ? 'BELAH' : phase === 'wake' ? 'REDUP' : '';
+    const phaseLabel = phase ? EA_LABEL[phase] : '';
     const ready = !phase && cooldown <= 0.00001 && hasMana;
     const label = phaseLabel || (ready ? 'EA' : cooldown > 0.00001 ? `${Math.ceil(cooldown * EA.cooldown)}s` : 'MANA');
     gdockStatBlink.textContent = ready ? 'RDY' : label;

@@ -683,7 +683,7 @@ export class BossAI implements EnkiduTarget {
     return true;
   }
 
-  /** The pressure face already swept the body in world space; normal hex
+  /** The beam already swept the body in world space; normal hex
    * interception is for bolts/beams. No repeat ticks or execution bonus. */
   public takeEaHit(point: THREE.Vector3, dir: THREE.Vector3): void {
     if (this.hp <= 0) return;

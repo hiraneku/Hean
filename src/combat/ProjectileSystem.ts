@@ -26,7 +26,7 @@ import type { RevealPose, RevealTimeline } from '../spells/gateOfBabylon/GateOrb
 import { correctHomingApproach, steerSoftHoming } from './HomingFlight';
 import type { FlightTarget } from './HomingFlight';
 import { playerBoltContactRadius } from './FlightContact';
-import { eaSphereContact, type EaSweep } from './EaSweep';
+import { eaSphereContact, type EaVolume } from './EaSweep';
 
 export type { RoyalWeaponVariant };
 
@@ -1748,7 +1748,7 @@ export class ProjectileSystem {
     bossMotion: FlightTarget | null,
     decoyPos?: THREE.Vector3 | null,
     onDecoyHit?: () => void,
-    eaSweep?: EaSweep | null,
+    eaVolume?: EaVolume | null,
   ): void {
     this.globalTime += dt;
     this.updateFadingRoyalTrails(dt, cameraPos);
@@ -1845,7 +1845,7 @@ export class ProjectileSystem {
       const moveDir = nextPos.clone().sub(b.pos);
       const stepDist = moveDir.length();
       if (stepDist < 1e-7) {
-        if (eaSweep && b.team === 'boss' && eaSphereContact(eaSweep, b.pos, b.pos, b.radius) !== null) this.removeBoltAt(i);
+        if (eaVolume && b.team === 'boss' && eaSphereContact(eaVolume, b.pos, b.pos, b.radius) !== null) this.removeBoltAt(i);
         continue;
       }
       moveDir.divideScalar(stepDist);
@@ -1857,12 +1857,12 @@ export class ProjectileSystem {
       const rayHit = startOverlap ? null : this.world.raycast(b.pos, moveDir, stepDist + grace);
       const envHit = startOverlap ?? rayHit ?? this.world.checkSphereHit(nextPos, radius);
       const wallDistance = startOverlap ? 0 : rayHit ? Math.max(0, rayHit.distance - grace) : envHit ? stepDist : Infinity;
-      if (eaSweep && b.team === 'boss') {
+      if (eaVolume && b.team === 'boss') {
         const wallTime = wallDistance / stepDist;
-        const t = eaSphereContact(eaSweep, b.pos, nextPos, b.radius, wallTime);
+        const t = eaSphereContact(eaVolume, b.pos, nextPos, b.radius, wallTime);
         if (t !== null && t < wallTime) {
           if (eaSparks++ < 6) {
-            this.destruction.spawnDust(b.pos.clone().lerp(nextPos, t), eaSweep.path.dir.clone().multiplyScalar(26),
+            this.destruction.spawnDust(b.pos.clone().lerp(nextPos, t), eaVolume.path.dir.clone().multiplyScalar(26),
               .6, 3.4 + b.radius * .7, .46, .72, false, 0x9f1939);
           }
           this.removeBoltAt(i);

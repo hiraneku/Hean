@@ -51,6 +51,8 @@ export class PostProcessor {
   private domainAmpTint = 0;
   private shrineDomainTint = 0;
   private shrineRitualTint = 0;
+  private eaGrade = 0;
+  private eaGradeTarget = 0;
   private shrineWaveTimer = 0;
   private readonly shrineWaveDur = 0.78;
   private elapsedTime = 0;
@@ -171,6 +173,7 @@ export class PostProcessor {
         uShrineDomain: { value: 0 },
         uShrineRitual: { value: 0 },
         uShrineWave: { value: 0 },
+        uEaGrade: { value: 0 },
         uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash, 51-55=Shrine, 61=Royal Deluge
         uImpactFade: { value: 1.0 },
         uImpactMix: { value: 1.0 },
@@ -200,6 +203,7 @@ export class PostProcessor {
         uniform float uShrineDomain;
         uniform float uShrineRitual;
         uniform float uShrineWave;
+        uniform float uEaGrade;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform float uImpactMix;
@@ -365,6 +369,16 @@ export class PostProcessor {
           }
 
           vec3 bloom = texture2D(tBloom, uv).rgb;
+          if (uEaGrade > .003 && uImpactMode == 0) {
+            // Nightfall behind the world-space rite; preserve the hot gold and
+            // scarlet glyphs, but cool the sky and keep the arena readable.
+            float peak = max(col.r, max(col.g, col.b));
+            float hue = max(0.0, col.r - min(col.g, col.b));
+            float emissive = max(smoothstep(.87, 1.64, peak), smoothstep(.32, .78, hue) * .85);
+            float vigEa = smoothstep(.24, 1.02, distCenter) * .17;
+            vec3 twilight = col * vec3(.27, .31, .42) + vec3(.012, .004, .022);
+            col = mix(col, twilight * (1.0 - vigEa), uEaGrade * (1.0 - emissive * .96));
+          }
           col += bloom * uBloomStrength;
           if (warpRingVis > 0.005) {
             col = mix(col, vec3(0.88, 0.96, 1.0), clamp(warpRingVis * 0.42, 0.0, 0.42));
@@ -1041,6 +1055,11 @@ export class PostProcessor {
     this.flashStrength = Math.max(this.flashStrength, 0.55);
   }
 
+  public setEaGrade(amount: number, snap = false): void {
+    this.eaGradeTarget = THREE.MathUtils.clamp(amount, 0, 1);
+    if (snap) this.eaGrade = this.eaGradeTarget;
+  }
+
   public setShrineRitualTint(amount: number): void {
     this.shrineRitualTint = THREE.MathUtils.clamp(amount, 0, 1);
   }
@@ -1080,6 +1099,7 @@ export class PostProcessor {
   }
 
   public update(dt: number): void {
+    this.eaGrade = THREE.MathUtils.lerp(this.eaGrade, this.eaGradeTarget, 1 - Math.exp(-10 * dt));
     this.delugeFrames.update(dt);
     this.elapsedTime += dt;
     this.chromaStrength = Math.max(0, this.chromaStrength - dt * 5.2);
@@ -1185,6 +1205,7 @@ export class PostProcessor {
     u.uDomainAmpTint.value = this.domainAmpTint;
     u.uShrineDomain.value = this.shrineDomainTint;
     u.uShrineRitual.value = this.shrineRitualTint;
+    u.uEaGrade.value = this.eaGrade;
     const waveAct =
       this.impactTimer <= 0 && this.shrineWaveTimer > 0
         ? THREE.MathUtils.clamp(this.shrineWaveTimer / this.shrineWaveDur, 0, 1)

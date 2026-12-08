@@ -835,16 +835,43 @@ test('a beam that misses has no effect; confirmed Beam, Dismantle, and Fuga blas
 test('Ea resolves opposing bolts on their real flight segments and leaves friendly/off-axis bolts in flight', () => {
   const { projectiles, player, forward } = fixture();
   const path = lockEaPath(player, forward);
+  const field = { path, front: 54, previousFront: 54, previousOrigin: path.origin, radiusScale: 1, startTime: 0, endTime: 1 };
   projectiles.resolvePlayerContact = undefined; // isolate the storm from normal Boss contact
   const spawn = (team: 'player' | 'boss', x: number, z: number) => projectiles.spawnBolt({
     team, origin: player.clone().setX(x).setZ(z), direction: forward.clone().negate(),
     speed: 950, damage: 1, knockbackForce: 1, radius: .5, maxAge: 2, withTrail: false,
   });
   const inPath = spawn('boss', 0, -63), outOfPath = spawn('boss', 35, -63), ally = spawn('player', 0, -63);
-  projectiles.update(.04, player, player, null, undefined, undefined, { path, from: 20, to: 36, endTime: 1 });
+  projectiles.update(.04, player, player, null, undefined, undefined, field);
   assert.ok(!projectiles.bolts.includes(inPath));
   assert.ok(projectiles.bolts.includes(outOfPath));
   assert.ok(projectiles.bolts.includes(ally));
+});
+
+test('a live Ea volume does not consume ordinary beams or enter their Beam Clash', () => {
+  const { projectiles, player, forward, boss } = fixture();
+  const path = lockEaPath(player, forward);
+  const field = { path, front: 54, previousFront: 54, previousOrigin: path.origin, radiusScale: 1, startTime: 0, endTime: 1 };
+  const enemy = projectiles.spawnBeam({ team: 'boss', origin: boss.pos, direction: forward.clone().negate(), maxLength: 80 });
+  const clash = (tap = false) => projectiles.stepBeamClash(.04, true, tap, 1, player, boss.pos);
+  const tick = () => projectiles.update(.04, player, player, null, undefined, undefined, field);
+  tick();
+  assert.deepEqual(projectiles.beams, [enemy]);
+  assert.equal(clash().active, false, 'Ea alone is not a contender');
+
+  const zoltraak = projectiles.spawnBeam({ team: 'player', origin: player, direction: forward, maxLength: 80 });
+  assert.equal(clash().justStarted, true);
+  tick();
+  assert.ok(enemy.inClash && zoltraak.inClash);
+  assert.ok(enemy.endPoint.equals(zoltraak.endPoint));
+  let result = clash(true);
+  for (let i = 0; i < 8 && result.active; i++) {
+    tick();
+    result = clash(true);
+  }
+  assert.equal(result.outcome, 'player_win');
+  assert.equal(projectiles.isBeamClashActive(), false);
+  assert.equal(projectiles.beams.length, 0);
 });
 
 test('pulverizing true solid cover removes ray, body and slice collision, then restores the original monolith', () => {
@@ -866,7 +893,8 @@ test('pulverizing true solid cover removes ray, body and slice collision, then r
   assert.equal(slicer.sliceObstaclesAlongBlade(world.obstacles, at, dir, new THREE.Vector3(0, 1, 0)).slicedCount, 1);
   assert.equal(world.obstacles.length, 2);
   const path = lockEaPath(at, dir);
-  const hits = eaObstacleContacts({ path, from: 34, to: 43, endTime: 1 }, world.obstacles);
+  const field = { path, front: 70, previousFront: 70, previousOrigin: path.origin, radiusScale: 1, startTime: 0, endTime: 1 };
+  const hits = eaObstacleContacts(field, world.obstacles);
   assert.equal(hits.length, 2);
   for (const h of hits) slicer.pulverize(h.obstacle, world.obstacles);
   assert.equal(world.obstacles.length, 1, 'the dynamic slice leaves the world, not just the render list');
@@ -874,7 +902,7 @@ test('pulverizing true solid cover removes ray, body and slice collision, then r
   assert.equal(testRay(), null);
   assert.equal(world.checkSphereHit(at.clone().addScaledVector(dir, 46), 1), null);
   assert.equal(world.resolveSphereCollision(at.clone().addScaledVector(dir, 46), new THREE.Vector3(), 1), false);
-  assert.equal(eaObstacleContacts({ path, from: 34, to: 43, endTime: 1 }, world.obstacles).length, 0);
+  assert.equal(eaObstacleContacts(field, world.obstacles).length, 0);
   slicer.reset(world.obstacles);
   assert.deepEqual(world.obstacles, [original]);
   assert.equal(original.mesh.geometry, geometry);

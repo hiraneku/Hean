@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 
+import { EA_BLADE_TIP, EA_DRUMS as DRUMS, EA_DRUM_GAP as GAP } from './EaPose.ts';
+import { batchEaParts, disposeEaMesh, EaDisintegration, eaGold } from './EaMaterials.ts';
+
 const TAU = Math.PI * 2;
-const DRUMS = [{ r: .328, h: 1.30 }, { r: .305, h: 1.23 }, { r: .282, h: 1.17 }];
-const GAP = .072;
 const PATTERNS = [
   [[.18, .10], [.18, .27], [.52, .38], [.52, .51], [.14, .63], [.14, .81], [.44, .90]],
   [[.71, .08], [1.06, .18], [1.06, .33], [.81, .41], [.81, .63], [1.18, .76], [1.18, .93]],
@@ -45,19 +46,21 @@ function engraving(radius: number, height: number, width: number, angleOffset: n
 export class EaRelic {
   public readonly root = new THREE.Group();
   public readonly drums: THREE.Group[] = [];
-  public readonly tip: number;
+  public readonly tip = EA_BLADE_TIP;
+  private readonly disintegration = new EaDisintegration();
   private readonly glow = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, color: 0xff1943, toneMapped: false });
   private readonly hue = new THREE.Color();
   private readonly hot = new THREE.Color(0xff4268);
 
   constructor() {
     this.root.name = 'Ea · Sword of Rupture';
-    const gold = new THREE.MeshStandardMaterial({ color: 0xdd9d30, metalness: .46, roughness: .32, emissive: 0x59350a, emissiveIntensity: .62 });
-    const trim = new THREE.MeshStandardMaterial({ color: 0xffd47e, metalness: .42, roughness: .25, emissive: 0x77460e, emissiveIntensity: .55 });
+    const gold = eaGold(0xdba64c, 0x6b3b0a);
+    const trim = eaGold(0xffda84, 0x925613, .21);
     const blue = new THREE.MeshStandardMaterial({ color: 0x10396b, metalness: .29, roughness: .33, emissive: 0x123679, emissiveIntensity: .57 });
     const black = new THREE.MeshStandardMaterial({ color: 0x1f202c, metalness: .36, roughness: .42, emissive: 0x1b1120, emissiveIntensity: .22 });
     const bevel = new THREE.MeshStandardMaterial({ color: 0x3c2832, metalness: .4, roughness: .32 });
     const incision = new THREE.MeshBasicMaterial({ color: 0x680e2b, side: THREE.DoubleSide });
+    for (const m of [gold, trim, blue, black, bevel, incision, this.glow]) this.disintegration.apply(m, m === gold || m === trim);
     const piece = (geometry: THREE.BufferGeometry, mat: THREE.Material, host: THREE.Object3D, y: number, z = 0): THREE.Mesh => {
       const mesh = new THREE.Mesh(geometry, mat);
       mesh.position.set(0, y, z);
@@ -100,8 +103,10 @@ export class EaRelic {
       piece(lathe([[0, 0], [r * .84, 0], [r, .065], [r, h - .067], [r * .88, h], [0, h]]), black, drum, 0);
       ring(drum, r * .91, .044, .017, bevel);
       ring(drum, r * .92, h - .04, .018, bevel);
-      piece(engraving(r + .003, h, .037, i * .39), incision, drum, 0);
-      piece(engraving(r + .005, h, .020, i * .39), this.glow, drum, 0);
+      piece(engraving(r + .003, h, .048, i * .39), incision, drum, 0);
+      piece(engraving(r + .005, h, .029, i * .39), this.glow, drum, 0);
+      ring(drum, r * .955, .09, .0065, bevel);
+      ring(drum, r * .955, h - .09, .0065, bevel);
       // Make the rotating gap legible even when the engraving is between panels.
       for (let lug = 0; lug < 4; lug++) {
         const a = lug * TAU / 4 + i * .27;
@@ -112,27 +117,18 @@ export class EaRelic {
       }
       y += h + GAP;
     }
-    this.tip = y - GAP + .12;
-    piece(lathe([[0, -.01], [.24, -.01], [.285, .035], [.23, .12], [.13, .154], [0, .154]], 12), gold, this.drums[2], DRUMS[2].h);
-    ring(this.drums[2], .169, DRUMS[2].h + .133, .019, trim);
+    piece(lathe([[0, -.01], [.24, -.01], [.285, .037], [.244, .072], [.19, .111], [.142, .154], [0, .154]], 12), gold, this.drums[2], DRUMS[2].h);
+    ring(this.drums[2], .194, DRUMS[2].h + .089, .018, trim);
+    for (const drum of this.drums) batchEaParts(drum);
+    batchEaParts(this.root);
   }
 
-  public animate(summonProgress: number, charge: number, drawSeconds: number, releaseAge: number): void {
-    const angle = summonProgress * .23 + 2.0 * drawSeconds + 9.4 * charge ** 2.45 + 18 * releaseAge;
+  public animate(angle: number, charge: number, cut = 0): void {
     for (let i = 0; i < 3; i++) this.drums[i].rotation.y = angle * (i === 1 ? -1.37 : i === 2 ? .83 : 1) + i * .43;
-    this.hue.setHex(0xc41c36).lerp(this.hot, Math.max(summonProgress * .24, charge));
-    this.glow.color.copy(this.hue).multiplyScalar(.83 + charge * .92);
+    this.hue.setHex(0xbe152c).lerp(this.hot, charge * .75);
+    this.glow.color.copy(this.hue).multiplyScalar(1.54 + charge * 1.30);
+    this.disintegration.update(this.root, cut);
   }
 
-  public dispose(): void {
-    const materials = new Set<THREE.Material>();
-    this.root.traverse(o => {
-      if (o instanceof THREE.Mesh) {
-        o.geometry.dispose();
-        materials.add(o.material as THREE.Material);
-      }
-    });
-    for (const mat of materials) mat.dispose();
-    this.root.removeFromParent();
-  }
+  public dispose(): void { disposeEaMesh(this.root); }
 }

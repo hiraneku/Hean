@@ -28,10 +28,11 @@ import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
 import { EnkiduVFX } from '../vfx/EnkiduVFX';
 import { Enkidu } from '../combat/Enkidu';
-import { Ea } from '../combat/Ea';
-import { eaObstacleContacts, eaSphereContact, lockEaPath, type EaPath, type EaSweep } from '../combat/EaSweep';
-import { EA, eaRadius } from '../spells/EaConfig';
+import { Ea, type EaBeamFrame } from '../combat/Ea';
+import { eaObstacleContacts, eaSphereContact, lockEaPath, type EaPath } from '../combat/EaSweep';
+import { EA, EA_TIMES, eaBeamPower, eaEase, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
 import { EaVFX } from '../vfx/EaVFX';
+import { eaShot, poseEa } from '../vfx/EaPose';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import type { FlightTarget } from '../combat/HomingFlight';
 import { FUGA_WALL_REACH, resolveFugaImpact } from '../combat/FugaFlight';
@@ -416,7 +417,7 @@ export class GameEngine {
 
   public pausePlay(): void {
     this.input.pauseSession();
-    this.audio.setEaIntake(null);
+    this.audio.setEaLoop(null);
   }
 
   public resetMatch(): void {
@@ -443,7 +444,8 @@ export class GameEngine {
     this.enkiduVfx.reset();
     this.ea.reset();
     this.eaVfx.reset();
-    this.audio.setEaIntake(null);
+    this.audio.setEaLoop(null);
+    this.post.setEaGrade(0, true);
     this.shrineDustStacks = 0;
     this.shrineBossTickTimer = 0;
     this.shrineMonolithTickTimer = 0;
@@ -1523,46 +1525,72 @@ export class GameEngine {
     this.post.resize(Math.floor(width * dpr), Math.floor(height * dpr));
   };
 
-  private lockEaAim(): EaPath {
+  private eaAim(): THREE.Vector3 {
     const forward = this.player.getCameraForward();
-    const origin = this.player.pos.clone().add(new THREE.Vector3(0, .88, 0)).addScaledVector(forward, .56);
-    const toBoss = this.boss.pos.clone().sub(origin);
-    const distance = toBoss.length();
-    // Honor the existing camera lock, without pulling a free-aim cast toward
-    // an off-axis Boss or steering the storm once it is released.
-    if (this.sandbox.targetLock && !this.boss.isDefeated() && distance > 2 && distance <= EA.range &&
-      forward.dot(toBoss) / distance > .987) return lockEaPath(origin, toBoss);
-    // The face is already wider than the third-person shoulder offset. A
-    // nearby wall must not bend a free-aim cast away from the chosen pitch.
-    return lockEaPath(origin, forward);
+    if (!this.sandbox.targetLock || this.boss.isDefeated()) return forward;
+    const aim = this.boss.pos.clone().sub(this.player.pos);
+    const distance = aim.length();
+    // Deliberate free aim stays free, including steep floor shots. With Cam
+    // Lock, account for the lateral barrel so it really points at the target.
+    if (distance < 6 || distance > EA.range || forward.dot(aim) / distance < .967) return forward;
+    aim.normalize();
+    const right = this.player.getCameraRight();
+    for (let i = 0; i < 2; i++) {
+      const pose = poseEa({ phase: 'focus', age: 0, direction: aim }, this.player.pos, forward, right);
+      aim.subVectors(this.boss.pos, pose.tip).normalize();
+    }
+    return aim.lengthSq() > .99 ? aim : forward;
+  }
+
+  private eaBarrel(direction: THREE.Vector3, age: number): EaPath {
+    const pose = poseEa({ phase: 'beam', age, direction }, this.player.pos, direction, this.player.getCameraRight());
+    return lockEaPath(pose.tip, direction);
   }
 
   private canAffordEa(): boolean { return this.sandbox.infiniteMana || this.player.mana >= EA.manaCost; }
 
-  private stepEa(dt: number, inDuel: boolean): EaSweep | null {
+  private cueEa(beat: EaPhase): void {
+    if (beat === 'catch') this.audio.playEa('catch', .23);
+    else if (beat === 'unseal' || beat === 'recall' || beat === 'charge' || beat === 'focus' || beat === 'dissolve') {
+      this.audio.playEa(beat, .18);
+    } else if (beat === 'forge') {
+      this.audio.playEa('forge', .18);
+      this.post.addFlash(.084 * this.effectFlashScale);
+      this.pushEpicNotice('EA · PEDANG PEMBELAH', 'gold', 1.45);
+    } else if (beat === 'aim') this.audio.playEa('star', .18);
+    else if (beat === 'beam') {
+      this.audio.playEa('release', .11);
+      this.addCameraShake(.94, 'impact');
+      this.blinkFovPunch = Math.max(this.blinkFovPunch, 4.1 * this.effectFovScale);
+      this.post.addFlash(.15 * this.effectFlashScale);
+      this.post.addChromaPunch(.51 * this.effectFlashScale);
+      this.pushEpicNotice('ENUMA ELISH · LANGIT & BUMI TERBELAH', 'crimson', 1.9);
+    }
+  }
+
+  private stepEa(dt: number, inDuel: boolean): EaBeamFrame | null {
     const equipped = this.grimoire.getActiveSlotSpellId('utility') === 'ea_enuma_elish';
     const canRitual = inDuel && equipped && this.player.hp > 0 && !this.boss.isDefeated() &&
       !this.player.isLaunched() && !this.projectiles.isBeamClashActive();
     if (!canRitual) this.ea.cancelRitual();
-    const sweep = this.ea.step(dt, this.player.getSpellCooldownRate(), () => {
-      const path = this.lockEaAim();
-      this.audio.playEa('release');
-      this.addCameraShake(.95, 'impact');
-      this.post.addFlash(.13 * this.effectFlashScale);
-      this.pushEpicNotice('ENUMA ELISH · LANGIT & BUMI TERBELAH', 'crimson', 1.65);
-      return path;
+    const previousCharge = this.ea.frame?.phase === 'charge' ? this.ea.frame.age : 0;
+    const beam = this.ea.step(dt, this.player.getSpellCooldownRate(), {
+      aim: () => this.eaAim(), barrel: (dir, age) => this.eaBarrel(dir, age), beat: b => this.cueEa(b),
     });
+    const charge = this.ea.frame?.phase === 'charge' ? this.ea.frame.age : 0;
+    if ([.68, 1.34, 1.88].some(t => previousCharge < t && charge >= t)) this.audio.playEa('spark', .27, .76);
     if (this.input.wasBlinkPressed() && this.ea.tryBegin(canRitual, this.canAffordEa())) {
       if (!this.sandbox.infiniteMana) this.player.mana -= EA.manaCost;
       this.audio.playEa('summon', .20);
-      this.pushEpicNotice('EA · PEDANG PEMBELAH', 'gold', 1.08);
+      this.pushEpicNotice('BABYLON · KUNCI PERBENDAHARAAN', 'gold', 1.15);
     }
-    return sweep;
+    return beam;
   }
 
-  private resolveEaSweep(sweep: EaSweep, inDuel: boolean): void {
-    const { path } = sweep;
-    for (const { obstacle, point } of eaObstacleContacts(sweep, this.world.obstacles)) {
+  private resolveEaBeam(beam: EaBeamFrame, inDuel: boolean): void {
+    const { volume } = beam;
+    const { path } = volume;
+    for (const { obstacle, point } of eaObstacleContacts(volume, this.world.obstacles)) {
       this.destruction.spawnEaPulverization(obstacle, point, path.dir);
       const size = THREE.MathUtils.clamp(obstacle.size.length() * .15, 5.6, 22);
       this.monolithSlicer.pulverize(obstacle, this.world.obstacles);
@@ -1570,26 +1598,49 @@ export class GameEngine {
       const offset = point.clone().sub(this.camera.position), distance = offset.length();
       const pan = offset.dot(this.player.getCameraRight()) / Math.max(distance, 1);
       this.audio.playEa('rubble', pan, 1 / (1 + distance * .008));
+      this.addCameraShake(.46 / (1 + distance * .014), 'impact');
     }
-    const frame = this.ea.frame;
-    if (inDuel && frame && 'path' in frame && !frame.bossContact && !this.boss.isDefeated()) {
-      const t = eaSphereContact(sweep, this.bossFlight.pos, this.boss.pos, this.boss.radius);
+    if (inDuel && !beam.bossContact && !this.boss.isDefeated()) {
+      const t = eaSphereContact(volume, this.bossFlight.pos, this.boss.pos, this.boss.radius);
       if (t !== null) {
-        frame.bossContact = true;
+        beam.bossContact = true;
         const point = this.bossFlight.pos.clone().lerp(this.boss.pos, t);
         this.boss.takeEaHit(point, path.dir);
-        this.eaVfx.impact(point, path.rotation, 11.7);
-        this.audio.playEa('rubble', 0, .88);
+        this.eaVfx.impact(point, path.rotation, 12.2);
+        this.destruction.spawnDust(point, path.dir.clone().multiplyScalar(25), 1.65, 11, .80, .73, false, 0xac2b38);
+        this.audio.playEa('rubble', 0, .91);
+        this.addCameraShake(.81, 'impact');
+        this.post.addImpactDust(.31 * this.effectFlashScale);
+        this.post.addChromaPunch(.4 * this.effectFlashScale);
       }
     }
-    if (path.hitsFloor && sweep.to === path.length) {
-      const point = path.origin.clone().addScaledVector(path.dir, path.length).setY(.22);
-      const radius = eaRadius(path.length);
-      this.destruction.spawnGroundDustRing(point, 0, radius * 1.8);
-      this.destruction.spawnDust(point, path.dir.clone().setY(.22).multiplyScalar(21), 2, radius, 1.05, .65, false, 0x732437);
-      this.eaVfx.impact(point, path.rotation, Math.max(7, radius));
-      this.audio.playEa('rubble', 0, .72);
+    const floor = path.hitsFloor && volume.front >= path.length - .001;
+    if (floor && eaBeamPower(beam.age) > .14 && beam.age >= beam.nextGroundPulse) {
+      const point = path.origin.clone().addScaledVector(path.dir, path.length).setY(.19);
+      const radius = eaRadius(path.length) * volume.radiusScale;
+      if (!beam.floorContact) {
+        this.destruction.spawnGroundDustRing(point, 0, radius * 2.0);
+        this.eaVfx.impact(point, path.rotation, Math.max(6.8, radius));
+        this.audio.playEa('rubble', 0, .77);
+      }
+      this.destruction.spawnDust(point, path.dir.clone().setY(.38).multiplyScalar(22),
+        beam.floorContact ? 1.14 : 2.4, radius * 1.36, 1.12, .67, false, 0x922739);
+      beam.nextGroundPulse = beam.age + .47;
     }
+    beam.floorContact = floor;
+  }
+
+  private updateEaAudio(): void {
+    const f = this.ea.frame;
+    if (f?.phase === 'beam') this.audio.setEaLoop('beam', eaBeamPower(f.age), eaRotor(f.phase, f.age).speed);
+    else if (f?.phase === 'charge' || f?.phase === 'aim') {
+      const speed = eaRotor(f.phase, f.age).speed;
+      this.audio.setEaLoop('rotor', .24 + .76 * Math.sqrt(speed), speed);
+    } else if (f?.phase === 'focus') this.audio.setEaLoop('rotor', .15 * (1 - f.age / EA_TIMES.focus), .87);
+    else if (f?.phase === 'unseal' || f?.phase === 'lattice' || f?.phase === 'recall') {
+      this.audio.setEaLoop('lattice', f.phase === 'unseal' ? eaEase(f.age, 0, EA_TIMES.unseal) :
+        f.phase === 'recall' ? 1 - eaEase(f.age, 0, EA_TIMES.recall) : 1);
+    } else this.audio.setEaLoop(null);
   }
 
   private loop = (now: number): void => {
@@ -1690,11 +1741,11 @@ export class GameEngine {
         if (simDt > 0) {
           this.stepMalevolentShrine(simDt);
           this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox);
-          const eaSweep = this.stepEa(simDt, true);
+          const eaBeam = this.stepEa(simDt, true);
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
-          if (eaSweep) this.resolveEaSweep(eaSweep, this.player.hp > 0);
+          if (eaBeam) this.resolveEaBeam(eaBeam, this.player.hp > 0);
           // Release against the camera view currently shown on screen. The HUD
           // samples once more after the camera moves; no extra rays while idle.
           if (this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null && !bolt.royalDeluge)) {
@@ -1751,7 +1802,7 @@ export class GameEngine {
               this.audio.playDecoyShatter();
               this.pushEpicNotice('DECOY BAITED!', 'violet', 1.25);
             },
-            eaSweep
+            eaBeam?.volume
           );
           // Sweep against the boss's movement this step, capped by the terrain
           // still standing. A KO during the barrage cancels an unfallen blade.
@@ -1779,9 +1830,9 @@ export class GameEngine {
         }
       } else if (simDt > 0) {
         // Keep VFX/projectiles settling smoothly after victory or defeat
-        const eaSweep = this.stepEa(simDt, false);
-        if (eaSweep) this.resolveEaSweep(eaSweep, false);
-        this.projectiles.update(simDt * 0.45, this.camera.position, this.player.pos, null, undefined, undefined, eaSweep);
+        const eaBeam = this.stepEa(simDt, false);
+        if (eaBeam) this.resolveEaBeam(eaBeam, false);
+        this.projectiles.update(eaBeam ? simDt : simDt * .45, this.camera.position, this.player.pos, null, undefined, undefined, eaBeam?.volume);
         this.player.settleRoyalDeluge(simDt);
         this.enkidu.update(simDt);
         this.boss.settleEnkiduSeal(simDt);
@@ -1808,12 +1859,17 @@ export class GameEngine {
 
       this.enkiduVfx.update(simDt, this.enkidu.frame, this.effectFlashScale);
       this.updateCamera(rawDt, true);
-      this.eaVfx.update(simDt, this.ea.frame, this.camera, this.player.pos, fpVisualNow, this.effectFlashScale);
-      this.audio.setEaIntake(this.ea.frame?.phase === 'draw' ? this.ea.frame.age / EA.drawTime : null);
+      this.post.setEaGrade(eaShot(this.ea.frame).grade);
+      if (this.ea.frame) this.player.hideEaHandSigil();
+      this.eaVfx.update(simDt, this.ea.frame, this.camera, this.player.pos,
+        this.ea.frame?.phase === 'aim' ? this.eaAim() : this.player.getCameraForward(), this.player.getCameraRight(),
+        fpVisualNow, this.effectFlashScale, this.renderer.domElement.height);
+      this.updateEaAudio();
       this.destruction.update(simDt, this.camera.position);
     } else {
       this.eaVfx.hide();
-      this.audio.setEaIntake(null);
+      this.audio.setEaLoop(null);
+      this.post.setEaGrade(0, true);
       // Live scenic preview when paused / on title screen (always show player monolith in 3rd-person showcase)
       this.player.setFirstPersonVisualMode(false);
       this.demoOrbitTime += rawDt;
@@ -1924,6 +1980,8 @@ export class GameEngine {
     const clashActive = this.projectiles.isBeamClashActive();
     const isPortrait = this.camera.aspect < 0.95;
     const isFirstPerson = this.sandbox.firstPerson && !clashActive;
+    const eaStage = eaShot(!clashActive && !launched && this.input.isPlayActive ? this.ea.frame : null);
+    const eaFraming = 1 - .79 * eaEase(Math.abs(this.player.pitch), .42, 1.39);
 
     // Wide cinematic anime FOV + dynamic speed/launch stretch (respects user Base FOV slider in both POVs!)
     const userFov = this.sandbox.baseFov;
@@ -1940,7 +1998,7 @@ export class GameEngine {
     const fugaZoomPull = -this.player.getFugaDrawProgress() * 8.5;
     const wcsZoomPull = -this.player.getWcsChantProgress() * 11.5;
     const shrineZoomPull = -this.player.getShrineRitualProgress() * 17.5;
-    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick + this.blinkFovPunch + fugaZoomPull + wcsZoomPull + shrineZoomPull;
+    const targetFov = baseFov + speedFovGain + launchFovKick + clashFovKick + this.blinkFovPunch + fugaZoomPull + wcsZoomPull + shrineZoomPull + eaStage.fov * eaFraming;
     const nextFov = THREE.MathUtils.lerp(this.currentFov, targetFov, 1 - Math.exp(-12.0 * dt));
     if (Math.abs(nextFov - this.currentFov) > 0.01) {
       this.currentFov = nextFov;
@@ -2003,7 +2061,7 @@ export class GameEngine {
       const pitchKick = this.player.getFirstPersonPitchKick();
       this.camera.position.copy(finalPos);
       this.fpEulerTmp.set(
-        THREE.MathUtils.clamp(this.player.pitch + pitchKick + shakePitch, -1.42, 1.42),
+        THREE.MathUtils.clamp(this.player.pitch + pitchKick + shakePitch + eaStage.pitch * eaFraming, -1.42, 1.42),
         this.player.yaw + shakeYaw,
         this.fpCurrentRoll + shakeRoll,
         'YXZ'
@@ -2070,6 +2128,17 @@ export class GameEngine {
       desiredLook = launched
         ? this.player.pos.clone().add(new THREE.Vector3(0, 1.4, 0)).lerp(pivot.clone().addScaledVector(forward, 32), launchProgress * 0.22)
         : pivot.clone().addScaledVector(forward, 58);
+      if (eaStage.weight > .001) {
+        const heading = forward.clone().setY(0).normalize();
+        const weight = eaStage.weight * eaFraming;
+        const eye = this.player.pos.clone().addScaledVector(heading, -eaStage.back * (isPortrait ? 1.13 : 1))
+          .addScaledVector(right, eaStage.side * (isPortrait ? .64 : 1));
+        eye.y = Math.max(1.1, eye.y + eaStage.eye);
+        const look = this.player.pos.clone().addScaledVector(right, .72).addScaledVector(forward, eaStage.ahead);
+        look.y += eaStage.look;
+        desiredCamPos.lerp(eye, weight);
+        desiredLook.lerp(look, weight);
+      }
     }
 
     if (snap) {
@@ -2110,7 +2179,7 @@ export class GameEngine {
     this.enkidu.reset();
     this.enkiduVfx.dispose();
     this.eaVfx.dispose();
-    this.audio.setEaIntake(null);
+    this.audio.setEaLoop(null);
     this.player.disposeGateOfBabylon();
     this.projectiles.disposeRoyalEffects();
     this.boss.disposeDelugeReaction();

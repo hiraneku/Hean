@@ -13,12 +13,15 @@ export interface EaPath {
   hitsFloor: boolean;
 }
 
-/** The expanding pressure face, NOT its visible turbulent wake, does the damage. */
-export interface EaSweep {
+/** Tapered, translating 3D volume. After the leading edge arrives, all
+ * occupied sections stay live until they collapse with the beam. */
+export interface EaVolume {
   path: EaPath;
-  from: number;
-  to: number;
-  /** How much of the sim step the front spent traveling (can end at the floor). */
+  previousOrigin: THREE.Vector3;
+  front: number;
+  previousFront: number;
+  radiusScale: number;
+  startTime: number;
   endTime: number;
 }
 
@@ -31,55 +34,54 @@ export function lockEaPath(origin: THREE.Vector3, direction: THREE.Vector3): EaP
   };
 }
 
-/** First simultaneous contact of a moving target sphere and the advancing disc.
- * The axial interval is linear. Inside it the radial gap is convex: the norm
- * of the lateral offset minus the linear disc radius and sphere cross section. */
+/** Exact distance to the frustum in (axial depth, lateral radius) space. The
+ * frustum grows linearly over the step; continuous contact of a moving sphere
+ * is convex in time. Use an axial/lateral broad phase before the root search. */
 export function eaSphereContact(
-  sweep: EaSweep, from: THREE.Vector3, to: THREE.Vector3, radius: number, limitTime = 1,
+  volume: EaVolume, from: THREE.Vector3, to: THREE.Vector3, radius: number, limitTime = 1,
 ): number | null {
-  const { path } = sweep;
-  const offset = from.clone().sub(path.origin);
-  const delta = to.clone().sub(from);
-  const z = offset.dot(path.dir), vz = delta.dot(path.dir);
-  const travel = (sweep.to - sweep.from) / Math.max(EPS, sweep.endTime);
-  const h = z - sweep.from, dh = vz - travel;
-  let lo = 0, hi = Math.min(sweep.endTime, limitTime);
-  if (Math.abs(dh) < EPS) {
-    if (Math.abs(h) > radius) return null;
-  } else {
-    const a = (-radius - h) / dh, b = (radius - h) / dh;
-    lo = Math.max(lo, Math.min(a, b));
-    hi = Math.min(hi, Math.max(a, b));
-  }
-  if (lo > hi) return null;
-
-  offset.addScaledVector(path.dir, -z);
-  delta.addScaledVector(path.dir, -vz);
-  const px = offset.x, py = offset.y, pz = offset.z;
-  const bound = eaRadius(sweep.to) + radius;
-  // Fast reject for a target whose closest lateral approach cannot hit.
-  const tNear = THREE.MathUtils.clamp(-offset.dot(delta) / Math.max(EPS, delta.lengthSq()), lo, hi);
-  if (offset.clone().addScaledVector(delta, tNear).lengthSq() > bound * bound) return null;
-  const gap = (t: number): number =>
-    Math.hypot(px + delta.x * t, py + delta.y * t, pz + delta.z * t) -
-    eaRadius(sweep.from + travel * t) - Math.sqrt(Math.max(0, radius * radius - (h + dh * t) ** 2));
-  if (gap(lo) <= EPS) return lo;
-  if (gap(hi) > EPS) {
-    let a = lo, b = hi;
-    for (let i = 0; i < 26; i++) {
-      const u = (2 * a + b) / 3, v = (a + 2 * b) / 3;
-      if (gap(u) <= gap(v)) b = v;
-      else a = u;
+  const { path, startTime, endTime, previousOrigin, previousFront, front, radiusScale } = volume;
+  const span = endTime - startTime;
+  if (span <= EPS || radiusScale <= EPS || limitTime < startTime) return null;
+  let a = 0, b = Math.min(1, (limitTime - startTime) / span);
+  const offset = from.clone().lerp(to, startTime).sub(previousOrigin);
+  const delta = to.clone().sub(from).multiplyScalar(span).add(previousOrigin).sub(path.origin);
+  const depth = offset.dot(path.dir), velocity = delta.dot(path.dir);
+  const maxFront = Math.max(front, previousFront), minDepth = depth + Math.min(0, velocity * b);
+  if (minDepth > maxFront + radius || depth + Math.max(0, velocity * b) < -radius) return null;
+  offset.addScaledVector(path.dir, -depth);
+  delta.addScaledVector(path.dir, -velocity);
+  const maxRadius = eaRadius(maxFront) * radiusScale + radius;
+  const near = THREE.MathUtils.clamp(-offset.dot(delta) / Math.max(EPS, delta.lengthSq()), 0, b);
+  if (offset.clone().addScaledVector(delta, near).lengthSq() > maxRadius * maxRadius) return null;
+  const r0 = EA.startRadius * radiusScale, slope = (EA.endRadius - EA.startRadius) / EA.range * radiusScale;
+  const { x, y, z } = offset;
+  const distance = (t: number): number => {
+    const d = depth + velocity * t;
+    const r = Math.hypot(x + delta.x * t, y + delta.y * t, z + delta.z * t);
+    const tip = THREE.MathUtils.lerp(previousFront, front, t);
+    if (d >= 0 && d <= tip && r <= r0 + slope * d) return 0;
+    const side = THREE.MathUtils.clamp((d + slope * (r - r0)) / (1 + slope * slope), 0, tip);
+    return Math.min(Math.hypot(d, Math.max(0, r - r0)), Math.hypot(d - tip, Math.max(0, r - r0 - slope * tip)),
+      Math.hypot(d - side, r - r0 - slope * side));
+  };
+  if (distance(a) <= radius + EPS) return startTime;
+  if (distance(b) > radius + EPS) {
+    let lo = a, hi = b;
+    for (let i = 0; i < 25; i++) {
+      const u = (2 * lo + hi) / 3, v = (lo + 2 * hi) / 3;
+      if (distance(u) < distance(v)) hi = v;
+      else lo = u;
     }
-    hi = (a + b) / 2;
-    if (gap(hi) > EPS) return null;
+    b = (lo + hi) * .5;
+    if (distance(b) > radius + EPS) return null;
   }
-  for (let i = 0; i < 19; i++) {
-    const mid = (lo + hi) / 2;
-    if (gap(mid) <= EPS) hi = mid;
-    else lo = mid;
+  for (let i = 0; i < 18; i++) {
+    const m = (a + b) * .5;
+    if (distance(m) <= radius + EPS) b = m;
+    else a = m;
   }
-  return hi;
+  return startTime + b * span;
 }
 
 function clipZ(poly: THREE.Vector3[], z: number, side: 1 | -1): THREE.Vector3[] {
@@ -97,16 +99,16 @@ function clipZ(poly: THREE.Vector3[], z: number, side: 1 | -1): THREE.Vector3[] 
 /** Map the clipped triangle to a unit disc by dividing lateral coordinates by
  * the positive, linear radius at its depth. This perspective map preserves
  * edges; testing the polygon in 2D avoids hitting empty corners of an OBB/AABB. */
-function faceContact(triangle: THREE.Vector3[], from: number, to: number): THREE.Vector3 | null {
+function faceContact(triangle: THREE.Vector3[], from: number, to: number, scale: number): THREE.Vector3 | null {
   const clipped = clipZ(triangle, from, 1);
   if (clipped.length === 0) return null;
   const poly = clipZ(clipped, to, -1);
   if (poly.length === 0) return null;
   let positive = false, negative = false;
   let a = poly[poly.length - 1];
-  let ra = eaRadius(a.z);
+  let ra = eaRadius(a.z) * scale;
   for (const b of poly) {
-    const rb = eaRadius(b.z);
+    const rb = eaRadius(b.z) * scale;
     const ax = a.x / ra, ay = a.y / ra, bx = b.x / rb, by = b.y / rb;
     const cross = ax * by - ay * bx;
     positive ||= cross > EPS;
@@ -127,13 +129,12 @@ function faceContact(triangle: THREE.Vector3[], from: number, to: number): THREE
   return z >= from - EPS && z <= to + EPS ? new THREE.Vector3(0, 0, z) : null;
 }
 
-/** The front only disintegrates meshes with real triangle contact this step.
- * Includes rotated monoliths and the convex pieces left by Dismantle. */
-export function eaObstacleContacts(sweep: EaSweep, obstacles: readonly BoxObstacle[]): { obstacle: BoxObstacle; point: THREE.Vector3 }[] {
-  const { path, from, to } = sweep;
-  const a = path.origin.clone().addScaledVector(path.dir, from);
-  const b = path.origin.clone().addScaledVector(path.dir, to);
-  const r = eaRadius(to);
+/** True triangle contact, including rotating monoliths and Dismantle slices. */
+export function eaObstacleContacts(volume: EaVolume, obstacles: readonly BoxObstacle[]): { obstacle: BoxObstacle; point: THREE.Vector3 }[] {
+  const { path, front, radiusScale } = volume;
+  if (front <= EPS || radiusScale <= EPS) return [];
+  const a = path.origin, b = path.origin.clone().addScaledVector(path.dir, front);
+  const r = eaRadius(front) * radiusScale;
   const extents = new THREE.Vector3(
     Math.sqrt(Math.max(0, 1 - path.dir.x ** 2)),
     Math.sqrt(Math.max(0, 1 - path.dir.y ** 2)),
@@ -153,7 +154,7 @@ export function eaObstacleContacts(sweep: EaSweep, obstacles: readonly BoxObstac
     let closest: THREE.Vector3 | null = null;
     for (let i = 0, count = index?.count ?? positions.count; i + 2 < count; i += 3) {
       for (let j = 0; j < 3; j++) triangle[j].fromBufferAttribute(positions, index ? index.getX(i + j) : i + j).applyMatrix4(transform);
-      const hit = faceContact(triangle, from - EPS, to + EPS);
+      const hit = faceContact(triangle, -EPS, front + EPS, radiusScale);
       if (hit && (!closest || hit.z < closest.z)) closest = hit;
     }
     if (closest) hits.push({ obstacle, point: closest.applyQuaternion(path.rotation).add(path.origin) });

@@ -1,312 +1,344 @@
 import * as THREE from 'three';
-import { EA, eaRadius } from '../spells/EaConfig';
 import type { EaFrame } from '../combat/Ea';
-import type { EaPath } from '../combat/EaSweep';
+import { EA_TIMES, eaBeamPower, eaEase, eaRadius, eaRotor } from '../spells/EaConfig';
 import type { GraphicsQuality } from '../types/game';
 import { EaRelic } from './EaRelic';
-import { EA_FACE_FRAG, EA_PLANE_VERT, EA_RIFT_FRAG, EA_SEAL_FRAG, EA_SHOCK_FRAG, EA_WIND_FRAG, EA_WIND_VERT } from './EaShaders';
+import { EaGauntlet, EaKey } from './EaKey';
+import { EaLattice, EaLightning } from './EaLattice';
+import { poseEa, type EaPose } from './EaPose';
+import { EA_PARTICLE_BUDGET, EaShards, EaSparks, eaSeed } from './EaParticles';
+import { EaBeamVFX, eaRibbons } from './EaBeamVFX';
+import { EA_GLINT_FRAG, EA_HAZE_FRAG, EA_NOVA_FRAG, EA_PORTAL_FRAG, EA_PRESSURE_FRAG, EA_RIFT_FRAG,
+  EA_STORM_FRAG, EA_STORM_VERT, eaShader } from './EaShaders';
 
-const Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
-const Q = { high: { lanes: 16, segments: 45, motes: 96, spacing: 20 }, balanced: { lanes: 12, segments: 35, motes: 62, spacing: 25 },
-  lite: { lanes: 8, segments: 25, motes: 30, spacing: 34 } };
-const MAX_RIFTS = 23;
-const ease = THREE.MathUtils.smoothstep;
-
-type EaMesh = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-interface Rift { mesh: EaMesh; age: number; life: number }
-
-function windGeometry(lanes: number, segments: number): THREE.BufferGeometry {
-  const pos: number[] = [], index: number[] = [];
-  const stride = 5;
-  for (let lane = 0; lane < lanes; lane++) {
-    const base = pos.length / 3;
-    for (let j = 0; j <= segments; j++) {
-      for (let k = 0; k < stride; k++) {
-        pos.push(k / (stride - 1) * 2 - 1, j / segments, lane);
-        if (j < segments && k < stride - 1) {
-          const a = base + j * stride + k;
-          index.push(a, a + stride, a + 1, a + 1, a + stride, a + stride + 1);
-        }
-      }
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex(index);
-  return geo;
-}
-
-function material(fragmentShader: string, values: Record<string, number>, vertexShader = EA_PLANE_VERT): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({ vertexShader, fragmentShader,
-    uniforms: Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value }])),
-    side: THREE.DoubleSide, transparent: true, depthWrite: false, toneMapped: false });
-}
+const UP = new THREE.Vector3(0, 1, 0);
+const Q = { high: [13, 44, 24], balanced: [10, 34, 31], lite: [7, 26, 43] } as const;
+const PRE_FORGE = new Set(['summon', 'catch', 'raise', 'unseal', 'lattice', 'recall']);
+const LATTICE = new Set(['unseal', 'lattice', 'recall']);
+const GOLD = new THREE.Color(0xff9b2e), RED = new THREE.Color(0xff2b42);
+type Mesh = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+interface Rift { crack: Mesh; burst: Mesh; age: number; span: number; size: number; hit: boolean }
 
 export class EaVFX {
   private readonly root = new THREE.Group();
+  private readonly key = new EaKey();
+  private readonly grip = new EaGauntlet();
   private readonly relic = new EaRelic();
-  private readonly disc = new THREE.CircleGeometry(1, 64);
-  private readonly quad = new THREE.PlaneGeometry(2, 2);
-  private readonly sheets = { high: windGeometry(Q.high.lanes, Q.high.segments),
-    balanced: windGeometry(Q.balanced.lanes, Q.balanced.segments), lite: windGeometry(Q.lite.lanes, Q.lite.segments) };
-  private readonly intakeRoot = new THREE.Group();
-  private readonly seal: EaMesh;
-  private readonly intake: EaMesh;
-  private readonly wind: EaMesh;
-  private readonly face: EaMesh;
-  private readonly shocks: EaMesh[];
-  private readonly motes: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
-  private readonly wake = new THREE.Group();
+  private readonly lattice = new EaLattice();
+  private readonly lightning = new EaLightning();
+  private readonly beam = new EaBeamVFX();
+  private readonly shards = new EaShards();
+  private readonly sparks = new EaSparks(EA_PARTICLE_BUDGET.high, 'Ea · rising star-motes');
+  private readonly panel = new THREE.PlaneGeometry(2, 2);
+  private readonly canopyGeometry = { high: eaRibbons(Q.high[0], Q.high[1]), balanced: eaRibbons(Q.balanced[0], Q.balanced[1]), lite: eaRibbons(Q.lite[0], Q.lite[1]) };
+  private readonly portal: Mesh;
+  private readonly forgeRing: Mesh;
+  private readonly nova: Mesh;
+  private readonly glint: Mesh;
+  private readonly redHaze: Mesh;
+  private readonly storm = new THREE.Group();
+  private readonly winds: Mesh;
+  private readonly light = new THREE.PointLight(GOLD, 0, 24, 2);
   private readonly rifts: Rift[] = [];
-  private readonly axis = new THREE.Vector3();
-  private readonly fwd = new THREE.Vector3();
-  private readonly right = new THREE.Vector3();
-  private readonly up = new THREE.Vector3();
+  private readonly anchor = new THREE.Vector3();
   private readonly temp = new THREE.Vector3();
-  private readonly xAxis = new THREE.Vector3();
-  private readonly poseMatrix = new THREE.Matrix4();
   private readonly orient = new THREE.Quaternion();
-  private readonly euler = new THREE.Euler();
+  private readonly turn = new THREE.Euler();
+  private phase: EaFrame['phase'] | null = null;
   private quality: GraphicsQuality = 'high';
-  private path: EaPath | null = null;
+  private clock = 0;
+  private riftId = 0;
   private nextRift = 0;
-  private riftIndex = 0;
 
   constructor(scene: THREE.Scene) {
-    this.root.name = 'Ea · Enuma Elish VFX';
-    this.wake.name = 'Enuma Elish · spatial storm';
-    this.intakeRoot.name = 'Ea · gathering winds';
-    this.seal = new THREE.Mesh(this.disc, material(EA_SEAL_FRAG, { uTime: 0, uLife: 1 }));
-    this.face = new THREE.Mesh(this.disc, material(EA_FACE_FRAG, { uTime: 0, uLife: 1, uLight: 1 }));
-    const windMat = (gather: boolean): THREE.ShaderMaterial => material(EA_WIND_FRAG, {
-      uTime: 0, uBack: 0, uFront: 1, uBaseRadius: EA.startRadius, uSpread: (EA.endRadius - EA.startRadius) / EA.range,
-      uStrength: 0, uIntake: Number(gather), uLight: 1,
-    }, EA_WIND_VERT);
-    this.wind = new THREE.Mesh(this.sheets.high, windMat(false));
-    this.intake = new THREE.Mesh(this.sheets.high, windMat(true));
-    this.wind.frustumCulled = this.intake.frustumCulled = false; // vertices are generated by the shader
-    this.face.name = 'Enuma Elish · pressure face';
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Q.high.motes * 6), 3).setUsage(THREE.DynamicDrawUsage));
-    const colors = new Float32Array(Q.high.motes * 6);
-    const embers = new THREE.Color(0xff5171);
-    for (let i = 0; i < Q.high.motes; i++) {
-      colors.set([.13, .004, .025, embers.r, embers.g, embers.b], i * 6);
+    this.root.name = 'Ea · Noble Phantasm';
+    const plane = (name: string, shader: string, uniforms: Record<string, number>, additive = false): Mesh => {
+      const m = new THREE.Mesh(this.panel, eaShader(shader, uniforms, undefined, additive ? THREE.AdditiveBlending : THREE.NormalBlending));
+      m.name = name;
+      return m;
+    };
+    this.portal = plane('Babylon · downward aperture', EA_PORTAL_FRAG, { uTime: 0, uLife: 0 });
+    this.portal.rotation.x = Math.PI / 2;
+    this.forgeRing = plane('Ea · golden transformation shell', EA_PRESSURE_FRAG, { uTime: 0, uLife: 0, uGold: 1 }, true);
+    this.nova = plane('Ea · condensed star at the crown', EA_NOVA_FRAG, { uTime: 0, uLife: 0, uGold: 0, uHot: 1 });
+    this.glint = plane('Ea · anamorphic glint', EA_GLINT_FRAG, { uLife: 0, uGold: 1 }, true);
+    this.redHaze = plane('Ea · red pressure haze', EA_HAZE_FRAG, { uTime: 0, uLife: 0, uGold: 0 });
+    this.glint.renderOrder = 8;
+    this.nova.renderOrder = 2;
+    this.redHaze.renderOrder = -2;
+    this.winds = new THREE.Mesh(this.canopyGeometry.high, eaShader(EA_STORM_FRAG, { uTime: 0, uAngle: 0, uLife: 0, uSpan: 0 }, EA_STORM_VERT));
+    this.winds.frustumCulled = false;
+    this.winds.renderOrder = 1;
+    this.lightning.mesh.renderOrder = 3;
+    this.storm.add(this.winds, this.lightning.mesh);
+    this.storm.name = 'Ea · counter-rotating storm';
+    this.root.add(this.portal, this.key.root, this.grip.root, this.lattice.root, this.relic.root, this.forgeRing, this.redHaze,
+      this.nova, this.glint, this.storm, this.sparks.mesh, this.beam.root, this.shards.mesh, this.shards.sparks.mesh);
+    for (let i = 0; i < 20; i++) {
+      const crack = plane('Enuma Elish · severed space', EA_RIFT_FRAG, { uLife: 0, uSeed: i + 2.17, uTime: 0, uLight: 1 });
+      const burst = plane('Enuma Elish · impact boundary', EA_PRESSURE_FRAG, { uTime: 0, uLife: 0, uGold: .4 }, true);
+      burst.renderOrder = 4;
+      this.rifts.push({ crack, burst, age: 0, span: 0, size: 1, hit: false });
+      this.root.add(crack, burst);
     }
-    geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    this.motes = new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
-    this.motes.frustumCulled = false;
-    this.intakeRoot.add(this.intake, this.motes);
-    this.shocks = [1, -.73].map(spin => new THREE.Mesh(this.disc,
-      material(EA_SHOCK_FRAG, { uTime: 0, uLife: 1, uLight: 1, uSpin: spin })));
-    this.wake.add(this.face, this.wind, ...this.shocks);
-    this.root.add(this.relic.root, this.intakeRoot, this.seal, this.wake);
-    for (let i = 0; i < MAX_RIFTS; i++) {
-      const mesh = new THREE.Mesh(this.quad, material(EA_RIFT_FRAG, { uLife: 0, uSeed: i + 2.17, uTime: 0, uLight: 1 }));
-      mesh.name = 'Enuma Elish · rift';
-      this.rifts.push({ mesh, age: 0, life: 0 });
-      this.root.add(mesh);
-    }
-    scene.add(this.root);
+    scene.add(this.root, this.light);
     this.reset();
   }
 
-  public setQuality(quality: GraphicsQuality): void {
-    this.quality = quality;
-    this.wind.geometry = this.intake.geometry = this.sheets[quality];
-    this.motes.geometry.setDrawRange(0, Q[quality].motes * 2);
+  public setQuality(q: GraphicsQuality): void {
+    this.quality = q;
+    this.winds.geometry = this.canopyGeometry[q];
+    this.lattice.setQuality(q);
+    this.beam.setQuality(q);
   }
 
-  public hide(): void { this.root.visible = false; }
+  public hide(): void { this.root.visible = false; this.light.intensity = 0; }
 
   public reset(): void {
     this.hide();
-    this.path = null;
-    this.nextRift = this.riftIndex = 0;
+    this.phase = null;
+    this.clock = this.riftId = this.nextRift = 0;
+    this.shards.hide();
     for (const r of this.rifts) {
-      r.life = 0;
-      r.mesh.visible = false;
+      r.span = 0;
+      r.crack.visible = r.burst.visible = false;
     }
   }
 
   public impact(point: THREE.Vector3, rotation: THREE.Quaternion, size: number): void {
-    this.openRift(point, rotation, size, 1.36, true);
+    this.openRift(point, rotation, size, 1.46, true);
   }
 
-  private openRift(position: THREE.Vector3, rotation: THREE.Quaternion, size: number, life: number, impact: boolean): void {
-    const r = this.rifts[this.riftIndex++ % MAX_RIFTS];
-    const k = this.riftIndex * 1.61803399;
-    r.age = 0;
-    r.life = life;
-    r.mesh.position.copy(position);
-    r.mesh.scale.set(size, size * (impact ? .34 : .26), 1);
-    this.orient.setFromEuler(this.euler.set(.27 * Math.sin(k), (impact ? .61 : .4) * Math.cos(k * 2), k));
-    r.mesh.quaternion.copy(rotation).multiply(this.orient);
-    r.mesh.visible = true;
+  private openRift(position: THREE.Vector3, rotation: THREE.Quaternion, size: number, life: number, hit: boolean): void {
+    const r = this.rifts[this.riftId++ % this.rifts.length];
+    const k = this.riftId * 1.61803399;
+    r.age = 0; r.span = life; r.size = size; r.hit = hit;
+    r.crack.position.copy(position);
+    r.crack.scale.set(size * 1.27, size * (hit ? .34 : .23), 1);
+    this.orient.setFromEuler(this.turn.set(.34 * Math.sin(k), (hit ? .76 : .46) * Math.cos(k * 2), k));
+    r.crack.quaternion.copy(rotation).multiply(this.orient);
+    r.burst.position.copy(position);
+    r.burst.quaternion.copy(rotation);
+    r.crack.visible = true;
   }
 
-  public update(dt: number, frame: EaFrame | null, camera: THREE.PerspectiveCamera, player: THREE.Vector3, fp: boolean, flashScale: number): void {
-    const light = .92 + .20 * flashScale;
-    const firing = frame && 'path' in frame ? frame : null;
-    if (firing) this.showStorm(firing.path, firing.front, firing.phase === 'wake' ? firing.age : 0, light);
-    else {
-      this.wake.visible = false;
-      this.path = null;
+  public update(dt: number, frame: EaFrame | null, camera: THREE.PerspectiveCamera, player: THREE.Vector3,
+    forward: THREE.Vector3, right: THREE.Vector3, fp: boolean, flashScale: number, pixels: number): void {
+    const phase = frame?.phase ?? null;
+    if (phase === 'summon' && this.phase !== 'summon') { this.clock = 0; this.nextRift = 20; }
+    this.clock += frame ? dt : 0;
+    const highlight = .84 + .16 * Math.min(1.5, flashScale);
+    const density = pixels * camera.projectionMatrix.elements[5] * .5;
+    const beam = frame?.phase === 'beam' ? frame : null;
+    this.beam.update(beam, camera, density, highlight);
+    if (beam) {
+      const { path, front } = beam.volume;
+      while (this.nextRift <= front) {
+        const d = this.nextRift, a = d * .89, r = eaRadius(d);
+        this.temp.set(.70 * r * Math.cos(a), .63 * r * Math.sin(a), d).applyQuaternion(path.rotation).add(path.origin);
+        this.openRift(this.temp, path.rotation, 4.5 + r * .72, 1.25 + .59 * eaSeed(a), false);
+        this.nextRift += Q[this.quality][2];
+      }
     }
-    let riftsVisible = false;
+    let scars = false;
     for (const r of this.rifts) {
-      if (!r.mesh.visible) continue;
+      if (r.span <= 0) continue;
       r.age += dt;
-      r.mesh.visible = r.age < r.life;
-      riftsVisible ||= r.mesh.visible;
-      const u = r.mesh.material.uniforms;
-      u.uLife.value = ease(r.age, 0, .095) * (1 - ease(r.age / r.life, .21, 1));
+      r.crack.visible = r.age < r.span;
+      r.burst.visible = r.hit && r.age < .61;
+      scars ||= r.crack.visible || r.burst.visible;
+      if (!r.crack.visible) { r.span = 0; continue; }
+      const u = r.crack.material.uniforms;
+      u.uLife.value = eaEase(r.age, 0, .091) * (1 - eaEase(r.age / r.span, .18, 1));
       u.uTime.value = r.age;
-      u.uLight.value = light;
+      u.uLight.value = highlight;
+      if (r.burst.visible) {
+        r.burst.scale.setScalar(r.size * (.65 + 1.79 * eaEase(r.age, 0, .56)));
+        r.burst.material.uniforms.uLife.value = (.62 + highlight * .29) * (1 - eaEase(r.age, .055, .61));
+        r.burst.material.uniforms.uTime.value = r.age;
+      }
     }
-    this.root.visible = !!frame || riftsVisible;
-    const releaseAge = firing ? firing.front / EA.speed + (firing.phase === 'wake' ? firing.age : 0) : 0;
-    const bladeVisible = !!frame && releaseAge < .47;
-    this.relic.root.visible = bladeVisible;
-    this.seal.visible = frame?.phase === 'summon' || (frame?.phase === 'draw' && frame.age < .125);
-    this.intakeRoot.visible = frame?.phase === 'draw';
-    if (!bladeVisible || !frame) return;
 
-    const summon = frame.phase === 'summon' ? ease(frame.age, 0, EA.summonTime * .91) : 1;
-    const drawSeconds = frame.phase === 'draw' ? frame.age : frame.phase === 'summon' ? 0 : EA.drawTime;
-    const charge = Math.min(1, drawSeconds / EA.drawTime);
-    this.poseRelic(camera, player, fp, summon, charge, releaseAge, firing?.path.dir);
-    this.relic.animate(summon, charge, drawSeconds, releaseAge);
-    if (this.seal.visible) {
-      this.seal.position.copy(this.relic.root.position).addScaledVector(this.axis, -this.relic.root.scale.x * .46);
-      this.seal.quaternion.copy(camera.quaternion).multiply(this.orient.setFromAxisAngle(Z, -.2));
-      this.seal.scale.setScalar(this.relic.root.scale.x * (1.5 + summon * .36));
-      const u = this.seal.material.uniforms;
-      u.uTime.value = frame.phase === 'draw' ? EA.summonTime + frame.age : frame.age;
-      u.uLife.value = frame.phase === 'draw' ? 1 - ease(frame.age, 0, .125) : ease(frame.age, 0, .11);
+    this.root.visible = !!frame || scars;
+    if (!frame) {
+      this.phase = null;
+      this.light.intensity = 0;
+      this.forgeRing.visible = this.portal.visible = this.key.root.visible = this.relic.root.visible = this.grip.root.visible = false;
+      this.lattice.root.visible = this.sparks.mesh.visible = this.redHaze.visible = this.nova.visible = this.glint.visible = this.storm.visible = false;
+      this.shards.hide();
+      return;
     }
-    if (this.intakeRoot.visible) this.showIntake(fp, charge, drawSeconds, light);
+    const { age } = frame, p = age / EA_TIMES[frame.phase];
+    const pose = poseEa(frame, player, forward, right);
+    const forge = frame.phase === 'forge';
+    const shedding = frame.phase === 'dissolve';
+    const stillKey = PRE_FORGE.has(frame.phase) || (forge && p < .69);
+    const blade = !PRE_FORGE.has(frame.phase) && (!forge || p > .19);
+    this.key.root.visible = stillKey;
+    if (stillKey) this.key.update(pose, frame.phase === 'summon', forge ? eaEase(p, .13, .69) : 0);
+    this.relic.root.visible = blade && (!shedding || p < .94);
+    // The disintegrating blade and its chips remain where the grip releases
+    // them, instead of following the player in a new direction as they fade.
+    const lockedAsh = shedding && this.phase === 'dissolve';
+    if (!lockedAsh) {
+      this.relic.root.position.copy(pose.guard);
+      this.relic.root.quaternion.copy(pose.rotation);
+      this.relic.root.scale.setScalar(pose.scale);
+    }
+    const rotor = eaRotor(frame.phase, age);
+    if (blade) this.relic.animate(rotor.angle, rotor.speed, shedding ? eaEase(p, .01, .97) : forge ? 1 - eaEase(p, .21, .94) : 0);
+    if (shedding) {
+      if (!lockedAsh) {
+        this.relic.root.updateMatrixWorld(true);
+        this.shards.capture(this.relic.root.matrixWorld);
+      }
+      this.shards.update(eaEase(p, .01, .995), density, this.quality);
+    } else this.shards.hide();
+
+    const reach = frame.phase === 'summon' ? eaEase(p, .42, .98) : shedding ? 1 - eaEase(p, .14, .81) : 1;
+    this.grip.update(pose, reach, shedding ? reach : 1, fp, stillKey && !blade);
+    const opening = frame.phase === 'summon' ? eaEase(p, .01, .28) : frame.phase === 'catch' ? 1 - eaEase(p, .06, .87) : 0;
+    this.portal.visible = opening > .01;
+    if (this.portal.visible) {
+      this.portal.position.copy(pose.portal);
+      this.portal.scale.setScalar(1.88 * (.27 + .73 * opening));
+      this.portal.material.uniforms.uTime.value = this.clock;
+      this.portal.material.uniforms.uLife.value = opening;
+    }
+    const lattice = LATTICE.has(frame.phase);
+    const open = frame.phase === 'unseal' ? eaEase(p, .02, .92) : Number(lattice);
+    const shut = frame.phase === 'recall' ? eaEase(p, 0, .97) : 0;
+    this.lattice.root.position.copy(pose.keyTip);
+    this.lattice.root.quaternion.setFromAxisAngle(UP, Math.atan2(-pose.heading.x, -pose.heading.z) + .14);
+    this.lattice.update(open, shut, this.clock, Number(lattice) * (1 - eaEase(shut, .76, 1)), camera.aspect < .9);
+
+    const storm = frame.phase === 'charge' ? eaEase(p, .025, .76) : frame.phase === 'aim' || frame.phase === 'focus'
+      ? 1 : beam ? eaBeamPower(age) * (.37 + .63 * (1 - eaEase(age, .19, 1.0))) : 0;
+    const ball = frame.phase === 'charge' ? eaEase(p, .27, .97) : frame.phase === 'aim' || frame.phase === 'focus' ? 1 : 0;
+    const full = frame.phase === 'charge' ? eaEase(p, .84, .98) : frame.phase === 'aim' || frame.phase === 'focus' ? 1 : 0;
+    const readyStar = frame.phase === 'charge' ? eaEase(p, .88, .995) : frame.phase === 'aim' ? 1 - .81 * eaEase(p, .11, .67) : frame.phase === 'focus' ? .27 + .22 * p : 0;
+    const gold = forge ? eaEase(p, 0, .28) * (1 - eaEase(p, .51, 1)) : 0;
+    const clasp = frame.phase === 'catch' ? (1 - eaEase(p, .02, 1)) * eaEase(p, 0, .11) : 0;
+    const muzzle = beam ? (1 - eaEase(age, .071, .43)) * eaEase(age, 0, .04) : 0;
+    const flare = Math.max(gold, ball, muzzle * .84);
+    const crown = pose.tip.clone().addScaledVector(pose.axis, ball * .32);
+    this.anchor.copy(forge ? pose.key.clone().lerp(pose.guard, .52).addScaledVector(pose.axis, 1.14) : beam ? beam.volume.path.origin : crown);
+    this.nova.visible = flare > .01;
+    if (this.nova.visible) {
+      this.nova.position.copy(this.anchor);
+      this.nova.quaternion.copy(camera.quaternion);
+      const size = forge ? 2.1 + 2.32 * gold : beam ? 5.4 + 2.2 * muzzle : .36 + 3.69 * ball;
+      this.nova.scale.set(size * (forge ? .72 : .91), size * (forge ? 1.21 : 1.07), size);
+      this.nova.material.uniforms.uTime.value = this.clock;
+      this.nova.material.uniforms.uLife.value = flare * (.69 + .31 * highlight);
+      this.nova.material.uniforms.uGold.value = Math.max(gold, full * .98, muzzle * .79);
+      this.nova.material.uniforms.uHot.value = (.71 + .29 * highlight) * (.84 + .28 * Math.max(full, gold));
+    }
+    const patternStar = lattice ? .58 * eaEase(open, .44, .93) * (1 - shut) : 0;
+    const glint = Math.max(gold * .91, readyStar, patternStar, muzzle * .61);
+    this.glint.visible = glint > .01;
+    if (this.glint.visible) {
+      this.glint.position.copy(this.anchor);
+      if (patternStar > 0) this.glint.position.copy(pose.keyTip).addScaledVector(UP, 9.2 * (1 - .91 * shut));
+      this.glint.quaternion.copy(camera.quaternion);
+      this.glint.scale.set((patternStar > 0 ? 21 : fp ? 7.5 : 13.4) * (.47 + .53 * glint), .98 + glint * .34, 1);
+      this.glint.material.uniforms.uLife.value = glint * (.48 + .46 * highlight);
+      this.glint.material.uniforms.uGold.value = patternStar > 0 ? .09 : 1;
+    }
+    this.forgeRing.visible = gold > .01 || clasp > .02;
+    if (this.forgeRing.visible) {
+      this.forgeRing.position.copy(forge ? this.anchor : pose.grip);
+      this.orient.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+      this.forgeRing.quaternion.copy(pose.rotation).multiply(this.orient);
+      this.forgeRing.scale.setScalar(forge ? 1.2 + 3.2 * p : .37 + 1.4 * p);
+      this.forgeRing.material.uniforms.uLife.value = Math.max(clasp * .95, gold * .93);
+      this.forgeRing.material.uniforms.uTime.value = this.clock;
+    }
+    this.showStorm(pose, camera, storm, ball, rotor.angle, flashScale);
+    if (!shedding) this.showMotes(frame, pose, density, opening, open, shut, gold, storm, ball, full);
+    else this.sparks.mesh.visible = false;
+    this.light.position.copy(forge ? this.anchor : blade ? crown : pose.keyTip);
+    if (!blade && !forge) this.light.position.addScaledVector(pose.axis, -.90).addScaledVector(pose.heading, -1.64);
+    const plasma = beam ? eaBeamPower(age) : 0;
+    this.light.color.copy(GOLD).lerp(RED, Math.max(plasma * .89, storm * (1 - full * .72), open * (1 - shut) * .82));
+    this.light.intensity = shedding ? 23 * (1 - p) : 21 + opening * 39 + gold * 108 + storm * 35 + ball * 57 + muzzle * 48 + plasma * 46;
+    this.phase = phase;
   }
 
-  private poseRelic(camera: THREE.PerspectiveCamera, player: THREE.Vector3, fp: boolean,
-    summon: number, charge: number, releaseAge: number, lockedDir?: THREE.Vector3): void {
-    const blade = this.relic.root;
-    this.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    this.right.set(1, 0, 0).applyQuaternion(camera.quaternion);
-    this.up.copy(Y).applyQuaternion(camera.quaternion);
-    const aim = lockedDir ?? this.fwd;
-    const thrust = .79 * ease(charge, .77, 1) + .21 * ease(releaseAge, 0, .10);
-    let scale: number;
-    if (fp) {
-      const depth = 1.68;
-      const height = depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-      const width = height * camera.aspect;
-      scale = Math.min(height * .225, width * .43);
-      blade.position.copy(camera.position).addScaledVector(this.fwd, depth)
-        .addScaledVector(this.right, width * (.49 - thrust * .20))
-        .addScaledVector(this.up, height * (-.34 - (1 - summon) * .31 - thrust * .16));
-      this.axis.copy(this.up).addScaledVector(this.fwd, .23).addScaledVector(this.right, -.14).normalize();
-    } else {
-      const fit = THREE.MathUtils.clamp(camera.position.distanceTo(player) / 23, .35, 1.08);
-      scale = 2.42 * fit;
-      blade.position.copy(player).addScaledVector(this.fwd, 1.8)
-        .addScaledVector(this.right, (4.75 - 3.60 * thrust) * fit)
-        .addScaledVector(this.up, (.95 + 1.88 * summon - .74 * thrust) * fit);
-      blade.position.y = Math.max(1.32, blade.position.y);
-      this.axis.copy(this.up).addScaledVector(this.fwd, .26).addScaledVector(this.right, -.12).normalize();
-    }
-    this.axis.lerp(aim, thrust).normalize();
-    // Keep the gold and lapis broadside readable, even when the drum axis is canted.
-    this.temp.crossVectors(this.right, this.axis);
-    if (this.temp.lengthSq() < .001) this.temp.crossVectors(this.up, this.axis);
-    this.temp.normalize();
-    this.xAxis.crossVectors(this.axis, this.temp).normalize();
-    blade.quaternion.setFromRotationMatrix(this.poseMatrix.makeBasis(this.xAxis, this.axis, this.temp));
-    blade.scale.setScalar(scale * (.22 + .78 * summon) * (1 - ease(releaseAge, .18, .47)));
+  private showStorm(pose: EaPose, camera: THREE.PerspectiveCamera, amount: number, ball: number, angle: number, flash: number): void {
+    this.storm.visible = this.redHaze.visible = amount > .012;
+    if (!this.storm.visible) return;
+    this.storm.position.copy(pose.guard);
+    this.storm.quaternion.copy(pose.rotation);
+    this.storm.scale.setScalar(pose.scale);
+    const u = this.winds.material.uniforms;
+    u.uTime.value = this.clock;
+    u.uAngle.value = angle;
+    u.uLife.value = amount * (.83 + .14 * ball);
+    u.uSpan.value = amount;
+    this.lightning.update(this.clock, amount, ball, Math.min(1.5, flash), this.quality);
+    this.redHaze.position.copy(pose.guard).addScaledVector(pose.axis, 2.29).addScaledVector(pose.heading, 5.4);
+    this.redHaze.quaternion.copy(camera.quaternion);
+    this.redHaze.scale.set(12.5 + 2.9 * ball, 7.1 + 2.3 * ball, 1);
+    this.redHaze.material.uniforms.uLife.value = amount * (.74 + .20 * ball);
+    this.redHaze.material.uniforms.uTime.value = this.clock;
+    this.redHaze.material.uniforms.uGold.value = .16 * ball;
   }
 
-  private showIntake(fp: boolean, charge: number, age: number, light: number): void {
-    this.intakeRoot.position.copy(this.relic.root.position).addScaledVector(this.axis, this.relic.tip * this.relic.root.scale.x);
-    this.temp.copy(this.fwd).addScaledVector(this.axis, fp ? .34 : .47).normalize();
-    this.intakeRoot.quaternion.setFromUnitVectors(Z, this.temp);
-    const width = (fp ? 4.85 : 15.1) * (.59 + .41 * charge);
-    const length = (fp ? 9.6 : 27) * (.66 + .34 * charge);
-    const u = this.intake.material.uniforms;
-    u.uTime.value = age;
-    u.uFront.value = length;
-    u.uBaseRadius.value = width;
-    u.uStrength.value = (ease(age, 0, .23) * (.66 + .34 * charge)) * (1 - .18 * ease(charge, .88, 1));
-    u.uLight.value = light;
-    this.motes.material.opacity = .81 * u.uStrength.value;
-    const p = this.motes.geometry.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < Q[this.quality].motes; i++) {
-      const seed = i * .61803;
-      const advance = seed + age * (.72 + .34 * (seed % 1)) + 1.12 * charge * charge;
-      const d = 1 - (advance % 1);
-      const a = i * 2.39996 + (i % 2 ? -1 : 1) * (4.4 * d - age * 2.1);
-      const r = width * (.035 + .87 * d) * (.58 + (seed % 1) * .62);
-      const inner = Math.max(0, d - (.065 + .044 * charge));
-      const w = r * (.055 + inner) / (.055 + d);
-      p.setXYZ(i * 2, Math.cos(a) * r, Math.sin(a) * r, d * length);
-      p.setXYZ(i * 2 + 1, Math.cos(a - .31) * w, Math.sin(a - .31) * w, inner * length);
+  private showMotes(frame: EaFrame, pose: EaPose, pixels: number, portal: number, lattice: number, recall: number,
+    forge: number, storm: number, ball: number, full: number): void {
+    const count = EA_PARTICLE_BUDGET[this.quality];
+    const isPattern = LATTICE.has(frame.phase);
+    const energy = Math.max(portal, lattice, forge, storm);
+    if (energy <= .016) { this.sparks.mesh.visible = false; return; }
+    for (let i = 0; i < count; i++) {
+      const s = eaSeed(i * 1.76), q = eaSeed(i + 1.331);
+      const flow = (q + this.clock * (.32 + .46 * s)) % 1;
+      const az = i * 2.39996, angle = az + flow * 1.3;
+      const glimmer = .52 + .48 * Math.sin(az + this.clock * (2.3 + s * 3.5)) ** 2;
+      let gold = 1, strength = glimmer * (1 - eaEase(flow, .72, 1));
+      if (isPattern) {
+        const h = lattice * (.13 + .84 * flow) * (1 - .93 * recall);
+        const r = (.22 + h * 5.9) * (.41 + .58 * s) * (1 - .89 * recall);
+        this.temp.set(Math.cos(angle) * r, h * 23.4, Math.sin(angle) * r).add(pose.keyTip);
+        gold = 1 - Math.min(1, h * 2.2);
+      } else if (frame.phase === 'summon' || frame.phase === 'catch') {
+        const r = (1.53 - flow * .98) * (.50 + .45 * s);
+        this.temp.set(Math.cos(angle) * r, -.07 - flow * 2.33, Math.sin(angle) * r).add(pose.portal);
+      } else if (frame.phase === 'forge') {
+        const r = (.29 + flow * 3.11) * (.47 + .64 * s);
+        this.temp.set(Math.cos(angle) * r, (q - .39) * (2.9 + flow * 3.71), Math.sin(angle) * r).applyQuaternion(pose.rotation).add(this.anchor);
+        strength *= forge;
+      } else {
+        const r = (.31 + (1 - flow) * (4.3 + 5 * ball)) * (.39 + .77 * s);
+        const a = angle + this.clock * (i % 2 ? 1.8 : -1.2) + 3.77 * flow;
+        const y = -.44 + q * (6.44 + ball * 1.52) + flow * 1.11;
+        this.temp.set(Math.cos(a) * r, y, Math.sin(a) * r).applyQuaternion(pose.rotation).add(pose.guard);
+        gold = i % 5 === 0 ? .83 : eaSeed(i * .64) * .45 + .41 * full;
+        strength *= .67 + .33 * full;
+      }
+      const starSlice = full > .1 && i < 14;
+      if (starSlice) {
+        const a = angle + this.clock * 3.13;
+        const r = (.21 + s * .66) * flow;
+        this.temp.set(Math.cos(a) * r, .33 + flow * (1.18 + s * .84), Math.sin(a) * r)
+          .applyQuaternion(pose.rotation).add(pose.tip);
+        strength *= full * .95;
+        gold = 1;
+      }
+      this.sparks.set(i, this.temp.x, this.temp.y, this.temp.z, (starSlice ? .128 : .041) + .23 * s * s, energy * strength, gold);
     }
-    p.needsUpdate = true;
-  }
-
-  private showStorm(path: EaPath, front: number, after: number, light: number): void {
-    if (path !== this.path) {
-      this.wake.position.copy(path.origin);
-      this.wake.quaternion.copy(path.rotation);
-      this.path = path;
-      this.nextRift = 12;
-    }
-    const flow = front / EA.speed + after;
-    const radius = eaRadius(front);
-    const fade = 1 - ease(after, 0, EA.wakeTime * .63);
-    this.wake.visible = fade > .01;
-    this.face.visible = front > 0 && after < .40;
-    this.face.position.z = front;
-    this.face.scale.setScalar(radius);
-    const u = this.face.material.uniforms;
-    u.uLife.value = (.44 + .56 * ease(front, 0, 24)) * (1 - ease(after, 0, .40));
-    u.uTime.value = flow;
-    u.uLight.value = light;
-    const wind = this.wind.material.uniforms;
-    wind.uTime.value = flow;
-    wind.uFront.value = front;
-    wind.uBack.value = Math.max(0, front - 146 + 91 * ease(after, 0, EA.wakeTime));
-    wind.uStrength.value = (.46 + .54 * ease(front, 0, 26)) * fade;
-    wind.uLight.value = light;
-    this.wind.visible = front > .05;
-    for (let i = 0; i < this.shocks.length; i++) {
-      const m = this.shocks[i];
-      const depth = front - (i === 0 ? 1.5 : 27 + front * .15);
-      m.visible = depth > 0 && after < .47;
-      if (!m.visible) continue;
-      m.position.z = depth;
-      m.scale.setScalar(eaRadius(depth) * (i === 0 ? 1.37 : 1.57));
-      m.material.uniforms.uTime.value = flow;
-      m.material.uniforms.uLife.value = (i === 0 ? .86 : .59) * ease(depth, 0, 12) * (1 - ease(after, 0, .47));
-      m.material.uniforms.uLight.value = light;
-    }
-    while (this.nextRift <= front) {
-      const d = this.nextRift;
-      const a = d * .89;
-      const r = eaRadius(d);
-      this.temp.set(.49 * r * Math.cos(a), .59 * r * Math.sin(a), d).applyQuaternion(path.rotation).add(path.origin);
-      this.openRift(this.temp, path.rotation, 8 + r * 1.05, 1.2 + .52 * (.5 + .5 * Math.sin(a * 2)), false);
-      this.nextRift += Q[this.quality].spacing;
-    }
+    this.sparks.upload(count, pixels);
   }
 
   public dispose(): void {
+    this.key.dispose(); this.grip.dispose(); this.relic.dispose(); this.lattice.dispose(); this.lightning.dispose();
+    this.beam.dispose(); this.shards.dispose(); this.sparks.dispose();
+    this.panel.dispose();
+    for (const g of Object.values(this.canopyGeometry)) g.dispose();
+    for (const m of [this.portal, this.forgeRing, this.nova, this.glint, this.redHaze, this.winds,
+      ...this.rifts.flatMap(r => [r.crack, r.burst])]) m.material.dispose();
+    this.light.removeFromParent();
     this.root.removeFromParent();
-    this.relic.dispose();
-    this.disc.dispose();
-    this.quad.dispose();
-    for (const g of Object.values(this.sheets)) g.dispose();
-    for (const mesh of [this.seal, this.intake, this.wind, this.face, ...this.shocks, ...this.rifts.map(r => r.mesh)]) mesh.material.dispose();
-    this.motes.geometry.dispose();
-    this.motes.material.dispose();
   }
 }

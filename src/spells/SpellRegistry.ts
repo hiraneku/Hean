@@ -1,6 +1,6 @@
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
 import { ENKIDU as enkidu } from './EnkiduConfig.ts';
-import { EA as ea } from './EaConfig.ts';
+import { EA as ea, EA_RITUAL_TIME, EA_TIMES } from './EaConfig.ts';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig.ts';
 import { DELUGE_FINALE, DELUGE_PASSES, DELUGE_RELIC_COUNTS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan.ts';
 
@@ -413,24 +413,24 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     shortLabel: 'EA',
     slot: 'utility',
     element: 'Ruptur Ruang · Anti-World',
-    castType: 'TAP · PUSARAN TERARAH',
+    castType: 'RITUAL · BEAM 5 DETIK',
     manaCostLabel: `${ea.manaCost} MANA`,
-    cooldownLabel: `${ea.cooldown}s · ANTAR DECK`,
+    cooldownLabel: `${ea.cooldown}s · SETELAH RITUAL`,
     colorHex: '#ff4068',
     accentHex: '#ffd080',
     sigilPalette: 'crimson',
     sigilVariant: 'ea',
-    stats: { power: 94, speed: 61, control: 82, impact: 99 },
-    summary: 'Panggil Ea: tiga drum silinder berukiran merah berputar saling berlawanan dan menyedot angin. Saat tekanan memuncak, Enuma Elish melepaskan pusaran merah-hitam yang meretakkan ruang dan melumat monolit di jalurnya.',
+    stats: { power: 94, speed: 39, control: 82, impact: 99 },
+    summary: 'Raih kunci emas Babylon dan buka kisi merah yang menjulang ke langit. Tarik polanya kembali untuk menempa Ea. Tiga drum yang berputar saling melawan mengumpulkan bintang di ujungnya, lalu membelah ruang dengan Enuma Elish.',
     guide: {
-      pc: `Tekan X / 2 / B sekali. Terus bidik selama Ea menyedot angin; pusaran lepas otomatis setelah ${(ea.summonTime + ea.drawTime).toFixed(1)} detik ke arah bidikan saat itu.`,
-      mobile: 'Ketuk EA sekali, lalu geser untuk membidik. Tetap bisa bergerak di lantai, atap, atau udara. Tidak perlu menahan tombol.',
+      pc: `Tekan X / 2 / B sekali. Tetap bergerak dan bidik selama ritual sekitar ${Math.round(EA_RITUAL_TIME)} detik. Arah terkunci saat EA bertuliskan SIAP, sesaat sebelum beam menyala.`,
+      mobile: 'Ketuk EA sekali, lalu geser untuk membidik. Di Cam Lock, Ea diarahkan ke Boss yang berada di dekat pusat bidikan. Cam Free mengikuti arah bidikmu.',
       mechanics: [
-        `PUSARAN MERAH-HITAM PEMBELAH LANGIT & BUMI: Muka pusaran bergerak hingga ${ea.range} m, melebar dari radius ${ea.startRadius} ke ${ea.endRadius} m. Arah terkunci saat lepas; tembakan menukik berhenti saat sumbunya mencapai lantai.`,
-        `Yang tersentuh muka pusaran: Boss terkena ${ea.damage} damage sekali melewati Hex Guard, proyektil musuh tercerai, dan monolit (termasuk yang solid atau sudah terbelah) jadi puing tanpa collider. Retakan susulan hanya visual.`,
-        `Biaya ${ea.manaCost} mana dan cooldown ${ea.cooldown} detik sejak aktivasi, dibagi antar deck. Terhempas atau mengganti Utility sebelum lepas membatalkan ritual, bukan pusaran yang sudah lepas. Reset Arena memulihkan monolit.`,
+        `ENUMA ELISH: Beam merah-hitam menyala ${EA_TIMES.beam} detik, menjangkau sampai ${ea.range} m atau lantai. Ujung Ea tetap menjadi sumber beam walau kamu bergerak; arah tidak ikut berbelok.`,
+        `Boss menerima ${ea.damage} damage sekali per cast, termasuk jika masuk jalur setelah beam menyala. Bolt musuh tercerai dan monolit utuh maupun yang terpotong remuk tanpa collider. Reset Arena memulihkannya.`,
+        `Biaya ${ea.manaCost} mana. Kunci dan Ea bisa hilang jika kamu terhempas atau mengganti Utility sebelum beam menyala. Cooldown ${ea.cooldown} detik dibagi antar deck, dimulai setelah serpihan Ea lenyap atau setelah ritual batal.`,
       ],
-      proTip: 'Bidik sejajar lantai untuk membelah jalur panjang. Gunakan Cam Free untuk membidik monolit tertentu; dinding tidak menghentikan Ea, tetapi monolit di luar koridor, termasuk di belakang pemain, tetap utuh.',
+      proTip: 'Gunakan jeda sebelum tembakan untuk membidik sepanjang jalur di antara monolit. Jangan berdiri dekat tepi atap yang akan kamu hancurkan.',
     },
   },
   arcane_blink: {

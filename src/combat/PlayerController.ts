@@ -833,6 +833,9 @@ export class PlayerController {
     return Math.max(0, Math.min(1, this.dashCooldown / this.dashMaxCooldown));
   }
 
+  /** The summoned gauntlet replaces the normal floating right-hand sigil. */
+  public hideEaHandSigil(): void { this.fpRightFocusSigil.mesh.visible = false; }
+
   public getSpellCooldownRate(): number {
     return (this.zoneTimer > 0 ? 1.35 : 1.0) * (this.inShrineDomain ? 2.0 : 1.0);
   }
