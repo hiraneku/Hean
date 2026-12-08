@@ -661,6 +661,39 @@ test('non-impact hits still damage and change phase without shaking the Boss loo
   assert.equal(boss.canEnkiduBind(), false);
 });
 
+test('a stationary Boss with leftover forward or backward velocity still binds at its actual position', () => {
+  for (const direction of [1, -1]) {
+    const f = fixture();
+    const { boss } = f;
+    const at = boss.pos.clone();
+    boss.vel.z = direction * 42;
+    f.bossStep(.016); // Standby does not move the Boss, even though it retains its last velocity.
+    assert.ok(boss.pos.equals(at));
+    assert.equal(boss.vel.z, direction * 42);
+    const spell = bindBoss(f);
+    assert.ok(spell.frame?.focus.equals(at));
+    assert.ok(spell.frame?.aim.equals(at));
+  }
+});
+
+test('a confirmed launch still leads with sandbox AI off and can escape the fixed formation', () => {
+  const f = fixture();
+  const { boss, player, forward } = f;
+  assert.ok(boss.takeDismantleHit(40, forward));
+  boss.releaseQueuedLaunch();
+  const start = boss.pos.clone();
+  const spell = new Enkidu(f.world, boss, () => {});
+  assert.ok(spell.tryCast(player, aimAtBoss(f), boss.getEnkiduLeadVelocity(false)));
+  assert.ok(spell.frame!.focus.clone().sub(start).dot(forward) > 15);
+  for (let i = 0; i < 36; i++) {
+    f.bossStep(1 / 60);
+    spell.update(1 / 60);
+  }
+  assert.ok(boss.pos.distanceTo(spell.frame!.focus) > ENKIDU.captureRadius);
+  assert.equal(spell.status, 'miss');
+  assert.ok(!boss.isEnkiduBound());
+});
+
 test('Enkidu can bind the real Boss on the arena floor without lifting it', () => {
   const f = fixture();
   const { boss, player } = f;
@@ -714,7 +747,7 @@ test('an angled monolith roof can be bound and the Deluge blade has priority ove
 function bindBoss(f: ReturnType<typeof fixture>): Enkidu {
   const spell = new Enkidu(f.world, f.boss, () => {});
   f.observeEnkidu(spell);
-  assert.ok(spell.tryCast(f.player, aimAtBoss(f)));
+  assert.ok(spell.tryCast(f.player, aimAtBoss(f), f.boss.getEnkiduLeadVelocity(false)));
   spell.update(ENKIDU.contactAt + .001);
   assert.ok(f.boss.isEnkiduBound());
   return spell;

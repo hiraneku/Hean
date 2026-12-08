@@ -64,13 +64,13 @@ export class Enkidu {
     return false;
   }
 
-  public tryCast(caster: THREE.Vector3, camera: THREE.PerspectiveCamera): boolean {
+  public tryCast(caster: THREE.Vector3, camera: THREE.PerspectiveCamera, leadVelocity?: THREE.Vector3): boolean {
     const { target, world } = this;
     if (this.cooldown > 0) return false;
     if (this.cast || !target.canEnkiduBind()) return this.reject('busy');
     if (caster.distanceToSquared(target.pos) > ENKIDU.range ** 2) return this.reject('range');
     if (!targetInSight(camera, target.pos, target.radius, world)) return this.reject('sight');
-    const formation = planEnkiduFormation(world, caster, target);
+    const formation = planEnkiduFormation(world, caster, target, leadVelocity);
     if (!formation) return this.reject('formation');
     this.rejectTimer = 0;
     this.cast = { ...formation, stage: 'opening', age: 0, elapsed: 0, held: false, exit: null, rank: target.phase, aim: formation.focus.clone() };
@@ -112,7 +112,8 @@ export class Enkidu {
     s.elapsed += dt;
     if (s.stage === 'opening') {
       const canReach = this.target.pos.distanceToSquared(s.focus) <= ENKIDU.captureRadius ** 2;
-      // Small correction inside the fixed lattice; no steering toward an escape.
+      // Guide only the moving tips toward the real body. The portal mouths
+      // stay fixed at the cast site, so fast movement or cover can still evade.
       if (s.age >= ENKIDU.contactAt && canReach) s.aim.copy(this.target.pos);
       else s.aim.lerp(canReach ? this.target.pos : s.focus, 1 - Math.exp(-35 * dt));
       s.rank = this.target.phase;

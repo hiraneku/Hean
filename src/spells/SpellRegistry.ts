@@ -289,7 +289,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       pc: 'Saat Boss terlihat, tekan E atau 3 untuk mengikat, baik di tanah maupun di udara. Tekan lagi untuk membatalkan atau melepasnya. CAM LOCK tidak wajib.',
       mobile: 'Ketuk ENKIDU saat Boss terlihat. Ketuk tombol yang sama saat bertuliskan LEPAS untuk menarik kembali rantainya.',
       mechanics: [
-        `Butuh sasaran terlihat dalam ${enkidu.range} m dan ruang untuk portal. Di tanah atau atap, portal menyesuaikan tinggi agar tidak tertanam di permukaan.`,
+        `Butuh sasaran terlihat dalam ${enkidu.range} m dan ruang untuk portal. Portal muncul di sisi badan Boss yang diam, dengan tinggi yang menyesuaikan lantai atau atap.`,
         `Portal membuka sekitar ${enkidu.windup.toFixed(1)} detik sebelum mata tombak menyambar. Boss dapat lolos dengan keluar dari formasi atau mencari perlindungan sebelum kontak. Mana hanya terpakai jika portal berhasil terbuka.`,
         'Boss berhenti di titik tangkapnya tanpa batas durasi atau biaya mana tambahan. Persiapan serangan batal, tetapi proyektil dan beam yang sudah lepas tetap aktif. Ikatan tidak memberi damage atau mark Treasury.',
         'Hit biasa tidak melepas Boss. Benturan yang benar-benar mengenai Boss, seperti stagger break, ledakan Treasury, atau bilah finisher Royal Deluge, mematahkan rantai. Mengatur Impact Frames tidak mengubah ini.',

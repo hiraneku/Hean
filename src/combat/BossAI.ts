@@ -582,6 +582,12 @@ export class BossAI implements EnkiduTarget {
     return !this.enkiduBound && this.hp > 0 && !this.delugeSwordDrop && !this.projectiles.isBeamClashActive();
   }
 
+  /** For a Boss eligible to bind: standby retains velocity but doesn't integrate it.
+   * Launch and flinch still move the body when the sandbox AI is off. */
+  public getEnkiduLeadVelocity(bossActive: boolean): THREE.Vector3 | undefined {
+    return bossActive || this.launchTimer > 0 || this.delugeFlinch > 0 ? this.vel : undefined;
+  }
+
   /** Commit at chain contact only. Fired projectiles/beams and existing hexes
    * belong to their own systems and aren't erased when the windup is cut. */
   public tryEnkiduBind(): boolean {

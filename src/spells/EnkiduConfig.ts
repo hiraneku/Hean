@@ -5,7 +5,7 @@ export type EnkiduStatus = 'opening' | 'bound' | EnkiduExitReason;
 
 export const ENKIDU = {
   manaCost: 26,
-  cooldownSeconds: 7,
+  cooldownSeconds: 3,
   range: 180,
   revealAt: .14,
   tipLength: 2.48,

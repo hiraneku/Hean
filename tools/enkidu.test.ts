@@ -12,7 +12,7 @@ import { EnkiduVFX, makeEnkiduLink } from '../src/vfx/EnkiduVFX.ts';
 function fixture() {
   const scene = new THREE.Scene();
   const caster = new THREE.Vector3(0, 120, 45);
-  const body = { pos: new THREE.Vector3(0, 120, 0), vel: new THREE.Vector3(), radius: 3.2, phase: 1 as EnkiduRank };
+  const body = { pos: new THREE.Vector3(0, 120, 0), radius: 3.2, phase: 1 as EnkiduRank };
   let bound = false, defeated = false, bindCount = 0, releaseCount = 0;
   const target: EnkiduTarget = {
     ...body,
@@ -23,7 +23,6 @@ function fixture() {
       if (!target.canEnkiduBind()) return false;
       bound = true;
       bindCount++;
-      target.vel.set(0, 0, 0);
       return true;
     },
     releaseEnkidu: () => { if (bound) releaseCount++; bound = false; },
@@ -67,7 +66,7 @@ function fixture() {
   const vfx = new EnkiduVFX(scene);
   const spell = new Enkidu(world, target, (cue, point, _rank, cast) => { cues.push(cue); vfx.cue(cue, point, cast); });
   const advance = (dt: number, flash = 1) => { spell.update(dt); vfx.update(dt, spell.frame, flash); };
-  const cast = () => spell.tryCast(caster, camera);
+  const cast = (leadVelocity?: THREE.Vector3) => spell.tryCast(caster, camera, leadVelocity);
   const mesh = (name: string) => scene.getObjectByName(name) as THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   return { caster, target, camera, world, spell, vfx, scene, cues, box, cast, advance, mesh,
     defeat: () => { defeated = true; }, binds: () => bindCount, releases: () => releaseCount };
@@ -103,10 +102,9 @@ test('there must still be room for three opposed anchors', () => {
   assert.deepEqual(f.cues, []);
 });
 
-test('portal anchors lead ordinary flight, but cannot chase a launch out of their fixed area', () => {
+test('portal anchors lead moving flight, but cannot chase a launch out of their fixed area', () => {
   const f = fixture();
-  f.target.vel.x = 27;
-  assert.ok(f.cast());
+  assert.ok(f.cast(new THREE.Vector3(27, 0, 0)));
   const s = f.spell.frame!;
   assert.equal(s.lanes.length, ENKIDU_LANES);
   assert.ok(s.focus.x > 11 && s.focus.x <= ENKIDU.maxLead);
@@ -183,21 +181,74 @@ test('stationary air anchors and lash stay in a compact band around the body at 
   }
 });
 
-test('vertical lead is capped for sudden altitude changes, and horizontal lead still works along flat ground', () => {
+test('portals stay on either flank within a shallow depth band at all casting headings', () => {
+  for (const y of [3.2, 120]) {
+    for (const yaw of [0, .74, Math.PI / 2, 2.73, Math.PI, -1.71]) {
+      const f = fixture();
+      f.target.pos.y = y;
+      const towardCaster = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      const across = new THREE.Vector3(towardCaster.z, 0, -towardCaster.x);
+      f.caster.copy(f.target.pos).addScaledVector(towardCaster, 48).add(new THREE.Vector3(0, 12, 0));
+      const formation = planEnkiduFormation(f.world, f.caster, f.target)!;
+      assert.ok(formation.focus.equals(f.target.pos));
+      const offsets = formation.lanes.map(lane => lane.mouth.clone().sub(f.target.pos));
+      assert.equal(offsets.filter(v => v.dot(across) < -f.target.radius).length, 3);
+      assert.equal(offsets.filter(v => v.dot(across) > f.target.radius).length, 3);
+      assert.ok(offsets.every(v => Math.abs(v.dot(towardCaster)) < 5.61));
+    }
+  }
+});
+
+test('vertical lead stays close in flight and respects the floor during horizontal motion', () => {
   for (const direction of [1, -1]) {
     const f = fixture();
-    f.target.vel.set(21, direction * 75, 0);
-    const { focus } = planEnkiduFormation(f.world, f.caster, f.target)!;
+    const velocity = new THREE.Vector3(21, direction * 75, 0);
+    const { focus } = planEnkiduFormation(f.world, f.caster, f.target, velocity)!;
     assert.ok(focus.x > 8);
     assert.ok(Math.abs(focus.y - f.target.pos.y) <= 4.01);
     assert.equal(Math.sign(focus.y - f.target.pos.y), direction);
   }
   const f = fixture();
   f.target.pos.y = f.target.radius;
-  f.target.vel.set(20, -10, 0);
-  const { focus } = planEnkiduFormation(f.world, f.caster, f.target)!;
-  assert.equal(focus.y, f.target.pos.y);
+  const { focus } = planEnkiduFormation(f.world, f.caster, f.target, new THREE.Vector3(20, -10, 0))!;
   assert.ok(focus.x > 8);
+  assert.equal(focus.y, f.target.pos.y);
+});
+
+test('the tips follow real movement within reach in depth and sideways without relocating the mouths', () => {
+  for (const move of [new THREE.Vector3(0, 0, 10), new THREE.Vector3(0, 0, -10), new THREE.Vector3(10, 0, 0)]) {
+    const f = fixture();
+    const start = f.target.pos.clone();
+    assert.ok(f.cast());
+    const mouths = f.spell.frame!.lanes.map(lane => lane.mouth.toArray());
+    for (let i = 1; i <= 36; i++) {
+      f.target.pos.copy(start).addScaledVector(move, i / 36);
+      f.advance(1 / 60);
+      if (i < 35) assert.equal(f.spell.status, 'opening');
+      if (f.spell.status === 'bound') break;
+    }
+    assert.equal(f.spell.status, 'bound', `motion ${move.toArray()}`);
+    assert.ok(f.spell.frame?.aim.equals(f.target.pos));
+    assert.deepEqual(f.spell.frame!.lanes.map(lane => lane.mouth.toArray()), mouths);
+  }
+});
+
+test('ordinary flight can be bound even when it travels beyond the original body center', () => {
+  for (const velocity of [new THREE.Vector3(0, 0, -28), new THREE.Vector3(0, 0, 28), new THREE.Vector3(28, 0, 0)]) {
+    const f = fixture();
+    const start = f.target.pos.clone();
+    assert.ok(f.cast(velocity));
+    const focus = f.spell.frame!.focus;
+    assert.ok(focus.clone().sub(start).dot(velocity) > 0);
+    const dt = 1 / 60;
+    for (let i = 0; i < 36 && f.spell.active && f.spell.status !== 'bound'; i++) {
+      f.target.pos.addScaledVector(velocity, dt);
+      f.advance(dt);
+    }
+    assert.ok(start.distanceTo(f.target.pos) > ENKIDU.captureRadius);
+    assert.equal(f.spell.status, 'bound', `velocity ${velocity.toArray()}`);
+    assert.ok(f.spell.frame?.aim.equals(f.target.pos));
+  }
 });
 
 test('silhouette at the edge of a portrait screen counts, and looking away after cast does not move the chains', () => {
@@ -431,12 +482,12 @@ test('the one recast cooldown accelerates only after release, and reset clears i
   assert.ok(f.cast());
 });
 
-test('Enkidu can be cast again seven seconds after being switched off', () => {
+test('Enkidu can be cast again three seconds after being switched off', () => {
   const f = fixture();
   assert.ok(f.cast());
   f.advance(ENKIDU.contactAt + .001);
   assert.ok(f.spell.deactivate());
-  f.advance(6.875);
+  f.advance(2.875);
   assert.equal(f.spell.frame, null, 'the outro has finished');
   assert.ok(!f.cast(), 'the recast cooldown is still active');
   f.advance(.125);
@@ -451,6 +502,7 @@ test('a solid obstruction beside a stationary target redirects the portal sidewa
   const lane = f.spell.frame!.lanes.find(l => l.index === first.index)!;
   assert.ok(lane && Math.hypot(lane.mouth.x - first.mouth.x, lane.mouth.z - first.mouth.z) > 3);
   assert.ok(Math.abs(lane.mouth.y - first.mouth.y) < f.target.radius * .33);
+  assert.ok(f.spell.frame!.lanes.every(l => Math.abs(l.mouth.z - f.target.pos.z) <= 5.61));
   assert.equal(f.world.checkSphereHit(lane.mouth, lane.size), null);
   f.advance(ENKIDU.contactAt + .001);
   assert.ok(lane.caught);

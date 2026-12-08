@@ -255,7 +255,7 @@ export class GameEngine {
         onExecuteFuga: (payload) => this.executeFuga(payload),
         onToggleEnkidu: (camera, canActivate) => {
           if (this.enkidu.deactivate()) return false; // only a new cast costs mana
-          return canActivate && this.enkidu.tryCast(this.player.pos, camera);
+          return canActivate && this.enkidu.tryCast(this.player.pos, camera, this.boss.getEnkiduLeadVelocity(this.sandbox.bossActive));
         },
         onWcsChant: (vis, pos, fwd, norm, prog, fp, dt) => {
           this.worldCuttingSlashVfx.setChantState(vis, pos, fwd, norm, prog, fp, dt);
