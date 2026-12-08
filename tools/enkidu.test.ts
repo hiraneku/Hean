@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Enkidu, type EnkiduCue, type EnkiduTarget } from '../src/combat/Enkidu.ts';
 import {
   ENKIDU_LANES, hasEnkiduCrossfire, planEnkiduFormation,
-  type EnkiduWorld,
+  type EnkiduLane, type EnkiduWorld,
 } from '../src/combat/EnkiduFormation.ts';
 import { ENKIDU, type EnkiduRank } from '../src/spells/EnkiduConfig.ts';
 import { EnkiduVFX, makeEnkiduLink } from '../src/vfx/EnkiduVFX.ts';
@@ -134,6 +134,14 @@ test('landing within reach during the windup does not move the mouths or prevent
   assert.deepEqual(f.cues, ['open', 'lash', 'lock']);
 });
 
+function assertTightWrap(lane: EnkiduLane, target: EnkiduTarget): void {
+  for (let i = 0; i < lane.points.length; i++) {
+    if (lane.distances[i] < lane.entry) continue;
+    const p = lane.points[i].clone().sub(target.pos);
+    assert.ok(Math.abs(p.y) < 1.8 && Math.hypot(p.x, p.z) < target.radius * 1.16, 'only the approach fans out');
+  }
+}
+
 test('stationary targets can be bound on the arena floor or on a broad roof with clear portal lips', () => {
   for (const height of [0, 112]) {
     const f = fixture();
@@ -150,7 +158,7 @@ test('stationary targets can be bound on the arena floor or on a broad roof with
     for (const lane of f.spell.frame!.lanes) {
       assert.ok(lane.caught);
       assert.ok(lane.mouth.y - lane.size > height + .20);
-      assert.ok(Math.abs(lane.mouth.y - f.target.pos.y) < 3.4);
+      assertTightWrap(lane, f.target);
       assert.ok(lane.points.every(p => p.y > height + .9));
     }
     assert.ok(f.spell.deactivate());
@@ -158,7 +166,7 @@ test('stationary targets can be bound on the arena floor or on a broad roof with
   }
 });
 
-test('stationary air anchors and lash stay in a compact band around the body at different elevations and view angles', () => {
+test('diagonal approaches in the air still end in a tight body wrap across altitudes and camera angles', () => {
   for (const height of [22, 146, 270]) {
     for (const offset of [-38, 24]) {
       const f = fixture();
@@ -171,9 +179,7 @@ test('stationary air anchors and lash stay in a compact band around the body at 
       for (const time of [.31, .17, .11]) {
         f.advance(time);
         for (const lane of f.spell.frame!.lanes) {
-          const lifts = lane.points.map(p => p.y - height);
-          assert.ok(Math.max(...lifts) <= 3.4 && Math.min(...lifts) >= -2.5);
-          assert.ok(lifts.slice(-10).every(y => Math.abs(y) < 1.8), 'the wrap stays close to the core');
+          assertTightWrap(lane, f.target);
         }
       }
       assert.equal(f.spell.status, 'bound');
@@ -181,39 +187,73 @@ test('stationary air anchors and lash stay in a compact band around the body at 
   }
 });
 
-test('the six portals have room between their rims from the casting side, without drifting in depth', () => {
-  for (const y of [3.2, 120]) {
+test('a close portrait view gets distinct diagonal lanes in two dimensions, not a flat band', () => {
+  for (const level of ['floor', 'roof hover', 'open air']) {
     for (const yaw of [0, .74, Math.PI / 2, 2.73, Math.PI, -1.71]) {
       const f = fixture();
-      f.target.pos.y = y;
+      const surface = level === 'roof hover' ? 112 : 0;
+      if (surface) f.box(new THREE.Vector3(0, surface - 10, 0), new THREE.Vector3(70, 20, 70));
+      f.target.pos.y = level === 'open air' ? 146 : surface + (level === 'floor' ? f.target.radius : 5.1);
       const towardCaster = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
       const across = new THREE.Vector3(towardCaster.z, 0, -towardCaster.x);
-      f.caster.copy(f.target.pos).addScaledVector(towardCaster, 48).add(new THREE.Vector3(0, 12, 0));
+      f.caster.copy(f.target.pos).addScaledVector(towardCaster, 25);
+      f.camera.aspect = 412 / 696;
+      f.camera.fov = 78;
+      f.camera.updateProjectionMatrix();
+      f.camera.position.copy(f.target.pos).addScaledVector(towardCaster, 50);
+      f.camera.lookAt(f.target.pos);
+      f.camera.updateMatrixWorld();
       const formation = planEnkiduFormation(f.world, f.caster, f.target)!;
       assert.ok(formation.focus.equals(f.target.pos));
+      assert.equal(formation.lanes.length, ENKIDU_LANES);
       const offsets = formation.lanes.map(lane => lane.mouth.clone().sub(f.target.pos));
-      const lateral = offsets.map(v => v.dot(across));
-      assert.equal(lateral.filter(x => x < -10.5).length, 3);
-      assert.equal(lateral.filter(x => x > 10.5).length, 3);
-      assert.ok(lateral.every(x => Math.abs(x) < 22));
-      assert.ok(offsets.every(v => Math.abs(v.dot(towardCaster)) <= 7.4));
-      for (const distance of [32, 55, 115]) {
-        // Rims face the Boss. Check their projected widths, not just the
-        // world-space distance between mouth centers.
-        const rims = formation.lanes.map((lane, i) => {
-          const orientation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), lane.normal);
-          const samples = Array.from({ length: 24 }, (_, j) => {
-            const a = j / 24 * 2 * Math.PI;
-            const p = new THREE.Vector3(Math.cos(a), Math.sin(a), 0)
-              .multiplyScalar(lane.size).applyQuaternion(orientation).add(offsets[i]);
-            return p.dot(across) * distance / (distance - p.dot(towardCaster));
-          });
-          return { left: Math.min(...samples), right: Math.max(...samples) };
-        }).sort((a, b) => a.left - b.left);
-        assert.ok(rims.slice(1).every((rim, i) => rim.left - rims[i].right >= .5), `distance ${distance}, yaw ${yaw}, y ${y}`);
-      }
+      assert.equal(offsets.filter(p => p.dot(across) < -10).length, 3);
+      assert.equal(offsets.filter(p => p.dot(across) > 10).length, 3);
+      assert.ok(offsets.every(p => Math.abs(p.dot(towardCaster)) <= 7.4));
+      const project = (p: THREE.Vector3) => p.clone().project(f.camera).multiply(new THREE.Vector3(f.camera.aspect, 1, 1));
+      const centers = formation.lanes.map(lane => project(lane.mouth));
+      const countSlopes = (sign: number) => formation.lanes.filter((lane, i) => {
+        const d = centers[i].clone().sub(project(lane.points[6]));
+        return sign * d.y > .36 * Math.abs(d.x);
+      }).length;
+      const spread = (axis: 'x' | 'y') => Math.max(...centers.map(p => p[axis])) - Math.min(...centers.map(p => p[axis]));
+      assert.ok(spread('y') / spread('x') > (level === 'open air' ? .52 : .34), level);
+      assert.ok(countSlopes(1) >= 2, `${level}: two visibly descending lashes`);
+      if (level === 'open air') assert.ok(countSlopes(-1) >= 2, 'two visibly rising lashes');
+
+      const rims = formation.lanes.map(lane => {
+        const orientation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), lane.normal);
+        const samples = Array.from({ length: 24 }, (_, i) => {
+          const a = i * Math.PI / 12;
+          return project(new THREE.Vector3(Math.cos(a), Math.sin(a), 0)
+            .multiplyScalar(lane.size).applyQuaternion(orientation).add(lane.mouth));
+        });
+        return new THREE.Box2().setFromPoints(samples).expandByScalar(.009);
+      });
+      assert.ok(rims.every((r, i) => rims.slice(i + 1).every(other => !r.intersectsBox(other))), `${level}: portal rims are distinct`);
+      assert.ok(rims.every(r => r.min.x > -f.camera.aspect && r.max.x < f.camera.aspect), `${level}: all the rims fit`);
     }
   }
+});
+
+test('a lower portal over a shelf seats above the roof without flattening the other diagonals', () => {
+  const f = fixture();
+  const first = planEnkiduFormation(f.world, f.caster, f.target)!;
+  const low = first.lanes[1];
+  const roof = f.target.pos.y - 3;
+  f.box(low.mouth.clone().setY(roof - 9), new THREE.Vector3(10, 18, 10));
+  assert.ok(f.cast());
+  const lanes = f.spell.frame!.lanes;
+  const seated = lanes.find(lane => lane.index === low.index)!;
+  assert.ok(low.mouth.y < roof);
+  assert.ok(seated.mouth.y - seated.size > roof + .2);
+  assert.equal(seated.mouth.x, low.mouth.x);
+  assert.equal(seated.mouth.z, low.mouth.z);
+  assert.ok(lanes.some(l => l.mouth.y < f.target.pos.y - 9));
+  assert.ok(lanes.some(l => l.mouth.y > f.target.pos.y + 10));
+  f.advance(ENKIDU.contactAt + .001);
+  assert.equal(f.spell.status, 'bound');
+  assert.ok(seated.caught);
 });
 
 test('vertical lead stays close in flight and respects the floor during horizontal motion', () => {

@@ -44,8 +44,7 @@ export interface EnkiduFormation {
 }
 
 /** Measure normal clearance to the actual roof/floor, not the top of its bounding box. */
-function supportBelow(world: EnkiduWorld, center: THREE.Vector3, radius: number): RayHit | null {
-  const reach = radius + ENKIDU.supportMargin;
+function supportBelow(world: EnkiduWorld, center: THREE.Vector3, reach: number): RayHit | null {
   const hit = world.raycast(center, DOWN, reach / SUPPORT_NORMAL_Y);
   return hit && hit.normal.y >= SUPPORT_NORMAL_Y && hit.distance * hit.normal.y <= reach ? hit : null;
 }
@@ -58,7 +57,7 @@ function wrapUp(support: RayHit | null, radius: number): THREE.Vector3 {
 }
 
 export function enkiduWrapUp(world: EnkiduWorld, center: THREE.Vector3, radius: number): THREE.Vector3 {
-  return wrapUp(supportBelow(world, center, radius), radius);
+  return wrapUp(supportBelow(world, center, radius + ENKIDU.supportMargin), radius);
 }
 
 function clearSegment(world: Pick<EnkiduWorld, 'raycast'>, from: THREE.Vector3, to: THREE.Vector3, direction: THREE.Vector3): boolean {
@@ -74,20 +73,23 @@ export function hasEnkiduCrossfire(lanes: readonly EnkiduLane[], center: THREE.V
   });
 }
 
-// Fan out along both flanks. Putting the widest mouths a little nearer the
-// caster keeps perspective from stacking them on top of the middle pair.
-// Only the mouths fan out; the wrap still converges on the Boss's body.
+// Upper, outer and lower mouths form a broken hexagon in the caster's view.
+// The starts of the chains cross on diagonals; their wrap bands still hug
+// the body. Near a surface the lower pair sits above it, not underneath it.
 const SITES = [
-  { side: -21.0, depth: .39, lift: .69, groundLift: .82, band: .45, sweep: 2.62, delay: 0 },
-  { side: 21.3, depth: .48, lift: -.76, groundLift: -.19, band: -.44, sweep: 2.36, delay: .018 },
-  { side: 17.35, depth: -1.60, lift: .48, groundLift: .58, band: .22, sweep: 2.03, delay: .043 },
-  { side: -17.2, depth: -1.24, lift: -.66, groundLift: -.24, band: -.28, sweep: 2.87, delay: .062 },
-  { side: 10.95, depth: -.32, lift: 1.04, groundLift: 1.03, band: -.03, sweep: 1.83, delay: .079 },
-  { side: -11.25, depth: .61, lift: .12, groundLift: .26, band: .04, sweep: 1.65, delay: .096 },
+  { side: -13.2, depth: .80, lift: 4.30, groundLift: 4.45, band: .45, sweep: 2.62, delay: 0 },
+  { side: 14.3, depth: .58, lift: -3.72, groundLift: -.33, band: -.44, sweep: 2.36, delay: .018 },
+  { side: 20.7, depth: -1.35, lift: .70, groundLift: 1.72, band: .22, sweep: 2.03, delay: .043 },
+  { side: -20.6, depth: -1.55, lift: -.38, groundLift: 1.38, band: -.28, sweep: 2.87, delay: .062 },
+  { side: 12.0, depth: -.60, lift: 3.61, groundLift: 3.82, band: -.03, sweep: 1.83, delay: .079 },
+  { side: -12.4, depth: .69, lift: -3.42, groundLift: -.20, band: .04, sweep: 1.65, delay: .096 },
 ] as const;
 // Preserve the wider spread in open space; tuck individual mouths in if blocked.
 // Depth shifts are in body radii, lateral slides in world meters.
-const MOUTH_OFFSETS = [[0, 0, 0], [-3.1, .61, 0], [5.65, -.58, .05], [-5.85, -.93, .18], [-8.8, .97, -.19], [-13, -1, .19]] as const;
+const MOUTH_OFFSETS = [
+  [0, 0, 0], [-3.1, .61, 0], [5.65, -.58, .05],
+  [-5.85, -.93, .18], [-4.3, -2.15, 0], [-8.8, .97, -.19], [-13, -1, .19],
+] as const;
 const MAX_DEPTH = 2.3;
 
 export function planEnkiduFormation(
@@ -96,7 +98,8 @@ export function planEnkiduFormation(
   const { pos, radius } = target;
   const focus = pos.clone();
   const dir = new THREE.Vector3();
-  const support = supportBelow(world, pos, radius);
+  const supportReach = radius + ENKIDU.supportMargin;
+  const support = supportBelow(world, pos, supportReach);
   // Aim at the body by default. Only the motion that the Boss actually uses
   // for this cast can bias the formation; stored standby velocity cannot.
   if (leadVelocity && leadVelocity.lengthSq() > 0) {
@@ -116,7 +119,11 @@ export function planEnkiduFormation(
       if (blocked && (blocked.normal.y < SUPPORT_NORMAL_Y || blocked.distance < radius - .28)) focus.copy(pos);
     }
   }
-  const footing = focus.equals(pos) ? support : supportBelow(world, focus, radius);
+  // Blend the lower mouths toward the surface for low hovers as well as
+  // grounded targets. The wrap still only tilts right next to the surface.
+  const lowHoverReach = radius * 4.7;
+  const footing = (focus.equals(pos) && support) || supportBelow(world, focus, lowHoverReach);
+  const groundMix = footing ? 1 - smoothstep(footing.distance * footing.normal.y, supportReach, lowHoverReach) : 0;
   const up = wrapUp(footing, radius);
   const depthAxis = new THREE.Vector3().subVectors(caster, focus).setY(0);
   if (depthAxis.lengthSq() < 1e-6) depthAxis.set(0, 0, 1);
@@ -124,16 +131,26 @@ export function planEnkiduFormation(
   const sideAxis = new THREE.Vector3(depthAxis.z, 0, -depthAxis.x);
   const lanes: EnkiduLane[] = [];
   const mouth = new THREE.Vector3();
-  const maxY = focus.y + radius * 1.36;
+  const floorProbe = new THREE.Vector3();
   for (const [index, site] of SITES.entries()) {
-    const size = (index < 4 ? 3.05 : 2.56) * (footing ? .89 : 1);
+    const size = (index < 4 ? 3.05 : 2.56) * lerp(1, .89, groundMix);
     const clearance = size + MOUTH_MARGIN; // protect the whole disc, not just its center
-    const lift = footing ? site.groundLift : site.lift;
+    const lift = lerp(site.lift, site.groundLift, groundMix);
+    const maxY = focus.y + radius * Math.max(1.25, lift + .85);
     for (const [slide, depthShift, rise] of MOUTH_OFFSETS) {
       const span = Math.max(radius * 3, Math.abs(site.side) + slide);
       const depth = clamp(site.depth + depthShift, -MAX_DEPTH, MAX_DEPTH) * radius;
       mouth.copy(focus).addScaledVector(sideAxis, Math.sign(site.side) * span).addScaledVector(depthAxis, depth);
       mouth.y += (lift + rise) * radius;
+      if (mouth.y < focus.y) {
+        // A low gate can be nominally inside a nearby roof. Probe down from
+        // above the body line so the lip seats on the actual surface.
+        floorProbe.copy(mouth).setY(focus.y + radius);
+        const floor = world.raycast(floorProbe, DOWN, floorProbe.y - mouth.y + clearance / SUPPORT_NORMAL_Y);
+        if (floor && floor.distance > .001 && floor.normal.y >= SUPPORT_NORMAL_Y) {
+          mouth.y = Math.max(mouth.y, floor.point.y + (clearance + .04) / floor.normal.y);
+        }
+      }
       const overlap = world.checkSphereHit(mouth, clearance);
       if (overlap) {
         if (overlap.normal.y < SUPPORT_NORMAL_Y) continue;
