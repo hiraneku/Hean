@@ -1740,18 +1740,20 @@ body,
 }
 
 @media (max-width: 820px) {
-  .g-slot-rack {
-    grid-template-columns: 1fr 1fr;
+  .g-slot-rack,
+  .g-deck-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .g-codex-grid {
-    grid-template-columns: 1fr;
-  }
-
+  .g-codex-grid,
   .g-usage-grid,
   .g-folio-stats,
   .g-equip-bar {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .g-spell-item-meta {
+    flex-wrap: wrap;
   }
 }
 
@@ -2148,10 +2150,6 @@ body,
   box-shadow: 0 0 16px rgba(168, 114, 255, 0.28);
 }
 
-.tab-panel-grimoire.active {
-  display: block;
-}
-
 .menu-tab-btn {
   padding: 9px 10px;
   border-radius: 7px;
@@ -2185,6 +2183,10 @@ body,
 
 .tab-panel.active {
   display: grid;
+}
+
+.tab-panel-grimoire.active {
+  display: block;
 }
 
 .slider-row {
