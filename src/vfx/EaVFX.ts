@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { EaFrame } from '../combat/Ea';
-import { EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaGlide, eaPatternFront, eaRadius, eaRotor } from '../spells/EaConfig';
+import { EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaGlide, eaPatternDepth, eaPatternFront, eaPatternHalfSpan, eaPatternRise, eaRadius, eaRotor } from '../spells/EaConfig';
 import type { GraphicsQuality } from '../types/game';
 import { EaRelic } from './EaRelic';
 import { EaKey } from './EaKey';
@@ -99,7 +99,7 @@ export class EaVFX {
 
   public patternPoint(x: number, height: number): THREE.Vector3 | null {
     if (!this.phase || !LATTICE.has(this.phase)) return null;
-    return new THREE.Vector3(x, height, -height * EA_PATTERN.depth / EA_PATTERN.height)
+    return new THREE.Vector3(x, height, -eaPatternDepth(height))
       .applyQuaternion(this.lattice.root.quaternion).add(this.lattice.root.position);
   }
 
@@ -226,7 +226,8 @@ export class EaVFX {
       this.portal.material.uniforms.uLife.value = opening;
     }
     const lattice = LATTICE.has(frame.phase);
-    const open = frame.phase === 'unseal' ? eaGlide(p, .02, .98) : Number(lattice);
+    const engraving = frame.phase === 'unseal' ? p : Number(lattice);
+    const open = eaGlide(engraving, .02, .98);
     const shut = frame.phase === 'recall' ? p : 0;
     const livePattern = open * (1 - eaEase(shut, .20, .98));
     if (lattice && (!this.phase || !LATTICE.has(this.phase))) {
@@ -235,7 +236,7 @@ export class EaVFX {
       this.lattice.root.position.copy(pose.keyTip);
       this.lattice.root.quaternion.setFromAxisAngle(UP, Math.atan2(-pose.heading.x, -pose.heading.z) + .08);
     }
-    this.lattice.update(open, shut, this.clock, lattice);
+    this.lattice.update(engraving, shut, this.clock, lattice);
 
     const power = beam ? eaBeamPower(age) : 0;
     const storm = frame.phase === 'reveal' ? .12 * eaGlide(p) : frame.phase === 'charge' ? .12 + .88 * eaGlide(p, .02, .78)
@@ -287,7 +288,7 @@ export class EaVFX {
     const keyHalo = frame.phase === 'hover' ? eaGlide(p, 0, .32) : frame.phase === 'raise' ? 1 : frame.phase === 'unseal' ? 1 - eaGlide(p, 0, .33) : 0;
     this.showSeals(pose, gold, ball, full, open, shut, muzzle, beam ? eaGlide(age, 0, .23) : 0, shedding, keyHalo);
     this.showStorm(pose, camera, storm, Math.max(ball, muzzle), rotor.angle, flashScale);
-    if (!shedding) this.showMotes(frame, pose, density, opening, open, shut, gold, storm, ball, full);
+    if (!shedding) this.showMotes(frame, pose, density, opening, open, eaPatternRise(engraving), shut, gold, storm, ball, full);
     else this.sparks.mesh.visible = false;
     this.light.position.copy(forge ? this.anchor : blade ? pose.tip : pose.keyTip);
     if (!blade && !forge) this.light.position.addScaledVector(pose.heading, -2.2);
@@ -342,13 +343,13 @@ export class EaVFX {
     this.redHaze.material.uniforms.uGold.value = .16 * ball;
   }
 
-  private showMotes(frame: EaFrame, pose: EaPose, pixels: number, portal: number, lattice: number, recall: number,
+  private showMotes(frame: EaFrame, pose: EaPose, pixels: number, portal: number, lattice: number, upFront: number, recall: number,
     forge: number, storm: number, ball: number, full: number): void {
     const count = EA_PARTICLE_BUDGET[this.quality];
     const isPattern = LATTICE.has(frame.phase);
     const energy = Math.max(portal, lattice, forge, storm, PRE_FORGE.has(frame.phase) ? .40 : 0);
     if (energy <= .016) { this.sparks.mesh.visible = false; return; }
-    const upFront = eaPatternFront(1 - lattice), downFront = eaPatternFront(recall);
+    const downFront = eaPatternFront(recall);
     for (let i = 0; i < count; i++) {
       const s = eaSeed(i * 1.76), q = eaSeed(i + 1.331);
       const flow = (q + this.clock * (.32 + .46 * s)) % 1;
@@ -356,17 +357,19 @@ export class EaVFX {
       const glimmer = .52 + .48 * Math.sin(az + this.clock * (2.3 + s * 3.5)) ** 2;
       let gold = 1, strength = glimmer * (1 - eaEase(flow, .72, 1));
       if (isPattern) {
-        const h = (.022 + .969 * s ** .85) * EA_PATTERN.height;
+        // Keep the small golden motes at the old root while new red motes
+        // occupy the added terraces. Their sizes are not stretched either.
+        const h = i % 5 < 2 ? (.022 + .969 * s ** .85) * EA_PATTERN.base.height
+          : EA_PATTERN.base.height + (EA_PATTERN.height - EA_PATTERN.base.height) * s;
         const bloom = eaEase(upFront - h, 0, EA_PATTERN.band);
         const extinguish = h - downFront;
-        const fall = eaEase(extinguish, -.22 * EA_PATTERN.band, 1.86 * EA_PATTERN.band);
-        const live = 1 - eaEase(extinguish, .22 * EA_PATTERN.band, 1.64 * EA_PATTERN.band);
-        const flank = eaEase(h, 0, EA_PATTERN.height * .45) * (1 - .43 * eaEase(h / EA_PATTERN.height, .68, 1));
-        const r = (.15 + EA_PATTERN.halfWidth * 1.04 * flank) * (.26 + .74 * q);
-        const x = Math.cos(az) * r + .47 * Math.sin(angle), y = h - fall * (5.2 + 16.4 * q);
-        this.temp.set(x + Math.sin(angle) * fall * 2.48, y, -h * EA_PATTERN.depth / EA_PATTERN.height + Math.sin(az) * r * .64)
+        const fall = eaEase(extinguish, -2.1, 17.0);
+        const live = 1 - eaEase(extinguish, 1.9, 13.0);
+        const r = (.15 + eaPatternHalfSpan(h) * .85) * (.26 + .74 * q);
+        const x = Math.cos(az) * r + .47 * Math.sin(angle), y = h - fall * (2.9 + 7.3 * q);
+        this.temp.set(x + Math.sin(angle) * fall * 1.89, y, -eaPatternDepth(h) + Math.sin(az) * r * .51)
           .applyQuaternion(this.lattice.root.quaternion).add(this.lattice.root.position);
-        gold = Math.max(Math.exp(-h * .028), .88 * fall);
+        gold = Math.max(Math.exp(-h * .062), .88 * fall);
         strength *= bloom * live * (.69 + .31 * Math.sin(angle + flow) ** 2);
       } else if (frame.phase === 'summon' || frame.phase === 'hover' || frame.phase === 'raise') {
         const corona = Math.max(portal, .32);
@@ -395,7 +398,7 @@ export class EaVFX {
         strength *= full * .95;
         gold = 1;
       }
-      this.sparks.set(i, this.temp.x, this.temp.y, this.temp.z, (isPattern ? .32 + .69 * s * s : (starSlice ? .146 : .043) + .25 * s * s), energy * strength, gold);
+      this.sparks.set(i, this.temp.x, this.temp.y, this.temp.z, (isPattern ? .205 + .39 * s * s : (starSlice ? .146 : .043) + .25 * s * s), energy * strength, gold);
     }
     this.sparks.upload(count, pixels);
   }

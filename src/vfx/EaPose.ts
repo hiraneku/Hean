@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { EaFrame } from '../combat/Ea.ts';
-import { EA_OFFSETS, EA_TIMES, eaBeamPower, eaEase, eaGlide } from '../spells/EaConfig.ts';
+import { EA_OFFSETS, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaGlide } from '../spells/EaConfig.ts';
 
 export const EA_DRUMS = [{ r: .328, h: 1.30 }, { r: .305, h: 1.23 }, { r: .282, h: 1.17 }] as const;
 export const EA_DRUM_GAP = .072;
@@ -79,13 +79,14 @@ export function poseEa(beat: Beat, player: THREE.Vector3, forward: THREE.Vector3
 }
 
 interface EaShot { weight: number; back: number; side: number; eye: number; look: number; ahead: number; pitch: number; fov: number; grade: number }
-const SHOTS: Record<'combat' | 'key' | 'hover' | 'raise' | 'vault' | 'crown' | 'forgeLead' | 'forge' | 'storm' | 'ready' | 'strike' | 'beam' | 'coda', EaShot> = {
+const SHOTS: Record<'combat' | 'key' | 'hover' | 'raise' | 'foundation' | 'vault' | 'crown' | 'forgeLead' | 'forge' | 'storm' | 'ready' | 'strike' | 'beam' | 'coda', EaShot> = {
   combat: { weight: 0, back: 22, side: 0, eye: 4.4, look: 4.4, ahead: 58, pitch: 0, fov: 0, grade: 0 },
   key: { weight: .99, back: 3.85, side: 2.48, eye: .93, look: 2.93, ahead: 3.84, pitch: .57, fov: -4, grade: .64 },
   hover: { weight: 1, back: 2.75, side: 2.20, eye: 1.11, look: 1.70, ahead: 3.34, pitch: .16, fov: -7.5, grade: .66 },
   raise: { weight: .99, back: 4.12, side: 2.94, eye: .90, look: 2.64, ahead: 4.40, pitch: .34, fov: -2, grade: .74 },
-  vault: { weight: 1, back: 45.5, side: 13.4, eye: 14.6, look: 47.0, ahead: 35.0, pitch: .88, fov: 10.0, grade: .89 },
-  crown: { weight: .99, back: 55.8, side: 17.1, eye: 18.8, look: 60.5, ahead: 49.0, pitch: .94, fov: 9.5, grade: .93 },
+  foundation: { weight: 1, back: 25.4, side: 7.9, eye: 2.45, look: 20.2, ahead: 22.8, pitch: .74, fov: 7.5, grade: .87 },
+  vault: { weight: 1, back: 45.5, side: 13.4, eye: 14.6, look: 47.0, ahead: 35.0, pitch: .88, fov: 13.5, grade: .89 },
+  crown: { weight: .99, back: 55.8, side: 17.1, eye: 18.8, look: 60.5, ahead: 49.0, pitch: .94, fov: 13.0, grade: .93 },
   forgeLead: { weight: .99, back: 19.1, side: 6.9, eye: 2.12, look: 11.8, ahead: 13.2, pitch: .59, fov: 3.5, grade: .85 },
   forge: { weight: .99, back: 6.35, side: 3.10, eye: .86, look: 3.54, ahead: 4.95, pitch: .44, fov: -2.5, grade: .82 },
   storm: { weight: .98, back: 8.32, side: 4.24, eye: 1.05, look: 4.70, ahead: 5.6, pitch: .43, fov: 1.8, grade: .97 },
@@ -112,7 +113,10 @@ export function eaShot(frame: EaFrame | null): EaShot {
     case 'summon': return frame.age < .54 ? move('combat', 'key', frame.age / .54) : move('key', 'hover', (p - .44) / .56);
     case 'hover': return SHOTS.hover;
     case 'raise': return move('hover', 'raise');
-    case 'unseal': return move('raise', 'vault');
+    case 'unseal': {
+      const split = EA_PATTERN.foundationBeat;
+      return p < split ? move('raise', 'foundation', p / split) : move('foundation', 'vault', (p - split) / (1 - split));
+    }
     case 'lattice': return move('vault', 'crown');
     case 'recall': return move('crown', 'forgeLead', (p - .44) / .56);
     case 'forge': return move('forgeLead', 'forge', p / .72);

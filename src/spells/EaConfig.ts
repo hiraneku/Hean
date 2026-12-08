@@ -27,9 +27,15 @@ export const EA_OFFSETS = Object.fromEntries(EA_BEATS.map(([phase, duration]) =>
 })) as Record<EaPhase, number>;
 export const EA_RITUAL_TIME = EA_OFFSETS.beam;
 
-// Real dimensions of the architectural fan; aspect ratio changes the camera,
-// never the scale/height of the structure.
-export const EA_PATTERN = { height: 216, halfWidth: 46, depth: 93, band: 18.5 } as const;
+// Keep the original fan as the foundation. The skyward terraces have their
+// own widths and heights in metres; these are additions, not a scale factor.
+const patternBase = { height: 57, halfWidth: 30, depth: 37 } as const;
+const patternTiers = [[80, 39], [109, 50], [139, 60], [168, 64], [193, 62], [216, 54]] as const;
+export const EA_PATTERN = {
+  base: patternBase, tiers: patternTiers, height: patternTiers[patternTiers.length - 1][0],
+  depth: 112, band: 9.2, foundationBeat: .44,
+} as const;
+
 export const EA_LABEL: Record<EaPhase, string> = {
   summon: 'KUNCI', hover: 'KUNCI', raise: 'KUNCI', unseal: 'POLA', lattice: 'POLA', recall: 'POLA',
   forge: 'TEMPA', reveal: 'EA', charge: 'ISI', aim: 'BIDIK', focus: 'SIAP', beam: 'BELAH', dissolve: 'SERPIH',
@@ -55,6 +61,34 @@ export function eaGlide(x: number, from = 0, to = 1): number {
 
 export function eaRadius(distance: number): number {
   return EA.startRadius + EA.spread * Math.max(0, distance);
+}
+
+export function eaPatternDepth(height: number): number {
+  const { base } = EA_PATTERN;
+  const above = Math.max(0, height - base.height);
+  return Math.min(height, base.height) * base.depth / base.height +
+    above * (EA_PATTERN.depth - base.depth) / (EA_PATTERN.height - base.height);
+}
+
+/** Approximate outer span for framing and motes, not a transform on the mesh. */
+export function eaPatternHalfSpan(height: number): number {
+  const { base, tiers } = EA_PATTERN;
+  if (height <= base.height) return base.halfWidth * eaEase(height, 0, 26);
+  let y0: number = base.height, w0: number = base.halfWidth;
+  for (const [y, w] of tiers) {
+    if (height <= y) return w0 + (w - w0) * ((height - y0) / (y - y0));
+    y0 = y; w0 = w;
+  }
+  return w0;
+}
+
+// Open the original fan first, then send the same light front into the new
+// rails as the camera pulls back. The front is continuous at the old rim.
+export function eaPatternRise(progress: number): number {
+  const { base, band, height, foundationBeat } = EA_PATTERN;
+  const rim = base.height + 6.5;
+  return -band + (rim + band) * eaEase(progress, .02, foundationBeat) +
+    (height + band - rim) * eaEase(progress, foundationBeat, 1);
 }
 
 // Downward mask front, in metres above the key. The mesh does not contract.

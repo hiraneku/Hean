@@ -421,7 +421,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilPalette: 'crimson',
     sigilVariant: 'ea',
     stats: { power: 94, speed: 39, control: 82, impact: 99 },
-    summary: 'Kunci mungil Babylon melayang dari portal dan membuka menara kisi merah yang menjulang ke langit. Kisi pudar dari atas ke bawah tanpa menyusut; cahaya emas lalu menempa Ea. Tiga drum mengumpulkan bintang di ujungnya sebelum Enuma Elish dilepas.',
+    summary: 'Kunci Babylon melayang dari portal dan membuka kisi merah-emas berbentuk kipas. Panel baru bercabang sampai ke langit tanpa meregangkan pola awal. Kisi pudar dari atas ke bawah, lalu cahaya emas menempa Ea sebelum Enuma Elish dilepas.',
     guide: {
       pc: `Tekan X / 2 / B sekali. Tetap bergerak dan bidik selama ritual sekitar ${Math.round(EA_RITUAL_TIME)} detik. Arah terkunci saat EA bertuliskan SIAP, sesaat sebelum beam menyala.`,
       mobile: 'Ketuk EA sekali, lalu geser untuk membidik. Di Cam Lock, Ea diarahkan ke Boss yang berada di dekat pusat bidikan. Cam Free mengikuti arah bidikmu.',

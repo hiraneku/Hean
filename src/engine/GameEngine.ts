@@ -30,7 +30,7 @@ import { EnkiduVFX } from '../vfx/EnkiduVFX';
 import { Enkidu } from '../combat/Enkidu';
 import { Ea, eaBossPulse, type EaBeamFrame } from '../combat/Ea';
 import { clipEaPath, lockEaPath, type EaPath } from '../combat/EaSweep';
-import { EA, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
+import { EA, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaPatternHalfSpan, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
 import { EaVFX } from '../vfx/EaVFX';
 import { eaShot, poseEa } from '../vfx/EaPose';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
@@ -2218,8 +2218,9 @@ export class GameEngine {
             this.player.pos.clone().addScaledVector(heading, 4.8).addScaledVector(right, .9).add(new THREE.Vector3(0, 3.2, 0));
           // A clear ray to the key alone can still put a nearby rock across
           // half the architecture. Prefer a shoulder that sees the wide bays.
-          const pins = vault ? [-1, 1].flatMap(sign => [.33, .66, .93].map(h =>
-            this.eaVfx.patternPoint(sign * EA_PATTERN.halfWidth * (h > .9 ? .34 : .78), h * EA_PATTERN.height))) : [];
+          const pins = vault ? [-1, 1].flatMap(sign =>
+            [EA_PATTERN.base.height * .62, EA_PATTERN.height * .52, EA_PATTERN.height * .84].map(h =>
+              this.eaVfx.patternPoint(sign * eaPatternHalfSpan(h) * .79, h))) : [];
           const cost = (sign: number): number => {
             const desired = eye.clone().addScaledVector(right, sign * side);
             const probe = desired.clone();

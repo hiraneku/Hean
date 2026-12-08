@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import * as THREE from 'three';
 import { Ea, eaBossPulse, type EaBeamFrame } from '../src/combat/Ea.ts';
 import { clipEaPath, eaObstacleContacts, eaSphereContact, lockEaPath, type EaVolume } from '../src/combat/EaSweep.ts';
-import { EA, EA_BEATS, EA_PATTERN, EA_RITUAL_TIME, EA_TIMES, eaBeamPower, eaPatternFront, eaRadius, eaRotor, type EaPhase } from '../src/spells/EaConfig.ts';
+import { EA, EA_BEATS, EA_PATTERN, EA_RITUAL_TIME, EA_TIMES, eaBeamPower, eaRadius, eaRotor, type EaPhase } from '../src/spells/EaConfig.ts';
 import { EaRelic } from '../src/vfx/EaRelic.ts';
 import { EaKey } from '../src/vfx/EaKey.ts';
 import { EaGroundScorch } from '../src/vfx/EaGroundScorch.ts';
@@ -343,28 +344,88 @@ test('a small floating key contrasts with Ea and the visible crown stays on the 
   near(settle.key.distanceTo(held.key), 0);
 });
 
-test('the vault spans the sky, with unchanged geometry and a descending dissolve mask', () => {
+test('the original geometric fan stays at the old coordinates; added terraces reach the sky in every preset', () => {
   const lattice = new EaLattice();
-  const line = lattice.root.children.find(o => o instanceof THREE.Mesh && o.geometry.getAttribute('other')) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  lattice.update(1, 0, 0, true);
-  line.geometry.computeBoundingBox();
-  const size = line.geometry.boundingBox!.getSize(v());
-  assert.ok(size.x >= 80 && size.y >= 210 && size.z >= 100, size.toArray().join(', '));
-  const frozen = line.geometry.getAttribute('position').array.slice();
-  const heights = [0, .36, .62, .87, 1].map(r => {
-    lattice.update(1, r, 3, true);
-    return line.material.uniforms.uDrop.value;
-  });
-  assert.ok(heights[0] > EA_PATTERN.height && heights[4] < 0);
-  assert.ok(heights.every((h, i) => i === 0 || h < heights[i - 1]));
+  type Mesh = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  const base = lattice.root.getObjectByName('Babylon · original geometric fan') as Mesh;
+  const upper = lattice.root.getObjectByName('Babylon · skyward terraces') as Mesh;
+  const verts = (mesh: Mesh) => mesh.geometry.getAttribute('position').array as Float32Array;
+  // Snapshot the original v2 positions as little-endian float32 values. The
+  // 2,180 legacy segments must be unchanged even with extra layers enabled.
+  const oldFan = verts(base).subarray(0, 2180 * 12);
+  const bytes = Buffer.alloc(oldFan.length * 4);
+  oldFan.forEach((value, i) => bytes.writeFloatLE(value, i * 4));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),
+    '3bebf99edcc02b11c8b8939ab69dfb2c10b8a51b5a5c9e342e94dfece438415d');
+  assert.equal(base.material.uniforms.uWidth.value, .129);
+  base.geometry.computeBoundingBox();
+  upper.geometry.computeBoundingBox();
+  const baseBox = base.geometry.boundingBox!, crownBox = upper.geometry.boundingBox!;
+  assert.ok(baseBox.max.y <= EA_PATTERN.base.height && baseBox.getSize(v()).x >= 59);
+  assert.ok(crownBox.min.y < baseBox.max.y && crownBox.min.y > baseBox.max.y * .66, 'joins the old rim');
+  assert.ok(crownBox.getSize(v()).x > 125, 'additional lanes extend the width');
+  near(crownBox.max.y, EA_PATTERN.height);
+
+  // The primary new rail is anchored on an existing outer step, not a
+  // second enlarged fan floating above it.
+  for (const sign of [-1, 1]) {
+    const { halfWidth, height, depth } = EA_PATTERN.base;
+    const join = v(sign * .884 * halfWidth, .999 * height, -.999 * depth);
+    for (const mesh of [base, upper]) {
+      const data = verts(mesh);
+      assert.ok(data.some((x, i) => i % 3 === 0 && Math.abs(x-join.x) < 1e-5 &&
+        Math.abs(data[i+1]-join.y) < 1e-5 && Math.abs(data[i+2]-join.z) < 1e-5));
+    }
+  }
+  let lastCount = 0;
+  for (const quality of ['lite', 'balanced', 'high'] as const) {
+    lattice.setQuality(quality);
+    lattice.update(1, 0, 0, true);
+    const count = upper.geometry.drawRange.count / 6;
+    assert.ok(count > lastCount);
+    lastCount = count;
+    let top = 0;
+    const data = verts(upper);
+    for (let i = 1; i < count * 12; i += 3) top = Math.max(top, data[i]);
+    near(top, EA_PATTERN.height);
+  }
+  lattice.dispose();
+});
+
+test('the original fan and new terraces reveal and dissolve at one world-height front', () => {
+  const lattice = new EaLattice();
+  const meshes = lattice.root.children.filter(o => (o as THREE.Mesh).material) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
+  const frozen = meshes.map(mesh => mesh.geometry.getAttribute('position').array.slice());
+  const front = (reveal: number, recall: number) => {
+    lattice.update(reveal, recall, 3, true);
+    const uniforms = meshes[0].material.uniforms;
+    for (const mesh of meshes) {
+      near(mesh.material.uniforms.uDrop.value, uniforms.uDrop.value);
+      near(mesh.material.uniforms.uReveal.value, uniforms.uReveal.value);
+    }
+    return { rise: uniforms.uReveal.value, drop: uniforms.uDrop.value };
+  };
+  const rise = [0, EA_PATTERN.foundationBeat, .62, .87, 1].map(r => front(r, 0).rise);
+  assert.ok(rise[0] < 0 && rise[4] > EA_PATTERN.height);
+  assert.ok(rise.every((h, i) => i === 0 || h > rise[i - 1]));
+  assert.ok(rise[1] > EA_PATTERN.base.height && rise[1] < EA_PATTERN.tiers[0][0]);
+  const drop = [0, .36, .62, .87, 1].map(r => front(1, r).drop);
+  assert.ok(drop[0] > EA_PATTERN.height && drop[4] < 0);
+  assert.ok(drop.every((h, i) => i === 0 || h < drop[i - 1]));
+  assert.ok(drop[3] < EA_PATTERN.base.height && drop[3] > 0, 'the lower fan lingers after the loft fades');
   assert.equal(lattice.root.visible, false);
   assert.deepEqual(lattice.root.scale.toArray(), [1, 1, 1]);
-  assert.deepEqual(line.geometry.getAttribute('position').array, frozen);
-  assert.ok(eaPatternFront(.55) > EA_PATTERN.height * .36 && eaPatternFront(.55) < EA_PATTERN.height * .48);
+  assert.deepEqual(lattice.root.position.toArray(), [0, 0, 0]);
+  assert.deepEqual(meshes.map(mesh => mesh.geometry.getAttribute('position').array), frozen);
   lattice.dispose();
 });
 
 test('the camera score has no positional or FOV cuts between beats', () => {
+  const transition = EA_TIMES.unseal * EA_PATTERN.foundationBeat;
+  const fanShot = (age: number) => eaShot({ phase: 'unseal', age } as never);
+  const left = fanShot(transition - .0001), right = fanShot(transition + .0001);
+  for (const k of Object.keys(left) as (keyof typeof left)[]) near(left[k], right[k]);
+  assert.ok(fanShot(EA_TIMES.unseal).back > fanShot(transition).back);
   for (let i = 1; i < EA_BEATS.length; i++) {
     const [phase, age] = EA_BEATS[i - 1], [next] = EA_BEATS[i];
     const a = eaShot({ phase, age } as never);
