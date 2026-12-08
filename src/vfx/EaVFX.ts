@@ -4,6 +4,7 @@ import { EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaGlide, eaPatternFront, eaR
 import type { GraphicsQuality } from '../types/game';
 import { EaRelic } from './EaRelic';
 import { EaKey } from './EaKey';
+import { EaGroundScorch } from './EaGroundScorch';
 import { EaLattice, EaLightning } from './EaLattice';
 import { poseEa, type EaPose } from './EaPose';
 import { EA_PARTICLE_BUDGET, EaShards, EaSparks, eaSeed } from './EaParticles';
@@ -26,6 +27,7 @@ export class EaVFX {
   private readonly lattice = new EaLattice();
   private readonly lightning = new EaLightning();
   private readonly beam = new EaBeamVFX();
+  private readonly groundScorch: EaGroundScorch;
   private readonly shards = new EaShards();
   private readonly sparks = new EaSparks(EA_PARTICLE_BUDGET.high, 'Ea · rising star-motes');
   private readonly panel = new THREE.PlaneGeometry(2, 2);
@@ -51,7 +53,8 @@ export class EaVFX {
   private riftId = 0;
   private nextRift = 0;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, arenaHalfSize: number) {
+    this.groundScorch = new EaGroundScorch(scene, arenaHalfSize);
     this.root.name = 'Ea · Noble Phantasm';
     const plane = (name: string, shader: string, uniforms: Record<string, number>, additive = false): Mesh => {
       const m = new THREE.Mesh(this.panel, eaShader(shader, uniforms, undefined, additive ? THREE.AdditiveBlending : THREE.NormalBlending));
@@ -94,6 +97,12 @@ export class EaVFX {
     this.beam.setQuality(q);
   }
 
+  public patternPoint(x: number, height: number): THREE.Vector3 | null {
+    if (!this.phase || !LATTICE.has(this.phase)) return null;
+    return new THREE.Vector3(x, height, -height * EA_PATTERN.depth / EA_PATTERN.height)
+      .applyQuaternion(this.lattice.root.quaternion).add(this.lattice.root.position);
+  }
+
   public hide(): void { this.root.visible = false; this.light.intensity = 0; }
 
   public reset(): void {
@@ -101,6 +110,7 @@ export class EaVFX {
     this.phase = null;
     this.clock = this.riftId = this.nextRift = 0;
     this.shards.hide();
+    this.groundScorch.reset();
     for (const r of this.rifts) {
       r.span = 0;
       r.crack.visible = r.burst.visible = false;
@@ -109,6 +119,14 @@ export class EaVFX {
 
   public impact(point: THREE.Vector3, rotation: THREE.Quaternion, size: number): void {
     this.openRift(point, rotation, size, 1.81, true);
+  }
+
+  public scorchImpact(point: THREE.Vector3, dir: THREE.Vector3, size: number): void {
+    this.groundScorch.strike(point, dir, size);
+  }
+
+  public burnPulse(point: THREE.Vector3, rotation: THREE.Quaternion): void {
+    this.openRift(point, rotation, 3.9, .38, false);
   }
 
   private openRift(position: THREE.Vector3, rotation: THREE.Quaternion, size: number, life: number, hit: boolean): void {
@@ -134,7 +152,9 @@ export class EaVFX {
     const beam = frame?.phase === 'beam' ? frame : null;
     this.beam.update(beam, camera, density, highlight);
     if (beam) {
+      if (this.phase !== 'beam') this.groundScorch.beginCast();
       const { path, front } = beam.volume;
+      this.groundScorch.trace(beam.volume, beam.age);
       while (this.nextRift <= Math.min(front, 920)) {
         const d = this.nextRift, a = d * .89, r = eaRadius(d) * beam.volume.radiusScale;
         this.temp.set(.70 * r * Math.cos(a), .63 * r * Math.sin(a), d).applyQuaternion(path.rotation).add(path.origin);
@@ -339,13 +359,14 @@ export class EaVFX {
         const h = (.022 + .969 * s ** .85) * EA_PATTERN.height;
         const bloom = eaEase(upFront - h, 0, EA_PATTERN.band);
         const extinguish = h - downFront;
-        const fall = eaEase(extinguish, -2.1, 17.0);
-        const live = 1 - eaEase(extinguish, 1.9, 13.0);
-        const r = (.15 + EA_PATTERN.halfWidth * .85 * eaEase(h, 0, 26)) * (.26 + .74 * q);
-        const x = Math.cos(az) * r + .47 * Math.sin(angle), y = h - fall * (2.9 + 7.3 * q);
-        this.temp.set(x + Math.sin(angle) * fall * 1.89, y, -h * .649 + Math.sin(az) * r * .51)
+        const fall = eaEase(extinguish, -.22 * EA_PATTERN.band, 1.86 * EA_PATTERN.band);
+        const live = 1 - eaEase(extinguish, .22 * EA_PATTERN.band, 1.64 * EA_PATTERN.band);
+        const flank = eaEase(h, 0, EA_PATTERN.height * .45) * (1 - .43 * eaEase(h / EA_PATTERN.height, .68, 1));
+        const r = (.15 + EA_PATTERN.halfWidth * 1.04 * flank) * (.26 + .74 * q);
+        const x = Math.cos(az) * r + .47 * Math.sin(angle), y = h - fall * (5.2 + 16.4 * q);
+        this.temp.set(x + Math.sin(angle) * fall * 2.48, y, -h * EA_PATTERN.depth / EA_PATTERN.height + Math.sin(az) * r * .64)
           .applyQuaternion(this.lattice.root.quaternion).add(this.lattice.root.position);
-        gold = Math.max(Math.exp(-h * .062), .88 * fall);
+        gold = Math.max(Math.exp(-h * .028), .88 * fall);
         strength *= bloom * live * (.69 + .31 * Math.sin(angle + flow) ** 2);
       } else if (frame.phase === 'summon' || frame.phase === 'hover' || frame.phase === 'raise') {
         const corona = Math.max(portal, .32);
@@ -374,14 +395,14 @@ export class EaVFX {
         strength *= full * .95;
         gold = 1;
       }
-      this.sparks.set(i, this.temp.x, this.temp.y, this.temp.z, (isPattern ? .205 + .39 * s * s : (starSlice ? .146 : .043) + .25 * s * s), energy * strength, gold);
+      this.sparks.set(i, this.temp.x, this.temp.y, this.temp.z, (isPattern ? .32 + .69 * s * s : (starSlice ? .146 : .043) + .25 * s * s), energy * strength, gold);
     }
     this.sparks.upload(count, pixels);
   }
 
   public dispose(): void {
     this.key.dispose(); this.relic.dispose(); this.lattice.dispose(); this.lightning.dispose();
-    this.beam.dispose(); this.shards.dispose(); this.sparks.dispose();
+    this.beam.dispose(); this.groundScorch.dispose(); this.shards.dispose(); this.sparks.dispose();
     this.panel.dispose();
     for (const g of Object.values(this.canopyGeometry)) g.dispose();
     for (const m of [this.portal, this.forgeRing, this.nova, this.glint, this.redHaze, ...this.seals, this.winds,

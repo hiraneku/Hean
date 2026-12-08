@@ -1,6 +1,6 @@
 import type { Vector3 } from 'three';
 import { EA, EA_BEATS, EA_TIMES, eaBeamPower, type EaPhase, type EaStatus } from '../spells/EaConfig.ts';
-import type { EaPath, EaStop, EaVolume } from './EaSweep.ts';
+import { eaSphereContact, type EaPath, type EaStop, type EaVolume } from './EaSweep.ts';
 
 const EPS = 1e-7;
 export type EaFrame =
@@ -12,8 +12,24 @@ export interface EaBeamFrame {
   age: number;
   direction: Vector3;
   volume: EaVolume;
-  bossContact: boolean;
+  nextBossPulse: number;
   terminal: { stop: EaStop; since: number; nextPulse: number } | null;
+}
+
+/** Pulse at the first occupied instant after the last damage interval. A fast
+ * target that crossed the beam before that instant does not take ghost damage,
+ * and re-entry does not restart the heavy impact or bypass the cadence. */
+export function eaBossPulse(beam: EaBeamFrame, dt: number, from: Vector3, to: Vector3, radius: number):
+  { time: number; first: boolean } | null {
+  if (dt <= 0 || beam.nextBossPulse > beam.age + EPS) return null;
+  const { volume } = beam;
+  const earliest = volume.endTime - Math.max(0, beam.age - beam.nextBossPulse) / dt;
+  const time = eaSphereContact(volume, from, to, radius, volume.endTime, earliest);
+  if (time === null) return null;
+  const first = beam.nextBossPulse === 0;
+  const age = beam.age - (volume.endTime - time) * dt;
+  beam.nextBossPulse = age + EA.pulseInterval;
+  return { time, first };
 }
 
 interface EaHooks {
@@ -93,7 +109,7 @@ export class Ea {
       else if (next === 'beam' && f.phase === 'focus') {
         const path = hooks.barrel(f.direction, 0);
         this.frame = {
-          phase: next, age: 0, direction: f.direction, bossContact: false, terminal: null,
+          phase: next, age: 0, direction: f.direction, nextBossPulse: 0, terminal: null,
           volume: { path, front: 0, previousOrigin: path.origin, previousFront: 0, radiusScale: 0, startTime: 0, endTime: 0 },
         };
       } else if (next === 'dissolve' && f.phase === 'beam') this.frame = { phase: next, age: 0, direction: f.direction };

@@ -46,21 +46,22 @@ export function lockEaPath(origin: THREE.Vector3, direction: THREE.Vector3): EaP
  * frustum grows linearly over the step; continuous contact of a moving sphere
  * is convex in time. Use an axial/lateral broad phase before the root search. */
 export function eaSphereContact(
-  volume: EaVolume, from: THREE.Vector3, to: THREE.Vector3, radius: number, limitTime = 1,
+  volume: EaVolume, from: THREE.Vector3, to: THREE.Vector3, radius: number, limitTime = 1, afterTime = 0,
 ): number | null {
   const { path, startTime, endTime, previousOrigin, previousFront, front, radiusScale } = volume;
   const span = endTime - startTime;
-  if (span <= EPS || radiusScale <= EPS || Math.max(front, previousFront) <= EPS || limitTime < startTime) return null;
-  let a = 0, b = Math.min(1, (limitTime - startTime) / span);
+  if (span <= EPS || radiusScale <= EPS || Math.max(front, previousFront) <= EPS) return null;
+  let a = Math.max(0, (afterTime - startTime) / span), b = Math.min(1, (limitTime - startTime) / span);
+  if (b < a) return null;
   const offset = from.clone().lerp(to, startTime).sub(previousOrigin);
   const delta = to.clone().sub(from).multiplyScalar(span).add(previousOrigin).sub(path.origin);
   const depth = offset.dot(path.dir), velocity = delta.dot(path.dir);
-  const maxFront = Math.max(front, previousFront), minDepth = depth + Math.min(0, velocity * b);
-  if (minDepth > maxFront + radius || depth + Math.max(0, velocity * b) < -radius) return null;
+  const maxFront = Math.max(front, previousFront);
+  if (depth + Math.min(velocity * a, velocity * b) > maxFront + radius || depth + Math.max(velocity * a, velocity * b) < -radius) return null;
   offset.addScaledVector(path.dir, -depth);
   delta.addScaledVector(path.dir, -velocity);
   const maxRadius = eaRadius(maxFront) * radiusScale + radius;
-  const near = THREE.MathUtils.clamp(-offset.dot(delta) / Math.max(EPS, delta.lengthSq()), 0, b);
+  const near = THREE.MathUtils.clamp(-offset.dot(delta) / Math.max(EPS, delta.lengthSq()), a, b);
   if (offset.clone().addScaledVector(delta, near).lengthSq() > maxRadius * maxRadius) return null;
   const r0 = EA.startRadius * radiusScale, slope = EA.spread * radiusScale;
   const { x, y, z } = offset;
@@ -73,7 +74,8 @@ export function eaSphereContact(
     return Math.min(Math.hypot(d, Math.max(0, r - r0)), Math.hypot(d - tip, Math.max(0, r - r0 - slope * tip)),
       Math.hypot(d - side, r - r0 - slope * side));
   };
-  if (distance(a) <= radius + EPS) return startTime;
+  if (distance(a) <= radius + EPS) return startTime + a * span;
+  if (b - a < EPS) return null;
   if (distance(b) > radius + EPS) {
     let lo = a, hi = b;
     for (let i = 0; i < 25; i++) {

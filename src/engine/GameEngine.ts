@@ -28,9 +28,9 @@ import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
 import { EnkiduVFX } from '../vfx/EnkiduVFX';
 import { Enkidu } from '../combat/Enkidu';
-import { Ea, type EaBeamFrame } from '../combat/Ea';
-import { clipEaPath, eaSphereContact, lockEaPath, type EaPath } from '../combat/EaSweep';
-import { EA, EA_TIMES, eaBeamPower, eaEase, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
+import { Ea, eaBossPulse, type EaBeamFrame } from '../combat/Ea';
+import { clipEaPath, lockEaPath, type EaPath } from '../combat/EaSweep';
+import { EA, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
 import { EaVFX } from '../vfx/EaVFX';
 import { eaShot, poseEa } from '../vfx/EaPose';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
@@ -213,7 +213,7 @@ export class GameEngine {
     this.airStepVfx = new CursedAirStepVFX(this.scene);
     this.shrineVfx = new MalevolentShrineVFX(this.scene);
     this.enkiduVfx = new EnkiduVFX(this.scene);
-    this.eaVfx = new EaVFX(this.scene);
+    this.eaVfx = new EaVFX(this.scene, this.world.arenaHalfSize);
 
     this.projectiles = new ProjectileSystem(
       this.scene,
@@ -1600,24 +1600,28 @@ export class GameEngine {
     return beam;
   }
 
-  private resolveEaBeam(beam: EaBeamFrame, inDuel: boolean): void {
+  private resolveEaBeam(beam: EaBeamFrame, dt: number, inDuel: boolean): void {
     const { volume } = beam;
     const { path } = volume;
-    if (inDuel && !beam.bossContact && !this.boss.isDefeated()) {
-      const t = eaSphereContact(volume, this.bossFlight.pos, this.boss.pos, this.boss.radius);
-      if (t !== null) {
-        beam.bossContact = true;
-        const point = this.bossFlight.pos.clone().lerp(this.boss.pos, t);
-        this.boss.takeEaHit(point, path.dir);
-        this.eaVfx.impact(point, path.rotation, 14.1);
-        this.destruction.spawnDust(point, path.dir.clone().multiplyScalar(30), 2.1, 15.6, .97, .77, false, 0xac2b38);
-        this.audio.playEa('rubble', 0, .96);
-        this.addCameraShake(1.13, 'impact');
-        this.post.addImpactDust(.38 * this.effectFlashScale);
-        this.post.addChromaPunch(.56 * this.effectFlashScale);
+    if (inDuel) {
+      while (!this.boss.isDefeated()) {
+        const pulse = eaBossPulse(beam, dt, this.bossFlight.pos, this.boss.pos, this.boss.radius);
+        if (!pulse) break;
+        const point = this.bossFlight.pos.clone().lerp(this.boss.pos, pulse.time);
+        this.boss.takeEaHit(point, path.dir, pulse.first);
+        if (!pulse.first) {
+          this.eaVfx.burnPulse(point, path.rotation);
+          continue;
+        }
+        this.eaVfx.impact(point, path.rotation, 15.8);
+        this.destruction.spawnDust(point, path.dir.clone().multiplyScalar(36), 2.1, 18.2, 1.04, .81, false, 0xac2b38);
+        this.audio.playEa('rubble', 0, 1.07);
+        this.addCameraShake(1.27, 'impact');
+        this.post.addImpactDust(.44 * this.effectFlashScale);
+        this.post.addChromaPunch(.64 * this.effectFlashScale);
         if (this.sandbox.impactFrames) {
-          this.post.strikeEaLens(point, this.camera, .73 * this.effectFlashScale);
-          this.triggerHitstop(.044);
+          this.post.strikeEaLens(point, this.camera, .88 * this.effectFlashScale);
+          this.triggerHitstop(.049);
         }
       }
     }
@@ -1639,12 +1643,17 @@ export class GameEngine {
     const rock = stop.kind === 'terrain' ? stop.obstacle : null;
     if (power > .12 && beam.age >= terminal.nextPulse) {
       if (fresh || stop.kind === 'floor') {
-        if (stop.kind === 'floor') this.destruction.spawnGroundDustRing(at, .08, rim * (fresh ? 3.15 : 1.75));
+        if (stop.kind === 'floor') {
+          this.eaVfx.scorchImpact(point, path.dir, rim);
+          this.destruction.spawnGroundDustRing(at, .08, rim * (fresh ? 4.36 : 1.84));
+          if (fresh) this.destruction.spawnEaFloorStrike(point, path.dir, rim);
+        }
         if (fresh) {
-          this.eaVfx.impact(at, up, rim * .94);
-          this.audio.playEa('rubble', pan, 1.08 / (1 + distance * .010));
-          this.addCameraShake(1.13 / (1 + distance * .019), 'impact');
-          if (this.sandbox.impactFrames) this.post.strikeEaLens(at, this.camera, .61 * this.effectFlashScale / (1 + distance * .0038));
+          this.eaVfx.impact(at, up, rim * 1.12);
+          this.audio.playEa('rubble', pan, 1.18 / (1 + distance * .010));
+          this.addCameraShake(1.40 / (1 + distance * .019), 'impact');
+          this.post.addImpactDust(.39 * this.effectFlashScale / (1 + distance * .015));
+          if (this.sandbox.impactFrames) this.post.strikeEaLens(at, this.camera, .76 * this.effectFlashScale / (1 + distance * .0038));
         }
       }
       const rebound = path.dir.clone().addScaledVector(normal, .68 - 1.8 * path.dir.dot(normal)).normalize().multiplyScalar(fresh ? 38 : 21);
@@ -1781,7 +1790,7 @@ export class GameEngine {
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
-          if (eaBeam) this.resolveEaBeam(eaBeam, this.player.hp > 0);
+          if (eaBeam) this.resolveEaBeam(eaBeam, simDt, this.player.hp > 0);
           // Release against the camera view currently shown on screen. The HUD
           // samples once more after the camera moves; no extra rays while idle.
           if (this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null && !bolt.royalDeluge)) {
@@ -1867,7 +1876,7 @@ export class GameEngine {
       } else if (simDt > 0) {
         // Keep VFX/projectiles settling smoothly after victory or defeat
         const eaBeam = this.stepEa(simDt, false);
-        if (eaBeam) this.resolveEaBeam(eaBeam, false);
+        if (eaBeam) this.resolveEaBeam(eaBeam, simDt, false);
         this.projectiles.update(eaBeam ? simDt : simDt * .45, this.camera.position, this.player.pos, null, undefined, undefined, eaBeam?.volume);
         this.player.settleRoyalDeluge(simDt);
         this.enkidu.update(simDt);
@@ -2203,9 +2212,14 @@ export class GameEngine {
           const follow = .62 * up * eaEase(lit.age, .24, 1.08) * eaEase(forward.dot(lit.direction), .84, .98);
           if (follow > .001) look.lerp(lit.volume.path.origin.clone().addScaledVector(lit.direction, 22.5), follow);
         }
-        const isWide = stage && (stage.phase === 'lattice' || stage.phase === 'unseal' || stage.phase === 'recall' || stage.phase === 'beam');
-        if (isWide && side > 5.5 && this.eaShoulderTimer <= 0) {
-          const relic = lit?.volume.path.origin ?? this.player.pos.clone().addScaledVector(heading, 4.8).addScaledVector(right, .9).add(new THREE.Vector3(0, 4.9, 0));
+        const vault = stage?.phase === 'unseal' || stage?.phase === 'lattice' || stage?.phase === 'recall';
+        if ((vault || lit) && side > 5.5 && this.eaShoulderTimer <= 0) {
+          const relic = lit?.volume.path.origin ?? this.eaVfx.patternPoint(0, 0) ??
+            this.player.pos.clone().addScaledVector(heading, 4.8).addScaledVector(right, .9).add(new THREE.Vector3(0, 3.2, 0));
+          // A clear ray to the key alone can still put a nearby rock across
+          // half the architecture. Prefer a shoulder that sees the wide bays.
+          const pins = vault ? [-1, 1].flatMap(sign => [.33, .66, .93].map(h =>
+            this.eaVfx.patternPoint(sign * EA_PATTERN.halfWidth * (h > .9 ? .34 : .78), h * EA_PATTERN.height))) : [];
           const cost = (sign: number): number => {
             const desired = eye.clone().addScaledVector(right, sign * side);
             const probe = desired.clone();
@@ -2215,13 +2229,16 @@ export class GameEngine {
               const dist = dir.length();
               if (dist <= .5) return 0;
               const hit = this.world.raycast(probe, dir.divideScalar(dist), dist - .28);
-              return hit ? 1 - hit.distance / dist : 0;
+              return hit ? .19 + .81 * (1 - hit.distance / dist) : 0;
             };
-            return desired.distanceTo(probe) / Math.max(12, side) + 1.45 * occlusion(relic) + occlusion(look)
-              + (sign === this.eaShoulderTarget ? 0 : .16);
+            const vaultLoss = pins.reduce((n, point) => n + (point ? occlusion(point) : 0), 0);
+            return desired.distanceTo(probe) / Math.max(12, side) + 1.45 * occlusion(relic) + occlusion(look) + .61 * vaultLoss
+              + (sign === this.eaShoulderTarget ? 0 : .22);
           };
-          this.eaShoulderTarget = cost(-1) < cost(1) ? -1 : 1;
-          this.eaShoulderTimer = .17;
+          const choices = vault ? [-1, 0, 1] : [-1, 1];
+          const costs = choices.map(cost);
+          this.eaShoulderTarget = choices[costs.indexOf(Math.min(...costs))];
+          this.eaShoulderTimer = .20;
         }
         this.eaShoulder = THREE.MathUtils.lerp(this.eaShoulder, this.eaShoulderTarget, 1 - Math.exp(-5.4 * dt));
         eye.addScaledVector(right, this.eaShoulder * side);

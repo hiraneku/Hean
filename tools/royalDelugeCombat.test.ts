@@ -911,13 +911,24 @@ test('pulverizing true solid cover removes ray, body and slice collision, then r
   assert.ok(world.resolveSphereCollision(at.clone().addScaledVector(dir, 46), new THREE.Vector3(), 1));
 });
 
-test('a confirmed Ea body contact gives its fixed damage and breaks an existing Enkidu bind', () => {
+test('Ea only launches on first contact; later pulses still hurt without throwing or severing another bind', () => {
   const { boss, forward, chainBreaks } = fixture();
   assert.ok(boss.tryEnkiduBind());
   assert.ok(boss.isEnkiduBound());
   const hp = boss.hp;
-  boss.takeEaHit(boss.pos, forward);
-  assert.equal(boss.hp, hp - EA.damage);
+  boss.takeEaHit(boss.pos, forward, true);
+  assert.equal(boss.hp, hp - EA.damagePerPulse);
   assert.equal(boss.isEnkiduBound(), false);
+  assert.equal(chainBreaks.length, 1);
+  const before = boss.vel.clone().multiplyScalar(.7);
+  boss.vel.copy(before);
+  boss.takeEaHit(boss.pos, forward, false);
+  assert.equal(boss.hp, hp - 2 * EA.damagePerPulse);
+  assert.deepEqual(boss.vel.toArray(), before.toArray());
+  (boss as any).launchTimer = 0;
+  assert.ok(boss.tryEnkiduBind());
+  boss.takeEaHit(boss.pos, forward, false);
+  assert.equal(boss.hp, hp - 3 * EA.damagePerPulse);
+  assert.equal(boss.isEnkiduBound(), true);
   assert.equal(chainBreaks.length, 1);
 });

@@ -385,10 +385,14 @@ export const EA_CONTACT_FRAG = /* glsl */ `
     float core=1.0-smoothstep(.10,.41,rag+(w-.48)*.13);
     float tongues=pow(.5+.5*cos(a*17.0 + n*3.8 - r*2.5),8.0) * (1.0-smoothstep(.27,.97,r));
     float glass=exp(-abs(rag-.61-.13*uPulse)*18.0)*smoothstep(.32,.94,n)*(.23+.77*uPulse);
+    float split=pow(.5+.5*cos(a*13.0+noise(p*8.4)*2.7+r*6.3),15.0);
+    float faults=split*(1.0-smoothstep(.60,.98,r))*smoothstep(.24,.63,r)*(.38+.62*w);
+    float cascade=exp(-abs(rag-.36-.39*(1.0-uPulse))*23.0)*(.34+.66*w)*uPulse;
     float edge=1.0-smoothstep(.74,.99,r);
     vec3 heatTint=mix(vec3(1.95,.063,.051),vec3(5.12,1.82,.48),clamp(heat+uPulse*.16,0.0,1.0));
-    vec3 col=mix(heatTint,vec3(6.8,5.6,3.32),core);
-    float alpha=(heat*.76+core*.57+tongues*.40+glass*.44)*edge*uLife;
+    vec3 col=mix(heatTint,vec3(7.1,5.8,3.59),core);
+    col+=vec3(2.72,.72,.17)*(faults*.81+cascade*1.1);
+    float alpha=(heat*.77+core*.60+tongues*.39+glass*.49+faults*.53+cascade*.48)*edge*uLife;
     if(alpha<.013) discard;
     gl_FragColor=vec4(col,min(alpha,.97));
   }

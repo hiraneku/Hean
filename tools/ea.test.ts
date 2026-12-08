@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { Ea } from '../src/combat/Ea.ts';
+import { Ea, eaBossPulse, type EaBeamFrame } from '../src/combat/Ea.ts';
 import { clipEaPath, eaObstacleContacts, eaSphereContact, lockEaPath, type EaVolume } from '../src/combat/EaSweep.ts';
 import { EA, EA_BEATS, EA_PATTERN, EA_RITUAL_TIME, EA_TIMES, eaBeamPower, eaPatternFront, eaRadius, eaRotor, type EaPhase } from '../src/spells/EaConfig.ts';
 import { EaRelic } from '../src/vfx/EaRelic.ts';
 import { EaKey } from '../src/vfx/EaKey.ts';
+import { EaGroundScorch } from '../src/vfx/EaGroundScorch.ts';
 import { EaLattice } from '../src/vfx/EaLattice.ts';
 import { EA_BLADE_TIP, EA_KEY_TIP, eaShot, poseEa } from '../src/vfx/EaPose.ts';
 import type { BoxObstacle } from '../src/types/game';
@@ -52,10 +53,11 @@ test('Ea plays the full key-to-beam score, locks only at the aiming hold, and co
   assert.deepEqual(onset!.direction.toArray(), [0, 0, 1], 'committed bearing is copied');
   ea.cancelRitual();
   assert.equal(ea.frame?.phase, 'beam');
-  const held = ea.step(3.0, 1, h);
-  near(held!.volume.front, EA.speed * 3.038);
+  assert.equal(EA_TIMES.beam, 8);
+  const held = ea.step(6.0, 1, h);
+  near(held!.volume.front, EA.speed * 6.038);
   assert.equal(held?.volume.previousFront, onsetFront);
-  ea.step(EA_TIMES.beam - 3.038, 1, h);
+  ea.step(EA_TIMES.beam - 6.038, 1, h);
   assert.equal(ea.frame?.phase, 'dissolve');
   assert.equal(ea.status(true).cooldown, 0);
   ea.cancelRitual();
@@ -112,6 +114,50 @@ test('ignition advances before touching distant bodies, then the whole held frus
   assert.ok(crossing !== null && crossing > .32 && crossing < .39, `late cross: ${crossing}`);
   assert.equal(eaSphereContact(occupying, v(-38, 30, 53), v(38, 30, 53), .5, .31), null, 'first wall wins');
   assert.equal(eaSphereContact(volume(192, 192, { radiusScale: .25 }), v(9, 30, 58), v(9, 30, 58), .5), null, 'fading shrinks real radius');
+});
+
+test('a stationary target takes one pulse every quarter-second, independent of the timestep', () => {
+  for (const stepSizes of [[1 / 60], [1 / 30], [.023, .041, .011]]) {
+    const ea = new Ea();
+    ea.tryBegin(true, true);
+    ea.step(EA_RITUAL_TIME - .013, 1, hooks);
+    const at = v(0, 30, 75), radius = 1.2, ages: number[] = [];
+    let step = 0, first = 0;
+    while (ea.frame?.phase !== 'dissolve') {
+      const dt = stepSizes[step++ % stepSizes.length];
+      const beam = ea.step(dt, 1, hooks);
+      if (!beam) continue;
+      const pulse = eaBossPulse(beam, dt, at, at, radius);
+      if (!pulse) continue;
+      ages.push(beam.nextBossPulse - EA.pulseInterval);
+      first += Number(pulse.first);
+      assert.equal(eaBossPulse(beam, dt, at, at, radius), null);
+    }
+    assert.equal(first, 1);
+    assert.equal(ages.length, 32);
+    const arrival = (75 - radius) / EA.speed;
+    ages.forEach((age, i) => near(age, arrival + i * EA.pulseInterval));
+  }
+});
+
+test('a pulse samples only the live substep and never charges while the target is outside', () => {
+  const on = v(0, 30, 55), off = v(120, 30, 55);
+  const beam: EaBeamFrame = { phase: 'beam', age: .52, direction: path.dir,
+    volume: volume(100, 100, { startTime: .2, endTime: .8 }), nextBossPulse: .5, terminal: null };
+  const pulse = eaBossPulse(beam, .1, on, on, .5)!;
+  near(pulse.time, .6); // .02 s before the beam's fractional endTime (.8)
+  assert.equal(pulse.first, false);
+  near(beam.nextBossPulse, .75);
+
+  beam.volume = volume(100);
+  beam.age = .80;
+  assert.equal(eaBossPulse(beam, .1, on, off, .5), null, 'left before the interval expired');
+  assert.equal(eaBossPulse(beam, .1, off, off, .5), null);
+  near(beam.nextBossPulse, .75);
+  const late = eaBossPulse(beam, .1, off, on, .5)!;
+  assert.ok(late.time > .88 && late.time < .94);
+  assert.equal(late.first, false);
+  near(beam.nextBossPulse, beam.age - (1 - late.time) * .1 + EA.pulseInterval);
 });
 
 test('a translating barrel samples relative motion, without a giant phantom sweep after warp', () => {
@@ -214,6 +260,73 @@ test('the leading face holds at cover and actually travels again when the cover 
   near(ea.step(1.09, 1, stage)!.volume.front, 670);
 });
 
+test('floor scorch burns only reached floor inside the clipped beam, not the air or behind cover', () => {
+  const scene = new THREE.Scene();
+  const half = 172, scorch = new EaGroundScorch(scene, half);
+  const mesh = scene.children[0] as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  const texture = mesh.material.uniforms.tScorch.value as THREE.DataTexture;
+  const pixels = texture.image.data;
+  const burn = (x: number, z: number, channel = 0): number => {
+    const n = texture.image.width;
+    return pixels[4 * (n * Math.floor((half - z) / (2 * half) * n) + Math.floor((x + half) / (2 * half) * n)) + channel];
+  };
+  const grazing = lockEaPath(v(0, 16), v(0, 0, 1));
+  const cover = obstacle(v(0, 16, 120), v(82, 34, 4));
+  const makeVolume = (p: typeof path, front: number): EaVolume => volume(front, front, { path: p, previousOrigin: p.origin });
+  const sky = lockEaPath(v(0, 16), v(0, .6, .8));
+  scorch.trace(makeVolume(sky, 480), .1);
+  assert.equal(mesh.visible, false);
+  scorch.beginCast();
+  scorch.trace(makeVolume(grazing, 85), .1);
+  assert.equal(mesh.visible, false, 'a narrow leading section does not reach the ground');
+
+  const clipped = clipEaPath(grazing, 375, 1, [cover]);
+  scorch.trace(makeVolume(clipped, clipped.length), .25);
+  assert.equal(mesh.visible, true);
+  assert.ok(burn(0, 114) > 18);
+  assert.equal(burn(0, 127), 0);
+  assert.equal(burn(34, 114), 0);
+  const unchanged = texture.version;
+  scorch.trace(makeVolume(clipped, clipped.length), .61);
+  assert.equal(texture.version, unchanged, 'no re-upload for a stationary footprint');
+
+  cover.intact = false;
+  scorch.trace(makeVolume(clipEaPath(grazing, 375, 1, [cover]), 165), .75);
+  assert.ok(burn(0, 127) > 21, 'the advancing beam reaches newly exposed floor');
+  scorch.dispose();
+  assert.equal(mesh.parent, null);
+});
+
+test('a cooled impact and earlier scars coexist in world space until Reset Arena', () => {
+  const scene = new THREE.Scene(), half = 92;
+  const scorch = new EaGroundScorch(scene, half);
+  const mesh = scene.children[0] as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  const texture = mesh.material.uniforms.tScorch.value as THREE.DataTexture;
+  const pixels = texture.image.data;
+  const floor = lockEaPath(v(0, 19, -20), v(0, -.7, 1));
+  scorch.strike(floor.stop!.point, floor.dir, eaRadius(floor.length));
+  const first = pixels.slice();
+  assert.ok(mesh.visible && first.some((value, i) => i % 4 === 1 && value > 225));
+  const next = lockEaPath(v(-58, 9, 42), v(0, -1, 0));
+  scorch.beginCast();
+  scorch.strike(next.stop!.point, next.dir, eaRadius(next.length));
+  assert.ok(pixels.some((value, i) => i % 4 === 1 && value > first[i]));
+  assert.ok(pixels.every((value, i) => value >= first[i]));
+  // Reset clears the same atlas rather than adding a mesh or a texture per cast.
+  scorch.reset();
+  assert.equal(mesh.visible, false);
+  assert.ok(pixels.every(value => value === 0));
+  assert.deepEqual(scene.children, [mesh]);
+  const version = texture.version;
+  scorch.reset();
+  assert.equal(texture.version, version);
+  let disposed = false;
+  texture.addEventListener('dispose', () => { disposed = true; });
+  scorch.dispose();
+  assert.ok(disposed);
+  assert.equal(scene.children.length, 0);
+});
+
 test('a small floating key contrasts with Ea and the visible crown stays on the real barrel', () => {
   const player = v(7, 1.25, 11), dir = v(0, -.94, -.34).normalize(), right = v(1, 0, 0);
   const c = poseEa({ phase: 'hover', age: .19 }, player, dir, right);
@@ -236,7 +349,7 @@ test('the vault spans the sky, with unchanged geometry and a descending dissolve
   lattice.update(1, 0, 0, true);
   line.geometry.computeBoundingBox();
   const size = line.geometry.boundingBox!.getSize(v());
-  assert.ok(size.x >= 56 && size.y >= 56 && size.z >= 44, size.toArray().join(', '));
+  assert.ok(size.x >= 80 && size.y >= 210 && size.z >= 100, size.toArray().join(', '));
   const frozen = line.geometry.getAttribute('position').array.slice();
   const heights = [0, .36, .62, .87, 1].map(r => {
     lattice.update(1, r, 3, true);
@@ -247,7 +360,7 @@ test('the vault spans the sky, with unchanged geometry and a descending dissolve
   assert.equal(lattice.root.visible, false);
   assert.deepEqual(lattice.root.scale.toArray(), [1, 1, 1]);
   assert.deepEqual(line.geometry.getAttribute('position').array, frozen);
-  assert.ok(eaPatternFront(.55) > 16 && eaPatternFront(.55) < 39);
+  assert.ok(eaPatternFront(.55) > EA_PATTERN.height * .36 && eaPatternFront(.55) < EA_PATTERN.height * .48);
   lattice.dispose();
 });
 
@@ -283,12 +396,13 @@ test('three rotors accelerate in opposite directions, then stop continuously bef
   const a = at('charge', .15), b = at('charge', .35), c = at('charge', 1.7), d = at('charge', 1.9);
   assert.deepEqual(b.map((y, i) => Math.sign(y - a[i])), [1, -1, 1]);
   assert.ok(d.every((y, i) => Math.abs(y - c[i]) > Math.abs(b[i] - a[i])));
-  const before = eaRotor('beam', 4.4), almost = eaRotor('beam', 4.97), final = eaRotor('dissolve', 0);
+  const before = eaRotor('beam', EA_TIMES.beam - .7), almost = eaRotor('beam', EA_TIMES.beam - .03), final = eaRotor('dissolve', 0);
   assert.ok(before.speed > almost.speed && almost.speed > final.speed);
   near(eaRotor('beam', EA_TIMES.beam).angle, final.angle);
   near(eaRotor('charge', EA_TIMES.charge).angle, eaRotor('aim', 0).angle);
   assert.equal(eaBeamPower(EA_TIMES.beam), 0);
-  assert.ok(eaBeamPower(2.8) > eaBeamPower(4.45));
+  near(eaBeamPower(6.25), 1);
+  assert.ok(eaBeamPower(6.25) > eaBeamPower(EA_TIMES.beam - .55));
   assert.ok(fixed.every((o, i) => o.quaternion.equals(rotations[i])));
   relic.dispose();
 });

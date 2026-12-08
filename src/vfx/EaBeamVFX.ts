@@ -105,7 +105,7 @@ const FLOOR_FRAG = /* glsl */ `
   }
 `;
 
-const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 const BUDGET = { high: { samples: 7, sparks: 148 }, balanced: { samples: 5, sparks: 86 }, lite: { samples: 3, sparks: 49 } } as const;
 
 /** Continuous beam: white-gold turbulent body under a crimson/ink mantle,
@@ -126,6 +126,7 @@ export class EaBeamVFX {
   private readonly surface = new THREE.Group();
   private readonly groundGlow: Mesh;
   private readonly contactFlare: Mesh;
+  private readonly impactWaves: readonly Mesh[];
   private readonly scatter = new EaSparks(94, 'Enuma Elish · reflected molten spray');
   private readonly forward = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
@@ -155,8 +156,15 @@ export class EaBeamVFX {
     this.contactFlare.name = 'Enuma Elish · molten arrest surface';
     this.contactFlare.position.z = .067;
     this.contactFlare.renderOrder = 7;
+    this.impactWaves = [1, .36].map((gold, i) => {
+      const ring = new THREE.Mesh(this.panel, eaShader(EA_PRESSURE_FRAG, { uTime: 0, uLife: 0, uGold: gold }, undefined, THREE.AdditiveBlending));
+      ring.name = 'Enuma Elish · reflected surface pressure';
+      ring.position.z = .11 + .026 * i;
+      ring.renderOrder = 7;
+      return ring;
+    });
     this.scatter.mesh.renderOrder = 8;
-    this.surface.add(this.contactFlare, this.groundGlow, this.scatter.mesh);
+    this.surface.add(this.contactFlare, this.groundGlow, ...this.impactWaves, this.scatter.mesh);
     this.ray.add(this.body, this.currents, this.sparks.mesh, ...this.mouth, this.strike);
     this.root.add(this.ray, this.floor, this.surface);
     this.root.visible = false;
@@ -259,17 +267,36 @@ export class EaBeamVFX {
       const n = contact.normal;
       const spread = THREE.MathUtils.clamp(eaRadius(length) * radius, 3, 40);
       const contactAge = t - (beam.terminal?.since ?? t);
-      const first = 1 - eaEase(contactAge, .08, .47);
-      const wave = (contactAge * 2.45) % 1;
+      const first = 1 - eaEase(contactAge, .085, .56);
+      const wave = (contactAge * 2.19) % 1;
       const incidence = Math.max(.30, -n.dot(v.path.dir));
-      const stretch = 1 + (1 - incidence) * .68;
+      const stretch = 1 + (1 - incidence) * .86;
+      this.forward.copy(v.path.dir).addScaledVector(n, -v.path.dir.dot(n));
+      if (this.forward.lengthSq() < .0001) {
+        const up = Math.abs(n.y) < .86 ? Y : X;
+        this.forward.copy(up).addScaledVector(n, -up.dot(n));
+      }
+      this.forward.normalize();
+      this.right.crossVectors(this.forward, n).normalize();
       this.surface.position.copy(contact.point).addScaledVector(n, .108);
-      this.surface.quaternion.setFromUnitVectors(Z, n);
-      this.contactFlare.scale.set(spread * (1.56 + first * .26), spread * (1.45 + first * .29) * stretch, 1);
-      this.groundGlow.scale.set(spread * 2.5, spread * 2.34 * stretch, 1);
+      this.surface.quaternion.setFromRotationMatrix(this.matrix.makeBasis(this.right, this.forward, n));
+      this.contactFlare.scale.set(spread * (1.66 + first * .34), spread * (1.54 + first * .37) * stretch, 1);
+      this.groundGlow.scale.set(spread * 2.85, spread * 2.47 * stretch, 1);
+      for (let i = 0; i < this.impactWaves.length; i++) {
+        const ring = this.impactWaves[i];
+        const life = (contactAge - i * .12) / (.75 + i * .39);
+        ring.visible = life > 0 && life < 1;
+        if (!ring.visible) continue;
+        const travel = 1 - (1 - life) ** 2.5;
+        const r = spread * (.72 + travel * (3.24 + i * .95));
+        ring.scale.set(r, r * (1 + (stretch - 1) * .43), 1);
+        ring.rotation.z = .61 + 1.92 * i;
+        ring.material.uniforms.uTime.value = t + i * 1.19;
+        ring.material.uniforms.uLife.value = power * (i === 0 ? .95 : .65) * eaEase(life, 0, .07) * (1 - eaEase(life, .20, 1));
+      }
       const u = this.contactFlare.material.uniforms;
-      u.uTime.value = t; u.uLife.value = (.65 + .35 * first) * power * light;
-      u.uPulse.value = Math.max(first, (1 - wave) ** 3 * .46);
+      u.uTime.value = t; u.uLife.value = (.73 + .38 * first) * power * light;
+      u.uPulse.value = Math.max(first, (1 - wave) ** 3 * .49);
       u.uScale.value = radius;
       this.groundGlow.material.uniforms.uTime.value = t;
       this.groundGlow.material.uniforms.uLife.value = power * (.36 + first * .29);
@@ -279,8 +306,9 @@ export class EaBeamVFX {
         const f = (s * .79 + contactAge * (1.03 + .92 * q)) % 1;
         const a = i * 2.399963 + f * (.11 + s * .32);
         const r = spread * (.03 + f * (1.8 + .96 * s));
-        const h = spread * (4 * f * (1 - f) * (.13 + .76 * q));
-        this.scatter.set(i, Math.cos(a) * r, Math.sin(a) * r * stretch, .17 + h,
+        const h = spread * (4 * f * (1 - f) * (.16 + .88 * q));
+        const slip = spread * (stretch - 1) * f * (.36 + s * .32);
+        this.scatter.set(i, Math.cos(a) * r, Math.sin(a) * r * stretch + slip, .17 + h,
           .11 + .66 * q * q + .21 * first, power * eaEase(f, 0, .06) * (1 - eaEase(f, .39, 1)), s < .64 ? .91 : .25);
       }
       this.scatter.upload(count, pixels);
@@ -288,7 +316,7 @@ export class EaBeamVFX {
   }
 
   public dispose(): void {
-    for (const m of [this.currents, this.floor, this.strike, this.groundGlow, this.contactFlare, ...this.mouth]) m.material.dispose();
+    for (const m of [this.currents, this.floor, this.strike, this.groundGlow, this.contactFlare, ...this.mouth, ...this.impactWaves]) m.material.dispose();
     for (const m of Object.values(this.volumes)) m.dispose();
     for (const g of [...Object.values(this.ribbonGeo), this.proxy, this.panel]) g.dispose();
     this.sparks.dispose(); this.scatter.dispose();

@@ -912,6 +912,32 @@ export class DestructionSystem {
     }
   }
 
+  /** A floor strike kicks up an oblique curtain of stone and two layers of
+   * dust. Only the glow and rubble settle; Ea's floor atlas keeps the scar. */
+  public spawnEaFloorStrike(point: THREE.Vector3, bearing: THREE.Vector3, radius: number): void {
+    const along = bearing.clone().setY(0);
+    if (along.lengthSq() < .0001) along.set(1, 0, 0);
+    else along.normalize();
+    const p = new THREE.Vector3(), v = new THREE.Vector3(), size = new THREE.Vector3();
+    const count = Math.round(THREE.MathUtils.clamp(18 + radius * 1.65, 25, 59) * this.qualityScale);
+    const force = .84 + Math.min(radius, 22) * .026;
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.399963 + Math.random() * .39, x = Math.cos(a), z = Math.sin(a);
+      const f = Math.random(), rim = radius * (.23 + f * 1.13);
+      p.set(point.x + rim * x, .19 + Math.random() * .54, point.z + rim * z);
+      v.set(x * (23 + f * 31), (27 + Math.random() * 33) * (1.13 - f * .40), z * (23 + f * 31))
+        .addScaledVector(along, 13 * (1 - Math.abs(bearing.y))).multiplyScalar(force);
+      const s = Math.min(3.8, radius * .26) * (.24 + Math.random() ** 2 * .89);
+      size.set(s * 1.41, s * (.50 + .78 * f), s * .87);
+      this.spawnFlyingChunk(p, v, size, 1.5 + Math.random() * 1.6);
+      if (i % 4 === 0) {
+        this.spawnDust(p, v.multiplyScalar(.30), .9 + radius * .16, 3.0 + radius * 1.19, 1.25 + f * .64, .82, false,
+          i % 8 === 0 ? 0x452d3a : 0x997462);
+      }
+    }
+    this.spawnDust(point, v.set(along.x * 4, 17, along.z * 4), radius * .34, radius * 2.48, 1.27, .82, false, 0x6c3843);
+  }
+
   /** Break the silhouette up into spinning rock and soot carried downstream.
    * The same capped debris pools are used even if a cast grazes several towers. */
   public spawnEaPulverization(obstacle: BoxObstacle, contact: THREE.Vector3, dir: THREE.Vector3): void {

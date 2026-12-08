@@ -683,17 +683,18 @@ export class BossAI implements EnkiduTarget {
     return true;
   }
 
-  /** The beam already swept the body in world space; normal hex
-   * interception is for bolts/beams. No repeat ticks or execution bonus. */
-  public takeEaHit(point: THREE.Vector3, dir: THREE.Vector3): void {
+  /** Ea's swept volume determines when damage pulses land. Only its first
+   * contact knocks the Boss away or snaps an existing binding. */
+  public takeEaHit(point: THREE.Vector3, dir: THREE.Vector3, first: boolean): void {
     if (this.hp <= 0) return;
-    this.applyDamage(EA.damage, true);
+    this.applyDamage(EA.damagePerPulse, first);
+    if (this.hp <= 0) { this.hideDefeatedVisuals(); return; }
+    if (!first) return;
     const knock = dir.clone().multiplyScalar(76);
     knock.y += 11;
     this.launchBoss(knock, .54, false, point);
     this.hasSlammedThisLaunch = true;
     this.stateLabel = 'ENUMA ELISH · TERHEMPAS';
-    if (this.hp <= 0) this.hideDefeatedVisuals();
   }
 
   public update(

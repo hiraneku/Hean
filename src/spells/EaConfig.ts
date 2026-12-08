@@ -5,16 +5,17 @@ export const EA = {
   speed: 1340,
   startRadius: 6.8,
   spread: .093,
-  damage: 420,
-  fadeTime: 1.18,
+  damagePerPulse: 32,
+  pulseInterval: .25,
+  fadeTime: 1.48,
 } as const;
 
 /** One score shared by combat, camera, sound, HUD, and the stage VFX. */
 export const EA_BEATS = [
   ['summon', 1.32], ['hover', .46], ['raise', .76],
-  ['unseal', 1.32], ['lattice', 2.18], ['recall', 1.56],
+  ['unseal', 1.68], ['lattice', 2.38], ['recall', 2.02],
   ['forge', .96], ['reveal', .62], ['charge', 2.54],
-  ['aim', .78], ['focus', .39], ['beam', 5], ['dissolve', 1.39],
+  ['aim', .78], ['focus', .39], ['beam', 8], ['dissolve', 1.39],
 ] as const;
 export type EaPhase = typeof EA_BEATS[number][0];
 export const EA_TIMES = Object.fromEntries(EA_BEATS) as Record<EaPhase, number>;
@@ -28,7 +29,7 @@ export const EA_RITUAL_TIME = EA_OFFSETS.beam;
 
 // Real dimensions of the architectural fan; aspect ratio changes the camera,
 // never the scale/height of the structure.
-export const EA_PATTERN = { height: 57, halfWidth: 30, depth: 37, band: 5.6 } as const;
+export const EA_PATTERN = { height: 216, halfWidth: 46, depth: 93, band: 18.5 } as const;
 export const EA_LABEL: Record<EaPhase, string> = {
   summon: 'KUNCI', hover: 'KUNCI', raise: 'KUNCI', unseal: 'POLA', lattice: 'POLA', recall: 'POLA',
   forge: 'TEMPA', reveal: 'EA', charge: 'ISI', aim: 'BIDIK', focus: 'SIAP', beam: 'BELAH', dissolve: 'SERPIH',

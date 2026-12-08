@@ -84,9 +84,9 @@ const SHOTS: Record<'combat' | 'key' | 'hover' | 'raise' | 'vault' | 'crown' | '
   key: { weight: .99, back: 3.85, side: 2.48, eye: .93, look: 2.93, ahead: 3.84, pitch: .57, fov: -4, grade: .64 },
   hover: { weight: 1, back: 2.75, side: 2.20, eye: 1.11, look: 1.70, ahead: 3.34, pitch: .16, fov: -7.5, grade: .66 },
   raise: { weight: .99, back: 4.12, side: 2.94, eye: .90, look: 2.64, ahead: 4.40, pitch: .34, fov: -2, grade: .74 },
-  vault: { weight: 1, back: 26.5, side: 7.6, eye: 2.20, look: 22.0, ahead: 20.3, pitch: .78, fov: 8.0, grade: .89 },
-  crown: { weight: .99, back: 29.1, side: 12.1, eye: 2.7, look: 25.7, ahead: 24.8, pitch: .83, fov: 8.5, grade: .93 },
-  forgeLead: { weight: .99, back: 13.7, side: 5.9, eye: 1.42, look: 8.90, ahead: 10.4, pitch: .52, fov: 2.7, grade: .85 },
+  vault: { weight: 1, back: 45.5, side: 13.4, eye: 14.6, look: 47.0, ahead: 35.0, pitch: .88, fov: 10.0, grade: .89 },
+  crown: { weight: .99, back: 55.8, side: 17.1, eye: 18.8, look: 60.5, ahead: 49.0, pitch: .94, fov: 9.5, grade: .93 },
+  forgeLead: { weight: .99, back: 19.1, side: 6.9, eye: 2.12, look: 11.8, ahead: 13.2, pitch: .59, fov: 3.5, grade: .85 },
   forge: { weight: .99, back: 6.35, side: 3.10, eye: .86, look: 3.54, ahead: 4.95, pitch: .44, fov: -2.5, grade: .82 },
   storm: { weight: .98, back: 8.32, side: 4.24, eye: 1.05, look: 4.70, ahead: 5.6, pitch: .43, fov: 1.8, grade: .97 },
   ready: { weight: .96, back: 9.61, side: 9.15, eye: 3.14, look: 1.42, ahead: 18.5, pitch: -.035, fov: -2.6, grade: .95 },
@@ -114,7 +114,7 @@ export function eaShot(frame: EaFrame | null): EaShot {
     case 'raise': return move('hover', 'raise');
     case 'unseal': return move('raise', 'vault');
     case 'lattice': return move('vault', 'crown');
-    case 'recall': return move('crown', 'forgeLead', (p - .36) / .64);
+    case 'recall': return move('crown', 'forgeLead', (p - .44) / .56);
     case 'forge': return move('forgeLead', 'forge', p / .72);
     case 'reveal': return move('forge', 'storm');
     case 'charge': return blend(SHOTS.storm, { ...SHOTS.storm, back: 7.50, side: 5.42, eye: 1.41 }, eaEase(p));
@@ -124,7 +124,8 @@ export function eaShot(frame: EaFrame | null): EaShot {
       const t = frame.age;
       if (t < .60) return move('ready', 'strike', t / .60);
       if (t < 2.65) return move('strike', 'beam', (t - .60) / 2.05);
-      return move('beam', 'coda', (t - 3.60) / (EA_TIMES.beam - 3.60));
+      const coda = EA_TIMES.beam - 1.64;
+      return move('beam', 'coda', (t - coda) / (EA_TIMES.beam - coda));
     }
     case 'dissolve': return move('coda', 'combat', (p - .39) / .61);
   }
