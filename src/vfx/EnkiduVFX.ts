@@ -483,7 +483,7 @@ export class EnkiduVFX {
         const softEnds = Math.sin(Math.PI * along / length);
         const rattle = Math.sin(along * .65 - elapsed * 46) * snap * softEnds;
         this.pos.addScaledVector(this.side, rattle + loosen * softEnds * Math.sin(along * .29 - elapsed * 23));
-        this.pos.y -= loosen * softEnds * .75;
+        this.pos.y -= loosen * softEnds * .24;
         this.orient((j & 1) * Math.PI * .5 + lane.index * .41 + .13 * Math.sin(along * .33 - age * 3.7), thickness);
         const link = this.links.count++;
         this.links.setMatrixAt(link, this.pose.matrix);

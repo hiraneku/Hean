@@ -35,6 +35,7 @@ function fixture() {
     obstacles: [], maxAltitude: 600, arenaHalfSize: 1200, meshRaycaster: new THREE.Raycaster(), tmpNormMat: new THREE.Matrix3(),
     tmpInvMat: new THREE.Matrix4(), tmpInvQuat: new THREE.Quaternion(),
     tmpRayOriginLocal: new THREE.Vector3(), tmpRayDirLocal: new THREE.Vector3(), tmpRayNormLocal: new THREE.Vector3(),
+    tmpLocalPos: new THREE.Vector3(), tmpLocalClosest: new THREE.Vector3(), tmpLocalDiff: new THREE.Vector3(), tmpWorldDiff: new THREE.Vector3(),
   });
   const audio = new AudioSystem();
   const explosions = { spawn() {} };
@@ -660,7 +661,27 @@ test('non-impact hits still damage and change phase without shaking the Boss loo
   assert.equal(boss.canEnkiduBind(), false);
 });
 
-test('an angled monolith roof supports the Boss and the Deluge blade has priority over an active bind', () => {
+test('Enkidu can bind the real Boss on the arena floor without lifting it', () => {
+  const f = fixture();
+  const { boss, player } = f;
+  player.y = 7;
+  boss.pos.y = boss.radius;
+  const spell = bindBoss(f);
+  const locked = boss.pos.clone();
+  for (let i = 0; i < 45; i++) {
+    boss.update(.1, player, player, new THREE.Vector3(), { bossActive: true, bossDifficulty: 'normal' } as SandboxConfig);
+    spell.update(.1);
+  }
+  assert.equal(spell.status, 'bound');
+  assert.ok(boss.pos.equals(locked) && boss.vel.lengthSq() === 0);
+  assert.equal(boss.hp, boss.maxHp);
+  boss.takeDismantleHit(40, f.forward);
+  boss.releaseQueuedLaunch();
+  assert.equal(spell.status, 'shatter');
+  assert.ok(boss.vel.y > 0, 'the ground bind does not swallow a real launch');
+});
+
+test('an angled monolith roof can be bound and the Deluge blade has priority over an active bind', () => {
   const f = fixture();
   const { boss, player } = f;
   const roof = f.wall(40);
@@ -673,10 +694,13 @@ test('an angled monolith roof supports the Boss and the Deluge blade has priorit
   Object.assign(roof, { isRotated: true });
   roof.box.setFromObject(roof.mesh);
   roof.box.getCenter(roof.center);
-  boss.pos.y = roof.center.y + 5 / Math.cos(t) + boss.radius;
-  assert.equal(boss.tryEnkiduBind(), false);
-  boss.pos.y = player.y + 30;
+  boss.pos.y = roof.center.y + (5 + boss.radius) / Math.cos(t);
   const spell = bindBoss(f);
+  assert.ok(spell.frame?.aim.equals(boss.pos));
+  for (const lane of spell.frame!.lanes) {
+    assert.equal(f.world.checkSphereHit(lane.mouth, lane.size), null);
+    assert.equal(lane.clearLength, lane.length, 'the wrap follows the true tilted surface');
+  }
   const oldHp = boss.hp;
   boss.takeDelugeSwordAirHit(boss.pos.clone());
   spell.update(.02);

@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { Enkidu, type EnkiduCue, type EnkiduTarget } from '../src/combat/Enkidu.ts';
 import {
-  ENKIDU_LANES, enkiduAirborne, hasEnkiduCrossfire, planEnkiduFormation,
+  ENKIDU_LANES, hasEnkiduCrossfire, planEnkiduFormation,
   type EnkiduWorld,
 } from '../src/combat/EnkiduFormation.ts';
 import { ENKIDU, type EnkiduRank } from '../src/spells/EnkiduConfig.ts';
@@ -39,9 +39,14 @@ function fixture() {
       ray.set(origin, direction);
       ray.far = distance;
       const hit = ray.intersectObjects(meshes, false)[0];
+      const ground = direction.y < 0 ? -origin.y / direction.y : Infinity;
+      if (ground >= 0 && ground < (hit?.distance ?? distance)) {
+        return { point: origin.clone().addScaledVector(direction, ground), distance: ground, normal: new THREE.Vector3(0, 1, 0), isGround: true };
+      }
       return hit?.face ? { point: hit.point, distance: hit.distance, normal: hit.face.normal.clone(), isGround: false } : null;
     },
     checkSphereHit(center, radius) {
+      if (center.y <= radius) return { point: center.clone().setY(0), normal: new THREE.Vector3(0, 1, 0), distance: Math.max(0, center.y), isGround: true };
       for (const box of boxes) {
         const point = box.clampPoint(center, new THREE.Vector3());
         const normal = center.clone().sub(point);
@@ -68,15 +73,8 @@ function fixture() {
     defeat: () => { defeated = true; }, binds: () => bindCount, releases: () => releaseCount };
 }
 
-test('Enkidu rejects floor, substantial roofs, out of range, cover, and targets behind the player', () => {
+test('Enkidu still rejects range, cover, and targets behind the player without spending cooldown', () => {
   const f = fixture();
-  f.target.pos.set(0, f.target.radius, 0);
-  assert.ok(!f.cast());
-  assert.equal(f.spell.hint, 'grounded');
-  f.box(new THREE.Vector3(0, 107, 0), new THREE.Vector3(15, 20, 15));
-  f.target.pos.y = 117 + f.target.radius;
-  assert.ok(!f.cast());
-  assert.equal(f.spell.hint, 'grounded');
   f.target.pos.set(0, 120, -170);
   assert.ok(!f.cast());
   assert.equal(f.spell.hint, 'range');
@@ -95,12 +93,11 @@ test('Enkidu rejects floor, substantial roofs, out of range, cover, and targets 
   assert.equal(f.spell.hint, null);
 });
 
-test('the side of a rock is not ground, but there must be room for three opposed anchors', () => {
+test('there must still be room for three opposed anchors', () => {
   const f = fixture();
-  f.box(new THREE.Vector3(4, 120, 0), new THREE.Vector3(1, 36, 23));
-  assert.equal(enkiduAirborne(f.world, f.target), true);
-  f.world.checkSphereHit = (_center, radius) => radius < f.target.radius
-    ? { normal: new THREE.Vector3(1, 0, 0), point: new THREE.Vector3(), distance: 0, isGround: false } : null;
+  // The Boss is visible down a narrow gap, but there is no room for a crossfire.
+  f.box(new THREE.Vector3(-11, 120, 0), new THREE.Vector3(13, 32, 40));
+  f.box(new THREE.Vector3(11, 120, 0), new THREE.Vector3(13, 32, 40));
   assert.ok(!f.cast());
   assert.equal(f.spell.hint, 'formation');
   assert.deepEqual(f.cues, []);
@@ -125,16 +122,82 @@ test('portal anchors lead ordinary flight, but cannot chase a launch out of thei
   assert.deepEqual(s.lanes.map(lane => lane.mouth.toArray()), mouths);
 });
 
-test('landing during windup breaks the airborne condition even if the target takes off again', () => {
+test('landing within reach during the windup does not move the mouths or prevent a lock', () => {
   const f = fixture();
   f.box(new THREE.Vector3(0, 102, 0), new THREE.Vector3(25, 20, 25));
   assert.ok(f.cast());
+  const mouths = f.spell.frame!.lanes.map(lane => lane.mouth.toArray());
+  f.advance(.20);
   f.target.pos.y = 112 + f.target.radius;
-  f.advance(.15);
-  f.target.pos.y = 120;
-  f.advance(ENKIDU.contactAt);
-  assert.equal(f.binds(), 0);
-  assert.deepEqual(f.cues, ['open', 'lash', 'miss']);
+  f.advance(.41);
+  assert.equal(f.spell.status, 'bound');
+  assert.ok(f.spell.frame?.aim.equals(f.target.pos));
+  assert.deepEqual(f.spell.frame!.lanes.map(lane => lane.mouth.toArray()), mouths);
+  assert.deepEqual(f.cues, ['open', 'lash', 'lock']);
+});
+
+test('stationary targets can be bound on the arena floor or on a broad roof with clear portal lips', () => {
+  for (const height of [0, 112]) {
+    const f = fixture();
+    if (height > 0) f.box(new THREE.Vector3(0, 102, 0), new THREE.Vector3(60, 20, 62));
+    f.target.pos.set(0, height + f.target.radius, 0);
+    f.caster.set(0, height + 6, 38);
+    f.camera.position.copy(f.caster);
+    f.camera.lookAt(f.target.pos);
+    assert.ok(f.cast(), `cast on surface at ${height}`);
+    f.advance(ENKIDU.contactAt + .001);
+    assert.equal(f.spell.status, 'bound');
+    assert.ok(f.spell.frame?.aim.equals(f.target.pos));
+    assert.equal(f.spell.frame?.lanes.length, ENKIDU_LANES);
+    for (const lane of f.spell.frame!.lanes) {
+      assert.ok(lane.caught);
+      assert.ok(lane.mouth.y - lane.size > height + .20);
+      assert.ok(Math.abs(lane.mouth.y - f.target.pos.y) < 3.4);
+      assert.ok(lane.points.every(p => p.y > height + .9));
+    }
+    assert.ok(f.spell.deactivate());
+    assert.equal(f.target.isEnkiduBound(), false);
+  }
+});
+
+test('stationary air anchors and lash stay in a compact band around the body at different elevations and view angles', () => {
+  for (const height of [22, 146, 270]) {
+    for (const offset of [-38, 24]) {
+      const f = fixture();
+      f.target.pos.y = height;
+      f.caster.set(offset, height - 24, 38);
+      f.camera.position.copy(f.caster);
+      f.camera.lookAt(f.target.pos);
+      assert.ok(f.cast());
+      assert.ok(f.spell.frame!.focus.equals(f.target.pos));
+      for (const time of [.31, .17, .11]) {
+        f.advance(time);
+        for (const lane of f.spell.frame!.lanes) {
+          const lifts = lane.points.map(p => p.y - height);
+          assert.ok(Math.max(...lifts) <= 3.4 && Math.min(...lifts) >= -2.5);
+          assert.ok(lifts.slice(-10).every(y => Math.abs(y) < 1.8), 'the wrap stays close to the core');
+        }
+      }
+      assert.equal(f.spell.status, 'bound');
+    }
+  }
+});
+
+test('vertical lead is capped for sudden altitude changes, and horizontal lead still works along flat ground', () => {
+  for (const direction of [1, -1]) {
+    const f = fixture();
+    f.target.vel.set(21, direction * 75, 0);
+    const { focus } = planEnkiduFormation(f.world, f.caster, f.target)!;
+    assert.ok(focus.x > 8);
+    assert.ok(Math.abs(focus.y - f.target.pos.y) <= 4.01);
+    assert.equal(Math.sign(focus.y - f.target.pos.y), direction);
+  }
+  const f = fixture();
+  f.target.pos.y = f.target.radius;
+  f.target.vel.set(20, -10, 0);
+  const { focus } = planEnkiduFormation(f.world, f.caster, f.target)!;
+  assert.equal(focus.y, f.target.pos.y);
+  assert.ok(focus.x > 8);
 });
 
 test('silhouette at the edge of a portrait screen counts, and looking away after cast does not move the chains', () => {
@@ -378,4 +441,18 @@ test('Enkidu can be cast again seven seconds after being switched off', () => {
   assert.ok(!f.cast(), 'the recast cooldown is still active');
   f.advance(.125);
   assert.ok(f.cast());
+});
+
+test('a solid obstruction beside a stationary target redirects the portal sideways, not high above it', () => {
+  const f = fixture();
+  const first = planEnkiduFormation(f.world, f.caster, f.target)!.lanes[0];
+  f.box(first.mouth.clone(), new THREE.Vector3(4, 22, 4));
+  assert.ok(f.cast());
+  const lane = f.spell.frame!.lanes.find(l => l.index === first.index)!;
+  assert.ok(lane && Math.hypot(lane.mouth.x - first.mouth.x, lane.mouth.z - first.mouth.z) > 3);
+  assert.ok(Math.abs(lane.mouth.y - first.mouth.y) < f.target.radius * .33);
+  assert.equal(f.world.checkSphereHit(lane.mouth, lane.size), null);
+  f.advance(ENKIDU.contactAt + .001);
+  assert.ok(lane.caught);
+  assert.equal(f.spell.status, 'bound');
 });

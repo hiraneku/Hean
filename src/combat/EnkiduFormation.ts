@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ENKIDU, type EnkiduRank } from '../spells/EnkiduConfig.ts';
+import type { RayHit } from '../types/game';
 import type { ArenaWorld } from '../world/ArenaWorld';
 
 export type EnkiduWorld = Pick<ArenaWorld, 'raycast' | 'checkSphereHit'>;
@@ -10,7 +11,10 @@ export interface EnkiduBody {
   phase: EnkiduRank;
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
+const SUPPORT_NORMAL_Y = .4;
+const MOUTH_MARGIN = .22;
 const APPROACH_STEPS = 12;
 const PATH_STEPS = 28;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -39,14 +43,22 @@ export interface EnkiduFormation {
   lanes: EnkiduLane[];
 }
 
-/** Floors and roofs (including sliced roofs) aren't airborne targets. A wall beside the body isn't support. */
-export function enkiduAirborne(world: EnkiduWorld, { pos, radius }: EnkiduBody): boolean {
-  const reach = radius + ENKIDU.groundClearance;
-  if (pos.y <= reach) return false;
-  const below = world.raycast(pos, DOWN, reach);
-  if (below && below.normal.y >= .4) return false;
-  const touching = world.checkSphereHit(pos, reach);
-  return !touching || touching.normal.y < .53;
+/** Measure normal clearance to the actual roof/floor, not the top of its bounding box. */
+function supportBelow(world: EnkiduWorld, center: THREE.Vector3, radius: number): RayHit | null {
+  const reach = radius + ENKIDU.supportMargin;
+  const hit = world.raycast(center, DOWN, reach / SUPPORT_NORMAL_Y);
+  return hit && hit.normal.y >= SUPPORT_NORMAL_Y && hit.distance * hit.normal.y <= reach ? hit : null;
+}
+
+function wrapUp(support: RayHit | null, radius: number): THREE.Vector3 {
+  if (!support) return UP;
+  // Blend as the target nears a slope so the helix does not snap on landing.
+  const blend = 1 - smoothstep(support.distance * support.normal.y, radius, radius + ENKIDU.supportMargin);
+  return UP.clone().lerp(support.normal, blend).normalize();
+}
+
+export function enkiduWrapUp(world: EnkiduWorld, center: THREE.Vector3, radius: number): THREE.Vector3 {
+  return wrapUp(supportBelow(world, center, radius), radius);
 }
 
 function clearSegment(world: Pick<EnkiduWorld, 'raycast'>, from: THREE.Vector3, to: THREE.Vector3, direction: THREE.Vector3): boolean {
@@ -62,39 +74,62 @@ export function hasEnkiduCrossfire(lanes: readonly EnkiduLane[], center: THREE.V
   });
 }
 
-// Opposed and vertically offset, not a flat ring facing the camera. Splitting
-// the high/low pair on each side keeps an opening in the center for follow-up fire.
+// Put the mouths to the sides of the core. Enough stagger to read the
+// crossing strands, without making a tall cage around a stationary target.
 const SITES = [
-  { yaw: -.94, reach: 15.7, y: 6.2, band: .61, sweep: 2.62, delay: 0 },
-  { yaw: 1.06, reach: 14.2, y: -4.6, band: -.55, sweep: 2.36, delay: .018 },
-  { yaw: 2.1, reach: 18.0, y: 5.2, band: .29, sweep: 2.03, delay: .043 },
-  { yaw: -2.20, reach: 17.4, y: -6.2, band: -.31, sweep: 2.87, delay: .062 },
-  { yaw: .62, reach: 11.0, y: 10.2, band: -.03, sweep: 1.83, delay: .079 },
-  { yaw: -2.92, reach: 13.8, y: 9.2, band: .04, sweep: 1.65, delay: .096 },
+  { yaw: -.94, reach: 15.7, lift: .69, groundLift: .82, band: .45, sweep: 2.62, delay: 0 },
+  { yaw: 1.06, reach: 14.2, lift: -.76, groundLift: -.19, band: -.44, sweep: 2.36, delay: .018 },
+  { yaw: 2.1, reach: 18.0, lift: .48, groundLift: .58, band: .22, sweep: 2.03, delay: .043 },
+  { yaw: -2.20, reach: 17.4, lift: -.66, groundLift: -.24, band: -.28, sweep: 2.87, delay: .062 },
+  { yaw: .62, reach: 11.0, lift: 1.04, groundLift: 1.03, band: -.03, sweep: 1.83, delay: .079 },
+  { yaw: -2.92, reach: 13.8, lift: .12, groundLift: .26, band: .04, sweep: 1.65, delay: .096 },
 ] as const;
+// Try sliding sideways/inward before changing height, including under a low ceiling.
+const MOUTH_OFFSETS = [[0, 1, 0], [.25, .84, 0], [-.28, .74, 0], [.41, .72, .26], [-.36, .81, -.32]] as const;
 
 export function planEnkiduFormation(world: EnkiduWorld, caster: THREE.Vector3, target: EnkiduBody): EnkiduFormation | null {
-  // A modest lead catches ordinary flight. The lattice is committed to this
-  // place: a dash or an especially fast launch can outrun it.
-  const lead = target.vel.clone().multiplyScalar(ENKIDU.windup + .04).clampLength(0, ENKIDU.maxLead);
+  const { pos, radius } = target;
+  const support = supportBelow(world, pos, radius);
+  // The lattice stays where it opens. Limit height prediction separately so a
+  // falling/rising Boss doesn't seed the mouths far above or below the body.
+  const maxRise = radius * 1.25;
+  const lead = target.vel.clone().multiplyScalar(ENKIDU.windup + .04);
+  lead.y = clamp(lead.y, -maxRise, maxRise);
+  if (support) lead.addScaledVector(support.normal, -Math.min(0, lead.dot(support.normal)));
+  if (Math.abs(lead.y) > maxRise) lead.multiplyScalar(maxRise / Math.abs(lead.y));
+  lead.clampLength(0, ENKIDU.maxLead);
   const dir = lead.clone().normalize();
   const distance = lead.length();
-  const cover = distance > 0 ? world.raycast(target.pos, dir, distance + target.radius) : null;
-  if (cover) lead.setLength(Math.max(0, cover.distance - target.radius - .6));
-  const focus = target.pos.clone().add(lead);
-  if (world.checkSphereHit(focus, target.radius + .2)) focus.copy(target.pos);
-  const fromTarget = caster.clone().sub(focus);
-  const heading = Math.atan2(fromTarget.z, fromTarget.x);
+  const cover = distance > 0 ? world.raycast(pos, dir, distance + radius) : null;
+  if (cover) lead.setLength(Math.max(0, cover.distance - radius - .6));
+  const focus = pos.clone().add(lead);
+  if (lead.lengthSq() > 0) {
+    const blocked = world.checkSphereHit(focus, radius + .2);
+    // Normal contact is allowed when leading along a floor or roof.
+    if (blocked && (blocked.normal.y < SUPPORT_NORMAL_Y || blocked.distance < radius - .28)) focus.copy(pos);
+  }
+  const footing = focus.equals(pos) ? support : supportBelow(world, focus, radius);
+  const up = wrapUp(footing, radius);
+  const heading = Math.atan2(caster.z - focus.z, caster.x - focus.x);
   const lanes: EnkiduLane[] = [];
   const mouth = new THREE.Vector3();
+  const maxY = focus.y + radius * 1.36;
   for (const [index, site] of SITES.entries()) {
-    const size = index < 4 ? 3.05 : 2.56;
-    // A collapsed roof, close wall or low ceiling can force the portal to
-    // another offset. Never place the visible mouth inside the obstacle.
-    for (const [yaw, reach, rise] of [[0, 1, 0], [.23, .83, 2.7], [-.29, .72, 5.6], [.41, .62, 9.8]]) {
+    const size = (index < 4 ? 3.05 : 2.56) * (footing ? .89 : 1);
+    const clearance = size + MOUTH_MARGIN; // protect the whole disc, not just its center
+    const lift = footing ? site.groundLift : site.lift;
+    for (const [yaw, reach, rise] of MOUTH_OFFSETS) {
       const a = heading + site.yaw + yaw;
-      mouth.copy(focus).add(new THREE.Vector3(Math.cos(a) * site.reach * reach, site.y + rise, Math.sin(a) * site.reach * reach));
-      if (world.checkSphereHit(mouth, size * .9) || !clearSegment(world, mouth, focus, dir) ||
+      mouth.set(focus.x + Math.cos(a) * site.reach * reach, focus.y + (lift + rise) * radius, focus.z + Math.sin(a) * site.reach * reach);
+      const overlap = world.checkSphereHit(mouth, clearance);
+      if (overlap) {
+        if (overlap.normal.y < SUPPORT_NORMAL_Y) continue;
+        // Fit the lip above the local surface, which can be a tilted rooftop.
+        // Don't rescue a blocked mouth by lifting it multiple body heights.
+        mouth.y += (clearance - overlap.distance + .04) / overlap.normal.y;
+        if (world.checkSphereHit(mouth, clearance)) continue;
+      }
+      if (mouth.y > maxY || !clearSegment(world, mouth, focus, dir) ||
           lanes.some(lane => lane.mouth.distanceToSquared(mouth) < (lane.size + size) ** 2)) continue;
       const lane: EnkiduLane = {
         mouth: mouth.clone(), normal: focus.clone().sub(mouth).normalize(), index, size,
@@ -102,8 +137,8 @@ export function planEnkiduFormation(world: EnkiduWorld, caster: THREE.Vector3, t
         points: Array.from({ length: PATH_STEPS + 1 }, () => new THREE.Vector3()),
         distances: new Float32Array(PATH_STEPS + 1), length: 0, clearLength: 0, entry: 0, caught: false,
       };
-      traceEnkiduLane(world, lane, focus, target.radius, target.phase, 0);
-      if (!enkiduLaneCanLatch(lane, focus, target.radius)) continue;
+      traceEnkiduLane(world, lane, focus, radius, target.phase, 0, ENKIDU.contactAt, up);
+      if (!enkiduLaneCanLatch(lane, focus, radius)) continue;
       lanes.push(lane);
       break;
     }
@@ -128,18 +163,29 @@ export function enkiduLaneCanLatch(lane: EnkiduLane, center: THREE.Vector3, radi
 /** Sample the same curved approach/helix for metal rendering and solid cover. */
 export function traceEnkiduLane(
   world: EnkiduWorld, lane: EnkiduLane, center: THREE.Vector3, radius: number,
-  rank: EnkiduRank, slack: number, age: number = ENKIDU.contactAt,
+  rank: EnkiduRank, slack: number, age: number = ENKIDU.contactAt, up = UP,
 ): void {
   const a = Math.atan2(lane.mouth.z - center.z, lane.mouth.x - center.x) + lane.sense * .75;
+  const radial = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+  const tangent = new THREE.Vector3(-radial.z, 0, radial.x);
+  if (up !== UP) {
+    const tilt = new THREE.Quaternion().setFromUnitVectors(UP, up);
+    radial.applyQuaternion(tilt);
+    tangent.applyQuaternion(tilt);
+  }
   const bandY = lane.band * radius;
   const wrapR = radius * (1.01 + .026 * lane.index) * Math.sqrt(1 - lane.band ** 2 * .59);
-  const ring = lane.points[APPROACH_STEPS].copy(center).add(new THREE.Vector3(Math.cos(a) * wrapR, bandY, Math.sin(a) * wrapR));
+  const ring = lane.points[APPROACH_STEPS].copy(center).addScaledVector(radial, wrapR).addScaledVector(up, bandY);
   const along = lane.mouth.distanceTo(ring);
-  const turn = new THREE.Vector3(-Math.sin(a) * lane.sense, -.12 * lane.sense, Math.cos(a) * lane.sense);
+  const turn = tangent.clone().addScaledVector(up, -.12).multiplyScalar(lane.sense);
   const swing = new THREE.Vector3(-lane.normal.z, 0, lane.normal.x).normalize();
   const b = lane.mouth.clone().addScaledVector(lane.normal, along * .37).addScaledVector(swing, lane.sense * slack * 3.30);
-  b.y -= .55 + slack * 4.8;
   const c = ring.clone().addScaledVector(turn, -Math.min(4.4, along * .29));
+  // The lash can bow sideways, but its approach never dips below (or loops
+  // above) its endpoints. The tighter wrap is the only curve around the core.
+  const lo = Math.min(lane.mouth.y, ring.y), hi = Math.max(lane.mouth.y, ring.y);
+  b.y = clamp(b.y - radius * (.035 + slack * .16), lo, hi);
+  c.y = clamp(c.y, lo, hi);
   lane.points[0].copy(lane.mouth);
   for (let i = 1; i < APPROACH_STEPS; i++) {
     const t = i / APPROACH_STEPS;
@@ -149,11 +195,11 @@ export function traceEnkiduLane(
   }
   for (let i = APPROACH_STEPS + 1; i <= PATH_STEPS; i++) {
     const t = (i - APPROACH_STEPS) / (PATH_STEPS - APPROACH_STEPS);
-    const angle = a + lane.sense * (lane.sweep + (rank - 1) * (lane.index < 2 ? 1.04 : .56)) * t;
-    lane.points[i].copy(center);
-    lane.points[i].x += wrapR * Math.cos(angle);
-    lane.points[i].y += bandY - t * (.52 + lane.index * .069) * lane.sense;
-    lane.points[i].z += wrapR * Math.sin(angle);
+    const angle = lane.sense * (lane.sweep + (rank - 1) * (lane.index < 2 ? 1.04 : .56)) * t;
+    lane.points[i].copy(center)
+      .addScaledVector(radial, wrapR * Math.cos(angle))
+      .addScaledVector(tangent, wrapR * Math.sin(angle))
+      .addScaledVector(up, bandY - t * radius * (.16 + lane.index * .021) * lane.sense);
   }
 
   let length = 0;

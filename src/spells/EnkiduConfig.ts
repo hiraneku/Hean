@@ -1,5 +1,5 @@
 export type EnkiduRank = 1 | 2 | 3;
-export type EnkiduRejection = 'busy' | 'grounded' | 'range' | 'sight' | 'formation';
+export type EnkiduRejection = 'busy' | 'range' | 'sight' | 'formation';
 export type EnkiduExitReason = 'retract' | 'miss' | 'shatter';
 export type EnkiduStatus = 'opening' | 'bound' | EnkiduExitReason;
 
@@ -13,7 +13,7 @@ export const ENKIDU = {
   contactAt: .58,
   // These time the metal/portal outro only. They never limit the restraint.
   releaseSeconds: { retract: .91, miss: .72, shatter: 1.01 },
-  groundClearance: .85,
+  supportMargin: .85,
   captureRadius: 10.5,
   maxLead: 21,
 } as const;

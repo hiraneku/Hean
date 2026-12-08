@@ -15,7 +15,6 @@ import { playerBoltContactRadius, sweptContactWindow } from './FlightContact';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { DelugeBossReaction } from '../vfx/DelugeBossReaction';
-import { enkiduAirborne } from './EnkiduFormation';
 import type { EnkiduTarget } from './Enkidu';
 
 type BossAttackMode =
@@ -586,7 +585,7 @@ export class BossAI implements EnkiduTarget {
   /** Commit at chain contact only. Fired projectiles/beams and existing hexes
    * belong to their own systems and aren't erased when the windup is cut. */
   public tryEnkiduBind(): boolean {
-    if (!this.canEnkiduBind() || !enkiduAirborne(this.world, this)) return false;
+    if (!this.canEnkiduBind()) return false;
     this.enkiduBound = true;
     this.enkiduSeal = 1;
     this.enkiduAnchor.copy(this.pos);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ENKIDU, type EnkiduExitReason, type EnkiduRank, type EnkiduRejection, type EnkiduStatus } from '../spells/EnkiduConfig.ts';
-import { enkiduAirborne, enkiduLaneCanLatch, hasEnkiduCrossfire, planEnkiduFormation, traceEnkiduLane } from './EnkiduFormation.ts';
+import { enkiduLaneCanLatch, enkiduWrapUp, hasEnkiduCrossfire, planEnkiduFormation, traceEnkiduLane } from './EnkiduFormation.ts';
 import type { EnkiduBody, EnkiduFormation, EnkiduWorld } from './EnkiduFormation.ts';
 import { targetInSight } from './TargetSight.ts';
 
@@ -33,7 +33,6 @@ export interface EnkiduCast extends EnkiduFormation {
 }
 
 export class Enkidu {
-  private landedBeforeContact = false;
   private cast: EnkiduCast | null = null;
   private cooldown = 0;
   private rejectTimer = 0;
@@ -70,11 +69,9 @@ export class Enkidu {
     if (this.cooldown > 0) return false;
     if (this.cast || !target.canEnkiduBind()) return this.reject('busy');
     if (caster.distanceToSquared(target.pos) > ENKIDU.range ** 2) return this.reject('range');
-    if (!enkiduAirborne(world, target)) return this.reject('grounded');
     if (!targetInSight(camera, target.pos, target.radius, world)) return this.reject('sight');
     const formation = planEnkiduFormation(world, caster, target);
     if (!formation) return this.reject('formation');
-    this.landedBeforeContact = false;
     this.rejectTimer = 0;
     this.cast = { ...formation, stage: 'opening', age: 0, elapsed: 0, held: false, exit: null, rank: target.phase, aim: formation.focus.clone() };
     this.cue('open', formation.focus, target.phase, this.cast);
@@ -82,7 +79,9 @@ export class Enkidu {
   }
 
   private trace(cast: EnkiduCast, slack: number): void {
-    for (const lane of cast.lanes) traceEnkiduLane(this.world, lane, cast.aim, this.target.radius, cast.rank, slack, cast.age);
+    const radius = this.target.radius;
+    const up = enkiduWrapUp(this.world, cast.aim, radius);
+    for (const lane of cast.lanes) traceEnkiduLane(this.world, lane, cast.aim, radius, cast.rank, slack, cast.age, up);
   }
 
   /** Turning it off never needs mana, clear sight, or permission to attack. */
@@ -112,8 +111,7 @@ export class Enkidu {
     s.age += dt;
     s.elapsed += dt;
     if (s.stage === 'opening') {
-      this.landedBeforeContact ||= !enkiduAirborne(this.world, this.target);
-      const canReach = !this.landedBeforeContact && this.target.pos.distanceToSquared(s.focus) <= ENKIDU.captureRadius ** 2;
+      const canReach = this.target.pos.distanceToSquared(s.focus) <= ENKIDU.captureRadius ** 2;
       // Small correction inside the fixed lattice; no steering toward an escape.
       if (s.age >= ENKIDU.contactAt && canReach) s.aim.copy(this.target.pos);
       else s.aim.lerp(canReach ? this.target.pos : s.focus, 1 - Math.exp(-35 * dt));
@@ -155,6 +153,5 @@ export class Enkidu {
     this.cast = null;
     this.cooldown = this.rejectTimer = 0;
     this.rejection = null;
-    this.landedBeforeContact = false;
   }
 }
