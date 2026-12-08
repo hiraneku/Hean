@@ -181,7 +181,7 @@ test('stationary air anchors and lash stay in a compact band around the body at 
   }
 });
 
-test('portals stay on either flank within a shallow depth band at all casting headings', () => {
+test('the six portals have room between their rims from the casting side, without drifting in depth', () => {
   for (const y of [3.2, 120]) {
     for (const yaw of [0, .74, Math.PI / 2, 2.73, Math.PI, -1.71]) {
       const f = fixture();
@@ -192,9 +192,26 @@ test('portals stay on either flank within a shallow depth band at all casting he
       const formation = planEnkiduFormation(f.world, f.caster, f.target)!;
       assert.ok(formation.focus.equals(f.target.pos));
       const offsets = formation.lanes.map(lane => lane.mouth.clone().sub(f.target.pos));
-      assert.equal(offsets.filter(v => v.dot(across) < -f.target.radius).length, 3);
-      assert.equal(offsets.filter(v => v.dot(across) > f.target.radius).length, 3);
-      assert.ok(offsets.every(v => Math.abs(v.dot(towardCaster)) < 5.61));
+      const lateral = offsets.map(v => v.dot(across));
+      assert.equal(lateral.filter(x => x < -10.5).length, 3);
+      assert.equal(lateral.filter(x => x > 10.5).length, 3);
+      assert.ok(lateral.every(x => Math.abs(x) < 22));
+      assert.ok(offsets.every(v => Math.abs(v.dot(towardCaster)) <= 7.4));
+      for (const distance of [32, 55, 115]) {
+        // Rims face the Boss. Check their projected widths, not just the
+        // world-space distance between mouth centers.
+        const rims = formation.lanes.map((lane, i) => {
+          const orientation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), lane.normal);
+          const samples = Array.from({ length: 24 }, (_, j) => {
+            const a = j / 24 * 2 * Math.PI;
+            const p = new THREE.Vector3(Math.cos(a), Math.sin(a), 0)
+              .multiplyScalar(lane.size).applyQuaternion(orientation).add(offsets[i]);
+            return p.dot(across) * distance / (distance - p.dot(towardCaster));
+          });
+          return { left: Math.min(...samples), right: Math.max(...samples) };
+        }).sort((a, b) => a.left - b.left);
+        assert.ok(rims.slice(1).every((rim, i) => rim.left - rims[i].right >= .5), `distance ${distance}, yaw ${yaw}, y ${y}`);
+      }
     }
   }
 });
@@ -502,7 +519,8 @@ test('a solid obstruction beside a stationary target redirects the portal sidewa
   const lane = f.spell.frame!.lanes.find(l => l.index === first.index)!;
   assert.ok(lane && Math.hypot(lane.mouth.x - first.mouth.x, lane.mouth.z - first.mouth.z) > 3);
   assert.ok(Math.abs(lane.mouth.y - first.mouth.y) < f.target.radius * .33);
-  assert.ok(f.spell.frame!.lanes.every(l => Math.abs(l.mouth.z - f.target.pos.z) <= 5.61));
+  assert.ok(f.spell.frame!.lanes.every(l => Math.abs(l.mouth.z - f.target.pos.z) <= 7.4));
+  assert.ok(f.spell.frame!.lanes.every(l => l === lane || l.mouth.distanceTo(lane.mouth) > l.size + lane.size + .75));
   assert.equal(f.world.checkSphereHit(lane.mouth, lane.size), null);
   f.advance(ENKIDU.contactAt + .001);
   assert.ok(lane.caught);

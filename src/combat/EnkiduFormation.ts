@@ -14,6 +14,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const SUPPORT_NORMAL_Y = .4;
 const MOUTH_MARGIN = .22;
+const MOUTH_GAP = .8;
 const APPROACH_STEPS = 12;
 const PATH_STEPS = 28;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -73,19 +74,21 @@ export function hasEnkiduCrossfire(lanes: readonly EnkiduLane[], center: THREE.V
   });
 }
 
-// Three staggered mouths on either flank, not a ring with mouths far in front
-// of / hidden behind the core. Depth is measured along the line to the caster.
+// Fan out along both flanks. Putting the widest mouths a little nearer the
+// caster keeps perspective from stacking them on top of the middle pair.
+// Only the mouths fan out; the wrap still converges on the Boss's body.
 const SITES = [
-  { side: -13.2, depth: 1.15, lift: .69, groundLift: .82, band: .45, sweep: 2.62, delay: 0 },
-  { side: 13.4, depth: 1.27, lift: -.76, groundLift: -.19, band: -.44, sweep: 2.36, delay: .018 },
-  { side: 16.6, depth: -1.40, lift: .48, groundLift: .58, band: .22, sweep: 2.03, delay: .043 },
-  { side: -16.2, depth: -1.34, lift: -.66, groundLift: -.24, band: -.28, sweep: 2.87, delay: .062 },
-  { side: 8.4, depth: -.05, lift: 1.04, groundLift: 1.03, band: -.03, sweep: 1.83, delay: .079 },
-  { side: -7.7, depth: -.16, lift: .12, groundLift: .26, band: .04, sweep: 1.65, delay: .096 },
+  { side: -21.0, depth: .39, lift: .69, groundLift: .82, band: .45, sweep: 2.62, delay: 0 },
+  { side: 21.3, depth: .48, lift: -.76, groundLift: -.19, band: -.44, sweep: 2.36, delay: .018 },
+  { side: 17.35, depth: -1.60, lift: .48, groundLift: .58, band: .22, sweep: 2.03, delay: .043 },
+  { side: -17.2, depth: -1.24, lift: -.66, groundLift: -.24, band: -.28, sweep: 2.87, delay: .062 },
+  { side: 10.95, depth: -.32, lift: 1.04, groundLift: 1.03, band: -.03, sweep: 1.83, delay: .079 },
+  { side: -11.25, depth: .61, lift: .12, groundLift: .26, band: .04, sweep: 1.65, delay: .096 },
 ] as const;
-// Reseat obstructed mouths without ever stepping far into the foreground or background.
-const MOUTH_OFFSETS = [[0, 0, 0], [-2.6, .76, 0], [-3.6, -.92, 0], [-5.5, -1.08, .24], [2.9, .55, -.32]] as const;
-const MAX_DEPTH = 1.75;
+// Preserve the wider spread in open space; tuck individual mouths in if blocked.
+// Depth shifts are in body radii, lateral slides in world meters.
+const MOUTH_OFFSETS = [[0, 0, 0], [-3.1, .61, 0], [5.65, -.58, .05], [-5.85, -.93, .18], [-8.8, .97, -.19], [-13, -1, .19]] as const;
+const MAX_DEPTH = 2.3;
 
 export function planEnkiduFormation(
   world: EnkiduWorld, caster: THREE.Vector3, target: EnkiduBody, leadVelocity?: THREE.Vector3,
@@ -127,7 +130,7 @@ export function planEnkiduFormation(
     const clearance = size + MOUTH_MARGIN; // protect the whole disc, not just its center
     const lift = footing ? site.groundLift : site.lift;
     for (const [slide, depthShift, rise] of MOUTH_OFFSETS) {
-      const span = Math.max(radius * 1.9, Math.abs(site.side) + slide);
+      const span = Math.max(radius * 3, Math.abs(site.side) + slide);
       const depth = clamp(site.depth + depthShift, -MAX_DEPTH, MAX_DEPTH) * radius;
       mouth.copy(focus).addScaledVector(sideAxis, Math.sign(site.side) * span).addScaledVector(depthAxis, depth);
       mouth.y += (lift + rise) * radius;
@@ -140,7 +143,7 @@ export function planEnkiduFormation(
         if (world.checkSphereHit(mouth, clearance)) continue;
       }
       if (mouth.y > maxY || !clearSegment(world, mouth, focus, dir) ||
-          lanes.some(lane => lane.mouth.distanceToSquared(mouth) < (lane.size + size) ** 2)) continue;
+          lanes.some(lane => lane.mouth.distanceToSquared(mouth) < (lane.size + size + MOUTH_GAP) ** 2)) continue;
       const lane: EnkiduLane = {
         mouth: mouth.clone(), normal: focus.clone().sub(mouth).normalize(), index, size,
         delay: site.delay, sense: index % 2 === 0 ? 1 : -1, band: site.band, sweep: site.sweep,
