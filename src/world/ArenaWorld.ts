@@ -43,6 +43,8 @@ export class ArenaWorld {
   private readonly tmpTriObj = new THREE.Triangle();
   private readonly tmpDownOrigin = new THREE.Vector3();
   private readonly tmpDownDir = new THREE.Vector3(0, -1, 0);
+  private readonly eaHeading = new THREE.Vector3(0, 0, -1);
+  private readonly eaGoal = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, isMobile = false) {
     // 1. Crisp Daylight Lighting scaled for Titanic monoliths & vast horizon
@@ -85,6 +87,8 @@ export class ArenaWorld {
         uSunCol: { value: new THREE.Color(1.0, 0.96, 0.86) },
         uSunStrength: { value: 0.32 },
         uEclipse: { value: 0.0 },
+        uEaSky: { value: 0 },
+        uEaHeading: { value: this.eaHeading },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorldDir;
@@ -105,7 +109,8 @@ export class ArenaWorld {
         uniform vec3 uSunDir;
         uniform vec3 uSunCol;
         uniform float uSunStrength;
-        uniform float uEclipse;
+        uniform float uEclipse, uEaSky;
+        uniform vec3 uEaHeading;
         varying vec3 vWorldDir;
 
         float hash(vec2 p) {
@@ -176,6 +181,23 @@ export class ArenaWorld {
             sky += uSunCol * pow(sunDot, 28.0) * uSunStrength;
           }
 
+          // Warm scarlet cloud shelves and narrow aurora traces rise behind
+          // the vault, without drawing over the monolith silhouettes.
+          if (uEaSky > .002) {
+            float bearing=dot(dir.xz,uEaHeading.xz)/max(.03,length(dir.xz));
+            float axis=pow(max(0.0,bearing),3.0);
+            float shelf=.40 + .13*sin(dir.x*4.4+dir.z*2.9+uTime*.13);
+            float arc=exp(-abs(y-shelf)*6.1)*(.31+.69*axis);
+            float strands=exp(-abs(y-shelf+.058)*43.0) + .42*exp(-abs(y-shelf-.092)*31.0);
+            float grain=noise(dir.xz*16.8+vec2(y*10.6,uTime*.124));
+            float ribbon=smoothstep(.22,.81,grain)*strands*axis;
+            vec3 wine=vec3(.072,.019,.068) + sky*vec3(.24,.112,.27);
+            wine+= vec3(.67,.075,.056)*arc + vec3(1.03,.29,.11)*ribbon*.80;
+            wine+= vec3(.42,.055,.071)*axis*(.23+.77*grain)*exp(-abs(y-.61)*2.5);
+            float glint=smoothstep(.987,.999,hash(floor(dir.xz*91.+y*vec2(37.,83.))))*smoothstep(.15,.62,y);
+            wine+= vec3(.86,.38,.19)*glint*(.53+.47*grain);
+            sky=mix(sky,wine,uEaSky);
+          }
           gl_FragColor = vec4(sky, 1.0);
         }
       `,
@@ -448,7 +470,8 @@ export class ArenaWorld {
       d: number,
       mat: THREE.Material = baseMat,
       rotZ = 0,
-      rotY = 0
+      rotY = 0,
+      eaBedrock = false,
     ): THREE.Mesh => {
       const geo = new THREE.BoxGeometry(w, h, d);
       geo.computeBoundingBox();
@@ -474,6 +497,7 @@ export class ArenaWorld {
         size,
         mesh,
         isRotated,
+        eaBedrock,
       });
       return mesh;
     };
@@ -594,7 +618,17 @@ export class ArenaWorld {
       [0, 470, 192, 214, 116, 1, 0, 0],
     ];
     for (const [x, z, w, h, d, mIdx, rz, ry] of outerTitanic) {
-      addSolidRock(x, -8, z, w, h, d, mats[mIdx], rz, ry);
+      addSolidRock(x, -8, z, w, h, d, mats[mIdx], rz, ry, true);
+    }
+  }
+
+  public setEaSky(amount: number, bearing: THREE.Vector3 | null, dt: number): void {
+    const u = this.skyMat.uniforms.uEaSky;
+    const blend = dt > 0 ? 1 - Math.exp(-5.1 * dt) : 1;
+    u.value = THREE.MathUtils.lerp(u.value, amount, blend);
+    if (bearing) {
+      this.eaGoal.copy(bearing).setY(0).normalize();
+      if (this.eaGoal.lengthSq() > .1) this.eaHeading.lerp(this.eaGoal, blend).normalize();
     }
   }
 

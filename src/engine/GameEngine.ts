@@ -29,7 +29,7 @@ import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
 import { EnkiduVFX } from '../vfx/EnkiduVFX';
 import { Enkidu } from '../combat/Enkidu';
 import { Ea, type EaBeamFrame } from '../combat/Ea';
-import { eaObstacleContacts, eaSphereContact, lockEaPath, type EaPath } from '../combat/EaSweep';
+import { clipEaPath, eaSphereContact, lockEaPath, type EaPath } from '../combat/EaSweep';
 import { EA, EA_TIMES, eaBeamPower, eaEase, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
 import { EaVFX } from '../vfx/EaVFX';
 import { eaShot, poseEa } from '../vfx/EaPose';
@@ -108,6 +108,10 @@ export class GameEngine {
   private currentLookTarget = new THREE.Vector3(0, 12, 0);
   private currentCamDist = 22;
   private fpCurrentRoll = 0;
+  private eaCameraPitch = 0;
+  private eaShoulder = 1;
+  private eaShoulderTarget = 1;
+  private eaShoulderTimer = 0;
   private fpBobTime = 0;
   private readonly fpBaseQuat = new THREE.Quaternion();
   private readonly fpShakeQuat = new THREE.Quaternion();
@@ -446,6 +450,10 @@ export class GameEngine {
     this.eaVfx.reset();
     this.audio.setEaLoop(null);
     this.post.setEaGrade(0, true);
+    this.world.setEaSky(0, null, 0);
+    this.eaCameraPitch = 0;
+    this.eaShoulder = this.eaShoulderTarget = 1;
+    this.eaShoulderTimer = 0;
     this.shrineDustStacks = 0;
     this.shrineBossTickTimer = 0;
     this.shrineMonolithTickTimer = 0;
@@ -1532,7 +1540,7 @@ export class GameEngine {
     const distance = aim.length();
     // Deliberate free aim stays free, including steep floor shots. With Cam
     // Lock, account for the lateral barrel so it really points at the target.
-    if (distance < 6 || distance > EA.range || forward.dot(aim) / distance < .967) return forward;
+    if (distance < 6 || forward.dot(aim) / distance < .967) return forward;
     aim.normalize();
     const right = this.player.getCameraRight();
     for (let i = 0; i < 2; i++) {
@@ -1550,20 +1558,24 @@ export class GameEngine {
   private canAffordEa(): boolean { return this.sandbox.infiniteMana || this.player.mana >= EA.manaCost; }
 
   private cueEa(beat: EaPhase): void {
-    if (beat === 'catch') this.audio.playEa('catch', .23);
+    if (beat === 'hover') this.audio.playEa('hover', .20);
     else if (beat === 'unseal' || beat === 'recall' || beat === 'charge' || beat === 'focus' || beat === 'dissolve') {
       this.audio.playEa(beat, .18);
     } else if (beat === 'forge') {
       this.audio.playEa('forge', .18);
-      this.post.addFlash(.084 * this.effectFlashScale);
+      this.post.addFlash(.12 * this.effectFlashScale);
+      this.addCameraShake(.35, 'impact');
       this.pushEpicNotice('EA · PEDANG PEMBELAH', 'gold', 1.45);
     } else if (beat === 'aim') this.audio.playEa('star', .18);
     else if (beat === 'beam') {
       this.audio.playEa('release', .11);
-      this.addCameraShake(.94, 'impact');
-      this.blinkFovPunch = Math.max(this.blinkFovPunch, 4.1 * this.effectFovScale);
-      this.post.addFlash(.15 * this.effectFlashScale);
-      this.post.addChromaPunch(.51 * this.effectFlashScale);
+      this.addCameraShake(1.52, 'impact');
+      this.blinkFovPunch = Math.max(this.blinkFovPunch, 6.8 * this.effectFovScale);
+      this.post.addFlash(.22 * this.effectFlashScale);
+      this.post.addChromaPunch(.74 * this.effectFlashScale);
+      if (this.sandbox.impactFrames && this.ea.frame?.phase === 'beam') {
+        this.post.strikeEaLens(this.ea.frame.volume.path.origin, this.camera, .79 * this.effectFlashScale);
+      }
       this.pushEpicNotice('ENUMA ELISH · LANGIT & BUMI TERBELAH', 'crimson', 1.9);
     }
   }
@@ -1576,9 +1588,10 @@ export class GameEngine {
     const previousCharge = this.ea.frame?.phase === 'charge' ? this.ea.frame.age : 0;
     const beam = this.ea.step(dt, this.player.getSpellCooldownRate(), {
       aim: () => this.eaAim(), barrel: (dir, age) => this.eaBarrel(dir, age), beat: b => this.cueEa(b),
+      stopAtSurface: (path, reach, width) => clipEaPath(path, reach, width, this.world.obstacles),
     });
     const charge = this.ea.frame?.phase === 'charge' ? this.ea.frame.age : 0;
-    if ([.68, 1.34, 1.88].some(t => previousCharge < t && charge >= t)) this.audio.playEa('spark', .27, .76);
+    if ([.72, 1.46, 2.10].some(t => previousCharge < t && charge >= t)) this.audio.playEa('spark', .27, .76);
     if (this.input.wasBlinkPressed() && this.ea.tryBegin(canRitual, this.canAffordEa())) {
       if (!this.sandbox.infiniteMana) this.player.mana -= EA.manaCost;
       this.audio.playEa('summon', .20);
@@ -1590,49 +1603,72 @@ export class GameEngine {
   private resolveEaBeam(beam: EaBeamFrame, inDuel: boolean): void {
     const { volume } = beam;
     const { path } = volume;
-    for (const { obstacle, point } of eaObstacleContacts(volume, this.world.obstacles)) {
-      this.destruction.spawnEaPulverization(obstacle, point, path.dir);
-      const size = THREE.MathUtils.clamp(obstacle.size.length() * .15, 5.6, 22);
-      this.monolithSlicer.pulverize(obstacle, this.world.obstacles);
-      this.eaVfx.impact(point, path.rotation, size);
-      const offset = point.clone().sub(this.camera.position), distance = offset.length();
-      const pan = offset.dot(this.player.getCameraRight()) / Math.max(distance, 1);
-      this.audio.playEa('rubble', pan, 1 / (1 + distance * .008));
-      this.addCameraShake(.46 / (1 + distance * .014), 'impact');
-    }
     if (inDuel && !beam.bossContact && !this.boss.isDefeated()) {
       const t = eaSphereContact(volume, this.bossFlight.pos, this.boss.pos, this.boss.radius);
       if (t !== null) {
         beam.bossContact = true;
         const point = this.bossFlight.pos.clone().lerp(this.boss.pos, t);
         this.boss.takeEaHit(point, path.dir);
-        this.eaVfx.impact(point, path.rotation, 12.2);
-        this.destruction.spawnDust(point, path.dir.clone().multiplyScalar(25), 1.65, 11, .80, .73, false, 0xac2b38);
-        this.audio.playEa('rubble', 0, .91);
-        this.addCameraShake(.81, 'impact');
-        this.post.addImpactDust(.31 * this.effectFlashScale);
-        this.post.addChromaPunch(.4 * this.effectFlashScale);
+        this.eaVfx.impact(point, path.rotation, 14.1);
+        this.destruction.spawnDust(point, path.dir.clone().multiplyScalar(30), 2.1, 15.6, .97, .77, false, 0xac2b38);
+        this.audio.playEa('rubble', 0, .96);
+        this.addCameraShake(1.13, 'impact');
+        this.post.addImpactDust(.38 * this.effectFlashScale);
+        this.post.addChromaPunch(.56 * this.effectFlashScale);
+        if (this.sandbox.impactFrames) {
+          this.post.strikeEaLens(point, this.camera, .73 * this.effectFlashScale);
+          this.triggerHitstop(.044);
+        }
       }
     }
-    const floor = path.hitsFloor && volume.front >= path.length - .001;
-    if (floor && eaBeamPower(beam.age) > .14 && beam.age >= beam.nextGroundPulse) {
-      const point = path.origin.clone().addScaledVector(path.dir, path.length).setY(.19);
-      const radius = eaRadius(path.length) * volume.radiusScale;
-      if (!beam.floorContact) {
-        this.destruction.spawnGroundDustRing(point, 0, radius * 2.0);
-        this.eaVfx.impact(point, path.rotation, Math.max(6.8, radius));
-        this.audio.playEa('rubble', 0, .77);
+    const stop = volume.front >= path.length - .018 ? path.stop : null;
+    if (!stop) { beam.terminal = null; return; }
+    const current = beam.terminal;
+    const fresh = !current || current.stop.kind !== stop.kind ||
+      (current.stop.kind === 'terrain' && stop.kind === 'terrain' && current.stop.obstacle !== stop.obstacle);
+    if (fresh) beam.terminal = { stop, since: beam.age, nextPulse: beam.age };
+    else current.stop = stop;
+    const terminal = beam.terminal!;
+    const { point, normal } = stop;
+    const rim = THREE.MathUtils.clamp(eaRadius(path.length) * volume.radiusScale, 4.3, 36);
+    const at = point.clone().addScaledVector(normal, .22);
+    const up = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    const distance = point.distanceTo(this.camera.position);
+    const pan = at.clone().sub(this.camera.position).dot(this.player.getCameraRight()) / Math.max(distance, 1);
+    const power = eaBeamPower(beam.age);
+    const rock = stop.kind === 'terrain' ? stop.obstacle : null;
+    if (power > .12 && beam.age >= terminal.nextPulse) {
+      if (fresh || stop.kind === 'floor') {
+        if (stop.kind === 'floor') this.destruction.spawnGroundDustRing(at, .08, rim * (fresh ? 3.15 : 1.75));
+        if (fresh) {
+          this.eaVfx.impact(at, up, rim * .94);
+          this.audio.playEa('rubble', pan, 1.08 / (1 + distance * .010));
+          this.addCameraShake(1.13 / (1 + distance * .019), 'impact');
+          if (this.sandbox.impactFrames) this.post.strikeEaLens(at, this.camera, .61 * this.effectFlashScale / (1 + distance * .0038));
+        }
       }
-      this.destruction.spawnDust(point, path.dir.clone().setY(.38).multiplyScalar(22),
-        beam.floorContact ? 1.14 : 2.4, radius * 1.36, 1.12, .67, false, 0x922739);
-      beam.nextGroundPulse = beam.age + .47;
+      const rebound = path.dir.clone().addScaledVector(normal, .68 - 1.8 * path.dir.dot(normal)).normalize().multiplyScalar(fresh ? 38 : 21);
+      this.destruction.spawnDust(at, rebound, fresh ? 2.65 : 1.24, rim * (fresh ? 1.85 : 1.31), 1.19, .72, false, 0x79263d);
+      terminal.nextPulse = beam.age + (fresh ? .31 : .55);
     }
-    beam.floorContact = floor;
+    if (rock && !rock.eaBedrock && rock.intact !== false && rock.mesh.visible && power > .12) {
+      // Let the leading surface flare before the monolith actually gives.
+      // Until then neither the rays nor the volume reach targets behind it.
+      const bore = rock.breakable || rock.isSlicedChunk ? .102 : THREE.MathUtils.clamp(.17 + rock.size.length() * .0012, .19, .40);
+      if (beam.age - terminal.since >= bore) {
+        this.destruction.spawnEaPulverization(rock, point, path.dir);
+        this.monolithSlicer.pulverize(rock, this.world.obstacles);
+        this.eaVfx.impact(at, up, rim * 1.35);
+        this.audio.playEa('rubble', pan, 1.02 / (1 + distance * .006));
+        this.addCameraShake(.78 / (1 + distance * .011), 'impact');
+      }
+    }
   }
 
   private updateEaAudio(): void {
     const f = this.ea.frame;
     if (f?.phase === 'beam') this.audio.setEaLoop('beam', eaBeamPower(f.age), eaRotor(f.phase, f.age).speed);
+    else if (f?.phase === 'forge' || f?.phase === 'reveal') this.audio.setEaLoop('forge', f.phase === 'forge' ? .18 + .61 * eaEase(f.age, 0, .38) : .79 - .55 * eaEase(f.age, 0, EA_TIMES.reveal));
     else if (f?.phase === 'charge' || f?.phase === 'aim') {
       const speed = eaRotor(f.phase, f.age).speed;
       this.audio.setEaLoop('rotor', .24 + .76 * Math.sqrt(speed), speed);
@@ -1859,17 +1895,22 @@ export class GameEngine {
 
       this.enkiduVfx.update(simDt, this.enkidu.frame, this.effectFlashScale);
       this.updateCamera(rawDt, true);
-      this.post.setEaGrade(eaShot(this.ea.frame).grade);
-      if (this.ea.frame) this.player.hideEaHandSigil();
-      this.eaVfx.update(simDt, this.ea.frame, this.camera, this.player.pos,
-        this.ea.frame?.phase === 'aim' ? this.eaAim() : this.player.getCameraForward(), this.player.getCameraRight(),
-        fpVisualNow, this.effectFlashScale, this.renderer.domElement.height);
+      const eaFrame = this.ea.frame;
+      const eaGrade = eaShot(eaFrame).grade;
+      const casterForward = this.player.getCameraForward();
+      this.post.setEaGrade(eaGrade);
+      this.world.setEaSky(eaGrade * .91, eaFrame && 'direction' in eaFrame ? eaFrame.direction : casterForward, rawDt);
+      if (eaFrame) this.player.hideEaFocusSigil();
+      this.eaVfx.update(simDt, eaFrame, this.camera, this.player.pos, casterForward, this.player.getCameraRight(),
+        eaFrame?.phase === 'aim' ? this.eaAim() : null, fpVisualNow, this.effectFlashScale, this.renderer.domElement.height);
       this.updateEaAudio();
       this.destruction.update(simDt, this.camera.position);
     } else {
       this.eaVfx.hide();
       this.audio.setEaLoop(null);
       this.post.setEaGrade(0, true);
+      this.world.setEaSky(0, null, 0);
+      this.eaCameraPitch = 0;
       // Live scenic preview when paused / on title screen (always show player monolith in 3rd-person showcase)
       this.player.setFirstPersonVisualMode(false);
       this.demoOrbitTime += rawDt;
@@ -1981,7 +2022,13 @@ export class GameEngine {
     const isPortrait = this.camera.aspect < 0.95;
     const isFirstPerson = this.sandbox.firstPerson && !clashActive;
     const eaStage = eaShot(!clashActive && !launched && this.input.isPlayActive ? this.ea.frame : null);
-    const eaFraming = 1 - .79 * eaEase(Math.abs(this.player.pitch), .42, 1.39);
+    const eaFraming = (1 - .81 * eaEase(Math.abs(this.player.pitch), .41, 1.35)) * (1 - .47 * eaEase(speed, 29, 94));
+    const pitchTarget = eaStage.pitch * eaFraming;
+    this.eaCameraPitch = snap ? pitchTarget : THREE.MathUtils.lerp(this.eaCameraPitch, pitchTarget, 1 - Math.exp(-12 * dt));
+    const time = this.lastTime * .001;
+    const rumble = (axis: number): number => this.ea.frame && !launched && !clashActive
+      ? .34 * Math.sin(time * (26 + axis * 4.7) + axis * 1.62) + .14 * Math.sin(time * (47 + axis * 3.1) - axis)
+      : Math.random() - .5;
 
     // Wide cinematic anime FOV + dynamic speed/launch stretch (respects user Base FOV slider in both POVs!)
     const userFov = this.sandbox.baseFov;
@@ -2050,18 +2097,18 @@ export class GameEngine {
       let shakeRoll = 0;
       if (applyShake && this.cameraShake > 0.005) {
         const s = this.cameraShake * this.cameraShake;
-        finalPos.x += (Math.random() - 0.5) * s * 0.24;
-        finalPos.y += (Math.random() - 0.5) * s * 0.24;
-        finalPos.z += (Math.random() - 0.5) * s * 0.24;
-        shakeYaw = (Math.random() - 0.5) * s * 0.022;
-        shakePitch = (Math.random() - 0.5) * s * 0.022;
-        shakeRoll = (Math.random() - 0.5) * s * 0.036;
+        finalPos.x += rumble(1) * s * 0.24;
+        finalPos.y += rumble(2) * s * 0.24;
+        finalPos.z += rumble(5) * s * 0.24;
+        shakeYaw = rumble(0) * s * 0.022;
+        shakePitch = rumble(3) * s * 0.022;
+        shakeRoll = rumble(4) * s * 0.036;
       }
 
       const pitchKick = this.player.getFirstPersonPitchKick();
       this.camera.position.copy(finalPos);
       this.fpEulerTmp.set(
-        THREE.MathUtils.clamp(this.player.pitch + pitchKick + shakePitch + eaStage.pitch * eaFraming, -1.42, 1.42),
+        THREE.MathUtils.clamp(this.player.pitch + pitchKick + shakePitch + this.eaCameraPitch, -1.42, 1.42),
         this.player.yaw + shakeYaw,
         this.fpCurrentRoll + shakeRoll,
         'YXZ'
@@ -2083,6 +2130,11 @@ export class GameEngine {
 
     // ==================== THIRD-PERSON & CINEMATIC BEAM CLASH CAMERA ====================
     this.fpCurrentRoll = 0;
+    this.eaShoulderTimer -= dt;
+    if (!this.ea.frame) {
+      this.eaShoulder = this.eaShoulderTarget = 1;
+      this.eaShoulderTimer = 0;
+    }
 
     // Wide third-person anime framing + CINEMATIC LAGGED LAUNCH CAMERA + HEROIC BEAM CLASH SIDE-ANGLE!
     const baseDist = isPortrait ? 25.0 : 21.5;
@@ -2131,11 +2183,48 @@ export class GameEngine {
       if (eaStage.weight > .001) {
         const heading = forward.clone().setY(0).normalize();
         const weight = eaStage.weight * eaFraming;
-        const eye = this.player.pos.clone().addScaledVector(heading, -eaStage.back * (isPortrait ? 1.13 : 1))
-          .addScaledVector(right, eaStage.side * (isPortrait ? .64 : 1));
+        const eye = this.player.pos.clone().addScaledVector(heading, -eaStage.back * (isPortrait ? 1.13 : 1));
         eye.y = Math.max(1.1, eye.y + eaStage.eye);
         const look = this.player.pos.clone().addScaledVector(right, .72).addScaledVector(forward, eaStage.ahead);
         look.y += eaStage.look;
+        const stage = this.ea.frame;
+        const lit = stage?.phase === 'beam' ? stage : null;
+        const side = eaStage.side * (isPortrait ? .72 : 1);
+        if (lit && lit.volume.path.stop && lit.volume.front > .01) {
+          const range = lit.volume.front;
+          const lead = lit.volume.path.origin.clone().lerp(lit.volume.path.stop.point, .56);
+          const follow = .52 * eaEase(lit.age, .12, .58) * eaEase(forward.dot(lit.direction), .84, .98)
+            * eaEase(range, .01, 4) * (1 - eaEase(range, 108, 190));
+          look.lerp(lead, follow);
+        } else if (lit) {
+          // On a high-angle shot, keep the crown in the lower third instead
+          // of pitching up to follow an endpoint that does not exist.
+          const up = eaEase(lit.direction.y, .21, .65);
+          const follow = .62 * up * eaEase(lit.age, .24, 1.08) * eaEase(forward.dot(lit.direction), .84, .98);
+          if (follow > .001) look.lerp(lit.volume.path.origin.clone().addScaledVector(lit.direction, 22.5), follow);
+        }
+        const isWide = stage && (stage.phase === 'lattice' || stage.phase === 'unseal' || stage.phase === 'recall' || stage.phase === 'beam');
+        if (isWide && side > 5.5 && this.eaShoulderTimer <= 0) {
+          const relic = lit?.volume.path.origin ?? this.player.pos.clone().addScaledVector(heading, 4.8).addScaledVector(right, .9).add(new THREE.Vector3(0, 4.9, 0));
+          const cost = (sign: number): number => {
+            const desired = eye.clone().addScaledVector(right, sign * side);
+            const probe = desired.clone();
+            constrainCameraBoom(this.world, pivot, this.player.pos, probe);
+            const occlusion = (target: THREE.Vector3): number => {
+              const dir = target.clone().sub(probe);
+              const dist = dir.length();
+              if (dist <= .5) return 0;
+              const hit = this.world.raycast(probe, dir.divideScalar(dist), dist - .28);
+              return hit ? 1 - hit.distance / dist : 0;
+            };
+            return desired.distanceTo(probe) / Math.max(12, side) + 1.45 * occlusion(relic) + occlusion(look)
+              + (sign === this.eaShoulderTarget ? 0 : .16);
+          };
+          this.eaShoulderTarget = cost(-1) < cost(1) ? -1 : 1;
+          this.eaShoulderTimer = .17;
+        }
+        this.eaShoulder = THREE.MathUtils.lerp(this.eaShoulder, this.eaShoulderTarget, 1 - Math.exp(-5.4 * dt));
+        eye.addScaledVector(right, this.eaShoulder * side);
         desiredCamPos.lerp(eye, weight);
         desiredLook.lerp(look, weight);
       }
@@ -2162,9 +2251,9 @@ export class GameEngine {
     const finalPos = this.currentCamPos.clone();
     if (applyShake && this.cameraShake > 0.005) {
       const s = this.cameraShake * this.cameraShake * 0.48;
-      finalPos.x += (Math.random() - 0.5) * s;
-      finalPos.y += (Math.random() - 0.5) * s;
-      finalPos.z += (Math.random() - 0.5) * s;
+      finalPos.x += rumble(1) * s;
+      finalPos.y += rumble(2) * s;
+      finalPos.z += rumble(3) * s;
       if (!clashActive) constrainCameraBoom(this.world, pivot, this.player.pos, finalPos);
     }
 

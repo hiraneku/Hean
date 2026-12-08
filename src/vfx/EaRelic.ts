@@ -37,7 +37,9 @@ function engraving(radius: number, height: number, width: number, angleOffset: n
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(vertices.length * 2 / 3), 2));
   geo.setIndex(index);
+  geo.computeVertexNormals();
   return geo;
 }
 
@@ -57,7 +59,7 @@ export class EaRelic {
     const gold = eaGold(0xdba64c, 0x6b3b0a);
     const trim = eaGold(0xffda84, 0x925613, .21);
     const blue = new THREE.MeshStandardMaterial({ color: 0x10396b, metalness: .29, roughness: .33, emissive: 0x123679, emissiveIntensity: .57 });
-    const black = new THREE.MeshStandardMaterial({ color: 0x1f202c, metalness: .36, roughness: .42, emissive: 0x1b1120, emissiveIntensity: .22 });
+    const black = new THREE.MeshStandardMaterial({ color: 0x232131, metalness: .53, roughness: .34, emissive: 0x211022, emissiveIntensity: .37 });
     const bevel = new THREE.MeshStandardMaterial({ color: 0x3c2832, metalness: .4, roughness: .32 });
     const incision = new THREE.MeshBasicMaterial({ color: 0x680e2b, side: THREE.DoubleSide });
     for (const m of [gold, trim, blue, black, bevel, incision, this.glow]) this.disintegration.apply(m, m === gold || m === trim);
@@ -107,6 +109,8 @@ export class EaRelic {
       piece(engraving(r + .005, h, .029, i * .39), this.glow, drum, 0);
       ring(drum, r * .955, .09, .0065, bevel);
       ring(drum, r * .955, h - .09, .0065, bevel);
+      ring(drum, r * .922, .061, .009, incision);
+      ring(drum, r * .947, h - .064, .008, incision);
       // Make the rotating gap legible even when the engraving is between panels.
       for (let lug = 0; lug < 4; lug++) {
         const a = lug * TAU / 4 + i * .27;
@@ -123,11 +127,11 @@ export class EaRelic {
     batchEaParts(this.root);
   }
 
-  public animate(angle: number, charge: number, cut = 0): void {
+  public animate(angle: number, charge: number, cut = 0, time = 0): void {
     for (let i = 0; i < 3; i++) this.drums[i].rotation.y = angle * (i === 1 ? -1.37 : i === 2 ? .83 : 1) + i * .43;
     this.hue.setHex(0xbe152c).lerp(this.hot, charge * .75);
     this.glow.color.copy(this.hue).multiplyScalar(1.54 + charge * 1.30);
-    this.disintegration.update(this.root, cut);
+    this.disintegration.update(this.root, cut, time);
   }
 
   public dispose(): void { disposeEaMesh(this.root); }

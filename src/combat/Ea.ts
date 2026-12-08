@@ -1,6 +1,6 @@
 import type { Vector3 } from 'three';
 import { EA, EA_BEATS, EA_TIMES, eaBeamPower, type EaPhase, type EaStatus } from '../spells/EaConfig.ts';
-import type { EaPath, EaVolume } from './EaSweep.ts';
+import type { EaPath, EaStop, EaVolume } from './EaSweep.ts';
 
 const EPS = 1e-7;
 export type EaFrame =
@@ -13,13 +13,13 @@ export interface EaBeamFrame {
   direction: Vector3;
   volume: EaVolume;
   bossContact: boolean;
-  floorContact: boolean;
-  nextGroundPulse: number;
+  terminal: { stop: EaStop; since: number; nextPulse: number } | null;
 }
 
 interface EaHooks {
   aim: () => Vector3;
   barrel: (direction: Vector3, age: number) => EaPath;
+  stopAtSurface?: (path: EaPath, reach: number, radiusScale: number) => EaPath;
   beat?: (phase: EaPhase) => void;
 }
 
@@ -67,19 +67,23 @@ export class Ea {
       const span = Math.min(dt - elapsed, Math.max(0, EA_TIMES[f.phase] - f.age));
       f.age += span;
       if (f.phase === 'beam') {
-        const path = hooks.barrel(f.direction, f.age);
-        const front = Math.min(path.length, EA.speed * f.age);
+        const base = hooks.barrel(f.direction, f.age);
+        const radiusScale = Math.sqrt(eaBeamPower(f.age));
         // A warp is a teleport, not a sweep between two distant beam origins.
+        // When a surface yields, propagation resumes from that face rather
+        // than teleporting to where an unblocked beam would have advanced.
         const last = f.volume.path.origin;
-        const continuous = last.distanceToSquared(path.origin) < 144;
+        const continuous = last.distanceToSquared(base.origin) < 144;
+        const reach = continuous ? f.volume.front + EA.speed * span : EA.speed * f.age;
+        const path = hooks.stopAtSurface?.(base, reach, radiusScale) ?? base;
+        const front = Math.min(path.length, reach);
         f.volume = {
           path, front,
           previousOrigin: continuous ? last : path.origin,
-          previousFront: continuous ? f.volume.front : front,
-          radiusScale: Math.sqrt(eaBeamPower(f.age)),
-          startTime: elapsed / dt, endTime: (elapsed + span) / dt,
+          previousFront: continuous ? Math.min(f.volume.front, path.length) : front,
+          radiusScale, startTime: elapsed / dt, endTime: (elapsed + span) / dt,
         };
-        if (front > EPS && f.volume.radiusScale > EPS) beam = f;
+        if (radiusScale > EPS && (front > EPS || path.stop)) beam = f;
       }
       elapsed += span;
       if (f.age + EPS < EA_TIMES[f.phase]) break;
@@ -89,7 +93,7 @@ export class Ea {
       else if (next === 'beam' && f.phase === 'focus') {
         const path = hooks.barrel(f.direction, 0);
         this.frame = {
-          phase: next, age: 0, direction: f.direction, bossContact: false, floorContact: false, nextGroundPulse: 0,
+          phase: next, age: 0, direction: f.direction, bossContact: false, terminal: null,
           volume: { path, front: 0, previousOrigin: path.origin, previousFront: 0, radiusScale: 0, startTime: 0, endTime: 0 },
         };
       } else if (next === 'dissolve' && f.phase === 'beam') this.frame = { phase: next, age: 0, direction: f.direction };

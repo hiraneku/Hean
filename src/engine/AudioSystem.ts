@@ -5,8 +5,8 @@ import type { EnkiduCue } from '../combat/Enkidu';
 import type { EnkiduRank } from '../spells/EnkiduConfig';
 
 type GateAudioTrack = 'armory' | 'deluge';
-type EaCue = 'summon' | 'catch' | 'unseal' | 'recall' | 'forge' | 'charge' | 'spark' | 'star' | 'focus' | 'release' | 'dissolve' | 'rubble';
-type EaLoop = 'lattice' | 'rotor' | 'beam';
+type EaCue = 'summon' | 'hover' | 'unseal' | 'recall' | 'forge' | 'charge' | 'spark' | 'star' | 'focus' | 'release' | 'dissolve' | 'rubble';
+type EaLoop = 'lattice' | 'forge' | 'rotor' | 'beam';
 
 export class AudioSystem {
   private ctx: AudioContext | null = null;
@@ -20,8 +20,8 @@ export class AudioSystem {
   private windFilter: BiquadFilterNode | null = null;
 
   private eaLoop: {
-    wind: AudioBufferSourceNode; rotor: OscillatorNode; sub: OscillatorNode;
-    gain: GainNode; motor: GainNode; bass: GainNode; filter: BiquadFilterNode;
+    wind: AudioBufferSourceNode; rotor: OscillatorNode; sub: OscillatorNode; fifth: OscillatorNode;
+    gain: GainNode; motor: GainNode; bass: GainNode; chorus: GainNode; filter: BiquadFilterNode;
   } | null = null;
   private lastEaRubble = -Infinity;
 
@@ -211,42 +211,48 @@ export class AudioSystem {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const ctx = this.ctx, t = ctx.currentTime;
     if (!this.eaLoop) {
-      const wind = ctx.createBufferSource(), rotor = ctx.createOscillator(), sub = ctx.createOscillator();
-      const gain = ctx.createGain(), filter = ctx.createBiquadFilter(), motor = ctx.createGain(), bass = ctx.createGain();
+      const wind = ctx.createBufferSource(), rotor = ctx.createOscillator(), sub = ctx.createOscillator(), fifth = ctx.createOscillator();
+      const gain = ctx.createGain(), filter = ctx.createBiquadFilter(), motor = ctx.createGain(), bass = ctx.createGain(), chorus = ctx.createGain();
       wind.buffer = this.noiseBuffer;
       wind.loop = true;
       rotor.type = 'triangle'; sub.type = 'sine';
+      fifth.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(6), new Float32Array([0, 1, .18, .32, .096, .051])));
       filter.type = 'bandpass';
-      gain.gain.value = motor.gain.value = bass.gain.value = 0;
+      gain.gain.value = motor.gain.value = bass.gain.value = chorus.gain.value = 0;
       wind.connect(filter).connect(gain);
       rotor.connect(motor).connect(gain);
       sub.connect(bass).connect(gain);
+      fifth.connect(chorus).connect(gain);
       gain.connect(this.masterGain);
-      wind.start(); rotor.start(); sub.start();
-      this.eaLoop = { wind, rotor, sub, gain, filter, motor, bass };
+      wind.start(); rotor.start(); sub.start(); fifth.start();
+      this.eaLoop = { wind, rotor, sub, fifth, gain, filter, motor, bass, chorus };
     }
-    const { gain, filter, rotor, sub, motor, bass } = this.eaLoop;
-    const blast = mode === 'beam', tracing = mode === 'lattice';
-    gain.gain.setTargetAtTime(strength * (blast ? .61 : tracing ? .26 : .42), t, .043);
-    filter.Q.setTargetAtTime(blast ? .57 : 1.35, t, .05);
-    filter.frequency.setTargetAtTime(blast ? 135 + strength * 570 : tracing ? 420 + 1010 * strength : 215 + 1840 * speed, t, .05);
-    rotor.frequency.setTargetAtTime(tracing ? 83 + strength * 48 : 33 + 92 * speed, t, .047);
-    sub.frequency.setTargetAtTime(blast ? 31 + 12 * speed : 47 + speed * 7, t, .053);
-    motor.gain.setTargetAtTime(tracing ? .14 : blast ? .23 : .23 + .13 * speed, t, .045);
-    bass.gain.setTargetAtTime(blast ? .48 : .105, t, .045);
+    const { gain, filter, rotor, sub, fifth, motor, bass, chorus } = this.eaLoop;
+    const blast = mode === 'beam', tracing = mode === 'lattice', casting = mode === 'forge';
+    const harmonic = tracing || casting;
+    gain.gain.setTargetAtTime(strength * (blast ? .63 : harmonic ? .29 : .44), t, .044);
+    filter.Q.setTargetAtTime(blast ? .62 : 1.41, t, .055);
+    filter.frequency.setTargetAtTime(blast ? 119 + strength * 640 : harmonic ? 320 + 1030 * strength : 195 + 2030 * speed, t, .061);
+    rotor.frequency.setTargetAtTime(harmonic ? 98 + 32 * strength : 31 + 100 * speed, t, .057);
+    sub.frequency.setTargetAtTime(blast ? 31 + 15 * speed : harmonic ? 49 + 16 * strength : 46 + 12 * speed, t, .065);
+    fifth.frequency.setTargetAtTime(harmonic ? 146.8 + 48 * strength : blast ? 55 + 17 * speed : 77 + 116 * speed, t, .090);
+    motor.gain.setTargetAtTime(harmonic ? .17 : blast ? .19 : .24 + .12 * speed, t, .059);
+    bass.gain.setTargetAtTime(blast ? .49 : harmonic ? .27 : .19, t, .059);
+    chorus.gain.setTargetAtTime(harmonic ? .30 + .13 * strength : blast ? .075 : .042, t, .085);
   }
 
   private stopEaLoop(): void {
     if (!this.eaLoop || !this.ctx) return;
-    const { wind, rotor, sub, filter, gain, motor, bass } = this.eaLoop;
+    const { wind, rotor, sub, fifth, filter, gain, motor, bass, chorus } = this.eaLoop;
     this.eaLoop = null;
     const t = this.ctx.currentTime;
     gain.gain.cancelScheduledValues(t);
     gain.gain.setTargetAtTime(0, t, .017);
-    for (const node of [wind, rotor, sub]) node.stop(t + .105);
+    for (const node of [wind, rotor, sub, fifth]) node.stop(t + .105);
     wind.onended = () => { wind.disconnect(); filter.disconnect(); gain.disconnect(); };
     rotor.onended = () => { rotor.disconnect(); motor.disconnect(); };
     sub.onended = () => { sub.disconnect(); bass.disconnect(); };
+    fifth.onended = () => { fifth.disconnect(); chorus.disconnect(); };
   }
 
   public playEa(cue: EaCue, pan = 0, level = 1): void {
@@ -291,15 +297,16 @@ export class AudioSystem {
       case 'summon':
         tone(205, 312, .22, .47, 0, 'triangle'); tone(739, 941, .15, .71, .06);
         tone(1647, 1792, .087, .54, .128); noise(390, 1630, .23, .53, .135); break;
-      case 'catch':
-        tone(2490, 1180, .19, .12, 0, 'triangle'); tone(214, 92, .22, .205);
-        tone(1151, 1140, .092, .34, .026); noise(4640, 481, .31, .14); break;
+      case 'hover':
+        tone(622, 587, .16, .36, 0, 'triangle'); tone(1174, 1172, .13, .54, .026);
+        tone(1760, 1768, .080, .60, .08); noise(3551, 448, .17, .29, .067); break;
       case 'unseal':
         tone(131, 194, .28, .94, 0, 'triangle'); tone(392, 492, .122, .88, .06);
         tone(720, 781, .142, .73, .183); tone(1759, 1992, .10, .72, .37);
         noise(375, 1750, .31, .86, .13); break;
       case 'recall':
-        tone(801, 132, .19, .68); tone(1065, 1523, .081, .44, .023); noise(2310, 163, .40, .67, .16); break;
+        tone(804, 139, .17, 1.28); tone(1065, 1523, .080, .68, .08);
+        tone(439, 110, .16, 1.37, .16); noise(2310, 163, .36, 1.3, .14); break;
       case 'forge':
         tone(196, 73, .27, .62); tone(587, 523, .15, .58, .098, 'triangle');
         tone(1174, 1152, .155, .81, .148); tone(2293, 2220, .091, .65, .19); noise(2700, 740, .40, .56, .076); break;
@@ -313,8 +320,9 @@ export class AudioSystem {
       case 'focus':
         tone(220, 50, .34, .28); noise(2350, 291, .31, .27, .11); break;
       case 'release':
-        tone(83, 28, .73, .86); tone(280, 61, .26, .60, .014, 'triangle');
-        tone(47, 31, .28, 1.35, .04); noise(5040, 183, .79, 1.29, .009); break;
+        tone(92, 29, .72, .92); tone(311, 59, .33, .69, .014, 'triangle');
+        tone(51, 31, .41, 1.42, .035); tone(757, 141, .10, .72, .17);
+        noise(6470, 199, .76, 1.38, .0055); break;
       case 'dissolve':
         tone(1138, 1031, .105, .42, .14); tone(1654, 1569, .089, .41, .25);
         tone(2743, 2447, .056, .62, .41); noise(2580, 628, .166, .71, .17); break;

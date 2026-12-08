@@ -34,6 +34,8 @@ export interface BoxObstacle {
   cutGlowAge?: number;
   isSlicedChunk?: boolean;
   isRotated?: boolean;
+  // Outer mountains are an arrest surface for Ea, not pulverizable cover.
+  eaBedrock?: boolean;
 }
 
 export interface RayHit {

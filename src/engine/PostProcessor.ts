@@ -53,6 +53,10 @@ export class PostProcessor {
   private shrineRitualTint = 0;
   private eaGrade = 0;
   private eaGradeTarget = 0;
+  private eaShock = 0;
+  private eaShockPower = 0;
+  private readonly eaShockCenter = new THREE.Vector2(.5, .5);
+  private readonly eaShockSample = new THREE.Vector3();
   private shrineWaveTimer = 0;
   private readonly shrineWaveDur = 0.78;
   private elapsedTime = 0;
@@ -174,6 +178,9 @@ export class PostProcessor {
         uShrineRitual: { value: 0 },
         uShrineWave: { value: 0 },
         uEaGrade: { value: 0 },
+        uEaShock: { value: 0 },
+        uEaShockPower: { value: 0 },
+        uEaShockCenter: { value: this.eaShockCenter },
         uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash, 51-55=Shrine, 61=Royal Deluge
         uImpactFade: { value: 1.0 },
         uImpactMix: { value: 1.0 },
@@ -203,7 +210,8 @@ export class PostProcessor {
         uniform float uShrineDomain;
         uniform float uShrineRitual;
         uniform float uShrineWave;
-        uniform float uEaGrade;
+        uniform float uEaGrade, uEaShock, uEaShockPower;
+        uniform vec2 uEaShockCenter;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform float uImpactMix;
@@ -350,6 +358,18 @@ export class PostProcessor {
             shrineZoomAmt = uShrineWave * uShrineWave * 0.055;
           }
 
+          float eaRim = 0.0;
+          if (uEaShock > 0.001 && uImpactMode == 0) {
+            vec2 rel = (vUv - uEaShockCenter) * aspect;
+            float d = length(rel), t = 1.0 - uEaShock;
+            float radius = .055 + 1.26 * (1.0 - pow(uEaShock, 1.47));
+            float delta = d - radius;
+            float band = exp(-delta*delta/(.0037 + .007*t));
+            float tail = exp(-abs(delta+.148)*19.0) * smoothstep(.03,.24,t);
+            float lens = (sin(delta*38.0)*band + .31*tail) * .034;
+            uv -= (rel / max(.001,d)) / aspect * lens * uEaShock * uEaShockPower;
+            eaRim = (exp(-abs(delta)*66.0)*.37 + .16*tail) * uEaShock * uEaShockPower;
+          }
           vec2 dir = normalize(uv - 0.5 + 1e-5);
           float ca = (uChroma + uSpaceWarp * 0.95 + uBlinkWarp * 2.2 + uShrineWave * 3.4 + uShrineRitual * 1.1) * distCenter * 0.018;
           vec3 col;
@@ -376,10 +396,11 @@ export class PostProcessor {
             float hue = max(0.0, col.r - min(col.g, col.b));
             float emissive = max(smoothstep(.87, 1.64, peak), smoothstep(.32, .78, hue) * .85);
             float vigEa = smoothstep(.24, 1.02, distCenter) * .17;
-            vec3 twilight = col * vec3(.27, .31, .42) + vec3(.012, .004, .022);
+            vec3 twilight = col * vec3(.338, .335, .422) + vec3(.016, .006, .022);
             col = mix(col, twilight * (1.0 - vigEa), uEaGrade * (1.0 - emissive * .96));
           }
           col += bloom * uBloomStrength;
+          col += vec3(1.0, .34, .13) * eaRim;
           if (warpRingVis > 0.005) {
             col = mix(col, vec3(0.88, 0.96, 1.0), clamp(warpRingVis * 0.42, 0.0, 0.42));
           }
@@ -1057,7 +1078,20 @@ export class PostProcessor {
 
   public setEaGrade(amount: number, snap = false): void {
     this.eaGradeTarget = THREE.MathUtils.clamp(amount, 0, 1);
-    if (snap) this.eaGrade = this.eaGradeTarget;
+    if (snap) {
+      this.eaGrade = this.eaGradeTarget;
+      this.eaShock = 0;
+    }
+  }
+
+  public strikeEaLens(at: THREE.Vector3, camera: THREE.Camera, amount: number): void {
+    if (amount < .025 || this.eaShock * this.eaShockPower > amount * 1.22) return;
+    camera.updateMatrixWorld(true);
+    const p = this.eaShockSample.copy(at).project(camera);
+    if (p.z < -1 || p.z > 1 || Math.abs(p.x) > 1.65 || Math.abs(p.y) > 1.65) return;
+    this.eaShockCenter.set(THREE.MathUtils.clamp(p.x * .5 + .5, .02, .98), THREE.MathUtils.clamp(p.y * .5 + .5, .02, .98));
+    this.eaShockPower = Math.min(1.25, amount);
+    this.eaShock = 1;
   }
 
   public setShrineRitualTint(amount: number): void {
@@ -1099,7 +1133,8 @@ export class PostProcessor {
   }
 
   public update(dt: number): void {
-    this.eaGrade = THREE.MathUtils.lerp(this.eaGrade, this.eaGradeTarget, 1 - Math.exp(-10 * dt));
+    this.eaGrade = THREE.MathUtils.lerp(this.eaGrade, this.eaGradeTarget, 1 - Math.exp(-7.7 * dt));
+    this.eaShock = Math.max(0, this.eaShock - dt / .55);
     this.delugeFrames.update(dt);
     this.elapsedTime += dt;
     this.chromaStrength = Math.max(0, this.chromaStrength - dt * 5.2);
@@ -1206,6 +1241,8 @@ export class PostProcessor {
     u.uShrineDomain.value = this.shrineDomainTint;
     u.uShrineRitual.value = this.shrineRitualTint;
     u.uEaGrade.value = this.eaGrade;
+    u.uEaShock.value = this.eaShock;
+    u.uEaShockPower.value = this.eaShockPower;
     const waveAct =
       this.impactTimer <= 0 && this.shrineWaveTimer > 0
         ? THREE.MathUtils.clamp(this.shrineWaveTimer / this.shrineWaveDur, 0, 1)

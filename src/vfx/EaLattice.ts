@@ -1,19 +1,28 @@
 import * as THREE from 'three';
 import type { GraphicsQuality } from '../types/game';
-import { EA_NOISE, eaShader } from './EaShaders';
+import { EA_PATTERN, eaEase, eaPatternFront } from '../spells/EaConfig.ts';
+import { EA_NOISE, eaShader } from './EaShaders.ts';
 
+const MASK = /* glsl */ `
+  uniform float uReveal, uDrop, uDecay;
+  float gate(float y, float seed) {
+    float streak = (noise(vec2(seed*.53,y*.18))-.5)*2.3*uDecay;
+    float grow = 1.0-smoothstep(uReveal-4.8,uReveal+.7,y);
+    float fall = 1.0-smoothstep(uDrop-${EA_PATTERN.band},uDrop+.95,y+streak);
+    return grow*fall;
+  }
+`;
 const EA_FILAMENT_VERT = /* glsl */ `
   attribute vec3 other;
   attribute vec3 aStyle;
   attribute vec2 aEdge;
-  uniform float uSpread, uLift, uWidth;
+  uniform float uWidth;
   varying float vSide, vHeight, vWeight, vSeed;
   void main() {
-    vec3 s = vec3(uSpread,uLift,uSpread);
-    vec4 p = modelViewMatrix * vec4(position*s,1.0);
-    vec4 q = modelViewMatrix * vec4(other*s,1.0);
+    vec4 p = modelViewMatrix * vec4(position,1.0);
+    vec4 q = modelViewMatrix * vec4(other,1.0);
     vec3 d = cross(q.xyz-p.xyz, normalize(-p.xyz));
-    float width = (uWidth*aStyle.x + .00165 * max(0.0,-p.z)) / max(.001,length(d));
+    float width = (uWidth*aStyle.x + .0016 * max(0.0,-p.z)) / max(.001,length(d));
     p.xyz += d * width * aEdge.x;
     vSide = aEdge.y; vHeight = position.y; vWeight = aStyle.y; vSeed=aStyle.z;
     gl_Position = projectionMatrix * p;
@@ -21,25 +30,90 @@ const EA_FILAMENT_VERT = /* glsl */ `
 `;
 
 const EA_FILAMENT_FRAG = /* glsl */ `
-  uniform float uTime, uLife, uReveal, uMode, uGold;
+  uniform float uTime, uLife, uMode;
   varying float vSide, vHeight, vWeight, vSeed;
   ${EA_NOISE}
+  ${MASK}
   void main() {
     float edge = abs(vSide);
-    float vein = exp(-edge*edge*(uMode>.5 ? 7.9 : 10.5));
-    float corona = exp(-edge*edge*3.1)*(1.0-smoothstep(.70,1.0,edge));
-    float mask = 1.0-smoothstep(uReveal-.95,uReveal,vHeight);
-    float scan = exp(-abs(vHeight-mod(uTime*12.0 + vSeed*.84,27.0))*.85);
-    float rim = exp(-abs(vHeight-uReveal+.70)*.92);
-    float root = exp(-vHeight*vHeight*.064);
-    float level = uMode>.5 ? vWeight : vWeight * (.78 + .24*scan + .41*rim + .11*root);
-    float alpha = (.89*vein+.40*corona)*mask*level*uLife;
+    float vein = exp(-edge*edge*(uMode>.5 ? 8.2 : 6.1));
+    float prism = exp(-abs(vSide + .44)*12.0)*.35;
+    float corona = exp(-edge*edge*2.7)*(1.0-smoothstep(.70,1.0,edge));
+    float mask = uMode>.5 ? 1.0 : gate(vHeight,vSeed);
+    if(mask<.01) discard;
+    float packet = mod(vHeight-uTime*18.0+vSeed*1.24,34.0);
+    float scan = exp(-abs(packet-16.0)*.48);
+    float rim = exp(-abs(vHeight-min(uReveal,uDrop)+1.9)*.56);
+    float root = exp(-vHeight*.064);
+    float flicker = .82+.18*noise(vec2(vSeed*.91+vHeight*.64, uTime*3.0));
+    float level = uMode>.5 ? vWeight : vWeight * (.65 + .36*scan + .49*rim + .19*root)*flicker;
+    float alpha = (.93*vein+.35*corona+.31*prism)*mask*level*uLife;
     if(alpha<.014) discard;
-    vec3 red = mix(vec3(1.26,.008,.061),vec3(2.47,.092,.178),vein);
-    vec3 gold = mix(vec3(1.62,.145,.025),vec3(2.77,1.32,.42),vein);
-    vec3 color=mix(red,gold, clamp(uGold+root*.43+rim*.17,0.0,1.0));
-    if (uMode>.5) color=mix(color,vec3(3.9,1.54,1.43),vein*.82);
+    vec3 red = mix(vec3(1.04,.008,.055),vec3(2.37,.135,.204),pow(vein,.85));
+    vec3 gold = mix(vec3(1.77,.23,.041),vec3(3.84,1.54,.46),vein);
+    vec3 color=mix(red,gold, clamp(root*.79+rim*.52+scan*.16,0.0,1.0));
+    color += vec3(1.43,.37,.22)*prism*(.26+.74*scan);
+    if (uMode>.5) color=mix(vec3(1.69,.04,.10),vec3(4.3,2.28,1.99),vein*.88);
     gl_FragColor=vec4(color,min(alpha,1.0));
+  }
+`;
+
+const GLASS_VERT = /* glsl */ `
+  attribute float aSeed;
+  varying vec2 vUv;
+  varying float vHeight, vSeed;
+  void main() {
+    vUv = uv; vHeight = position.y; vSeed = aSeed;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
+  }
+`;
+const GLASS_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  varying float vHeight, vSeed;
+  uniform float uTime, uLife;
+  ${EA_NOISE}
+  ${MASK}
+  void main() {
+    float mask = gate(vHeight,vSeed)*uLife;
+    if(mask<.013) discard;
+    float u = vUv.x;
+    float seam = exp(-16.0*abs(u-.15))+exp(-21.0*abs(u-.89));
+    float prismatic = exp(-abs(u-.37+vUv.y*.28)*8.7);
+    float light = noise(vec2(u*4.5+vSeed,vHeight*.2-uTime*1.35));
+    float sheet = smoothstep(.015,.21,u)*(1.0-smoothstep(.76,.99,u));
+    float packet = exp(-abs(mod(vHeight-uTime*14.0+vSeed*1.79,41.0)-20.0)*.23);
+    float stipple = noise(vec2(floor(u*12.0)+vSeed,floor(vHeight*2.5)));
+    float trace = pow(.5+.5*sin(u*35.0),14.0)*smoothstep(.67,.91,stipple);
+    float vanish = exp(-abs(vHeight-uDrop+1.2)*.69)*uDecay;
+    vec3 coal = mix(vec3(.23,.007,.049),vec3(1.22,.061,.103),light);
+    vec3 gold = vec3(1.99,.54,.080);
+    vec3 col = mix(coal,gold, min(1.0,.32*packet+.25*prismatic+.48*vanish+exp(-vHeight*.17)*.7));
+    col += trace*vec3(.37,.11,.023);
+    float alpha = (.105 + .13*seam + (.049+.16*light)*sheet + .13*packet*prismatic)*mask;
+    gl_FragColor = vec4(col,alpha);
+  }
+`;
+
+// Backlighting has the same world-height mask as the architecture, with
+// light lingering just below the dissolving rim.
+const VAULT_AIR_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  varying float vHeight, vSeed;
+  uniform float uTime, uLife;
+  ${EA_NOISE}
+  ${MASK}
+  void main() {
+    vec2 p=vUv*2.0-1.0;
+    float edge=1.0-smoothstep(.12,1.0,length(p*vec2(1.05,.89)));
+    float w=noise(vec2(p.x*3.9+p.y*.69,p.y*1.9-uTime*.21));
+    float scroll=.39+.61*noise(vec2(p.x*1.8+.57+w*1.7,p.y*5.1-uTime*.45));
+    float r=exp(-abs(p.y+.03+.23*cos(p.x*4.6))*4.5);
+    float veil=gate(vHeight,vSeed)*edge*scroll;
+    float band=exp(-abs(vHeight-uDrop+2.7)*.43)*uDecay;
+    vec3 light=mix(vec3(.78,.040,.11),vec3(2.26,.43,.096),r*.63+band*.33);
+    float alpha=(.28+.26*r+.51*band)*veil*uLife;
+    if(alpha<.012) discard;
+    gl_FragColor=vec4(light,alpha);
   }
 `;
 
@@ -51,7 +125,9 @@ class Filaments {
   private readonly positions: THREE.BufferAttribute;
   private readonly others: THREE.BufferAttribute;
   private readonly style: THREE.BufferAttribute;
-  constructor(private readonly capacity: number, transient: boolean) {
+  private readonly capacity: number;
+  constructor(capacity: number, transient: boolean) {
+    this.capacity = capacity;
     const g = new THREE.BufferGeometry(), idx: number[] = [], sides: number[] = [];
     const make = (): THREE.BufferAttribute => new THREE.BufferAttribute(new Float32Array(capacity * 12), 3)
       .setUsage(transient ? THREE.DynamicDrawUsage : THREE.StaticDrawUsage);
@@ -66,7 +142,7 @@ class Filaments {
     g.setAttribute('aEdge', new THREE.Float32BufferAttribute(sides, 2));
     g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, eaShader(EA_FILAMENT_FRAG, {
-      uSpread: 1, uLift: 1, uWidth: .021, uTime: 0, uLife: 1, uReveal: 60, uMode: Number(transient), uGold: 0,
+      uWidth: .129, uTime: 0, uLife: 1, uReveal: 64, uDrop: 64, uDecay: 0, uMode: Number(transient),
     }, EA_FILAMENT_VERT, transient ? THREE.AdditiveBlending : THREE.NormalBlending));
     this.mesh.frustumCulled = false;
   }
@@ -91,83 +167,124 @@ class Filaments {
   public dispose(): void { this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh.removeFromParent(); }
 }
 
-/** Upright, inset plates of luminous circuitry. Narrow bridges run from the
- * key into rectangular frames, repeated at staggered heights and depths. */
+/** A wide fan of suspended architecture: outlines, inset rectangles and
+ * diagonals with ruby glass, mounted in seven intersecting spatial planes. */
 export class EaLattice {
   public readonly root = new THREE.Group();
-  private readonly filaments = new Filaments(1280, false);
-  private readonly counts: number[] = [];
+  private readonly filaments = new Filaments(2180, false);
+  private readonly glass: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly air: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly counts: { lines: number; glass: number }[] = [];
   private quality: GraphicsQuality = 'high';
 
   constructor() {
-    this.root.name = 'Babylon · Mystic Geometric Pattern';
-    this.root.add(this.filaments.mesh);
-    const planes = [0, .99, -1.05, .35, -.43, 1.43, -1.40];
+    this.root.name = 'Babylon · Mystic Geometric Vault';
+    const position: number[] = [], seeds: number[] = [], uv: number[] = [], indices: number[] = [];
+    const planes = [
+      [0, 1.0, 0, 1, 0], [.67, .91, 5, .94, .22], [-.64, .94, 3, .96, -.24],
+      [.39, 1.04, 9, .89, .20], [-.38, .98, 10, .88, -.21], [1.04, .86, 13, .95, .055], [-1.08, .88, 14, .94, -.062],
+    ];
     for (let layer = 0; layer < planes.length; layer++) {
-      const yaw = planes[layer], c = Math.cos(yaw), s = Math.sin(yaw);
-      const far = (layer - 2.9) * .95;
-      const height = 23.4 - (layer % 3) * 1.65;
+      const [yaw, span, back, tall, offset] = planes[layer], c = Math.cos(yaw), s = Math.sin(yaw);
       const map = (x: number, y: number): THREE.Vector3 => {
-        const depth = -(far + 1.9) * Math.min(1, y / 8) - y * .097;
-        return new THREE.Vector3(x * c + depth * s, y, depth * c - x * s);
+        const width = x * EA_PATTERN.halfWidth * span;
+        const release = eaEase(y, 0, .27), height = y * EA_PATTERN.height * tall;
+        return new THREE.Vector3(width * c + offset * release * EA_PATTERN.halfWidth,
+          height, -y * EA_PATTERN.depth - back * release + width * s);
       };
-      const line = (points: number[][], width = .8, strength = .64): void => {
+      let stroke = 0;
+      const line = (points: number[][], width = .78, strength = .73): void => {
+        const seed = layer * 5.83 + stroke++ * .764;
         for (let k = 1; k < points.length; k++) {
-          const [a, b] = points.slice(k - 1, k + 1);
-          this.filaments.add(map(a[0], a[1]), map(b[0], b[1]), width, strength, layer * 4.91 + k);
+          const a = points[k - 1], b = points[k];
+          this.filaments.add(map(a[0], a[1]), map(b[0], b[1]), width, strength, seed);
         }
       };
-      // Main spine, two tall mantle plates and stepped corners towards the key.
-      line([[0, 0], [0, height + .55]], 1.28, .95);
+      const pane = (side: number, low: number, high: number, y0: number, y1: number, skew: number): void => {
+        const base = seeds.length, stamp = layer * 7.44 + base * .36;
+        for (const [x, y] of [[low, y0], [high, y0 + skew], [high, y1], [low, y1 - skew]]) {
+          const p = map(side * x, y);
+          position.push(p.x, p.y, p.z); seeds.push(stamp);
+        }
+        uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      };
+      line([[0,.002], [0,.94], [.062,.98], [.094,.98]], 1.38, .96);
       for (const side of [-1, 1]) {
-        for (let col = 0; col < 4; col++) {
-          const x = side * (.76 + col * .88 + .06 * layer), shoulder = 1.9 + col * .74 + .23 * layer;
-          const top = height - (col % 3) * .89, notch = side * (.32 + col * .06);
-          line([[0, .29 + col * .44], [x * .48, shoulder], [x * .48, shoulder + 1.36], [x, shoulder + 2.16],
-            [x, top - 1.15], [x + notch, top - .80], [x + notch, top]], col % 2 ? .68 : 1.08, .68 + .055 * col);
-          line([[x + notch, top], [x - .57 * side, top], [x - .57 * side, shoulder + 4.17],
-            [x, shoulder + 3.28]], .64, .64);
-          if (col % 2 === 0) {
-            line([[x, shoulder + 6.67], [x + .38 * side, shoulder + 7.01], [x + .38 * side, top - 2.1],
-              [x, top - 1.69]], .48, .63);
-          }
-          const cell = 4.54 + .59 * col + (layer % 3) * .55;
+        const trace = (points: number[][], w: number, strength: number): void => line(points.map(([x,y]) => [x * side,y]),w,strength);
+        // Long columns and terraced walls are the main silhouettes.
+        trace([[0,.012],[.534,.213],[.972,.321],[1,.455],[1,.919],[.884,.963],[.884,.999],[.722,.999]], 1.86, .99);
+        trace([[0,.029],[.326,.156],[.326,.21],[.856,.356],[.856,.819],[.767,.861],[.767,.962]], 1.24, .93);
+        trace([[.866,.558],[.956,.619],[.956,.791],[.881,.796]], .93, .78);
+        trace([[.541,.375],[.677,.433],[.677,.739],[.604,.796],[.604,.963],[.467,.963]], 1.29, .83);
+        for (let col = 0; col < 5; col++) {
+          const x = .122 + col * .152, shoulder = .10 + .032 * col;
+          const top = .973 - ((col + layer * 2) % 4) * .043, tooth = .044 + (col % 2) * .024;
+          trace([[0,.014 + col*.012],[x*.61,shoulder],[x*.61,shoulder+.053],[x,shoulder+.109],
+            [x,top-.077],[x+tooth,top-.035],[x+tooth,top],[x-.066,top],[x-.066,shoulder+.141]], col%2 ? .83 : 1.18, .78 + col*.027);
           for (let band = 0; band < 3; band++) {
-            const y = cell + band * 3.87;
-            line([[x * .48, y], [x, y + .48], [x, y + 1.1], [x - .26 * side, y + 1.1]], .52, .62);
+            const y = .306 + band * .17 + col % 3 * .026;
+            trace([[x-.051,y],[x+.116,y+.039],[x+.116,y+.109],[x+.053,y+.109],[x+.053,y+.063]], .56, .71);
+            if ((band + col) % 2 === 0) {
+              trace([[x+.116,y+.108],[x+.138,y+.130],[x+.161,y+.129],[x+.161,y+.152]], .71, .81);
+              trace([[x-.048,y],[x-.073,y+.014],[x-.08,y-.009],[x-.054,y-.018],[x-.048,y]], .80, .85);
+            }
+          }
+          if (col < 4) {
+            const start = .30 + .040 * col;
+            trace([[x+.019,start],[x+.129,start+.046],[x+.129,top-.109],[x+.019,top-.109],[x+.019,start]], 1.03, .77);
+            pane(side,x+.019,x+.125,start,top-.109,.046);
           }
         }
-        line([[0, 1.12], [side * 2.88, 4.35], [side * 4.24, 5.1], [side * 4.24, height - 3.1],
-          [side * 3.78, height - 2.6], [side * 3.78, height - 1.77], [side * 2.77, height - 1.77]], 1.50, .95);
-        if (layer < 4) {
-          // Broad architectural frames give the smaller circuit traces a
-          // readable silhouette even from the distant third-person shot.
-          line([[side * 1.32, 5.82], [side * 2.97, 7.42], [side * 2.97, height - 3.76],
-            [side * 1.32, height - 3.76], [side * 1.32, 5.82]], 1.37, .93);
-          line([[side * 3.93, 12.82], [side * 2.31, 11.46], [side * .62, 11.46]], 1.02, .82);
+        for (const tier of [.34,.507,.681,.824]) {
+          trace([[.097,tier],[.276,tier+.025],[.531,tier+.025],[.722,tier+.093],[.903,tier+.093]], 1.16, .86);
+          trace([[.247,tier-.012],[.419,tier-.012],[.472,tier+.013]], .49, .68);
         }
+        if (layer < 3) pane(side,.858,.973,.354,.887,.061);
       }
-      this.counts.push(this.filaments.count);
+      this.counts.push({ lines: this.filaments.count * 6, glass: indices.length });
     }
     this.filaments.upload();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(position,3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+    g.setAttribute('aSeed', new THREE.Float32BufferAttribute(seeds,1));
+    g.setIndex(indices);
+    this.glass = new THREE.Mesh(g, eaShader(GLASS_FRAG, { uTime: 0, uReveal: 0, uDrop: 64, uDecay: 0, uLife: 0 }, GLASS_VERT));
+    this.glass.name = 'Babylon · crimson glass spans';
+    this.glass.frustumCulled = false; this.glass.renderOrder = -1;
+    const backdrop = new THREE.PlaneGeometry(98, 74).rotateX(-.34).translate(0, 28, -38);
+    backdrop.setAttribute('aSeed', new THREE.Float32BufferAttribute([4, 4, 4, 4], 1));
+    this.air = new THREE.Mesh(backdrop, eaShader(VAULT_AIR_FRAG, {
+      uTime: 0, uReveal: 0, uDrop: 64, uDecay: 0, uLife: 0,
+    }, GLASS_VERT, THREE.AdditiveBlending));
+    this.air.name = 'Babylon · light through the vault';
+    this.air.renderOrder = -3;
+    this.root.add(this.air, this.glass, this.filaments.mesh);
   }
 
   public setQuality(q: GraphicsQuality): void { this.quality = q; }
 
-  public update(reveal: number, recall: number, clock: number, life: number, portrait: boolean): void {
-    const m = this.filaments.mesh, u = m.material.uniforms;
-    m.geometry.setDrawRange(0, 6 * this.counts[this.quality === 'high' ? 6 : this.quality === 'balanced' ? 4 : 2]);
-    u.uReveal.value = reveal * 25.1;
-    u.uTime.value = clock;
-    u.uLift.value = (1 - .965 * recall) * (portrait ? .93 : 1);
-    u.uSpread.value = (portrait ? 1.04 : 1.30) * (1 - .98 * recall);
-    u.uWidth.value = .028;
-    u.uLife.value = life;
-    u.uGold.value = recall ** 3 * .65;
-    this.root.visible = life > .02 && reveal > .001;
+  public update(reveal: number, recall: number, clock: number, active: boolean): void {
+    const m = this.filaments.mesh;
+    const count = this.counts[this.quality === 'high' ? 6 : this.quality === 'balanced' ? 4 : 2];
+    m.geometry.setDrawRange(0, count.lines);
+    this.glass.geometry.setDrawRange(0, count.glass);
+    for (const { material: { uniforms: u } } of [m, this.glass, this.air]) {
+      u.uReveal.value = eaPatternFront(1 - reveal);
+      u.uDrop.value = eaPatternFront(recall);
+      u.uTime.value = clock;
+      u.uDecay.value = eaEase(recall, 0, .13);
+      u.uLife.value = eaEase(reveal, 0, .095);
+    }
+    this.root.visible = active && reveal > .007 && recall < .997;
   }
 
-  public dispose(): void { this.filaments.dispose(); this.root.removeFromParent(); }
+  public dispose(): void {
+    this.filaments.dispose();
+    for (const mesh of [this.glass, this.air]) { mesh.geometry.dispose(); mesh.material.dispose(); }
+    this.root.removeFromParent();
+  }
 }
 
 const hash = (n: number): number => { const x = Math.sin(n * 92.314 + 1.9) * 43758.5453; return x - Math.floor(x); };
@@ -176,7 +293,7 @@ const hash = (n: number): number => { const x = Math.sin(n * 92.314 + 1.9) * 437
  * Each packet keeps its geometry during its short lifetime; no full-screen strobe. */
 export class EaLightning {
   public readonly mesh: Filaments['mesh'];
-  private readonly f = new Filaments(208, true);
+  private readonly f = new Filaments(276, true);
   private readonly start = new THREE.Vector3();
   private readonly end = new THREE.Vector3();
   private readonly a = new THREE.Vector3();
@@ -189,22 +306,22 @@ export class EaLightning {
     this.mesh.visible = storm > .04;
     if (!this.mesh.visible) return;
     const u = this.mesh.material.uniforms;
-    u.uLife.value = storm * (.71 + .19 * flashes);
+    u.uLife.value = storm * (.83 + .14 * flashes);
     u.uTime.value = time;
-    u.uWidth.value = .069 + .069 * orb;
+    u.uWidth.value = .055 + .082 * orb;
     this.f.count = 0;
-    const arcs = quality === 'high' ? 10 : quality === 'balanced' ? 7 : 5;
+    const arcs = quality === 'high' ? 13 : quality === 'balanced' ? 9 : 6;
     for (let j = 0; j < arcs; j++) {
-      const tick = time * (5.1 + j * .31) + j * .64;
+      const tick = time * (3.9 + j * .31) + j * .64;
       const cycle = Math.floor(tick), age = tick - cycle, seed = j * 9.3 + cycle * .71;
-      const a = hash(seed) * Math.PI * 2, tilt = hash(seed + 1.1);
-      const reach = (.87 + hash(seed + .47) * 3.44) * (.67 + .59 * storm);
+      const a = hash(seed) * Math.PI * 2 + .28 * age, tilt = hash(seed + 1.1);
+      const reach = (1.22 + hash(seed + .47) * 4.30) * (.58 + .68 * storm);
       const atTip = j % 3 !== 1 && orb > .16;
       const height = atTip ? 4.03 + orb * .47 : .22 + tilt * 3.60;
       const baseAngle = a + .41 * hash(seed + 7.2);
       this.start.set(Math.cos(baseAngle) * .31, height, Math.sin(baseAngle) * .31);
       this.end.set(Math.cos(a) * reach, Math.max(-1, height + (tilt - .42) * 5.2), Math.sin(a) * reach);
-      const pulse = Math.pow(Math.sin(Math.PI * age), .74) * (.47 + .51 * hash(seed + 1.7));
+      const pulse = Math.sin(Math.PI * age) ** 2 * (.47 + .51 * hash(seed + 1.7));
       const links = j % 3 === 0 ? 9 : 7;
       this.a.copy(this.start);
       for (let k = 1; k <= links; k++) {

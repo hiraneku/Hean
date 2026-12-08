@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { Ea } from '../src/combat/Ea.ts';
-import { eaObstacleContacts, eaSphereContact, lockEaPath, type EaVolume } from '../src/combat/EaSweep.ts';
-import { EA, EA_BEATS, EA_RITUAL_TIME, EA_TIMES, eaBeamPower, eaRadius, eaRotor, type EaPhase } from '../src/spells/EaConfig.ts';
+import { clipEaPath, eaObstacleContacts, eaSphereContact, lockEaPath, type EaVolume } from '../src/combat/EaSweep.ts';
+import { EA, EA_BEATS, EA_PATTERN, EA_RITUAL_TIME, EA_TIMES, eaBeamPower, eaPatternFront, eaRadius, eaRotor, type EaPhase } from '../src/spells/EaConfig.ts';
 import { EaRelic } from '../src/vfx/EaRelic.ts';
 import { EaKey } from '../src/vfx/EaKey.ts';
-import { EA_BLADE_TIP, poseEa } from '../src/vfx/EaPose.ts';
+import { EaLattice } from '../src/vfx/EaLattice.ts';
+import { EA_BLADE_TIP, EA_KEY_TIP, eaShot, poseEa } from '../src/vfx/EaPose.ts';
 import type { BoxObstacle } from '../src/types/game';
 
 const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -52,7 +53,7 @@ test('Ea plays the full key-to-beam score, locks only at the aiming hold, and co
   ea.cancelRitual();
   assert.equal(ea.frame?.phase, 'beam');
   const held = ea.step(3.0, 1, h);
-  assert.equal(held?.volume.front, EA.range);
+  near(held!.volume.front, EA.speed * 3.038);
   assert.equal(held?.volume.previousFront, onsetFront);
   ea.step(EA_TIMES.beam - 3.038, 1, h);
   assert.equal(ea.frame?.phase, 'dissolve');
@@ -108,7 +109,7 @@ test('ignition advances before touching distant bodies, then the whole held frus
   const occupying = volume(192);
   assert.equal(eaSphereContact(occupying, v(6, 32, 39), v(6, 32, 39), .3), 0);
   const crossing = eaSphereContact(occupying, v(-38, 30, 53), v(38, 30, 53), .5);
-  assert.ok(crossing !== null && crossing > .34 && crossing < .39, `late cross: ${crossing}`);
+  assert.ok(crossing !== null && crossing > .32 && crossing < .39, `late cross: ${crossing}`);
   assert.equal(eaSphereContact(occupying, v(-38, 30, 53), v(38, 30, 53), .5, .31), null, 'first wall wins');
   assert.equal(eaSphereContact(volume(192, 192, { radiusScale: .25 }), v(9, 30, 58), v(9, 30, 58), .5), null, 'fading shrinks real radius');
 });
@@ -122,7 +123,7 @@ test('a translating barrel samples relative motion, without a giant phantom swee
   origin = v(10, 30, 0);
   const a = ea.step(.04, 1, h)!.volume;
   const t = eaSphereContact(a, v(10, 30, 15), v(10, 30, 15), .5);
-  assert.ok(t !== null && t > .15 && t < .23);
+  assert.ok(t !== null && t > .11 && t < .23);
   origin = v(-80, 30, 0);
   const b = ea.step(.04, 1, h)!.volume;
   assert.deepEqual(b.previousOrigin.toArray(), origin.toArray());
@@ -136,10 +137,10 @@ test('taper widens in 3D and ends on the floor, with no spherical damage beyond 
   assert.equal(hit(volume(256), v(0, 61, 252)), null);
   assert.equal(hit(volume(300), v(0, 30, -1)), null);
   assert.equal(hit(volume(300), v(0, 30, 301)), null);
-  near(eaRadius(EA.range), EA.endRadius);
+  assert.ok(eaRadius(455) > eaRadius(300));
   const origin = v(0, 20, 0), aim = v(0, -1, 1), floor = lockEaPath(origin, aim);
   origin.set(5, 70, -1); aim.set(1, 0, 0);
-  assert.ok(floor.hitsFloor);
+  assert.equal(floor.stop?.kind, 'floor');
   near(floor.origin.y + floor.dir.y * floor.length, 0);
   const s = volume(floor.length, 24, { path: floor, previousOrigin: floor.origin, endTime: .5 });
   assert.equal(hit(s, v(0, 1, 36)), null);
@@ -147,7 +148,7 @@ test('taper widens in 3D and ends on the floor, with no spherical damage beyond 
 
 test('exact terrain contact holds and catches the solid edge, not the rotated AABB corner', () => {
   const edge = obstacle(v(24, 30, 110), v(28, 13, 2));
-  const rotatedMiss = obstacle(v(12, 42, 110), v(1, 44, 1), Math.PI / 4);
+  const rotatedMiss = obstacle(v(13, 43, 110), v(1, 44, 1), Math.PI / 4);
   const towering = obstacle(v(0, 30, 110), v(88, 86, 2));
   const later = obstacle(v(0, 30, 170), v(8, 8, 2));
   const behind = obstacle(v(0, 30, -4), v(2, 2, 1));
@@ -161,15 +162,102 @@ test('exact terrain contact holds and catches the solid edge, not the rotated AA
   assert.equal(eaObstacleContacts(volume(114, 114, { radiusScale: .32 }), [edge]).length, 0);
 });
 
-test('the gauntlet and relic share the grip; the actual crown is the gameplay barrel even down at ground level', () => {
+test('terrain stops the growing body exactly at the nearer real face, including past the old 300 m range', () => {
+  const mountains = obstacle(v(0, 30, 654), v(96, 140, 10));
+  const cover = obstacle(v(0, 30, 440), v(48, 72, 12));
+  const blocked = clipEaPath(path, 820, 1, [mountains, cover]);
+  assert.equal(blocked.stop?.kind, 'terrain');
+  assert.equal(blocked.stop?.kind === 'terrain' && blocked.stop.obstacle, cover);
+  near(blocked.length, 434);
+  near(blocked.stop!.point.z, 434);
+  assert.deepEqual(blocked.stop!.normal.toArray(), [0, 0, -1]);
+  const s = volume(blocked.length, blocked.length, { path: blocked });
+  assert.equal(eaSphereContact(s, v(0, 30, 462), v(0, 30, 462), 3.2), null);
+  assert.equal(eaSphereContact(s, v(0, 30, 407), v(0, 30, 407), 3.2), 0);
+  assert.equal(clipEaPath(path, 433, 1, [cover]).stop, null);
+
+  // Aim at open sky, or shallow into the ground well beyond an old cap.
+  assert.equal(lockEaPath(v(0, 50), v(0, .35, 1)).length, Infinity);
+  const ground = lockEaPath(v(0, 50), v(0, -.045, 1));
+  assert.ok(ground.length > 1000);
+  assert.equal(ground.stop?.kind, 'floor');
+  near(ground.stop!.point.y, 0);
+  assert.equal(clipEaPath(ground, 3000, 1, [obstacle(v(0, -42, 1400), v(60, 84, 12))]).stop?.kind, 'floor');
+});
+
+test('solid flares start on exposed faces, not a leaning rock’s buried corner', () => {
+  const almostGround = lockEaPath(v(0, 1.2), v(0, 0, 1));
+  const buried = obstacle(v(0, -5, 42), v(18, 6, 3));
+  const r = obstacle(v(0, -4, 80), v(2, 16, 2));
+  r.mesh.rotation.x = Math.PI / 4;
+  r.mesh.updateMatrixWorld();
+  r.box.setFromObject(r.mesh).getSize(r.size);
+  r.box.getCenter(r.center);
+  r.isRotated = true;
+  const hit = clipEaPath(almostGround, 210, 1, [buried, r]);
+  assert.equal(hit.stop?.kind === 'terrain' && hit.stop.obstacle, r);
+  assert.ok(Math.abs(hit.length - (84 - Math.SQRT2)) < .007);
+  assert.ok(hit.stop!.point.y > -1e-5);
+});
+
+test('the leading face holds at cover and actually travels again when the cover disappears', () => {
+  const ea = new Ea(), nearRock = obstacle(v(0, 30, 74), v(16, 25, 6)), farRock = obstacle(v(0, 30, 680), v(130, 140, 20));
+  const stage = { ...hooks, stopAtSurface: (p: typeof path, reach: number, width: number) => clipEaPath(p, reach, width, [farRock, nearRock]) };
+  ea.tryBegin(true, true);
+  near(ea.step(EA_RITUAL_TIME + .8, 1, stage)!.volume.front, 71);
+  near(ea.step(.21, 1, stage)!.volume.front, 71);
+  nearRock.intact = false;
+  const after = ea.step(.02, 1, stage)!.volume;
+  near(after.previousFront, 71);
+  near(after.front, 71 + .02 * EA.speed);
+  assert.equal(after.path.stop, null);
+  near(ea.step(1.09, 1, stage)!.volume.front, 670);
+});
+
+test('a small floating key contrasts with Ea and the visible crown stays on the real barrel', () => {
   const player = v(7, 1.25, 11), dir = v(0, -.94, -.34).normalize(), right = v(1, 0, 0);
-  const c = poseEa({ phase: 'catch', age: .19 }, player, dir, right);
-  near(c.key.clone().addScaledVector(c.axis, -.69 * c.scale).distanceTo(c.grip), 0);
+  const c = poseEa({ phase: 'hover', age: .19 }, player, dir, right);
+  near(c.key.clone().addScaledVector(c.axis, -.69 * c.keyScale).distanceTo(c.floatAnchor), 0);
+  near(c.key.clone().addScaledVector(c.axis, EA_KEY_TIP * c.keyScale).distanceTo(c.keyTip), 0);
+  assert.ok(c.keyScale < c.scale / 2 && c.scale > 1);
   const aim = poseEa({ phase: 'beam', age: 2, direction: dir }, player, v(0, 0, 1), right);
   const crown = v(0, EA_BLADE_TIP * aim.scale, 0).applyQuaternion(aim.rotation).add(aim.guard);
   near(crown.distanceTo(aim.tip), 0);
   near(aim.axis.distanceTo(dir), 0);
   assert.ok(aim.tip.y >= .25);
+  const settle = poseEa({ phase: 'summon', age: EA_TIMES.summon }, player, dir, right);
+  const held = poseEa({ phase: 'hover', age: 0 }, player, dir, right);
+  near(settle.key.distanceTo(held.key), 0);
+});
+
+test('the vault spans the sky, with unchanged geometry and a descending dissolve mask', () => {
+  const lattice = new EaLattice();
+  const line = lattice.root.children.find(o => o instanceof THREE.Mesh && o.geometry.getAttribute('other')) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  lattice.update(1, 0, 0, true);
+  line.geometry.computeBoundingBox();
+  const size = line.geometry.boundingBox!.getSize(v());
+  assert.ok(size.x >= 56 && size.y >= 56 && size.z >= 44, size.toArray().join(', '));
+  const frozen = line.geometry.getAttribute('position').array.slice();
+  const heights = [0, .36, .62, .87, 1].map(r => {
+    lattice.update(1, r, 3, true);
+    return line.material.uniforms.uDrop.value;
+  });
+  assert.ok(heights[0] > EA_PATTERN.height && heights[4] < 0);
+  assert.ok(heights.every((h, i) => i === 0 || h < heights[i - 1]));
+  assert.equal(lattice.root.visible, false);
+  assert.deepEqual(lattice.root.scale.toArray(), [1, 1, 1]);
+  assert.deepEqual(line.geometry.getAttribute('position').array, frozen);
+  assert.ok(eaPatternFront(.55) > 16 && eaPatternFront(.55) < 39);
+  lattice.dispose();
+});
+
+test('the camera score has no positional or FOV cuts between beats', () => {
+  for (let i = 1; i < EA_BEATS.length; i++) {
+    const [phase, age] = EA_BEATS[i - 1], [next] = EA_BEATS[i];
+    const a = eaShot({ phase, age } as never);
+    const b = eaShot({ phase: next, age: 0 } as never);
+    for (const k of Object.keys(a) as (keyof typeof a)[]) near(a[k], b[k]);
+  }
 });
 
 test('Babylon key is bevelled solid geometry with a true rectangular window', () => {
@@ -177,7 +265,9 @@ test('Babylon key is bevelled solid geometry with a true rectangular window', ()
   key.root.updateMatrixWorld(true);
   const ray = (x: number, y: number) => new THREE.Raycaster(v(x, y, 1), v(0, 0, -1)).intersectObject(key.root, true);
   assert.ok(ray(-.50, 1.48).length > 0);
-  assert.equal(ray(-.23, 1.47).length, 0, 'not a painted black rectangle');
+  for (const [x, y] of [[-.23, 1.47], [-.14, 1.021], [.17, 1.39]]) {
+    assert.equal(ray(x, y).length, 0, 'not a painted black rectangle');
+  }
   key.dispose();
 });
 

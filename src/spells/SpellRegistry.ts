@@ -421,13 +421,13 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilPalette: 'crimson',
     sigilVariant: 'ea',
     stats: { power: 94, speed: 39, control: 82, impact: 99 },
-    summary: 'Raih kunci emas Babylon dan buka kisi merah yang menjulang ke langit. Tarik polanya kembali untuk menempa Ea. Tiga drum yang berputar saling melawan mengumpulkan bintang di ujungnya, lalu membelah ruang dengan Enuma Elish.',
+    summary: 'Kunci mungil Babylon melayang dari portal dan membuka kisi merah raksasa di langit. Kisi pudar dari atas ke bawah tanpa menyusut; cahaya emas lalu menempa Ea. Tiga drum mengumpulkan bintang di ujungnya sebelum Enuma Elish dilepas.',
     guide: {
       pc: `Tekan X / 2 / B sekali. Tetap bergerak dan bidik selama ritual sekitar ${Math.round(EA_RITUAL_TIME)} detik. Arah terkunci saat EA bertuliskan SIAP, sesaat sebelum beam menyala.`,
       mobile: 'Ketuk EA sekali, lalu geser untuk membidik. Di Cam Lock, Ea diarahkan ke Boss yang berada di dekat pusat bidikan. Cam Free mengikuti arah bidikmu.',
       mechanics: [
-        `ENUMA ELISH: Beam merah-hitam menyala ${EA_TIMES.beam} detik, menjangkau sampai ${ea.range} m atau lantai. Ujung Ea tetap menjadi sumber beam walau kamu bergerak; arah tidak ikut berbelok.`,
-        `Boss menerima ${ea.damage} damage sekali per cast, termasuk jika masuk jalur setelah beam menyala. Bolt musuh tercerai dan monolit utuh maupun yang terpotong remuk tanpa collider. Reset Arena memulihkannya.`,
+        `ENUMA ELISH: Beam merah-hitam menyala ${EA_TIMES.beam} detik dan menjalar sampai menabrak permukaan, tanpa batas jarak tetap. Ujung Ea tetap menjadi sumbernya walau kamu bergerak; arah terkunci saat SIAP.`,
+        `Boss menerima ${ea.damage} damage sekali per cast, termasuk jika masuk jalur setelah beam menyala. Beam tertahan di dinding gunung atau lantai. Jika monolit remuk, beam lanjut dari permukaannya. Bolt musuh yang tersentuh terurai; Reset Arena memulihkan monolit.`,
         `Biaya ${ea.manaCost} mana. Kunci dan Ea bisa hilang jika kamu terhempas atau mengganti Utility sebelum beam menyala. Cooldown ${ea.cooldown} detik dibagi antar deck, dimulai setelah serpihan Ea lenyap atau setelah ritual batal.`,
       ],
       proTip: 'Gunakan jeda sebelum tembakan untuk membidik sepanjang jalur di antara monolit. Jangan berdiri dekat tepi atap yang akan kamu hancurkan.',

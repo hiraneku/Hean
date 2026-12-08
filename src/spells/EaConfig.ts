@@ -2,26 +2,35 @@
 export const EA = {
   manaCost: 52,
   cooldown: 5,
-  range: 300,
-  speed: 880,
-  startRadius: 6.4,
-  endRadius: 32,
+  speed: 1340,
+  startRadius: 6.8,
+  spread: .093,
   damage: 420,
   fadeTime: 1.18,
 } as const;
 
 /** One score shared by combat, camera, sound, HUD, and the stage VFX. */
 export const EA_BEATS = [
-  ['summon', 1.06], ['catch', .30], ['raise', .69],
-  ['unseal', 1.05], ['lattice', 2.02], ['recall', .72],
-  ['forge', .73], ['reveal', .46], ['charge', 2.24],
-  ['aim', .62], ['focus', .32], ['beam', 5], ['dissolve', 1.16],
+  ['summon', 1.32], ['hover', .46], ['raise', .76],
+  ['unseal', 1.32], ['lattice', 2.18], ['recall', 1.56],
+  ['forge', .96], ['reveal', .62], ['charge', 2.54],
+  ['aim', .78], ['focus', .39], ['beam', 5], ['dissolve', 1.39],
 ] as const;
 export type EaPhase = typeof EA_BEATS[number][0];
 export const EA_TIMES = Object.fromEntries(EA_BEATS) as Record<EaPhase, number>;
-export const EA_RITUAL_TIME = EA_BEATS.slice(0, -2).reduce((sum, [, duration]) => sum + duration, 0);
+let cursor = 0;
+export const EA_OFFSETS = Object.fromEntries(EA_BEATS.map(([phase, duration]) => {
+  const start = cursor;
+  cursor += duration;
+  return [phase, start];
+})) as Record<EaPhase, number>;
+export const EA_RITUAL_TIME = EA_OFFSETS.beam;
+
+// Real dimensions of the architectural fan; aspect ratio changes the camera,
+// never the scale/height of the structure.
+export const EA_PATTERN = { height: 57, halfWidth: 30, depth: 37, band: 5.6 } as const;
 export const EA_LABEL: Record<EaPhase, string> = {
-  summon: 'KUNCI', catch: 'KUNCI', raise: 'KUNCI', unseal: 'POLA', lattice: 'POLA', recall: 'POLA',
+  summon: 'KUNCI', hover: 'KUNCI', raise: 'KUNCI', unseal: 'POLA', lattice: 'POLA', recall: 'POLA',
   forge: 'TEMPA', reveal: 'EA', charge: 'ISI', aim: 'BIDIK', focus: 'SIAP', beam: 'BELAH', dissolve: 'SERPIH',
 };
 
@@ -37,8 +46,19 @@ export const eaEase = (x: number, from = 0, to = 1): number => {
   return t * t * (3 - 2 * t);
 };
 
+/** Zero velocity and acceleration on each end of a scored move. */
+export function eaGlide(x: number, from = 0, to = 1): number {
+  const t = clamp((x - from) / (to - from));
+  return t ** 3 * (10 - 15 * t + 6 * t * t);
+}
+
 export function eaRadius(distance: number): number {
-  return EA.startRadius + (EA.endRadius - EA.startRadius) * clamp(distance / EA.range);
+  return EA.startRadius + EA.spread * Math.max(0, distance);
+}
+
+// Downward mask front, in metres above the key. The mesh does not contract.
+export function eaPatternFront(progress: number): number {
+  return (EA_PATTERN.height + EA_PATTERN.band * 2) * (1 - eaEase(progress)) - EA_PATTERN.band;
 }
 
 export function eaBeamPower(age: number): number {
