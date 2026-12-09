@@ -337,7 +337,7 @@ export class GrimoireUI {
           </div>
 
           <!-- Right: Illuminated Spell Folio -->
-          <div class="g-folio-col" style="--spell-col:${selected.colorHex};--spell-acc:${selected.accentHex}">
+          <div class="g-folio-col" data-spell-id="${selected.id}" style="--spell-col:${selected.colorHex};--spell-acc:${selected.accentHex}">
             <div class="g-folio-hero">
               <div class="g-folio-emblem">
                 <div class="g-folio-halo"></div>

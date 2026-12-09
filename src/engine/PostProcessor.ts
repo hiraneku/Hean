@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { SpeechLensSample } from '../vfx/CursedSpeechVFX';
 import type { GraphicsQuality, ImpactFrameStyle } from '../types/game';
 import { DelugeImpactFrames } from './DelugeImpactFrames.ts';
 import type { DelugeImpactContact } from './DelugeImpactFrames';
@@ -16,6 +17,8 @@ export class PostProcessor {
   private brightPassMat: THREE.ShaderMaterial;
   private blurPassMat: THREE.ShaderMaterial;
   private compositeMat: THREE.ShaderMaterial;
+  private readonly speechPass: THREE.ShaderMaterial;
+  private speechRT: THREE.WebGLRenderTarget | null = null;
 
   // Exact 4-stage video-faithful anime Impact Frame state
   // Stage 1: White bg + radially-stippled SOLID BLACK monoliths + dense black radial needle starburst (v1_f22 / v2_f287)
@@ -57,6 +60,10 @@ export class PostProcessor {
   private eaShockPower = 0;
   private readonly eaShockCenter = new THREE.Vector2(.5, .5);
   private readonly eaShockSample = new THREE.Vector3();
+  private readonly speechLens = new THREE.Vector4(0, 0, 0, 0);
+  private readonly speechLensColor = new THREE.Color();
+  private readonly speechCenter = new THREE.Vector3();
+  private readonly speechRimPoint = new THREE.Vector3();
   private shrineWaveTimer = 0;
   private readonly shrineWaveDur = 0.78;
   private elapsedTime = 0;
@@ -152,6 +159,47 @@ export class PostProcessor {
       `,
       depthTest: false,
       depthWrite: false,
+    });
+
+    // Local refraction only runs while the word is visible. Keep the shared
+    // impact/composite program and the idle render path unchanged.
+    this.speechPass = new THREE.ShaderMaterial({
+      uniforms: {
+        tInput: { value: this.sceneRT.texture }, uLens: { value: this.speechLens }, uColor: { value: this.speechLensColor },
+        uAspect: { value: width / height }, uTime: { value: 0 },
+      },
+      vertexShader,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tInput;
+        uniform vec4 uLens;
+        uniform vec3 uColor;
+        uniform float uTime, uAspect;
+        varying vec2 vUv;
+        void main() {
+          vec2 aspect = vec2(uAspect, 1.0);
+          vec2 p = (vUv - uLens.xy) * aspect;
+          float d = length(p);
+          float a = atan(p.y, p.x + .00001);
+          float radius = uLens.z * (.985 + .026 * sin(a*5.0-uTime*34.0) + .012 * cos(a*17.0+uTime*42.0));
+          float x = (d - radius) / (.025 + radius*.127);
+          float innerX = (x+1.98)*.79;
+          float inner = exp(-innerX * innerX);
+          float outer = exp(-x*x*.86);
+          float buzz = sin(x*4.1-uTime*26.0 + .38*sin(a*9.0));
+          vec2 radial = p / max(.001,d);
+          float shear = (.056 * outer * buzz + .027 * inner * sin(x*3.6+uTime*17.0)) * uLens.w;
+          vec2 tangent = vec2(-radial.y, radial.x);
+          vec2 uv = clamp(vUv + (radial * shear + tangent * sin(a*6.0+uTime*19.0) * outer * uLens.w*.013) / aspect,
+            vec2(.0005), vec2(.9995));
+          float rim = (exp(-abs(x)*4.3)*.23 + inner*.064) * uLens.w;
+          float ink = (outer*(.12+.13*buzz) + inner*.075) * uLens.w;
+          vec2 fringe = radial / aspect * (rim + outer*.045*uLens.w) * .023;
+          vec3 col = vec3(texture2D(tInput, uv + fringe).r, texture2D(tInput, uv).g, texture2D(tInput, uv - fringe).b);
+          col = mix(col, col*vec3(.42,.30,.56) + vec3(.027,.011,.042), clamp(ink, 0.0,.37));
+          gl_FragColor = vec4(col + uColor * rim, 1.0);
+        }
+      `,
+      depthTest: false, depthWrite: false, toneMapped: false,
     });
 
     this.compositeMat = new THREE.ShaderMaterial({
@@ -1084,6 +1132,20 @@ export class PostProcessor {
     }
   }
 
+  public setSpeechLens(sample: SpeechLensSample | null, camera: THREE.PerspectiveCamera): void {
+    this.speechLens.w = 0;
+    if (!sample) return;
+    camera.updateMatrixWorld();
+    const p = this.speechCenter.copy(sample.point).project(camera);
+    if (p.z < -1 || p.z > 1) return;
+    const edge = this.speechRimPoint.setFromMatrixColumn(camera.matrixWorld, 0)
+      .multiplyScalar(sample.radius).add(sample.point).project(camera);
+    const radius = THREE.MathUtils.clamp(Math.abs(edge.x - p.x) * .5 * camera.aspect, .016, 1.45);
+    if (Math.abs(p.x) * camera.aspect > camera.aspect + radius * 2.3 || Math.abs(p.y) > 1 + radius * 2.3) return;
+    this.speechLens.set(p.x * .5 + .5, p.y * .5 + .5, radius, Math.min(1.45, sample.power));
+    this.speechLensColor.copy(sample.color);
+  }
+
   public strikeEaLens(at: THREE.Vector3, camera: THREE.Camera, amount: number): void {
     if (amount < .025 || this.eaShock * this.eaShockPower > amount * 1.22) return;
     camera.updateMatrixWorld(true);
@@ -1179,6 +1241,8 @@ export class PostProcessor {
 
   public resize(width: number, height: number): void {
     this.sceneRT.setSize(width, height);
+    this.speechRT?.setSize(width, height);
+    this.speechPass.uniforms.uAspect.value = width / Math.max(1, height);
     const bw = Math.max(2, Math.floor(width * this.bloomScale));
     const bh = Math.max(2, Math.floor(height * this.bloomScale));
     this.bloomRT1.setSize(bw, bh);
@@ -1191,8 +1255,21 @@ export class PostProcessor {
     this.renderer.clear();
     this.renderer.render(scene, camera);
 
+    const deluge = this.delugeFrames.sample();
+    let sceneColor = this.sceneRT.texture;
+    if (this.speechLens.w > .003 && this.impactTimer <= 0 && !deluge) {
+      this.speechRT ??= new THREE.WebGLRenderTarget(this.sceneRT.width, this.sceneRT.height, {
+        type: this.sceneRT.texture.type, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false,
+      });
+      this.speechPass.uniforms.uTime.value = this.elapsedTime;
+      this.quadMesh.material = this.speechPass;
+      this.renderer.setRenderTarget(this.speechRT);
+      this.renderer.render(this.quadScene, this.quadCamera);
+      sceneColor = this.speechRT.texture;
+    }
+
     this.quadMesh.material = this.brightPassMat;
-    this.brightPassMat.uniforms.tDiffuse.value = this.sceneRT.texture;
+    this.brightPassMat.uniforms.tDiffuse.value = sceneColor;
     this.renderer.setRenderTarget(this.bloomRT1);
     this.renderer.render(this.quadScene, this.quadCamera);
 
@@ -1212,7 +1289,7 @@ export class PostProcessor {
 
     this.quadMesh.material = this.compositeMat;
     const u = this.compositeMat.uniforms;
-    u.tScene.value = this.sceneRT.texture;
+    u.tScene.value = sceneColor;
     u.tBloom.value = this.bloomRT1.texture;
     u.uTime.value = this.elapsedTime;
     u.uChroma.value = this.chromaStrength;
@@ -1349,7 +1426,6 @@ export class PostProcessor {
       }
     }
 
-    const deluge = this.delugeFrames.sample();
     let mix = 1;
     if (deluge) {
       mode = deluge.mode;
@@ -1369,6 +1445,8 @@ export class PostProcessor {
 
   public dispose(): void {
     this.sceneRT.dispose();
+    this.speechRT?.dispose();
+    this.speechPass.dispose();
     this.bloomRT1.dispose();
     this.bloomRT2.dispose();
     this.brightPassMat.dispose();

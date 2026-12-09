@@ -17,6 +17,8 @@ import { RibbonTrail } from '../vfx/RibbonTrail';
 import { DelugeBossReaction } from '../vfx/DelugeBossReaction';
 import type { EnkiduTarget } from './Enkidu';
 import { EA } from '../spells/EaConfig';
+import { SPEECH_COMMANDS, type SpeechCommand } from '../spells/CursedSpeechConfig';
+import { SpeechBinding, type SpeechCollision } from './SpeechBinding';
 
 type BossAttackMode =
   | 'idle'
@@ -149,7 +151,14 @@ export class BossAI implements EnkiduTarget {
   private eaPushLeft = 0;
   private readonly eaPushAxis = new THREE.Vector3();
 
-  private get restrained(): boolean { return this.enkiduBound || this.eaPinned; }
+  public speechBinding: SpeechBinding | null = null;
+  private readonly speechPrevious = new THREE.Vector3();
+  private readonly collideSpeech: SpeechCollision = (pos, vel, radius, normal) =>
+    this.world.resolveSphereCollision(pos, vel, radius, normal);
+
+  private get restrained(): boolean { return this.enkiduBound || this.eaPinned || this.speechBinding !== null; }
+  public get ignoresSpeechHits(): boolean { return this.speechBinding?.command === 'sleep'; }
+  public get rejectsSpeechImpact(): boolean { return this.speechBinding?.rejectsImpact ?? false; }
 
   // Smooth orientation helpers
   private lookMatrix = new THREE.Matrix4();
@@ -472,6 +481,7 @@ export class BossAI implements EnkiduTarget {
   }
 
   public reset(): void {
+    this.releaseSpeech();
     this.enkiduBound = false;
     this.enkiduSeal = 0;
     this.eaPinned = false;
@@ -517,6 +527,7 @@ export class BossAI implements EnkiduTarget {
     this.phase3Wings.visible = false;
     this.trail.clear();
     this.group.visible = true;
+    this.bodyMesh.rotation.set(0, 0, 0);
     this.mainSigil.setOpacity(1.0);
     this.mainSigil.mesh.visible = true;
     this.syncCombatSigilWindow();
@@ -579,6 +590,75 @@ export class BossAI implements EnkiduTarget {
 
   public isDefeated(): boolean {
     return this.hp <= 0;
+  }
+
+  public trySpeechBind(command: SpeechCommand, source: THREE.Vector3, direction: THREE.Vector3): boolean {
+    if (this.restrained || this.hp <= 0) return false;
+    this.speechBinding = new SpeechBinding(command, source, this.pos, direction);
+    this.projectiles.setBossProjectilesFrozen(command === 'stop');
+    this.launchTimer = this.delugeFlinch = this.staggerMeter = this.delugePressure = this.hurtFlash = 0;
+    this.delugeSwordDrop = false;
+    this.pendingLaunchVel = null;
+    this.vel.set(0, 0, 0);
+    this.interruptAttack(true);
+    this.delugeReaction.reset();
+    this.stateLabel = `JUGON · ${SPEECH_COMMANDS[command].state}`;
+    this.trail.clear();
+    this.syncCombatSigil();
+    this.syncCombatSigilWindow();
+    return true;
+  }
+
+  public releaseSpeech(): void {
+    if (!this.speechBinding) return;
+    this.speechBinding = null;
+    this.projectiles.setBossProjectilesFrozen(false);
+    this.vel.set(0, 0, 0);
+    this.targetPos.copy(this.pos);
+    this.smoothTarget.copy(this.pos);
+    this.repositionTimer = Math.min(this.repositionTimer, .38);
+    this.shieldCooldown = Math.max(this.shieldCooldown, .18);
+    this.stateLabel = 'ARCANE SOVEREIGN';
+    this.syncCombatSigil();
+    this.syncCombatSigilWindow();
+  }
+
+  public checkSpeechDistance(playerPos: THREE.Vector3): void {
+    if (this.speechBinding?.outOfRange(this.pos.distanceToSquared(playerPos))) this.releaseSpeech();
+  }
+
+  public stepSpeechBinding(dt: number, realDt: number): void {
+    const binding = this.speechBinding;
+    if (!binding) return;
+    this.speechPrevious.copy(this.pos);
+    const finished = binding.step(dt, this.pos, this.vel, this.radius, this.collideSpeech, realDt);
+    if (binding.command === 'sleep' || binding.command === 'run_away') {
+      const offset = this.speechPrevious.subVectors(this.pos, this.speechPrevious);
+      for (const f of this.funnels) {
+        if (!f.active) continue;
+        f.mesh.position.add(offset);
+        f.sigil.mesh.position.add(offset);
+        this.updateFunnelTether(f);
+      }
+      // One deliberate lean, not the tumble of ordinary combat knockback.
+      const lean = binding.command === 'sleep' ? 1.25 : -.59;
+      this.bodyMesh.rotation.x = THREE.MathUtils.lerp(this.bodyMesh.rotation.x, lean, 1 - Math.exp(-11 * dt));
+    }
+    if (finished) this.releaseSpeech();
+    else this.stateLabel = `JUGON · ${SPEECH_COMMANDS[binding.command].state}`;
+  }
+
+  /** Direct impacts break Don't Move before their normal reaction. Sleep
+   * ignores the attack entirely; Stop/Run Away allow HP loss, not impulse. */
+  private suppressSpeechHit(damage: number, directImpact = true): boolean {
+    if (this.ignoresSpeechHits) return true;
+    if (this.rejectsSpeechImpact) {
+      this.applyDamage(damage, false, 'quiet');
+      if (this.hp <= 0) this.hideDefeatedVisuals();
+      return true;
+    }
+    if (directImpact && this.speechBinding?.command === 'dont_move') this.releaseSpeech();
+    return false;
   }
 
   public isEnkiduBound(): boolean { return this.enkiduBound; }
@@ -645,8 +725,9 @@ export class BossAI implements EnkiduTarget {
 
   /** A direct blade contact throws the Boss down without a boom, freeze,
    * or extra damage tick. The terrain landing still owns the payoff. */
-  public takeDelugeSwordAirHit(point: THREE.Vector3): void {
-    if (this.hp <= 0 || this.eaPinned) return;
+  public takeDelugeSwordAirHit(point: THREE.Vector3): boolean {
+    if (this.hp <= 0 || this.eaPinned || this.rejectsSpeechImpact) return false;
+    this.suppressSpeechHit(0);
     const down = this.upVec.clone().negate();
     this.delugePressure = 0;
     this.cutDelugeWindup(DELUGE_FINALE.airDropSeconds);
@@ -656,11 +737,12 @@ export class BossAI implements EnkiduTarget {
     this.stateLabel = 'ROYAL DELUGE · TERHEMPAS';
     this.delugeReaction.hit('axe', point, down, 0, false);
     this.syncCombatSigilWindow();
+    return true;
   }
 
   /** The terrain landing owns the only damaging blast, including when lethal. */
   public takeDelugeSwordHit(impact: DelugeSwordImpact): boolean {
-    if (this.hp <= 0 || !isWithinDelugeImpact(impact.point, this)) return false;
+    if (this.hp <= 0 || !isWithinDelugeImpact(impact.point, this) || this.suppressSpeechHit(DELUGE_FINALE.damage)) return false;
     const away = this.pos.clone().sub(impact.point).setY(0);
     if (away.lengthSq() < 1) away.copy(impact.heading);
     away.normalize();
@@ -689,11 +771,11 @@ export class BossAI implements EnkiduTarget {
 
   /** Only the first live contact imparts a push. The restraint belongs to
    * the cast, not to its damage ticks, so sweeping off the Boss cannot free it. */
-  public takeEaHit(point: THREE.Vector3, dir: THREE.Vector3, first: boolean): void {
-    if (this.hp <= 0) return;
+  public takeEaHit(point: THREE.Vector3, dir: THREE.Vector3, first: boolean): boolean {
+    if (this.hp <= 0 || this.suppressSpeechHit(EA.damagePerPulse, first)) return false;
     this.applyDamage(EA.damagePerPulse, first);
-    if (this.hp <= 0) { this.hideDefeatedVisuals(); return; }
-    if (!first) return;
+    if (this.hp <= 0) { this.hideDefeatedVisuals(); return true; }
+    if (!first) return true;
     this.breakEnkiduOnImpact(dir, point);
     this.eaPinned = true;
     this.eaPushLeft = EA.pushTime;
@@ -707,6 +789,7 @@ export class BossAI implements EnkiduTarget {
     this.stateLabel = 'EA · TERDORONG';
     this.syncCombatSigil();
     this.syncCombatSigilWindow();
+    return true;
   }
 
   public isEaPinned(): boolean { return this.eaPinned; }
@@ -761,7 +844,8 @@ export class BossAI implements EnkiduTarget {
     cameraPos: THREE.Vector3,
     playerPos: THREE.Vector3,
     playerVel: THREE.Vector3,
-    sandbox: SandboxConfig
+    sandbox: SandboxConfig,
+    realDt = dt,
   ): void {
     if (this.hp <= 0) {
       this.hideDefeatedVisuals();
@@ -776,20 +860,24 @@ export class BossAI implements EnkiduTarget {
     this.delugePressure = Math.max(0, this.delugePressure - DELUGE_PRESSURE.staggerDecay * dt);
     this.delugeStaggerRecovery = Math.max(0, this.delugeStaggerRecovery - dt);
 
+    this.checkSpeechDistance(playerPos);
+
     // Moving bolts resolve against the actual post-steering segment later in the sim step.
     this.processIncomingBeams(playerPos);
     if (this.hp <= 0) return;
 
     // Keep 3A/3B ambient fade & ground telegraph rings ticking smoothly regardless of state
-    this.updateSpecialVfx(dt);
+    if (!this.speechBinding) this.updateSpecialVfx(dt);
 
     // Rank changes can queue their next attack, but can't break the chains
     // or inject a full-screen phase intro into the player's follow-up salvo.
-    this.syncPhase(!this.restrained);
+    if (!this.speechBinding) this.syncPhase(!this.restrained);
 
     // Restraints pre-empt the AI, including funnel attacks and shield windups.
     // Otherwise a confirmed sword drop can still drive the Boss during a clash.
-    if (this.eaPinned) {
+    if (this.speechBinding) {
+      this.stepSpeechBinding(dt, realDt);
+    } else if (this.eaPinned) {
       this.stepEaPin(dt);
     } else if (this.enkiduBound) {
       this.pos.copy(this.enkiduAnchor);
@@ -937,7 +1025,7 @@ export class BossAI implements EnkiduTarget {
     this.settleEnkiduSeal(dt);
     this.syncCombatSigilWindow();
     this.bodyMat.emissive.setHex(
-      this.hurtFlash > 0 ? 0xffbb77 : this.eaPinned ? 0x90152d : this.enkiduBound ? 0x665025 : this.phase === 3 ? 0x5c1808 : this.phase === 2 ? 0x421d09 : 0x2a1408
+      this.speechBinding ? (this.ignoresSpeechHits ? 0x172344 : 0x492473) : this.hurtFlash > 0 ? 0xffbb77 : this.eaPinned ? 0x90152d : this.enkiduBound ? 0x665025 : this.phase === 3 ? 0x5c1808 : this.phase === 2 ? 0x421d09 : 0x2a1408
     );
 
     // Stage 9 (B1): Animate Phase II & III Monolith Visual Evolution!
@@ -1914,7 +2002,7 @@ export class BossAI implements EnkiduTarget {
     wallDistance: number,
     startCenter: THREE.Vector3
   ): PlayerSweepContact | null {
-    if (this.hp <= 0 || wallDistance <= 0) return null;
+    if (this.hp <= 0 || this.ignoresSpeechHits || wallDistance <= 0) return null;
     const { bodyFraction, shieldDistance } = sweptContactWindow(
       bolt.pos, end, startCenter, this.pos, playerBoltContactRadius(this.radius, bolt.radius), wallDistance
     );
@@ -1941,6 +2029,7 @@ export class BossAI implements EnkiduTarget {
 
     const hitPoint = bolt.pos.clone().lerp(end, bodyFraction);
     const hitDir = bolt.vel.clone().normalize();
+    if (this.suppressSpeechHit(bolt.damage)) return { kind: 'body', point: hitPoint };
     if (bolt.style !== 'royal_weapon') {
       this.applyDamage(bolt.damage, false);
       // Taps can build the existing stagger meter, but only the final
@@ -2042,13 +2131,14 @@ export class BossAI implements EnkiduTarget {
   private syncCombatSigilWindow(): void {
     // Keep the body and the surrounding chain links readable under the
     // additive seal; retain the perimeter runes and rank colors.
-    const view = Math.max(this.delugeReaction.coreVisibility, .93 * this.enkiduSeal, this.eaPinned ? .96 : 0);
+    const view = Math.max(this.delugeReaction.coreVisibility, .93 * this.enkiduSeal, this.eaPinned ? .96 : 0, this.speechBinding ? .91 : 0);
     this.mainSigil.setCoreWindow(5.15, view);
     this.outerSigil.setCoreWindow(5.15, view);
   }
 
   private syncCombatSigil(): void {
-    const light = 1 - Math.max(.72 * this.enkiduSeal, this.eaPinned ? .82 : 0, THREE.MathUtils.smoothstep(this.delugeSigilCut, 0, .21));
+    const speechShade = this.ignoresSpeechHits ? .94 : this.speechBinding ? .74 : 0;
+    const light = 1 - Math.max(speechShade, .72 * this.enkiduSeal, this.eaPinned ? .82 : 0, THREE.MathUtils.smoothstep(this.delugeSigilCut, 0, .21));
     this.mainSigil.setOpacity(light);
     const outer = this.phase === 3 ? .92 : this.phase === 2 ? .58 : .28;
     this.outerSigil.setOpacity(outer * (.12 + .88 * light));
@@ -2059,6 +2149,7 @@ export class BossAI implements EnkiduTarget {
   }
 
   private processIncomingBeams(playerPos: THREE.Vector3): void {
+    if (this.ignoresSpeechHits) return;
     // Player Giant Charged Beams -> Hit-pause freeze + Impact Frame + INSTANT VIOLENT SNAP-LAUNCH!
     for (const bm of this.projectiles.beams) {
       if (!bm.active || bm.team !== 'player' || bm.inClash) continue;
@@ -2067,8 +2158,10 @@ export class BossAI implements EnkiduTarget {
       const closest = bm.origin.clone().addScaledVector(bm.dir, proj);
       if (closest.distanceTo(this.pos) < bm.radius + this.radius + 0.8) {
         if (this.beamDamageTick <= 0) {
-          this.applyDamage(bm.damagePerSecond * 0.16, true);
+          const damage = bm.damagePerSecond * 0.16;
           this.beamDamageTick = 0.085;
+          if (this.suppressSpeechHit(damage, !bm.hasTriggeredImpact)) continue;
+          this.applyDamage(damage, true);
           if (!bm.hasTriggeredImpact) {
             bm.hasTriggeredImpact = true;
             this.explosions.spawn(this.pos, 10.5, 0.92, 'energy_clash');
@@ -2089,7 +2182,8 @@ export class BossAI implements EnkiduTarget {
     waitForHitstop = false,
     point?: THREE.Vector3
   ): void {
-    if (this.eaPinned) return;
+    if (this.eaPinned || this.rejectsSpeechImpact) return;
+    if (this.speechBinding?.command === 'dont_move') this.releaseSpeech();
     this.breakEnkiduOnImpact(launchVelocity, point);
     if (this.hp <= 0) return;
     this.launchTimer = Math.max(this.launchTimer, duration);
@@ -2153,12 +2247,13 @@ export class BossAI implements EnkiduTarget {
     }
   }
 
-  private applyDamage(amount: number, heavy: boolean, reaction: 'standard' | 'deluge' = 'standard'): void {
+  private applyDamage(amount: number, heavy: boolean, reaction: 'standard' | 'deluge' | 'quiet' = 'standard'): void {
     this.hp = Math.max(0, this.hp - amount);
     if (reaction === 'standard') this.hurtFlash = 0.14;
     if (heavy) this.hooks.onCameraShake(0.55);
 
     if (this.hp <= 0) {
+      this.releaseSpeech();
       this.releaseEaPin();
       this.spawnDefeatDebris();
       this.audio.playExplosion(2.0);
@@ -2176,6 +2271,7 @@ export class BossAI implements EnkiduTarget {
   }
 
   private hideDefeatedVisuals(): void {
+    this.releaseSpeech();
     this.releaseEaPin();
     this.releaseEnkidu();
     this.group.visible = false;
@@ -2207,6 +2303,7 @@ export class BossAI implements EnkiduTarget {
     away.normalize();
 
     if (outcome === 'player_win') {
+      if (this.suppressSpeechHit(185)) return;
       this.explosions.spawn(this.pos, 15.5, 1.15, 'energy_clash');
       this.hooks.onImpactFrame('halftone', 0.185, this.pos);
       this.hooks.onHitstop(0.16);
@@ -2229,7 +2326,7 @@ export class BossAI implements EnkiduTarget {
    * Handles a direct World-Slicing Dismantle strike on the Archmage Boss!
    */
   public takeDismantleHit(damage: number, slashDir: THREE.Vector3): boolean {
-    if (this.hp <= 0) return false;
+    if (this.hp <= 0 || this.suppressSpeechHit(damage)) return false;
     this.applyDamage(damage, true);
     this.explosions.spawn(this.pos, 11.5, 0.92, 'energy_clash');
     this.staggerMeter = 0;
@@ -2255,6 +2352,7 @@ export class BossAI implements EnkiduTarget {
     const toughnessBonus = 1.0 + (this.hp / this.maxHp) * (isTrueCleave ? 0.34 : 0.14);
     const overMult = isOvercharge ? 1.25 : 1.0;
     const finalDamage = Math.round(baseDamage * phaseMult * toughnessBonus * overMult);
+    if (this.suppressSpeechHit(finalDamage)) return { hit: false, finalDamage: 0, staggered: false };
 
     this.applyDamage(finalDamage, isTrueCleave);
 
@@ -2283,7 +2381,7 @@ export class BossAI implements EnkiduTarget {
     blastDir: THREE.Vector3,
     isBurnTick = false
   ): boolean {
-    if (this.hp <= 0) return false;
+    if (this.hp <= 0 || this.suppressSpeechHit(damage, !isBurnTick)) return false;
     this.applyDamage(damage, !isBurnTick);
     if (isBurnTick) {
       this.explosions.spawn(this.pos, 7.2, 0.45, 'classic');
@@ -2305,7 +2403,7 @@ export class BossAI implements EnkiduTarget {
    * Handles Sukuna's BLACK FLASH COUNTER (黒閃) — heavy spatial impact + guaranteed Stagger Break!
    */
   public takeBlackFlashHit(damage: number, hitDir: THREE.Vector3): boolean {
-    if (this.hp <= 0) return false;
+    if (this.hp <= 0 || this.suppressSpeechHit(damage)) return false;
     this.applyDamage(damage, true);
     this.explosions.spawn(this.pos, 15.0, 1.0, 'energy_clash');
     this.staggerMeter = 0;
@@ -2338,6 +2436,7 @@ export class BossAI implements EnkiduTarget {
       executed = true;
     }
 
+    if (this.suppressSpeechHit(finalDamage)) return { hit: false, finalDamage: 0, executed: false };
     this.applyDamage(finalDamage, true);
     this.explosions.spawn(this.pos, 21.0, 1.35, 'energy_clash');
     this.staggerMeter = 0;

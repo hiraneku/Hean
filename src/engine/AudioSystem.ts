@@ -3,6 +3,7 @@ import type { DelugeRelic, DelugeSurface, DelugeWave } from '../spells/gateOfBab
 import type { RoyalWeaponVariant } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import type { EnkiduCue } from '../combat/Enkidu';
 import type { EnkiduRank } from '../spells/EnkiduConfig';
+import type { SpeechCommand } from '../spells/CursedSpeechConfig';
 
 type GateAudioTrack = 'armory' | 'deluge';
 type EaCue = 'summon' | 'hover' | 'unseal' | 'recall' | 'forge' | 'charge' | 'spark' | 'star' | 'focus' | 'release' | 'dissolve' | 'rubble';
@@ -328,6 +329,79 @@ export class AudioSystem {
         tone(2743, 2447, .056, .62, .41); noise(2580, 628, .166, .71, .17); break;
       case 'rubble':
         tone(172, 43, .28, .32, 0, 'triangle'); noise(1410, 111, .38, .41); break;
+    }
+  }
+
+  /** Original synthetic breath/formants and pressure, never sampled dialogue. */
+  public playCursedSpeech(cue: 'breath' | 'word' | 'bind' | 'surface' | 'wake', command: SpeechCommand, pan: number, level = 1): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const ctx = this.ctx, time = ctx.currentTime, out = this.gatePan(pan * .86);
+    let active = 0;
+    const play = (node: AudioScheduledSourceNode, pipe: AudioNode, delay: number, dur: number, gain: number, attack: number): void => {
+      const at = time + delay, env = ctx.createGain();
+      env.gain.setValueAtTime(.0001, at);
+      env.gain.exponentialRampToValueAtTime(Math.max(.0002, gain * level), at + attack);
+      env.gain.exponentialRampToValueAtTime(.0001, at + dur);
+      pipe.connect(env).connect(out);
+      active++;
+      node.onended = () => {
+        node.disconnect();
+        if (node !== pipe) pipe.disconnect();
+        env.disconnect();
+        if (--active === 0) out.disconnect();
+      };
+      node.start(at);
+      node.stop(at + dur + .008);
+    };
+    const tone = (freq: number, tail: number, gain: number, dur: number, delay = 0, type: OscillatorType = 'sine'): void => {
+      const osc = ctx.createOscillator(), at = time + delay;
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, at);
+      osc.frequency.exponentialRampToValueAtTime(tail, at + dur);
+      play(osc, osc, delay, dur, gain, .012);
+    };
+    const breath = (freq: number, tail: number, gain: number, dur: number, attack: number, delay = 0): void => {
+      const node = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), at = time + delay;
+      node.buffer = this.noiseBuffer; bp.type = 'bandpass'; bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(freq, at);
+      bp.frequency.exponentialRampToValueAtTime(tail, at + dur);
+      node.connect(bp);
+      play(node, bp, delay, dur, gain, attack);
+    };
+    if (cue === 'breath') {
+      breath(488, 2760, .31, .216, .121);
+      tone(82, 194, .095, .196, 0, 'triangle');
+    } else if (cue === 'word') {
+      const pitches = command === 'stop' ? [151, 116, 104] : command === 'sleep' ? [128, 112, 95] :
+        command === 'run_away' ? [177, 142, 165] : [142, 166, 109];
+      pitches.forEach((f, i) => {
+        const delay = i * .068, dur = i === 2 ? .208 : .125, at = time + delay;
+        const osc = ctx.createOscillator(), formant = ctx.createBiquadFilter();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, at);
+        osc.frequency.exponentialRampToValueAtTime(f * .78, at + dur);
+        formant.type = 'bandpass';
+        formant.Q.value = 4.8;
+        formant.frequency.setValueAtTime(720 + i * 195, at);
+        formant.frequency.exponentialRampToValueAtTime(i % 2 ? 1530 : 494, at + dur * .57);
+        osc.connect(formant);
+        play(osc, formant, delay, dur, .45, .019);
+      });
+      breath(2680, 218, .54, .42, .032);
+      tone(109, 36, .54, .56);
+      tone(74, 42, .27, .45, .067, 'triangle');
+    } else if (cue === 'bind') {
+      const stop = command === 'stop', sleep = command === 'sleep';
+      tone(stop ? 234 : sleep ? 420 : 187, stop ? 59 : 75, .38, sleep ? .48 : .29);
+      tone(stop ? 1410 : sleep ? 712 : 926, sleep ? 517 : 616, .125, sleep ? .41 : .23, .033, 'triangle');
+      breath(stop ? 3130 : 1380, 207, .38, .32, .009);
+    } else if (cue === 'surface') {
+      breath(1490, 211, .39, .31, .021);
+      tone(94, 42, .23, .297);
+    } else {
+      tone(369, 523, .108, .42);
+      tone(513, 923, .059, .49, .074);
+      breath(428, 1372, .14, .33, .067);
     }
   }
 

@@ -1,3 +1,5 @@
+import { SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand } from '../spells/CursedSpeechConfig.ts';
+
 export function detectTouchDevice(): boolean {
   return (
     'ontouchstart' in window ||
@@ -31,6 +33,7 @@ export class InputManager {
   private virtualDashQueued = false;
   private virtualJumpQueued = false;
   private virtualSalvoQueued = false;
+  private virtualSpeechQueued: SpeechCommand | null = null;
   private virtualBlinkQueued = false;
   private virtualDeckSwapQueued = false;
   private virtualClashTapQueued = false;
@@ -142,6 +145,7 @@ export class InputManager {
     this.virtualDashQueued = false;
     this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;
+    this.virtualSpeechQueued = null;
     this.virtualBlinkQueued = false;
     this.virtualDeckSwapQueued = false;
     this.virtualClashTapQueued = false;
@@ -175,6 +179,15 @@ export class InputManager {
   public triggerVirtualSalvo(): void {
     if (!this.isPlayActive) return;
     this.virtualSalvoQueued = true;
+  }
+
+  public triggerVirtualSpeech(command: SpeechCommand): void {
+    if (this.isPlayActive) this.virtualSpeechQueued = command;
+  }
+
+  public speechCommandPressed(): SpeechCommand | null {
+    if (this.virtualSpeechQueued) return this.virtualSpeechQueued;
+    return SPEECH_ORDER.find(command => this.justPressedKeys.has(`Digit${SPEECH_COMMANDS[command].key}`)) ?? null;
   }
 
   public triggerVirtualBlink(): void {
@@ -354,6 +367,7 @@ export class InputManager {
     this.virtualDashQueued = false;
     this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;
+    this.virtualSpeechQueued = null;
     this.virtualBlinkQueued = false;
     this.virtualDeckSwapQueued = false;
     this.virtualClashTapQueued = false;
@@ -383,7 +397,7 @@ export class InputManager {
   private handleMouseDown = (e: MouseEvent): void => {
     if (!this.isPlayActive || this.isTouchMode) return;
     // Ignore clicks on UI buttons/overlays
-    if ((e.target as HTMLElement | null)?.closest('.touch-ui, .hud-top-actions, .menu-overlay')) {
+    if ((e.target as HTMLElement | null)?.closest('.touch-ui, .hud-top-actions, .menu-overlay, .speech-palette')) {
       return;
     }
     if (!this.mouseButtons.has(e.button)) {

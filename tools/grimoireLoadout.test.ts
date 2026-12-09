@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GrimoireManager } from '../src/spells/GrimoireManager.ts';
+import { SPELL_LIST } from '../src/spells/SpellRegistry.ts';
 import type { DeckId, GrimoireState, SpellSlot, SpellId } from '../src/spells/SpellTypes';
 
 const KEY = 'hean_grimoire_v8';
@@ -82,4 +83,17 @@ test('Ea is opt-in Utility and round-trips without replacing either default Util
   assert.equal(hud.slots.utility.spellId, 'ea_enuma_elish');
   assert.deepEqual(reopened.getDeck('B').slots, { ...b, utility: 'ea_enuma_elish' });
   assert.equal(reopened.getDeck('A').slots.utility, 'arcane_blink');
+}));
+
+test('one opt-in Jugon Signature persists, without replacing the other deck or other slots', () => withStorage(null, () => {
+  const g = new GrimoireManager();
+  const a = { ...g.getDeck('A').slots }, b = { ...g.getDeck('B').slots };
+  assert.equal(a.signature, 'homing_zoltraak_barrage');
+  assert.equal(b.signature, 'world_cutting_slash');
+  assert.ok(g.equipSpell('A', 'cursed_speech'));
+  assert.deepEqual(SPELL_LIST.filter(spell => spell.id === 'cursed_speech').map(spell => spell.slot), ['signature']);
+  const reopened = new GrimoireManager();
+  assert.deepEqual(reopened.getDeck('A').slots, { ...a, signature: 'cursed_speech' });
+  assert.deepEqual(reopened.getDeck('B').slots, b);
+  assert.equal(reopened.buildActiveHudSnapshot().slots.signature.shortLabel, 'JUGON');
 }));

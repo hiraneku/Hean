@@ -1,4 +1,5 @@
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
+import { CURSED_SPEECH as speech, SPEECH_COMMANDS, SPEECH_ORDER } from './CursedSpeechConfig.ts';
 import { ENKIDU as enkidu } from './EnkiduConfig.ts';
 import { EA as ea, EA_RITUAL_TIME, EA_TIMES } from './EaConfig.ts';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig.ts';
@@ -300,6 +301,38 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     },
   },
 
+  cursed_speech: {
+    id: 'cursed_speech',
+    name: 'Cursed Speech · Jugon',
+    arcaneTitle: '呪言 · EMPAT TITAH TERKUTUK',
+    shortLabel: 'JUGON',
+    slot: 'signature',
+    element: 'Violet Resonance',
+    castType: 'TAP · EMPAT TITAH',
+    manaCostLabel: '17–31 MANA',
+    cooldownLabel: '2.8–4.6s CD',
+    colorHex: '#bfa1ff',
+    accentHex: '#eee4ff',
+    sigilPalette: 'violet',
+    sigilVariant: 'speech',
+    stats: { power: 0, speed: 83, control: 100, impact: 0 },
+    summary:
+      'Satu slot Signature membuka empat titah. Bidik dan ucapkan; gelombang suara mendistorsi arena dan mengikat Boss yang benar-benar tersentuhnya.',
+    guide: {
+      pc: 'Angka 4 / 5 / 6 / 7 memilih sekaligus mengucapkan titah. E atau 3 mengulangi pilihan terakhir. Arah gelombang mengikuti bidikan saat kata dilepas.',
+      mobile: 'Ketuk salah satu dari empat kartu di bawah tengah untuk langsung mengucapkannya. Tombol JUGON mengulangi titah terakhir.',
+      mechanics: [
+        ...SPEECH_ORDER.map(id => {
+          const c = SPEECH_COMMANDS[id];
+          return `${c.japanese} · ${c.label}: ${c.description} (${c.mana} mana · ${c.cooldown}s CD)`;
+        }),
+        `Jangkauan ${speech.range} m. Medan bisa menutup gelombang; reticle bebas atau CAM LOCK sama-sama bisa dipakai.`,
+        'Cooldown dibagi antar deck dan berjalan setelah gelombang dan efeknya berakhir. Ganti deck tidak menghapus titah yang sudah dilepas.',
+      ],
+      proTip: 'STOP membuat tembakan musuh tidak aktif, bukan menghapusnya. Keluar dari jalur proyektil sebelum menjauh dari Boss agar tidak tersambar saat proyektil kembali bergerak.',
+    },
+  },
+
   homing_zoltraak_barrage: {
     id: 'homing_zoltraak_barrage',
     name: 'Octa-Halo Homing Barrage',
@@ -584,6 +617,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.dismantle,
   SPELL_CATALOG.homing_zoltraak_barrage,
   SPELL_CATALOG.enkidu,
+  SPELL_CATALOG.cursed_speech,
   SPELL_CATALOG.fuga,
   SPELL_CATALOG.world_cutting_slash,
   SPELL_CATALOG.ea_enuma_elish,
@@ -638,6 +672,16 @@ export function renderSpellSigilSvg(
       <circle cx="50" cy="50" r="24" fill="none" stroke="rgba(160,185,220,0.2)" stroke-width="1.2"/>
       <line x1="36" y1="50" x2="64" y2="50" stroke="rgba(160,185,220,0.32)" stroke-width="1.5"/>
       <line x1="50" y1="36" x2="50" y2="64" stroke="rgba(160,185,220,0.32)" stroke-width="1.5"/>
+    </svg>`;
+  }
+
+  if (variant === 'speech') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="44" fill="#100a20" stroke="${colorHex}" stroke-width="1.5"/>
+      <circle cx="50" cy="50" r="39.5" fill="none" stroke="${colorHex}" stroke-dasharray="1 5" opacity=".65"/>
+      <path d="M12 43L23 44 29 32 35 54 44 26 50 70 56 26 65 54 71 32 77 44 88 43" fill="none" stroke="${accentHex}" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M23 58Q50 79 77 58 M30 58L38 66 39 57 M70 58L62 66 61 57 M19 42Q50 11 81 42" fill="none" stroke="${colorHex}" stroke-width="2"/>
+      <path d="M50 11l2.4 3.8-2.4 3.8-2.4-3.8z M50 81l2.4 3.8-2.4 3.8-2.4-3.8z" fill="${accentHex}"/>
     </svg>`;
   }
 

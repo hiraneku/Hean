@@ -12,6 +12,7 @@ import { RoyalDeluge } from '../src/combat/RoyalDeluge.ts';
 import { Enkidu } from '../src/combat/Enkidu.ts';
 import { ENKIDU } from '../src/spells/EnkiduConfig.ts';
 import { EA } from '../src/spells/EaConfig.ts';
+import { CURSED_SPEECH } from '../src/spells/CursedSpeechConfig.ts';
 import { clipEaPath, lockEaPath, eaObstacleContacts } from '../src/combat/EaSweep.ts';
 import { DELUGE_BOLT_BUDGET, DELUGE_FINALE, DELUGE_PASSES, DELUGE_PRESSURE, DELUGE_RELICS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE } from '../src/spells/gateOfBabylon/RoyalDelugePlan.ts';
 
@@ -23,8 +24,8 @@ const vite = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true, include: [] },
 });
-const [{ BossAI }, { ProjectileSystem }, { HexShieldSystem }, { ArenaWorld }, { AudioSystem }, { MonolithSlicer }] = await Promise.all(
-  ['combat/BossAI', 'combat/ProjectileSystem', 'vfx/HexShieldSystem', 'world/ArenaWorld', 'engine/AudioSystem', 'world/MonolithSlicer']
+const [{ BossAI }, { ProjectileSystem }, { HexShieldSystem }, { ArenaWorld }, { AudioSystem }, { MonolithSlicer }, { PlayerController }, { GameEngine }] = await Promise.all(
+  ['combat/BossAI', 'combat/ProjectileSystem', 'vfx/HexShieldSystem', 'world/ArenaWorld', 'engine/AudioSystem', 'world/MonolithSlicer', 'combat/PlayerController', 'engine/GameEngine']
     .map(path => vite.ssrLoadModule(`/src/${path}.ts`)),
 ).finally(() => vite.close());
 
@@ -1004,4 +1005,175 @@ test('defeating the Boss before the beam ends clears the Ea restraint immediatel
   assert.ok(boss.isDefeated());
   assert.ok(!boss.isEaPinned());
   assert.equal(boss.vel.lengthSq(), 0);
+});
+
+test('Jugon Stop parks hostile flight and clash state, including the early player threat pass', () => {
+  const { boss, projectiles: q, advance, player, forward, hex } = fixture();
+  const beam = (team: 'boss' | 'player', origin: THREE.Vector3, direction: THREE.Vector3) => q.spawnBeam({
+    team, origin, direction, maxLength: 200, duration: .6, radius: 2, damagePerSecond: 70,
+    knockbackForce: 120, massive: true, colorCore: 0xffffff, colorOuter: 0xbe90ff,
+  });
+  const hostile = q.spawnBolt({ team: 'boss', origin: player.clone().addScaledVector(forward, 8), direction: forward.clone().negate(),
+    style: 'arcane_lance', maxAge: .25, speed: 110, damage: 10, knockbackForce: 95 });
+  const friendly = q.spawnBolt({ team: 'player', origin: player.clone().setX(45), direction: forward,
+    style: 'arcane_lance', maxAge: 2, speed: 60, damage: 10, knockbackForce: 95 });
+  const pb = beam('player', player, forward), bb = beam('boss', boss.pos, forward.clone().negate());
+  const clash = () => q.stepBeamClash(.016, true, false, 1, player, boss.pos);
+  assert.ok(clash().active, 'clash can start while a word is already in flight');
+  assert.ok(boss.trySpeechBind('stop', player, forward));
+  assert.ok(!q.isBeamClashActive() && !pb.inClash && !bb.inClash);
+  assert.equal(clash().outcome, 'none');
+  assert.ok(q.areBossProjectilesFrozen);
+  const stalledPos = hostile.pos.clone(), stalledDir = hostile.vel.clone(), stalledAge = hostile.age;
+  const beamState = () => [bb.age, bb.length, ...bb.origin.toArray(), ...bb.endPoint.toArray()];
+  const stalledBeam = beamState();
+  const sampleClock = (b: MagicBolt) => (b.mesh.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.uniforms.uTime.value;
+  const stoppedTime = sampleClock(hostile), runningTime = sampleClock(friendly);
+  const p = Object.assign(Object.create(PlayerController.prototype), { projectiles: q, hexShields: hex, hp: 100, mana: 100 });
+  const sandbox = { autoDefense: true } as SandboxConfig;
+  for (let i = 0; i < 25; i++) {
+    // This fixture intentionally supplies no remaining PlayerController state:
+    // the early invulnerability check must precede any shield/amp/damage logic.
+    p.processIncomingThreats(.04, sandbox);
+    p.interceptIncomingBeamsImmediate(sandbox);
+    assert.equal(p.checkPerfectDodgeThreat(), false);
+    advance(1);
+  }
+  assert.deepEqual([p.hp, p.mana], [100, 100]);
+  assert.equal(q.deflectEnemyProjectilesInSphere(player, 40), 0);
+  assert.equal(q.severEnemyProjectilesAlongPlane(player, forward, new THREE.Vector3(0, 1, 0)), 0);
+  const path = lockEaPath(player, forward);
+  advance(1);
+  q.update(.04, player, player, null, hostile.pos, undefined, { path, front: 70, previousFront: 70,
+    previousOrigin: path.origin, radiusScale: 1, startTime: 0, endTime: 1 });
+  assert.ok(q.bolts.includes(hostile) && hostile.pos.equals(stalledPos) && hostile.vel.equals(stalledDir));
+  assert.equal(hostile.age, stalledAge);
+  assert.equal(sampleClock(hostile), stoppedTime);
+  assert.ok(sampleClock(friendly) > runningTime && friendly.age > 1);
+  assert.deepEqual(beamState(), stalledBeam);
+  const hp = boss.hp;
+  assert.equal(boss.takeDismantleHit(24, forward), false);
+  assert.equal(boss.hp, hp - 24);
+  assert.ok(boss.speechBinding && boss.vel.lengthSq() === 0 && boss.launchTimer === 0);
+  const close = boss.pos.clone();
+  close.z += CURSED_SPEECH.stopRange - .001;
+  boss.checkSpeechDistance(close);
+  assert.ok(q.areBossProjectilesFrozen);
+  close.z += .01;
+  boss.checkSpeechDistance(close);
+  assert.ok(!q.areBossProjectilesFrozen);
+  advance(1);
+  assert.ok(hostile.age > stalledAge && !hostile.pos.equals(stalledPos) && bb.age > stalledBeam[0]);
+  assert.ok(boss.trySpeechBind('stop', player, forward));
+  boss.reset();
+  assert.equal(q.areBossProjectilesFrozen, false);
+  assert.equal(boss.speechBinding, null);
+  q.disposeBossShaderClocks();
+});
+
+test('Jugon Sleep cuts pending attacks and ignores even lethal or displacement-heavy hits until wake', () => {
+  const { boss, bossStep, projectiles: q, player, forward, shoot, freezes, frames, shakes, sounds } = fixture();
+  const slot = boss.skySlots[0];
+  slot.active = true;
+  slot.fired = false;
+  slot.age = slot.telegraphDur - .01;
+  boss.skyPhase = 'rain';
+  boss.attackMode = 'skyfall_meteor_rain';
+  assert.ok(boss.trySpeechBind('sleep', player, forward));
+  assert.equal(slot.active, false);
+  // Even phase/VFX updates arriving after the cast may not fire a meteor.
+  slot.active = true;
+  slot.age = slot.telegraphDur;
+  const hp = boss.hp;
+  assert.equal(boss.takeDismantleHit(hp + 1, forward), false);
+  assert.equal(boss.takeBlackFlashHit(hp + 1, forward), false);
+  assert.equal(boss.takeCleaveHit(hp + 1, forward, true, true).hit, false);
+  assert.equal(boss.takeWorldCuttingSlashHit(hp + 1, forward, true).hit, false);
+  assert.equal(boss.takeFugaHit(hp + 1, forward), false);
+  assert.equal(boss.takeEaHit(boss.pos, forward, true), false);
+  assert.equal(boss.takeDelugeSwordAirHit(boss.pos), false);
+  assert.equal(boss.canEnkiduBind(), false);
+  shoot('axe');
+  for (let i = 0; i < 149; i++) bossStep(.04, true);
+  assert.ok(boss.ignoresSpeechHits && boss.speechBinding?.landed);
+  assert.equal(boss.pos.y, boss.radius);
+  assert.equal(boss.vel.lengthSq(), 0);
+  assert.equal(boss.hp, hp);
+  assert.equal(slot.fired, false);
+  assert.ok(!q.areBossProjectilesFrozen && !boss.isEaPinned());
+  assert.deepEqual([freezes, frames, shakes, sounds], [[], [], [], []]);
+  slot.active = false;
+  bossStep(.04, true);
+  assert.equal(boss.speechBinding, null);
+  assert.ok(boss.takeDismantleHit(24, forward));
+  assert.equal(boss.hp, hp - 24);
+});
+
+test('Jugon Don’t Move gives way to confirmed impacts without replacing Ea or Enkidu', () => {
+  const { boss, bossStep, forward, player, projectiles: q } = fixture();
+  assert.ok(boss.tryEnkiduBind());
+  assert.equal(boss.trySpeechBind('dont_move', player, forward), false);
+  boss.releaseEnkidu();
+  assert.ok(boss.trySpeechBind('dont_move', player, forward));
+  const before = boss.pos.clone(), hp = boss.hp;
+  boss.takeFugaHit(5, forward, true);
+  bossStep(.04, true);
+  assert.ok(boss.speechBinding && boss.pos.equals(before));
+  assert.equal(boss.hp, hp - 5);
+  assert.equal(q.areBossProjectilesFrozen, false);
+  assert.ok(boss.takeEaHit(boss.pos, forward, true));
+  assert.ok(!boss.speechBinding && boss.isEaPinned());
+  assert.equal(boss.trySpeechBind('run_away', player, forward), false);
+});
+
+
+test('Jugon Stop protects a saturated frozen bank and immediately thaws the shots on KO', () => {
+  const { boss, projectiles: q, advance, player, forward } = fixture();
+  const opts = { origin: player, direction: forward, speed: 1, withTrail: false, maxAge: 28 };
+  for (let i = 0; i < 200; i++) q.spawnBolt({ ...opts, team: 'boss' });
+  assert.ok(q.bolts.length < 200, 'fixture saturated the standard bank');
+  const hostile = q.bolts.slice();
+  assert.ok(boss.trySpeechBind('stop', player, forward));
+  const first = q.spawnBolt({ ...opts, team: 'player' });
+  const last = q.spawnBolt({ ...opts, team: 'player' });
+  assert.ok(!q.bolts.includes(first), 'the moving shot is replaced before a frozen shot');
+  assert.deepEqual(q.bolts.map(b => b.id), [...hostile, last].map(b => b.id));
+  assert.equal(boss.takeDismantleHit(boss.hp, forward), false, 'no impact even when lethal');
+  assert.ok(boss.isDefeated() && !boss.group.visible && !boss.speechBinding && !q.areBossProjectilesFrozen);
+  advance(1);
+  assert.ok(hostile.every(b => b.age > 0));
+});
+
+test('Shrine ticks neither damage a sleeping Boss nor play a false execution sequence', () => {
+  const { boss, projectiles, world, player, forward } = fixture();
+  const effects: string[] = [];
+  const game = Object.assign(Object.create(GameEngine.prototype), {
+    boss, projectiles, world, player: { pos: player, setInShrineDomain() {} },
+    shrineVfx: {
+      active: true, center: player, radius: 260, isPointInside: () => true, getRemainingRatio: () => 1,
+      pulseSlashHeartbeat: () => effects.push('heartbeat'),
+    },
+    cleaveVfx: {
+      spawnMalevolentSlashBurst: () => effects.push('slash'), spawnCubeShatter: () => effects.push('shatter'),
+    },
+    audio: { playShrineSlashPulse: () => effects.push('audio') },
+    post: { setShrineDomainTint() {}, triggerShrineImpact: () => effects.push('frame') },
+    sandbox: { impactFrames: true },
+    shrineAftershockTimer: 0, shrineInterceptTimer: 1, shrineMonolithTickTimer: 1,
+    cameraShake: 0, hitstopTimer: 0, pushEpicNotice: () => effects.push('notice'),
+  });
+  const tick = () => { game.shrineBossTickTimer = 0; game.stepMalevolentShrine(.016); };
+  assert.ok(boss.trySpeechBind('sleep', player, forward));
+  for (const hp of [boss.maxHp, 90]) {
+    boss.hp = hp;
+    tick();
+    assert.equal(boss.hp, hp);
+    assert.deepEqual(effects, []);
+    assert.equal(game.hitstopTimer, 0);
+  }
+  boss.stepSpeechBinding(0, CURSED_SPEECH.sleepTime);
+  tick();
+  assert.ok(boss.isDefeated());
+  assert.deepEqual(effects, ['heartbeat', 'slash', 'shatter', 'audio', 'frame', 'notice']);
+  assert.ok(game.hitstopTimer > 0);
 });

@@ -779,6 +779,7 @@ export class PlayerController {
    */
   public interceptIncomingBeamsImmediate(sandbox: SandboxConfig): void {
     const canAutoDefend =
+      !this.projectiles.areBossProjectilesFrozen &&
       !this.isDomainAmpActive() &&
       sandbox.autoDefense &&
       this.launchTimer <= 0 &&
@@ -1103,7 +1104,8 @@ export class PlayerController {
     bossPos: THREE.Vector3,
     bossAlive: boolean,
     sandbox: SandboxConfig,
-    autoLook = true
+    autoLook = true,
+    deferIncomingThreats = false,
   ): void {
     // 1. Mouse / Touch Look + Smart Soft Target Lock-On
     const mouse = input.consumeMouseDelta();
@@ -2258,7 +2260,7 @@ export class PlayerController {
     }
 
     // 4. AUTO-DEFENSE HEX SHIELD & DAMAGE/LAUNCH PROCESSING
-    this.processAutoDefenseAndDamage(dt, sandbox);
+    if (!deferIncomingThreats) this.processIncomingThreats(dt, sandbox);
 
     // 5. Offensive Magic Casting (paused briefly during heavy launch stun)
     const upDir = new THREE.Vector3().crossVectors(right, forward).normalize();
@@ -3412,7 +3414,8 @@ export class PlayerController {
     }
   }
 
-  private processAutoDefenseAndDamage(dt: number, sandbox: SandboxConfig): void {
+  public processIncomingThreats(dt: number, sandbox: SandboxConfig): void {
+    if (this.projectiles.areBossProjectilesFrozen) return;
     const domainAmpActive = this.isDomainAmpActive();
     const chainsawActive = this.chainsawTimer > 0;
     const canAutoDefend =
@@ -3719,6 +3722,7 @@ export class PlayerController {
    * Section 2.1: Checks if any hostile Boss bolt or beam is critically close on the frame DASH is pressed.
    */
   private checkPerfectDodgeThreat(): boolean {
+    if (this.projectiles.areBossProjectilesFrozen) return false;
     for (const b of this.projectiles.bolts) {
       if (!b.active || b.team !== 'boss' || b.dispersed) continue;
       const threshold = b.heavyOrb ? 20.0 : 12.0;

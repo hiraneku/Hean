@@ -507,6 +507,8 @@ export class ProjectileSystem {
   public beams: MagicBeam[] = [];
   private nextId = 1;
   private globalTime = 0;
+  private bossProjectilesFrozen = false;
+  private bossProjectileTime = 0;
 
   // Shared Geometries
   private teardropCoreGeo: THREE.BufferGeometry;
@@ -546,6 +548,9 @@ export class ProjectileSystem {
 
   // Pre-compiled SHARED Materials (ZERO runtime shader compiles -> silky 60 FPS on mobile!)
   private sharedShaderMats: THREE.ShaderMaterial[] = [];
+  // The same lance material is used by both teams. Give hostile draws their
+  // own clock without modifying the player's shots or uniforms.
+  private readonly bossShaderMats = new Map<THREE.ShaderMaterial, THREE.ShaderMaterial>();
   private matFireCore: THREE.MeshBasicMaterial;
   private matFireCel: THREE.ShaderMaterial;
   private matFireSheath: THREE.ShaderMaterial;
@@ -1230,6 +1235,20 @@ export class ProjectileSystem {
       trailAge = 0.36;
     }
 
+    if (opts.team === 'boss') {
+      group.traverse(child => {
+        if (!(child instanceof THREE.Mesh) || !(child.material instanceof THREE.ShaderMaterial) || !this.sharedShaderMats.includes(child.material)) return;
+        const original = child.material;
+        let material = this.bossShaderMats.get(original);
+        if (!material) {
+          material = original.clone();
+          this.bossShaderMats.set(original, material);
+        }
+        material.uniforms.uTime.value = this.bossProjectileTime;
+        child.material = material;
+      });
+    }
+
     group.position.copy(initialPosition);
     const visualScale = opts.visualScale ?? (heavyOrb ? radius : radius / 0.62);
     const drawScale = royalReveal && royalModel ? Math.min(visualScale, royalReveal.maxDrawSpan / royalModel.span) : visualScale;
@@ -1322,7 +1341,8 @@ export class ProjectileSystem {
     if (bankCount >= (deluge ? DELUGE_BOLT_BUDGET : STANDARD_BOLT_BUDGET)) {
       // A saturated fight cannot evict a relic from the other bank. Deluge's
       // budget covers its scheduled draws and its full flight lifetimes.
-      const inBank = (b: MagicBolt) => !!b.royalDeluge === deluge;
+      // If Stop froze this entire bank, keep one moving slot until it thaws.
+      const inBank = (b: MagicBolt) => !!b.royalDeluge === deluge && !(this.bossProjectilesFrozen && b.team === 'boss');
       const flying = this.bolts.findIndex(b => inBank(b) && !b.stagedReveal);
       this.removeBoltAt(flying >= 0 ? flying : this.bolts.findIndex(inBank));
     }
@@ -1509,9 +1529,22 @@ export class ProjectileSystem {
     };
   }
 
-  /**
-   * Section 2.2: Detects & simulates Mid-Air Beam Clash tug-of-war when Player Zoltraak meets Boss Beam!
-   */
+  public get areBossProjectilesFrozen(): boolean { return this.bossProjectilesFrozen; }
+
+  public setBossProjectilesFrozen(frozen: boolean): void {
+    this.bossProjectilesFrozen = frozen;
+    if (frozen && this.clashActive) {
+      // A word may be in flight when a clash starts. End the tug-of-war
+      // without a win/launch, but preserve the visible rays and their ages.
+      if (this.clashPlayerBeam) this.clashPlayerBeam.inClash = false;
+      if (this.clashBossBeam) this.clashBossBeam.inClash = false;
+      this.clashPlayerBeam = this.clashBossBeam = null;
+      this.clashActive = false;
+      this.clashGroup.visible = false;
+    }
+  }
+
+  /** Detects and simulates the mid-air tug-of-war when opposing beams meet. */
   public stepBeamClash(
     dt: number,
     playerHoldPush: boolean,
@@ -1522,6 +1555,9 @@ export class ProjectileSystem {
     difficultyMult = 1.0
   ): BeamClashStepResult {
     let justStarted = false;
+    if (this.bossProjectilesFrozen) return {
+      active: false, justStarted: false, outcome: 'none', clashPoint: this.clashPoint, progress: .5,
+    };
 
     if (!this.clashActive) {
       let bestP: MagicBeam | null = null;
@@ -1709,6 +1745,7 @@ export class ProjectileSystem {
    * Immediately clamps a beam's visual & physical endpoint right onto a blocking Hex Shield surface!
    */
   public truncateBeamAtShield(bm: MagicBeam, dist: number, hitPoint: THREE.Vector3): void {
+    if (bm.team === 'boss' && this.bossProjectilesFrozen) return;
     const clamped = Math.max(0.5, Math.min(bm.fullLength, dist));
     bm.length = clamped;
     bm.endPoint.copy(hitPoint);
@@ -1729,7 +1766,7 @@ export class ProjectileSystem {
     shieldNormal: THREE.Vector3,
     pressureBreak = false,
   ): void {
-    if (bolt.dispersed) return;
+    if (bolt.dispersed || (bolt.team === 'boss' && this.bossProjectilesFrozen)) return;
     if (bolt.royalDeluge) this.spawnDelugeContact(bolt, shieldPos, shieldNormal, 'hex', pressureBreak);
     bolt.dispersed = true;
     bolt.disperseAge = 0;
@@ -1751,11 +1788,11 @@ export class ProjectileSystem {
     eaVolume?: EaVolume | null,
   ): void {
     this.globalTime += dt;
+    if (!this.bossProjectilesFrozen) this.bossProjectileTime += dt;
     this.updateFadingRoyalTrails(dt, cameraPos);
     this.updateRoyalImpacts(dt);
-    for (const sm of this.sharedShaderMats) {
-      sm.uniforms.uTime.value = this.globalTime;
-    }
+    for (const sm of this.sharedShaderMats) sm.uniforms.uTime.value = this.globalTime;
+    for (const sm of this.bossShaderMats.values()) sm.uniforms.uTime.value = this.bossProjectileTime;
 
     let eaSparks = 0;
     for (let i = this.bolts.length - 1; i >= 0; i--) {
@@ -1764,6 +1801,8 @@ export class ProjectileSystem {
         this.removeBoltAt(i);
         continue;
       }
+
+      if (b.team === 'boss' && this.bossProjectilesFrozen) continue;
 
       // Smooth progressive impact squash-and-melt dispersion on shield contact!
       if (b.dispersed) {
@@ -1968,6 +2007,7 @@ export class ProjectileSystem {
 
     for (let i = this.beams.length - 1; i >= 0; i--) {
       const bm = this.beams[i];
+      if (bm.team === 'boss' && this.bossProjectilesFrozen) continue;
       if (!bm.inClash) {
         bm.age += dt;
         if (bm.age >= bm.maxAge) {
@@ -2124,6 +2164,7 @@ export class ProjectileSystem {
    * around the arrival point so the player NEVER spawns face-first into a stray fireball!
    */
   public deflectEnemyProjectilesInSphere(center: THREE.Vector3, radius = 18.0): number {
+    if (this.bossProjectilesFrozen) return 0;
     let deflected = 0;
     const rSq = radius * radius;
     for (let i = this.bolts.length - 1; i >= 0; i--) {
@@ -2145,6 +2186,7 @@ export class ProjectileSystem {
     maxDistance = 260,
     halfWidth = 44
   ): number {
+    if (this.bossProjectilesFrozen) return 0;
     const dir = rayDir.clone().normalize();
     const n = planeNormal.clone().normalize();
     const right = new THREE.Vector3().crossVectors(dir, n).normalize();
@@ -2176,7 +2218,14 @@ export class ProjectileSystem {
     this.royalDust.dispose();
   }
 
+  public disposeBossShaderClocks(): void {
+    for (const material of this.bossShaderMats.values()) material.dispose();
+    this.bossShaderMats.clear();
+  }
+
   public reset(): void {
+    this.setBossProjectilesFrozen(false);
+    this.bossProjectileTime = this.globalTime;
     this.delugeStrikes.clear();
     this.audio.resetDelugeContactAudio();
     this.clashActive = false;

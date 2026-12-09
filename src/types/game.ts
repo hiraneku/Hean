@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ActiveGrimoireHud } from '../spells/SpellTypes';
 import type { EnkiduRejection, EnkiduStatus } from '../spells/EnkiduConfig';
+import type { SpeechStatus } from '../spells/CursedSpeechConfig';
 import type { EaStatus } from '../spells/EaConfig';
 import type { RoyalAimMode } from '../spells/gateOfBabylon/RoyalGuidance';
 
@@ -100,6 +101,7 @@ export interface HudState {
   enkiduStatus: EnkiduStatus | null;
   enkiduHint: EnkiduRejection | null;
   ea: EaStatus;
+  speech: SpeechStatus;
   wcsChantStage: 0 | 1 | 2 | 3;
   blinkCooldownRatio: number; // 0 = ready, 1 = just used (Stage 10 C3 Arcane Blink)
   blinkCharges: number;

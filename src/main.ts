@@ -1,5 +1,7 @@
 import './style.css';
 import { ENKIDU } from './spells/EnkiduConfig';
+import { SPEECH_COMMANDS } from './spells/CursedSpeechConfig';
+import { SpeechHud } from './ui/SpeechHud';
 import { EA, EA_LABEL } from './spells/EaConfig';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
@@ -326,6 +328,10 @@ function updateHud(state: HudState): void {
 
   // Integrated Cooldown Badges in Unified Grimoire Dock + Mobile Touch Buttons
   const sigEquipped = gHud.slots.signature.equipped;
+  const isSpeechSig = gHud.slots.signature.spellId === 'cursed_speech';
+  const inDuel = engine.input.isPlayActive && state.matchStatus === 'playing';
+  speechHud.update(state.speech, isSpeechSig && inDuel, inDuel,
+    engine.sandbox.infiniteMana ? Infinity : state.playerMana, engine.sandbox.effectIntensity.screenFlash < .05);
   const isFugaSig = gHud.slots.signature.spellId === 'fuga';
   const isWcsSig = gHud.slots.signature.spellId === 'world_cutting_slash';
   const isEnkiduSig = gHud.slots.signature.spellId === 'enkidu';
@@ -333,10 +339,12 @@ function updateHud(state: HudState): void {
   tbtnSalvo.classList.toggle('fuga-mode', isFugaSig);
   tbtnSalvo.classList.toggle('wcs-mode', isWcsSig);
   tbtnSalvo.classList.toggle('enkidu-mode', isEnkiduSig);
+  tbtnSalvo.classList.toggle('speech-mode', isSpeechSig);
   const enkidu = state.enkiduStatus;
   const reject = isEnkiduSig && state.enkiduHint ? enkiduHints[state.enkiduHint] : '';
   const enkiduCd = isEnkiduSig && state.salvoCooldownRatio > 0 ? `${Math.ceil(state.salvoCooldownRatio * ENKIDU.cooldownSeconds)}s` : '';
-  const salvoHint = isEnkiduSig && enkidu ? enkiduActions[enkidu] : reject || enkiduCd;
+  const salvoHint = isSpeechSig ? SPEECH_COMMANDS[state.speech.selected].reading :
+    isEnkiduSig && enkidu ? enkiduActions[enkidu] : reject || enkiduCd;
   tbtnSalvoHint.classList.toggle('hidden', !salvoHint);
   if (tbtnSalvoHint.textContent !== salvoHint) tbtnSalvoHint.textContent = salvoHint;
   // Keep the toggle's accessible name stable; the hint describes its current action.
@@ -352,6 +360,15 @@ function updateHud(state: HudState): void {
     gdockStatSalvo.className = 'gdock-badge on-cd';
     tbtnSalvo.classList.remove('cooldown', 'active-salvo');
     tbtnSalvoLabel.textContent = 'SEALED';
+  } else if (isSpeechSig) {
+    const sig = state.speech;
+    const voiced = Boolean(sig.binding || sig.casting);
+    const cooling = !voiced && (sig.cooldown > .01 || !sig.hasMana);
+    gdockStatSalvo.textContent = voiced ? 'VOX' : sig.cooldown > .01 ? `${Math.ceil(sig.cooldown)}s` : sig.hasMana ? 'RDY' : 'MP';
+    gdockStatSalvo.className = voiced ? 'gdock-badge active-hot' : cooling ? 'gdock-badge on-cd' : 'gdock-badge';
+    tbtnSalvo.classList.toggle('active-salvo', voiced);
+    tbtnSalvo.classList.toggle('cooldown', cooling);
+    tbtnSalvoLabel.textContent = 'JUGON';
   } else if (isEnkiduSig) {
     const accent = Boolean(enkidu || reject);
     gdockStatSalvo.textContent = salvoHint || 'RDY';
@@ -543,6 +560,11 @@ const engine = new GameEngine(root, updateHud, (active) => {
   menuOverlay.classList.toggle('hidden', active);
   btnPlay.textContent = active ? 'LANJUTKAN DUEL' : 'LANJUTKAN / MULAI DUEL';
   syncTouchUiVisibility(active);
+});
+
+const speechHud = new SpeechHud(command => {
+  engine.audio.unlock();
+  engine.input.triggerVirtualSpeech(command);
 });
 
 // Sync initial toggle states with engine auto-detection
