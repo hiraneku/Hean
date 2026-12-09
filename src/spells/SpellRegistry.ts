@@ -317,18 +317,18 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'speech',
     stats: { power: 0, speed: 83, control: 100, impact: 0 },
     summary:
-      'Satu slot Signature membuka empat titah. Bidik dan ucapkan; gelombang suara mendistorsi arena dan mengikat Boss yang benar-benar tersentuhnya.',
+      'Satu Signature dengan dua preset, masing-masing empat slot titah. Atur susunannya di Deck Jugon, lalu bidik Boss untuk mengikatnya dengan gelombang suara.',
     guide: {
-      pc: 'Angka 4 / 5 / 6 / 7 memilih sekaligus mengucapkan titah. E atau 3 mengulangi pilihan terakhir. Arah gelombang mengikuti bidikan saat kata dilepas.',
-      mobile: 'Ketuk salah satu dari empat kartu di bawah tengah untuk langsung mengucapkannya. Tombol JUGON mengulangi titah terakhir.',
+      pc: 'Tekan 4–7 untuk mengucapkan titah dari slot, atau J untuk ganti preset. E / 3 mengulang titah terakhir di preset aktif (atau slot pertama jika belum ada).',
+      mobile: 'Ketuk kartu untuk mengucapkan titah, J1 / J2 untuk ganti preset, dan JUGON untuk mengulang titah terakhir dari preset aktif.',
       mechanics: [
         ...SPEECH_ORDER.map(id => {
           const c = SPEECH_COMMANDS[id];
           return `${c.japanese} · ${c.label}: ${c.description} (${c.mana} mana · ${c.cooldown}s CD)`;
         }),
         `Jangkauan ${speech.range} m. Medan bisa menutup gelombang; reticle bebas atau CAM LOCK sama-sama bisa dipakai.`,
-        'Setiap titah punya cooldown sendiri, dibagi antar deck. Titah lain bisa dilepas saat yang sebelumnya masih aktif. Titah terakhir yang mengenai Boss mengganti ikatan Jugon lama.',
-        'Cooldown tiap titah mulai setelah gelombang dan efeknya berakhir. Ganti deck tidak menghapus gelombang yang sudah dilepas.',
+        'Cooldown mengikuti titah, bukan slot, dan dibagi lintas preset serta Deck A/B. Titah lain bisa dilepas saat yang sebelumnya aktif; yang terakhir mengenai Boss mengganti ikatan Jugon lama.',
+        'Cooldown mulai setelah gelombang dan efek titah itu berakhir. Ganti preset tidak memutus gelombang atau ikatan, dan arah gelombang mengikuti bidikan saat titah dilepas.',
       ],
       proTip: 'STOP membuat tembakan musuh tidak aktif, bukan menghapusnya. Keluar dari jalur proyektil sebelum menjauh dari Boss agar tidak tersambar saat proyektil kembali bergerak.',
     },

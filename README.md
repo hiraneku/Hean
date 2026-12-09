@@ -9,7 +9,7 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 - **Gate of Babylon · Royal Armory**: Primary 0 mana dengan portal riak emas, empat relik emas bergagang yang tampil utuh sebelum melesat, dan jejak serat cahaya dengan taburan bintang emas. Gate masuk `HOMING` saat boss terlihat di layar tanpa batas jarak penguncian atau `CAM LOCK`, dan beralih ke `FREE` saat boss keluar layar atau tertutup monolith. Akuisisi diperbarui sampai relik lepas; relik `HOMING` tetap mengejar walau kamera menoleh, dan relik `FREE` tetap lurus. **Cascade** konvergen pada cast ke-8 dan **Fan** menyebar pada cast ke-16 (berulang). Enam hit tubuh memicu detonasi; Hex Guard maupun monolith tetap bisa menghentikan relik.
 - **Gate of Babylon · Royal Deluge**: Pilihan **Heavy** yang bisa dipasang lewat **Grimoire**, terpisah dari Royal Armory. Tekan **RMB/F/Q** atau ketuk **DELUGE** sekali (**40 mana / 21 dtk cooldown sejak aktivasi**). **100 portal** terbuka dari dekat ke jauh; **699 relik** (559 pedang ilahi) melesat dalam tujuh lintasan, berpasangan tiap **44 ms**. Sayatan pedang, percikan tombak, dan dentuman kapak menambah retakan tekanan; stagger break memadamkan sigil persiapan dan mendorong Boss. Setelah Goldfall, **Royal Treasure** menjadi relik ke-700: formasi rentetan menutup. **Satu portal langit terpisah** terbuka di atas kolom Boss saat itu (`HOMING`) atau titik bidik awal (`FREE`), bukan menempel di atas pemain. Mulutnya mendatar, **menghadap ke tanah**, menaungi separuh arena, dan berada setidaknya **100 m** di atas portal rentetan tertinggi. Lingkaran portal terbentuk bertahap sebelum pedang emas **312 m** keluar dari ujungnya dan turun selama **2,68 dtk**. Kontak langsung dengan Boss di udara memicu impact frame ala proyektil dan menghempaskannya ke bawah tanpa damage tambahan. Saat ujung menyentuh lantai atau atap, muncul impact frame benturan dan satu ledakan emas. Gelombang permukaan dan dinding debu merambat hingga sekitar **280 m** sambil melontarkan puing; bilah menancap sebentar sebelum memudar, meninggalkan bekas tusukan emas hingga reset. Boss di dalam area yang ditandai (radius **108 m**) menerima **160 damage** dari benturan. Boss yang sudah terhempas ke bawah tidak dilontarkan kembali ke atas oleh gelombang itu. Durasi normal sekitar **20,9 dtk**. Pemain tetap bebas bergerak dan memakai Primary. Preset hanya mengubah detail visual. Deluge tidak mengisi mark Treasury.
 - **Enkidu — Chains of Heaven (天の鎖)**: Signature pengikat Boss di tanah, di atap, maupun di udara. Celah cahaya merekah jadi portal beriak, lalu mata tombak dan rantai emas 3D mengunci Boss di titik kontak. Rantai ditarik kembali jika dilepas; benturan kuat mematahkannya dan melontarkan serpihan logam. Kamera tetap di bawah kendali pemain.
-- **Cursed Speech · Jugon (呪言)**: Satu Signature, empat perintah. Gelombang suara 3D berlapis mengguncang pandangan; tulisan Jepang muncul singkat di atas saat kata dilepas. [Catatan visual](references/cursed-speech.md).
+- **Cursed Speech · Jugon (呪言)**: Satu Signature dengan Deck Jugon: dua preset, masing-masing empat slot titah. Gelombang suara 3D berlapis mengguncang pandangan; tulisan Jepang muncul singkat di atas saat kata dilepas. [Catatan visual](references/cursed-speech.md).
 - **Ea — Enuma Elish (天地乖離す開闢の星)**: Utility sinematik. Kunci emas mungil melayang dan membuka kisi merah berlapis. Pola padam dari atas ke bawah tanpa menyusut; setelah itu Ea terbentuk, mengisi bintang di ujungnya, dan melepas beam merah-hitam yang menghantam arena. [Catatan referensi](references/ea-enuma-elish.md).
 - **Zoltraak Offensive Magic**: Tembakan cepat *magic bolts* (**Klik Kiri**) dan *Charged Giant Piercing Beam* (**Tahan `F` / `Q`**) dari lingkaran sihir berputar (*rotating ornate arcane sigil shader*).
 - **Koreksi sihir pelacak**: Relik Babylon, Fuga, Rapid Lance, dan Octa-Halo Barrage mempertahankan lengkungan terbang semula. Jika lintasan akhir nyaris meleset, proyektil mengoreksi arah secara bertahap, dengan sedikit antisipasi saat boss menyilang cepat. Kontak dihitung sepanjang lintasan terhadap boss yang bergerak; pada hit langsung, pilar Fuga berpusat tepat di bawah posisi boss saat benturan.
@@ -41,19 +41,20 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 4. Beam bertahan **8 detik**, dengan penampang lebih lebar dan tanpa batas jarak tetap. Ia tertahan di lantai atau dinding gunung dan lanjut dari titik benturan bila monolit di depannya remuk. Kontak pertama mendorong Boss searah tembakan, lalu Boss tidak bergerak atau menyerang sampai beam padam. Boss menerima **32 damage saat kontak**, lalu **32 tiap 0,25 detik** selama berada dalam volume aktif. Arahkan menjauh untuk menghentikan damage; Boss tetap tertahan dan tidak terdorong dua kali. Bolt musuh yang menyentuh beam terurai. Lantai yang tersapu hangus; tembakan menukik meninggalkan retakan, debu, bara, dan puing. **Reset Arena** menghapus bekas itu dan memulihkan monolit. Beam reguler dan **Beam Clash** tetap terpisah dari Ea.
 5. Ea baru terurai setelah beam padam. **Cooldown 5 detik** dibagi antar deck dan dimulai setelah Ea lenyap. Terhempas atau mengganti Utility sebelum tembakan membatalkan ritual dan memulai cooldown tanpa mengembalikan mana. Setelah beam menyala, ia selesai meski deck berganti atau duel berakhir.
 
-## Mencoba Cursed Speech · Jugon
+## Cursed Speech · Deck Jugon
 
-1. Pasang **Cursed Speech · Jugon** di **Grimoire → Signature**. Keempat pilihan langsung tersedia di bawah tengah saat duel; tidak ada kartu atau slot tambahan.
-2. Bidik Boss dan tekan **4–7** atau ketuk kartu perintah. **E / 3** atau tombol **JUGON** mengulangi pilihan terakhir. Gelombang merambat hingga **190 m**, dapat meleset, dan tidak menembus medan.
+1. Buka **Grimoire → Deck Jugon → Atur Deck** dari menu utama atau pause. Pilih J1/J2, pilih slot, lalu pilih titah dari koleksi. Titah yang sudah terpasang akan bertukar posisi. Susunan, nama, dan preset aktif tersimpan di perangkat.
+2. Pasang **Cursed Speech · Jugon** di slot **Signature** Deck A atau B. Palet empat titah hanya muncul saat Deck A/B yang aktif memakai Jugon. Ganti preset dengan **J** atau ketuk tombol **J1 / J2** di palet. Ini tidak mengganti Deck A/B dan tidak merapal.
+3. Bidik Boss, lalu tekan **4–7** atau ketuk kartu untuk merapal dari slot itu. **E / 3** atau tombol **JUGON** mengulang titah terakhir di preset aktif, atau slot pertama jika belum ada. Gelombang merambat hingga **190 m** dan tidak menembus medan.
 
-| Tombol | Titah | Efek saat gelombang mengenai Boss | Mana / cooldown |
+| Tombol bawaan J1 | Titah | Efek saat gelombang mengenai Boss | Mana / cooldown |
 | --- | --- | --- | --- |
 | **4** | **Don’t Move** · 動くな (*Ugoku na*) | Boss terkunci sampai benturan langsung mengenainya atau kamu menjauh **254 m**. Proyektil yang sudah dilepas tetap berjalan. | 17 / 2,8 dtk |
 | **5** | **Stop** · 止まれ (*Tomare*) | Boss dan semua proyektilnya, termasuk beam, berhenti. Proyektil tidak membahayakan selama beku; mereka melanjutkan lintasan ketika kamu menjauh **208 m**. Hit tidak membatalkan Stop. | 28 / 4,6 dtk |
 | **6** | **Sleep** · 眠れ (*Nemure*) | Boss jatuh bila sedang terbang. Tidur hingga **6 detik** dan mengabaikan hit ringan. Hit berat seperti Dismantle atau impact awal beam langsung membangunkannya dan tetap memberi damage normal. Proyektil lama tidak ikut tertidur. | 31 / 4,1 dtk |
 | **7** | **Run Away** · 逃げろ (*Nigero*) | Boss terhempas menjauh hingga **124 m**, atau berhenti lebih awal saat terhalang. Ini gerak paksa tanpa damage, knockback, atau ledakan benturan. | 21 / 3,2 dtk |
 
-Tiap titah punya cooldown sendiri, mulai setelah gelombang dan efek **titah itu** selesai. Titah lain tetap bisa diucapkan, bahkan ketika gelombang pertama masih melaju. Titah baru yang mengenai Boss menggantikan efek Jugon lama dan mencairkan proyektil jika menggantikan Stop. Cooldown tiap titah tetap dibagi antar deck. Pergantian deck tidak menghapus kata yang sudah dilepas. Enkidu atau Ea yang sudah mengikat Boss tidak ditimpa Jugon.
+Tiap titah punya cooldown sendiri, mulai setelah gelombang dan efek **titah itu** selesai. Titah lain tetap bisa diucapkan, bahkan ketika gelombang pertama masih melaju. Titah baru yang mengenai Boss menggantikan efek Jugon lama dan mencairkan proyektil jika menggantikan Stop. Cooldown mengikuti ID titah lintas preset dan Deck A/B. Mengganti preset tidak memutus persiapan, gelombang, atau ikatan yang sudah aktif. Enkidu atau Ea yang sudah mengikat Boss tidak ditimpa Jugon.
 
 ## Kontrol (Mobile HP & PC)
 
@@ -63,7 +64,7 @@ Tiap titah punya cooldown sendiri, mulai setelah gelombang dan efek **titah itu*
 - **FIRE**: Tahan untuk menembak *Zoltraak Bolts*, bisa digeser bersamaan untuk membidik.
 - **DASH**: Ketuk untuk *Sonic Air-Dash* + *shockwave*.
 - **Heavy**: Ketuk **DELUGE** untuk rentetan otomatis. Tahan **BEAM** sampai penuh, atau tahan lalu lepas **DISMANTLE**.
-- **Signature**: Ketuk **ENKIDU** untuk mengikat atau melepas Boss. Jika **JUGON** terpasang, ketuk salah satu dari empat titah di bawah tengah.
+- **Signature**: Ketuk **ENKIDU** untuk mengikat atau melepas Boss. Jika **JUGON** terpasang, ketuk salah satu dari empat titah di bawah tengah. Ketuk **J1 / J2** untuk ganti preset.
 - **Utility**: Ketuk **EA** sekali untuk memulai ritual. Arahkan kamera sebelum indikator **SIAP**.
 - **REFLECT**: Tahan untuk mengaktifkan *Overguard Reflect* (memantulkan proyektil Auto-Hex Shield langsung balik ke Boss).
 - **▲ NAIK / ▼ TURUN**: Atur ketinggian vertikal secara instan.
@@ -78,7 +79,8 @@ Tiap titah punya cooldown sendiri, mulai setelah gelombang dan efek **titah itu*
 | `Klik Kiri` | Tembak Zoltraak Bolts |
 | `RMB`, `F` atau `Q` | Tekan sekali untuk Royal Deluge; tahan untuk Beam / Dismantle |
 | `E` / `3` | Gunakan Signature terpasang (toggle Enkidu; ulangi titah Jugon) |
-| `4`–`7` | Pilih dan ucapkan titah saat Jugon terpasang |
+| `4`–`7` | Ucapkan titah dari slot preset aktif saat Jugon terpasang |
+| `J` | Ganti preset Jugon J1/J2 tanpa merapal |
 | `X` / `2` / `B` | Gunakan Utility terpasang (Ea: tekan sekali, lalu bidik) |
 | `Auto` | Auto-Defense Hex Shield (aktif otomatis saat serangan mendekat) |
 | `Tahan Klik Kanan` | Overguard Reflect (pantulkan proyektil balik ke Boss) |

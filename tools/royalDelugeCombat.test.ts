@@ -12,7 +12,9 @@ import { RoyalDeluge } from '../src/combat/RoyalDeluge.ts';
 import { Enkidu } from '../src/combat/Enkidu.ts';
 import { ENKIDU } from '../src/spells/EnkiduConfig.ts';
 import { EA } from '../src/spells/EaConfig.ts';
-import { CURSED_SPEECH } from '../src/spells/CursedSpeechConfig.ts';
+import { CURSED_SPEECH, SPEECH_COMMANDS, type SpeechCommand } from '../src/spells/CursedSpeechConfig.ts';
+import { JugonDeck, jugonRepeat, type JugonSlot } from '../src/spells/JugonDeck.ts';
+import { CursedSpeech } from '../src/combat/CursedSpeech.ts';
 import { clipEaPath, lockEaPath, eaObstacleContacts } from '../src/combat/EaSweep.ts';
 import { DELUGE_BOLT_BUDGET, DELUGE_FINALE, DELUGE_PASSES, DELUGE_PRESSURE, DELUGE_RELICS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE } from '../src/spells/gateOfBabylon/RoyalDelugePlan.ts';
 
@@ -1069,6 +1071,52 @@ test('Jugon Stop parks hostile flight and clash state, including the early playe
   assert.equal(q.areBossProjectilesFrozen, false);
   assert.equal(boss.speechBinding, null);
   q.disposeBossShaderClocks();
+});
+
+test('Jugon casts use the current preset’s slots and share a single cooldown per word', () => {
+  const { boss, projectiles, world, player: pos, forward } = fixture();
+  const jugonDeck = new JugonDeck(null), speech = new CursedSpeech();
+  const slots = new Set<JugonSlot>(), voiced: SpeechCommand[] = [];
+  let repeat = false, equipped = false;
+  const p = { pos, hp: 100, mana: 100, isLaunched: () => false, getCameraForward: () => forward.clone() };
+  const engine = Object.assign(Object.create(GameEngine.prototype), {
+    boss, projectiles, world, player: p, jugonDeck, speech, sandbox: { infiniteMana: false, targetLock: false },
+    grimoire: { getActiveSlotSpellId: () => equipped ? 'cursed_speech' : 'world_cutting_slash' },
+    input: { speechSlotsPressed: () => slots, wasSalvoPressed: () => repeat },
+    audio: { playCursedSpeech: (_cue: string, word: SpeechCommand) => voiced.push(word) },
+  });
+  const cast = (...keys: JugonSlot[]) => {
+    slots.clear();
+    for (const key of keys) slots.add(key);
+    engine.handleSpeechInput();
+  };
+  cast(1);
+  assert.deepEqual(voiced, []);
+  equipped = true;
+  cast(1);
+  assert.deepEqual(voiced, ['stop']);
+  const [windup] = speech.waves;
+  jugonDeck.assign('J2', 0, 'sleep');
+  assert.equal(jugonDeck.swap(), 'J2');
+  cast();
+  assert.equal(speech.waves[0], windup);
+  assert.equal(p.mana, 100 - SPEECH_COMMANDS.stop.mana);
+  // Stop is in another slot in J2, but its flight and cooldown are the same.
+  cast(2);
+  assert.deepEqual(voiced, ['stop']);
+  assert.equal(jugonDeck.getActivePreset().lastCast, null);
+  assert.equal(jugonRepeat(jugonDeck.getActivePreset()), 'sleep');
+  repeat = true;
+  cast();
+  assert.deepEqual(voiced, ['stop', 'sleep']);
+  assert.equal(p.mana, 100 - SPEECH_COMMANDS.stop.mana - SPEECH_COMMANDS.sleep.mana);
+  repeat = false;
+  p.mana = 0;
+  cast(3);
+  assert.equal(jugonDeck.getActivePreset().lastCast, 'sleep', 'a failed cast is not remembered');
+  jugonDeck.swap();
+  assert.equal(jugonRepeat(jugonDeck.getActivePreset()), 'stop');
+  assert.equal(speech.status('stop', false, null, 40, 0).cooldowns.stop, SPEECH_COMMANDS.stop.cooldown);
 });
 
 test('Jugon Sleep cuts pending attacks, ignores light hits and falls until natural wake', () => {

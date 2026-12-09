@@ -22,7 +22,8 @@ export class GrimoireUI {
     container: HTMLElement,
     grimoire: GrimoireManager,
     onActivateDeck: (deckId: DeckId) => void,
-    onPlaySfx: (toDeckB: boolean) => void
+    onPlaySfx: (toDeckB: boolean) => void,
+    private readonly onOpenJugon: (entry: HTMLElement) => void,
   ) {
     this.container = container;
     this.grimoire = grimoire;
@@ -45,6 +46,10 @@ export class GrimoireUI {
     if (!target) return;
 
     const action = target.dataset.gAction;
+    if (action === 'open-jugon') {
+      this.onOpenJugon(target);
+      return;
+    }
     if (action === 'select-deck') {
       const deckId = target.dataset.deck === 'B' ? 'B' : 'A';
       this.editingDeck = deckId;
@@ -316,6 +321,13 @@ export class GrimoireUI {
           </div>
         </div>
 
+        <button type="button" class="g-jugon-entry" data-g-action="open-jugon" aria-controls="jugon-editor">
+          <span class="g-jugon-seal" lang="ja" aria-hidden="true">呪言</span>
+          <span class="g-jugon-entry-copy"><small>SIGNATURE · CURSED SPEECH</small><strong>Deck Jugon</strong></span>
+          <span class="g-jugon-entry-meta">2 PRESET <i></i> 4 SLOT</span>
+          <span class="g-jugon-cta">Atur Deck <span aria-hidden="true">→</span></span>
+        </button>
+
         <!-- 4-Slot Interactive Deck Rack -->
         <div class="g-rack-wrap">
           <div class="g-rack-header">
@@ -356,6 +368,9 @@ export class GrimoireUI {
             </div>
 
             <p class="g-folio-summary">${selected.summary}</p>
+            ${selected.id === 'cursed_speech'
+              ? '<button type="button" class="g-jugon-folio-link" data-g-action="open-jugon" aria-controls="jugon-editor">Atur Deck Jugon <span aria-hidden="true">→</span></button>'
+              : ''}
 
             <div class="g-folio-stats">${statsHtml}</div>
 

@@ -10,8 +10,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
-    <script type="module" crossorigin src="./assets/index-DMCsHvxA.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-D3yHKWuD.css">
+    <script type="module" crossorigin src="./assets/index-fQvOjv3f.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CwVKQja6.css">
   </head>
   <body>
     <div id="game-root"></div>
@@ -138,12 +138,19 @@
         </div>
       </div>
 
-      <!-- One Signature, four playable commands. Populated from the spell catalog. -->
-      <section id="speech-palette" class="speech-palette hidden" aria-label="Cursed Speech · empat titah">
+      <!-- One Signature, four playable slots from the active Jugon preset. -->
+      <section id="speech-palette" class="speech-palette hidden" aria-label="Deck Jugon · empat titah aktif">
         <div class="speech-palette-head">
-          <div class="speech-brand"><span class="speech-brand-seal" lang="ja">呪言</span><b>JUGON</b></div>
-          <span id="speech-readout" class="speech-readout">SIAP</span>
-          <span class="speech-repeat desktop-only">E / 3 ULANG</span>
+          <div class="speech-palette-info">
+            <div class="speech-brand"><span class="speech-brand-seal" lang="ja">呪言</span><b>JUGON</b></div>
+            <span id="speech-readout" class="speech-readout">SIAP</span>
+          </div>
+          <button id="speech-preset-switch" class="speech-preset-switch" type="button" aria-controls="speech-commands">
+            <span id="speech-preset-id" class="speech-preset-id">J1</span>
+            <span id="speech-preset-name" class="speech-preset-name">Kontrol</span>
+            <svg viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M2.7 6.2h11.1m-3-3 3 3-3 3M15.3 11.8H4.2m3-3-3 3 3 3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <kbd id="speech-preset-key" class="speech-preset-key" aria-hidden="true"></kbd>
+          </button>
         </div>
         <div id="speech-commands" class="speech-commands" role="group" aria-label="Pilihan titah"></div>
       </section>
@@ -371,6 +378,7 @@
         <!-- TAB 2: GRIMOIRE CODEX & 2-DECK BUILDER -->
         <div id="tab-panel-grimoire" class="tab-panel tab-panel-grimoire">
           <div id="grimoire-root"></div>
+          <section id="jugon-editor" class="jugon-editor hidden" aria-labelledby="jugon-editor-title"></section>
         </div>
 
         <!-- TAB 3: KONTROL & SANDBOX -->
@@ -383,7 +391,7 @@
               <li><kbd>1ST / 3RD</kbd> <span>Toggle kamera <strong>First-Person</strong> ↔ <strong>Third-Person</strong> (PC: V)</span></li>
               <li><kbd>FIRE / HEAVY</kbd> <span>Tembak Primary (LMB) · Heavy (RMB / F / Q): tahan atau tekan sekali sesuai spell di Grimoire</span></li>
               <li><kbd>SALVO</kbd> <span><strong>Homing Zoltraak Barrage</strong> — 8 lingkaran sihir + 12 tombak pelacak (PC: E / 3)</span></li>
-              <li><kbd>JUGON</kbd> <span><strong>Cursed Speech</strong> — 4 titah dengan cooldown masing-masing, jangkauan 190 m. Ketuk kartu titah (PC: 4–7, E / 3 untuk mengulang).</span></li>
+              <li><kbd>JUGON</kbd> <span><strong>Cursed Speech</strong> — atur empat slot di Grimoire → Deck Jugon. Saat duel, ketuk kartu (PC: 4–7), ulangi dengan JUGON (E / 3), dan ganti preset dengan J1 / J2 (J). Jangkauan 190 m; cooldown tetap per titah.</span></li>
               <li><kbd>UTILITY</kbd> <span><strong>X / 2 / B</strong> atau ketuk tombol Utility terpasang. <strong>EA</strong> — ketuk sekali, lalu arahkan Enuma Elish saat menyala selama 8 detik. Boss di depan bisa terkunci dan tertahan saat terkena. Tekan EA lagi saat menyala untuk membidik bebas. <strong>BLINK</strong> — ketuk untuk Warp, tahan untuk Portal Beacon.</span></li>
               <li><kbd>DASH</kbd> <span>Sonic Dash / Wall-Kick · Dash di detik akhir = <strong>PERFECT DODGE</strong> (Shift)</span></li>
               <li><kbd>SHORTCUTS</kbd> <span><strong>Tab</strong> = Cam Lock · <strong>T</strong> = Slow-Mo · <strong>R</strong> = Reset · <strong>ESC</strong> = Menu</span></li>

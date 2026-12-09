@@ -68,12 +68,11 @@ interface WaveStep {
   wall: SpeechSurface | null;
 }
 
-/** Each word has one flight and its own cooldown; both Grimoire decks share
- * these four clocks. A released word keeps its bearing and command. */
+/** A word owns its flight and cooldown across every loadout and preset.
+ * A released word keeps its bearing and command. */
 export class CursedSpeech {
-  public selected: SpeechCommand = 'dont_move';
   private readonly flights: SpeechWave[] = [];
-  private readonly cooldowns: Record<SpeechCommand, number> = { dont_move: 0, stop: 0, sleep: 0, run_away: 0 };
+  private readonly cooldowns = Object.fromEntries(SPEECH_ORDER.map(command => [command, 0])) as Record<SpeechCommand, number>;
   private serial = 0;
   private caption: SpeechCaption | null = null;
   private captionLeft = 0;
@@ -174,9 +173,9 @@ export class CursedSpeech {
     for (const command of SPEECH_ORDER) this.cooldowns[command] = 0;
   }
 
-  public status(hasMana: boolean, binding: SpeechCommand | null, distance: number, sleepLeft: number): SpeechStatus {
-    return { selected: this.selected, casting: this.flights.map(wave => wave.command), binding,
+  public status(selected: SpeechCommand, hasMana: boolean, binding: SpeechCommand | null, distance: number, sleepLeft: number): SpeechStatus {
+    return { selected, casting: this.flights.map(wave => wave.command), binding,
       cooldowns: { ...this.cooldowns }, hasMana, distance, sleepLeft, caption: this.caption,
-      hint: this.hint?.command === this.selected ? this.hint.reason : null };
+      hint: this.hint?.command === selected ? this.hint.reason : null };
   }
 }

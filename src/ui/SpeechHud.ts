@@ -1,59 +1,84 @@
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand, type SpeechStatus } from '../spells/CursedSpeechConfig';
+import { CURSED_SPEECH as S, SPEECH_COMMANDS, type SpeechStatus } from '../spells/CursedSpeechConfig';
+import { JUGON_PRESET_KEY, JUGON_SLOTS, JUGON_SLOT_KEYS, otherJugonPreset, type JugonPreset, type JugonSlot } from '../spells/JugonDeck';
 
 const HINTS = { miss: 'TIDAK MENGENAI', cover: 'TERHALANG MEDAN', denied: 'BOSS SUDAH TERIKAT' } as const;
+
+interface SpeechCard {
+  button: HTMLButtonElement;
+  badge: HTMLElement;
+  rune: HTMLElement;
+  name: HTMLElement;
+  mana: HTMLElement;
+}
 
 export class SpeechHud {
   private readonly palette = document.getElementById('speech-palette')!;
   private readonly readout = document.getElementById('speech-readout')!;
+  private readonly swap = document.getElementById('speech-preset-switch')!;
+  private readonly presetId = document.getElementById('speech-preset-id')!;
+  private readonly presetName = document.getElementById('speech-preset-name')!;
   private readonly caption = document.getElementById('speech-caption')!;
   private readonly word = document.getElementById('speech-caption-word')!;
   private readonly reading = document.getElementById('speech-caption-reading')!;
-  private readonly cards: { button: HTMLButtonElement; badge: HTMLElement }[];
+  private readonly cards: SpeechCard[];
   private captionId = 0;
 
-  constructor(cast: (command: SpeechCommand) => void) {
+  constructor(cast: (slot: JugonSlot) => void, swapPreset: () => void) {
     const row = document.getElementById('speech-commands')!;
-    this.cards = SPEECH_ORDER.map(command => {
-      const spec = SPEECH_COMMANDS[command];
+    document.getElementById('speech-preset-key')!.textContent = JUGON_PRESET_KEY;
+    this.swap.setAttribute('aria-keyshortcuts', JUGON_PRESET_KEY);
+    this.swap.addEventListener('click', swapPreset);
+    this.cards = JUGON_SLOTS.map(slot => {
+      const key = String(JUGON_SLOT_KEYS[slot]);
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'speech-command';
-      button.dataset.command = command;
-      button.setAttribute('aria-label', `${spec.label}, ${spec.mana} mana`);
-      button.setAttribute('aria-keyshortcuts', String(spec.key));
-      button.title = `${spec.reading} · ${spec.description}`;
-      button.style.setProperty('--word-color', spec.color);
-      button.innerHTML = `<span class="speech-key" aria-hidden="true">${spec.key}</span>` +
-        `<span class="speech-rune" lang="ja" aria-hidden="true">${spec.rune}</span>` +
-        `<span class="speech-command-label">${spec.label}</span><span class="speech-cost" aria-hidden="true">${spec.mana}<i></i></span>`;
-      const badge = document.createElement('span');
-      badge.className = 'speech-card-cd';
-      badge.setAttribute('aria-hidden', 'true');
-      button.append(badge);
-      button.addEventListener('click', () => cast(command));
+      button.dataset.speechSlot = String(slot);
+      button.setAttribute('aria-keyshortcuts', key);
+      button.innerHTML = `<span class="speech-key" aria-hidden="true">${key}</span>` +
+        '<span class="speech-rune" lang="ja" aria-hidden="true"></span><span class="speech-command-label"></span>' +
+        '<span class="speech-cost" aria-hidden="true"><span class="speech-mana"></span><i></i></span>' +
+        '<span class="speech-card-cd" aria-hidden="true"></span>';
+      button.addEventListener('click', () => cast(slot));
       row.append(button);
-      return { button, badge };
+      return { button, rune: button.querySelector('.speech-rune')!, name: button.querySelector('.speech-command-label')!,
+        mana: button.querySelector('.speech-mana')!, badge: button.querySelector('.speech-card-cd')! };
     });
   }
 
-  public update(state: SpeechStatus, showPalette: boolean, inDuel: boolean, mana: number, muteMotion: boolean): void {
+  public update(state: SpeechStatus, preset: JugonPreset, showPalette: boolean, inDuel: boolean, mana: number, muteMotion: boolean): void {
     this.palette.classList.toggle('hidden', !showPalette);
     if (showPalette) {
-      const bound = state.binding ? SPEECH_COMMANDS[state.binding] : null;
+      if (this.presetId.textContent !== preset.id || this.presetName.textContent !== preset.name || !this.swap.hasAttribute('aria-label')) {
+        const next = otherJugonPreset(preset.id);
+        this.presetId.textContent = preset.id;
+        this.presetName.textContent = preset.name;
+        this.swap.setAttribute('aria-label', `Preset ${preset.id} · ${preset.name}. Ganti ke ${next}`);
+        this.swap.title = `Ganti ke ${next} (${JUGON_PRESET_KEY})`;
+        this.palette.dataset.preset = preset.id;
+      }
       const selectedCooldown = state.cooldowns[state.selected];
       const makingWord = state.casting.includes(state.selected);
       const text = state.hint ? HINTS[state.hint] : makingWord && state.binding !== state.selected ? 'RESONANSI' :
         state.binding === 'sleep' ? `TIDUR · ${state.sleepLeft.toFixed(1)}s` :
         state.binding === 'stop' ? `BEKU · ${Math.round(state.distance)} / ${S.stopRange} m` :
         state.binding === 'dont_move' ? `TERKUNCI · ${Math.round(state.distance)} / ${S.dontMoveRange} m` :
-        bound ? 'TERUSIR' :
+        state.binding === 'run_away' ? 'TERUSIR' :
         selectedCooldown > .01 ? `PULIH · ${selectedCooldown.toFixed(1)}s` : !state.hasMana ? 'MANA KURANG' : `SIAP · ${S.range} m`;
       if (this.readout.textContent !== text) this.readout.textContent = text;
-      const mode = bound ? 'bound' : makingWord ? 'cast' : selectedCooldown > .01 || !state.hasMana ? 'wait' : 'ready';
+      const mode = state.binding ? 'bound' : makingWord ? 'cast' : selectedCooldown > .01 || !state.hasMana ? 'wait' : 'ready';
       if (this.palette.dataset.mode !== mode) this.palette.dataset.mode = mode;
-      for (const [i, command] of SPEECH_ORDER.entries()) {
-        const { button, badge } = this.cards[i];
+      for (const slot of JUGON_SLOTS) {
+        const command = preset.slots[slot], card = this.cards[slot], { button, badge } = card;
         const spec = SPEECH_COMMANDS[command];
+        if (button.dataset.command !== command) {
+          button.dataset.command = command;
+          button.style.setProperty('--word-color', spec.color);
+          button.title = `${spec.reading} · ${spec.description}`;
+          card.rune.textContent = spec.rune;
+          card.name.textContent = spec.label;
+          card.mana.textContent = String(spec.mana);
+        }
         const selected = String(state.selected === command);
         const voiced = command === state.binding || state.casting.includes(command);
         const remaining = state.cooldowns[command];
@@ -69,10 +94,12 @@ export class SpeechHud {
       }
     }
     const caption = inDuel ? state.caption : null;
-    if (!caption || caption.id !== this.captionId) {
+    if (!caption) {
       this.caption.classList.add('hidden');
-      if (!caption) return;
+      this.captionId = 0;
+    } else if (caption.id !== this.captionId) {
       this.captionId = caption.id;
+      this.caption.classList.add('hidden');
       const spec = SPEECH_COMMANDS[caption.command];
       this.caption.style.setProperty('--word-color', spec.color);
       this.caption.classList.toggle('speech-soft-motion', muteMotion);

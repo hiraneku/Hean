@@ -1,4 +1,4 @@
-import { SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand } from '../spells/CursedSpeechConfig.ts';
+import { JUGON_PRESET_KEY, JUGON_SLOTS, JUGON_SLOT_KEYS, type JugonSlot } from '../spells/JugonDeck.ts';
 
 export function detectTouchDevice(): boolean {
   return (
@@ -33,7 +33,8 @@ export class InputManager {
   private virtualDashQueued = false;
   private virtualJumpQueued = false;
   private virtualSalvoQueued = false;
-  private readonly speechPressed = new Set<SpeechCommand>();
+  private readonly speechPressed = new Set<JugonSlot>();
+  private jugonSwapQueued = false;
   private virtualBlinkQueued = false;
   private virtualDeckSwapQueued = false;
   private virtualClashTapQueued = false;
@@ -145,7 +146,7 @@ export class InputManager {
     this.virtualDashQueued = false;
     this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;
-    this.speechPressed.clear();
+    this.clearJugonPress();
     this.virtualBlinkQueued = false;
     this.virtualDeckSwapQueued = false;
     this.virtualClashTapQueued = false;
@@ -181,11 +182,22 @@ export class InputManager {
     this.virtualSalvoQueued = true;
   }
 
-  public triggerVirtualSpeech(command: SpeechCommand): void {
-    if (this.isPlayActive) this.speechPressed.add(command);
+  public triggerVirtualSpeechSlot(slot: JugonSlot): void {
+    if (this.isPlayActive) this.speechPressed.add(slot);
   }
 
-  public speechCommandsPressed(): ReadonlySet<SpeechCommand> { return this.speechPressed; }
+  public speechSlotsPressed(): ReadonlySet<JugonSlot> { return this.speechPressed; }
+
+  public triggerVirtualJugonSwap(): void {
+    if (this.isPlayActive) this.jugonSwapQueued = true;
+  }
+
+  public wasJugonSwapPressed(): boolean { return this.jugonSwapQueued; }
+
+  private clearJugonPress(): void {
+    this.speechPressed.clear();
+    this.jugonSwapQueued = false;
+  }
 
   public triggerVirtualBlink(): void {
     if (!this.isPlayActive) return;
@@ -364,13 +376,15 @@ export class InputManager {
     this.virtualDashQueued = false;
     this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;
-    this.speechPressed.clear();
+    this.clearJugonPress();
     this.virtualBlinkQueued = false;
     this.virtualDeckSwapQueued = false;
     this.virtualClashTapQueued = false;
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
+    // Typing a preset name must not hit a global duel shortcut (e.g. R resets).
+    if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) return;
     if (e.code === 'Escape' && this.isPlayActive && !this.isPointerLocked) {
       this.exitPointerLock();
       return;
@@ -384,8 +398,9 @@ export class InputManager {
       this.justPressedKeys.add(e.code);
       if (this.isPlayActive && !e.repeat) {
         if (e.code === 'KeyF' || e.code === 'KeyQ') this.heavyPressed = true;
-        const command = SPEECH_ORDER.find(id => e.code === `Digit${SPEECH_COMMANDS[id].key}`);
-        if (command) this.speechPressed.add(command);
+        const slot = JUGON_SLOTS.find(index => e.code === `Digit${JUGON_SLOT_KEYS[index]}`);
+        if (slot !== undefined) this.speechPressed.add(slot);
+        if (e.code === `Key${JUGON_PRESET_KEY}`) this.jugonSwapQueued = true;
       }
     }
     this.keys.add(e.code);
@@ -467,6 +482,7 @@ export class InputManager {
       this.isPlayActive = true;
     } else if (!this.isTouchMode) {
       this.clearHeavyPress();
+      this.clearJugonPress();
       this.isPlayActive = false;
       this.keys.clear();
       this.mouseButtons.clear();

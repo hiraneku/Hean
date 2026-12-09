@@ -90,20 +90,46 @@ test('menu, reset and blur cannot leak a stale Heavy edge into play', () => with
 }));
 
 
-test('distinct keyboard and touch Jugon commands are queued together without repeat or stale edges', () => withInput((input, win) => {
+test('Jugon queues distinct slot edges in order across keyboard and touch', () => withInput((input, win) => {
   key(win, 'keydown', 'Digit4'); key(win, 'keyup', 'Digit4');
-  input.triggerVirtualSpeech('stop');
-  assert.equal(input.speechCommandsPressed().size, 0);
+  input.triggerVirtualSpeechSlot(1);
+  assert.equal(input.speechSlotsPressed().size, 0);
   input.startSession(true);
   key(win, 'keydown', 'Digit6'); key(win, 'keyup', 'Digit6');
-  input.triggerVirtualSpeech('run_away');
+  input.triggerVirtualSpeechSlot(3);
   key(win, 'keydown', 'Digit5');
-  input.triggerVirtualSpeech('sleep');
-  assert.deepEqual([...input.speechCommandsPressed()], ['sleep', 'run_away', 'stop']);
+  input.triggerVirtualSpeechSlot(2);
+  key(win, 'keydown', 'Digit7'); key(win, 'keyup', 'Digit7');
+  key(win, 'keydown', 'Digit4'); key(win, 'keyup', 'Digit4');
+  assert.deepEqual([...input.speechSlotsPressed()], [2, 3, 1, 0]);
   input.endFrame();
   key(win, 'keydown', 'Digit5', true);
-  assert.equal(input.speechCommandsPressed().size, 0);
-  input.triggerVirtualSpeech('dont_move');
+  assert.equal(input.speechSlotsPressed().size, 0);
+  input.triggerVirtualSpeechSlot(0);
   input.pauseSession();
-  assert.equal(input.speechCommandsPressed().size, 0);
+  assert.equal(input.speechSlotsPressed().size, 0);
+}));
+
+test('J and the touch preset switch are one-shot Jugon inputs, not A/B swaps or casts', () => withInput((input, win) => {
+  key(win, 'keydown', 'KeyJ'); key(win, 'keyup', 'KeyJ');
+  input.triggerVirtualJugonSwap();
+  assert.equal(input.wasJugonSwapPressed(), false);
+  input.startSession(true);
+  key(win, 'keydown', 'KeyJ');
+  assert.equal(input.wasJugonSwapPressed(), true);
+  assert.equal(input.wasDeckSwapPressed(), false);
+  assert.equal(input.wasSalvoPressed(), false);
+  assert.equal(input.speechSlotsPressed().size, 0);
+  input.endFrame();
+  key(win, 'keydown', 'KeyJ', true);
+  assert.equal(input.wasJugonSwapPressed(), false);
+  key(win, 'keyup', 'KeyJ');
+  input.triggerVirtualJugonSwap();
+  assert.equal(input.wasJugonSwapPressed(), true);
+  win.dispatchEvent(new Event('blur'));
+  assert.equal(input.wasJugonSwapPressed(), false);
+  input.triggerVirtualJugonSwap();
+  input.pauseSession();
+  input.startSession(true);
+  assert.equal(input.wasJugonSwapPressed(), false);
 }));

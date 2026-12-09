@@ -51,6 +51,7 @@ import {
 } from '../combat/PlayerController';
 import { BossAI } from '../combat/BossAI';
 import { GrimoireManager } from '../spells/GrimoireManager';
+import { JugonDeck, jugonRepeat } from '../spells/JugonDeck';
 import type { DeckId } from '../spells/SpellTypes';
 
 export class GameEngine {
@@ -63,6 +64,7 @@ export class GameEngine {
   public readonly input: InputManager;
   public readonly audio: AudioSystem;
   public readonly grimoire: GrimoireManager;
+  public readonly jugonDeck = new JugonDeck();
   private world: ArenaWorld;
   private destruction: DestructionSystem;
   private monolithSlicer: MonolithSlicer;
@@ -1548,7 +1550,7 @@ export class GameEngine {
 
   private speechEquipped(): boolean { return this.grimoire.getActiveSlotSpellId('signature') === 'cursed_speech'; }
 
-  private canAffordSpeech(command: SpeechCommand = this.speech.selected): boolean {
+  private canAffordSpeech(command: SpeechCommand): boolean {
     return this.sandbox.infiniteMana || this.player.mana >= SPEECH_COMMANDS[command].mana;
   }
 
@@ -1567,19 +1569,22 @@ export class GameEngine {
   }
 
   private handleSpeechInput(): void {
-    if (!this.speechEquipped()) return;
-    const pressed = this.input.speechCommandsPressed();
-    const commands = pressed.size ? pressed : this.input.wasSalvoPressed() ? [this.speech.selected] : [];
-    const allowed = !this.boss.isDefeated() && this.player.hp > 0 && !this.player.isLaunched() && !this.projectiles.isBeamClashActive();
+    if (!this.speechEquipped() || this.boss.isDefeated() || this.player.hp <= 0 || this.player.isLaunched() || this.projectiles.isBeamClashActive()) return;
+    const pressed = this.input.speechSlotsPressed();
+    if (!pressed.size && !this.input.wasSalvoPressed()) return;
+    const preset = this.jugonDeck.getActivePreset();
+    const commands = pressed.size ? Array.from(pressed, slot => preset.slots[slot]) : [jugonRepeat(preset)];
     let aim: SpeechAim | undefined;
+    let lastCast: SpeechCommand | null = null;
     for (const command of commands) {
-      this.speech.selected = command;
-      if (!allowed || !this.speech.canCast(command) || !this.canAffordSpeech(command)) continue;
+      if (!this.speech.canCast(command) || !this.canAffordSpeech(command)) continue;
       aim ??= this.speechAim();
       if (!this.speech.tryCast(command, aim)) continue;
       if (!this.sandbox.infiniteMana) this.player.mana -= SPEECH_COMMANDS[command].mana;
+      lastCast = command;
       this.audio.playCursedSpeech('breath', command, 0);
     }
+    if (lastCast) this.jugonDeck.rememberCast(lastCast);
   }
 
   private stepSpeech(dt: number): void {
@@ -1821,6 +1826,10 @@ export class GameEngine {
     }
     if (this.input.wasDeckSwapPressed() && this.input.isPlayActive) {
       this.swapGrimoireDeck();
+    }
+    if (this.input.wasJugonSwapPressed() && this.input.isPlayActive && this.matchStatus === 'playing' && this.speechEquipped()) {
+      const next = this.jugonDeck.swap();
+      this.audio.playGrimoireSwap(next === 'J2');
     }
 
     // Update post-processor timers in real time (impact frames stay snappy even during hitstop!)
@@ -2094,6 +2103,8 @@ export class GameEngine {
 
     // Emit HUD state
     const enkiduEquipped = this.grimoire.getActiveSlotSpellId('signature') === 'enkidu';
+    const jugonPreset = this.jugonDeck.getActivePreset();
+    const repeatWord = jugonRepeat(jugonPreset);
     this.onHudUpdate?.({
       playerHp: this.player.hp,
       playerMaxHp: this.player.maxHp,
@@ -2105,7 +2116,8 @@ export class GameEngine {
       enkiduStatus: enkiduEquipped ? this.enkidu.status : null,
       enkiduHint: this.enkidu.hint,
       ea: this.ea.status(this.canAffordEa()),
-      speech: this.speech.status(this.canAffordSpeech(), this.boss.speechBinding?.command ?? null,
+      jugonPreset,
+      speech: this.speech.status(repeatWord, this.canAffordSpeech(repeatWord), this.boss.speechBinding?.command ?? null,
         this.player.pos.distanceTo(this.boss.pos), this.boss.speechBinding?.sleepLeft ?? 0),
       wcsChantStage: this.player.getWcsChantStage(),
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),

@@ -1,0 +1,341 @@
+/* 呪言 · Signature loadout workbench. No duel controls live in this view. */
+.g-jugon-entry {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 11px;
+  border: 1px solid #b18be558;
+  border-radius: 9px;
+  background: linear-gradient(105deg, #35214b, #171427 73%);
+  color: #f5eaff;
+  text-align: left;
+}
+
+.g-jugon-entry, .g-jugon-folio-link, .jugon-editor button {
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.g-jugon-entry:hover, .g-jugon-folio-link:hover { border-color: #d8b5ff; }
+:is(.g-jugon-entry, .g-jugon-folio-link, .jugon-editor :is(button, input)):focus-visible {
+  outline: 2px solid #e1c2ff;
+  outline-offset: 2px;
+}
+
+.g-jugon-seal {
+  display: grid;
+  place-items: center;
+  min-width: 42px;
+  min-height: 38px;
+  padding: 4px;
+  border: 1px solid #be9bf874;
+  border-radius: 6px;
+  background: #be8cff20;
+  box-shadow: inset 0 0 12px #ba8cff22;
+  color: #e8d8ff;
+  font: 600 17px/1 'Resonance Kana', serif;
+}
+.g-jugon-entry-copy { display: grid; gap: 2px; }
+.g-jugon-entry-copy small, .g-jugon-entry-meta {
+  color: #d0bbeb;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .14em;
+}
+.g-jugon-entry-copy strong { font-size: 16px; line-height: 1.12; }
+.g-jugon-entry-meta, .g-jugon-cta { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.g-jugon-entry-meta i, .jugon-scope i, .jugon-kicker i {
+  width: 3px;
+  height: 3px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+.g-jugon-cta, .g-jugon-folio-link {
+  padding: 7px 9px;
+  border: 1px solid #b18be562;
+  border-radius: 6px;
+  background: #be93fd1b;
+  color: #f1dfff;
+  font-size: 12px;
+  font-weight: 800;
+}
+.g-jugon-folio-link { align-self: flex-start; min-height: 44px; margin-top: 9px; }
+
+.jugon-editor {
+  --jd-line: #b194df40;
+  --jd-muted: #c1b4d5;
+  --jd-text: #f6efff;
+  --jd-accent: #cfabff;
+  display: grid;
+  gap: 11px;
+  color: var(--jd-text);
+  scroll-margin-top: 8px;
+}
+.jugon-editor :lang(ja) { font-family: 'Resonance Kana', 'Yu Mincho', serif; font-weight: 600; }
+.jugon-editor button { color: inherit; }
+.jugon-editor :is(button, input, h3, b) { min-width: 0; }
+.jugon-breadcrumb { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.jugon-editor .jugon-back {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--jd-line);
+  border-radius: 6px;
+  background: #201a32;
+  font-size: 12px;
+  font-weight: 750;
+}
+.jugon-back span { margin-right: 4px; color: var(--jd-accent); }
+.jugon-scope, .jugon-kicker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--jd-muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .16em;
+}
+.jugon-hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  overflow: hidden;
+  padding: 14px 18px;
+  border: 1px solid #aa86df70;
+  border-radius: 11px;
+  background: radial-gradient(ellipse at 8% 5%, #563772 0%, transparent 65%), #1c142d;
+}
+.jugon-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    repeating-radial-gradient(ellipse at 95% 54%, transparent 0 17px, #d9adff17 18px 19px, transparent 20px 29px),
+    repeating-linear-gradient(0deg, #cfabff0b 0 1px, transparent 1px 5px);
+  mask-image: linear-gradient(90deg, #0004, #000);
+}
+.jugon-crest {
+  display: grid;
+  place-items: center;
+  width: clamp(54px, 8vw, 78px);
+  aspect-ratio: 1;
+  border: 1px solid #d6b3ff66;
+  border-radius: 50%;
+  background: #171124a6;
+  box-shadow: 0 0 18px #ba8cff40, inset 0 0 16px #a176d44a;
+}
+.jugon-crest svg { width: 88%; height: 88%; }
+.jugon-kicker { color: #e3caff; }
+.jugon-kicker [lang] { font-size: 14px; letter-spacing: .08em; }
+#jugon-editor-title { font-size: clamp(27px, 4vw, 39px); line-height: 1.06; letter-spacing: -.025em; }
+.jugon-title-block p { margin-top: 5px; color: #e1d4ef; font-size: 13px; line-height: 1.35; }
+.jugon-folio-mark { display: grid; justify-items: center; padding-left: 16px; border-left: 1px solid #cbabff55; }
+.jugon-folio-mark b { color: #dac2f7; font-size: 27px; line-height: 1; font-variant-numeric: tabular-nums; }
+.jugon-folio-mark span { margin-top: 4px; color: var(--jd-muted); font-size: 8px; font-weight: 800; letter-spacing: .18em; }
+
+.jugon-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.jugon-editor .jugon-preset-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 58px;
+  padding: 7px 10px;
+  border: 1px solid var(--jd-line);
+  border-radius: 8px;
+  background: #161324;
+  text-align: left;
+}
+.jugon-editor .jugon-preset-card[aria-pressed='true'] {
+  border-color: #c9a1f7;
+  background: linear-gradient(100deg, #422d60, #261d3b 72%);
+  box-shadow: inset 0 -2px #c7a4f4;
+}
+.jugon-preset-number {
+  display: grid;
+  place-items: center;
+  min-width: 35px;
+  min-height: 32px;
+  border: 1px solid #c2a1ef64;
+  border-radius: 5px;
+  color: #ead8ff;
+  background: #b890ed20;
+  font: 800 15px/1 ui-monospace, monospace;
+}
+.jugon-preset-caption { display: grid; gap: 3px; }
+.jugon-preset-caption small { color: var(--jd-muted); font-size: 8px; font-weight: 800; letter-spacing: .11em; }
+.jugon-preset-caption b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.jugon-live-tag {
+  padding: 4px 6px;
+  border: 1px solid #bca5e353;
+  border-radius: 4px;
+  color: #d1bde8;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.jugon-preset-card[data-active='true'] .jugon-live-tag { border-color: #93ddc77d; background: #63d5bd21; color: #adf6e1; }
+
+.jugon-workbench { display: grid; grid-template-columns: minmax(212px, .84fr) minmax(0, 1.16fr); align-items: start; gap: 11px; }
+.jugon-panel {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--jd-line);
+  border-radius: 9px;
+  background: #161324;
+}
+.jugon-panel-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; min-height: 34px; }
+.jugon-panel-head h3 { font-size: 16px; line-height: 1.15; }
+.jugon-step, .jugon-count {
+  padding: 4px 5px;
+  border-radius: 4px;
+  background: #b794eb21;
+  color: #dfc9fc;
+  font: 800 10px/1 ui-monospace, monospace;
+  white-space: nowrap;
+}
+.jugon-editor :is(.jugon-activate, .jugon-rename button) {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid #c298f08a;
+  border-radius: 6px;
+  background: #402b5a;
+  font-size: 11px;
+  font-weight: 800;
+}
+.jugon-editor .jugon-activate[aria-disabled='true'] { border-color: #8fd6c75a; background: #5ad3b719; color: #adf6e1; cursor: default; }
+.jugon-rename { display: grid; gap: 4px; }
+.jugon-rename label { color: var(--jd-muted); font-size: 11px; font-weight: 650; }
+.jugon-rename-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.jugon-rename input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--jd-line);
+  border-radius: 6px;
+  background: #100d1b;
+  color: var(--jd-text);
+  font: 650 14px/1.3 system-ui, sans-serif;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.jugon-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.jugon-editor .jugon-slot {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-height: 88px;
+  padding: 6px 7px;
+  border: 1px solid color-mix(in srgb, var(--word-color), transparent 75%);
+  border-radius: 7px;
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--word-color), transparent 88%), #100d1b 90%);
+}
+.jugon-slot-head { display: flex; align-items: center; justify-content: space-between; width: 100%; color: var(--jd-muted); }
+.jugon-slot-head small { font-size: 8px; font-weight: 800; letter-spacing: .08em; }
+.jugon-editor kbd { padding: 2px 4px; border: 1px solid var(--jd-line); border-radius: 3px; color: #e6d8f9; font: 750 10px/1 ui-monospace, monospace; }
+.jugon-slot-glyph { color: var(--word-color); font-size: 23px; line-height: 1; }
+.jugon-slot-reading { font-size: 12px; font-weight: 750; }
+.jugon-slot-label { max-width: 100%; overflow: hidden; color: var(--jd-muted); font-size: 9px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.jugon-instruction, .jugon-footer { color: var(--jd-muted); font-size: 11.5px; line-height: 1.45; }
+
+.jugon-destination {
+  padding: 6px 8px;
+  border-left: 2px solid var(--selection-accent, var(--jd-accent));
+  border-radius: 3px;
+  background: #241c35;
+  color: #e6d6fa;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.32;
+}
+.jugon-status { color: #adf6e1; font-size: 11px; line-height: 1.4; }
+.jugon-status:not(:empty) { margin-top: 5px; }
+.jugon-word-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.jugon-editor .jugon-word {
+  display: grid;
+  grid-template: 'glyph name place' auto 'glyph specs specs' auto 'desc desc desc' 1fr / 30px minmax(0, 1fr) auto;
+  gap: 4px 7px;
+  align-items: start;
+  min-height: 100px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--word-color), transparent 75%);
+  border-radius: 7px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--word-color) 10%, #181425), #100d1b 70%);
+  text-align: left;
+}
+.jugon-editor :is(.jugon-slot, .jugon-word)[aria-pressed='true'] { border-color: var(--word-color); box-shadow: inset 0 -2px var(--word-color); }
+.jugon-word-glyph {
+  grid-area: glyph;
+  display: grid;
+  place-items: center;
+  min-height: 39px;
+  border: 1px solid color-mix(in srgb, var(--word-color), transparent 62%);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--word-color), transparent 88%);
+  color: var(--word-color);
+  font-size: 21px;
+}
+.jugon-word-name { grid-area: name; display: grid; gap: 1px; }
+.jugon-word-name b { font-size: 13.5px; }
+.jugon-word-name small { color: var(--jd-muted); font-size: 8.5px; font-weight: 800; letter-spacing: .05em; }
+.jugon-word-place { grid-area: place; padding: 3px 4px; border-radius: 3px; background: #c8aae51b; color: #dfcdee; font-size: 8px; font-weight: 850; white-space: nowrap; }
+.jugon-word[aria-pressed='true'] .jugon-word-place { background: color-mix(in srgb, var(--word-color), transparent 77%); color: var(--word-color); }
+.jugon-word-spec { grid-area: specs; display: flex; flex-wrap: wrap; gap: 3px 8px; color: var(--word-color); font-size: 10.5px; font-weight: 750; }
+.jugon-word-description { grid-area: desc; margin-top: 3px; color: #ddd3e9; font-size: 11.5px; line-height: 1.37; }
+.jugon-footer { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: space-between; padding: 1px 3px; }
+
+@media (hover: hover) {
+  .jugon-editor button:hover:not([aria-disabled='true']) { border-color: var(--word-color, var(--jd-accent)); }
+}
+@media (max-width: 850px) { .jugon-word-list { grid-template-columns: 1fr; } }
+@media (max-width: 700px) and (orientation: portrait) {
+  .jugon-workbench { grid-template-columns: minmax(0, 1fr); }
+  .jugon-slots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .jugon-editor .jugon-slot { padding-inline: 4px; }
+  .jugon-hero { gap: 10px; padding: 12px; }
+  .jugon-panel { padding: 10px; }
+  .jugon-editor .jugon-preset-card {
+    grid-template: 'number caption' auto 'number status' auto / auto minmax(0, 1fr);
+    gap: 3px 8px;
+    padding: 7px 8px;
+  }
+  .jugon-preset-number { grid-area: number; }
+  .jugon-preset-caption { grid-area: caption; }
+  .jugon-preset-caption small { display: none; }
+  .jugon-live-tag { grid-area: status; justify-self: start; padding: 2px 4px; }
+}
+@media (max-width: 545px) {
+  .g-jugon-entry-meta, .jugon-folio-mark { display: none; }
+  .g-jugon-entry { grid-template-columns: auto minmax(0, 1fr) auto; gap: 7px; }
+}
+@media (max-width: 370px) {
+  .jugon-preset-number { min-width: 28px; }
+  .jugon-live-tag { font-size: 8px; }
+  .jugon-slot-label { font-size: 8px; }
+  .jugon-slot-reading { font-size: 10px; }
+  .g-jugon-entry-copy small { letter-spacing: .02em; }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .jugon-editor { gap: 7px; }
+  .jugon-hero { gap: 9px; padding: 6px 9px; }
+  .jugon-crest { width: 44px; }
+  #jugon-editor-title { font-size: 25px; }
+  .jugon-title-block p { display: none; }
+  .jugon-editor .jugon-preset-card { min-height: 45px; padding-block: 5px; }
+  .jugon-preset-caption small { display: none; }
+  .jugon-panel { padding: 8px; }
+  .jugon-editor .jugon-slot { min-height: 75px; }
+}
+@media (pointer: coarse) {
+  .jugon-editor :is(.jugon-back, .jugon-activate, .jugon-rename button) { min-height: 44px; }
+  .jugon-rename input { font-size: 16px; }
+}

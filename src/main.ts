@@ -5,6 +5,7 @@ import { SpeechHud } from './ui/SpeechHud';
 import { EA, EA_LABEL } from './spells/EaConfig';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
+import { JugonDeckUI } from './ui/JugonDeckUI';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
 
 const root = document.getElementById('game-root')!;
@@ -330,7 +331,7 @@ function updateHud(state: HudState): void {
   const sigEquipped = gHud.slots.signature.equipped;
   const isSpeechSig = gHud.slots.signature.spellId === 'cursed_speech';
   const inDuel = engine.input.isPlayActive && state.matchStatus === 'playing';
-  speechHud.update(state.speech, isSpeechSig && inDuel, inDuel,
+  speechHud.update(state.speech, state.jugonPreset, isSpeechSig && inDuel, inDuel,
     engine.sandbox.infiniteMana ? Infinity : state.playerMana, engine.sandbox.effectIntensity.screenFlash < .05);
   const isFugaSig = gHud.slots.signature.spellId === 'fuga';
   const isWcsSig = gHud.slots.signature.spellId === 'world_cutting_slash';
@@ -563,10 +564,28 @@ const engine = new GameEngine(root, updateHud, (active) => {
   syncTouchUiVisibility(active);
 });
 
-const speechHud = new SpeechHud(command => {
+const speechHud = new SpeechHud(slot => {
   engine.audio.unlock();
-  engine.input.triggerVirtualSpeech(command);
+  engine.input.triggerVirtualSpeechSlot(slot);
+}, () => {
+  engine.audio.unlock();
+  engine.input.triggerVirtualJugonSwap();
 });
+
+let jugonEntry: HTMLElement | null = null;
+const closeJugonEditor = (restoreFocus: boolean): void => {
+  if (!jugonUi.isOpen) return;
+  jugonUi.close();
+  grimoireRoot.classList.remove('hidden');
+  if (restoreFocus) {
+    const entry = jugonEntry?.isConnected ? jugonEntry : grimoireRoot.querySelector<HTMLElement>('.g-jugon-entry');
+    entry?.focus();
+  } else {
+    menuCard.scrollTop = 0;
+  }
+  jugonEntry = null;
+};
+const jugonUi = new JugonDeckUI(document.getElementById('jugon-editor')!, engine.jugonDeck, () => closeJugonEditor(true));
 
 // Sync initial toggle states with engine auto-detection
 optTouch.checked = engine.sandbox.showTouchControls;
@@ -585,11 +604,17 @@ const grimoireUi = new GrimoireUI(
   (toDeckB) => {
     engine.audio.unlock();
     engine.audio.playGrimoireSwap(toDeckB);
-  }
+  },
+  entry => {
+    jugonEntry = entry;
+    grimoireRoot.classList.add('hidden');
+    jugonUi.open();
+  },
 );
 
 // 3-Tab Menu Switcher (Duel & Visual | Grimoire Codex | Kontrol & Sandbox)
 const setMenuTab = (tab: 'visual' | 'grimoire' | 'controls') => {
+  closeJugonEditor(false);
   const isVisual = tab === 'visual';
   const isGrimoire = tab === 'grimoire';
   const isControls = tab === 'controls';
@@ -617,10 +642,12 @@ tabBtnControls.addEventListener('click', () => setMenuTab('controls'));
 
 // ==================== MENU & TOP-CHIP ACTIONS ====================
 btnPlay.addEventListener('click', () => {
+  closeJugonEditor(false);
   engine.startPlay();
 });
 
 btnReset.addEventListener('click', () => {
+  closeJugonEditor(false);
   engine.resetMatch();
   engine.startPlay();
 });

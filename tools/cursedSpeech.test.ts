@@ -24,31 +24,28 @@ const step = (s: CursedSpeech, dt: number, target: SpeechTarget, raycast = open,
 
 function cast(command: SpeechCommand): CursedSpeech {
   const s = new CursedSpeech();
-  s.selected = command;
   assert.equal(s.tryCast(command, aimAt()), true);
   return s;
 }
 
 test('four Japanese commands share one Signature and have distinct binding rules', () => {
   assert.deepEqual(SPEECH_ORDER.map(id => SPEECH_COMMANDS[id].japanese), ['動くな', '止まれ', '眠れ', '逃げろ']);
-  assert.deepEqual(SPEECH_ORDER.map(id => SPEECH_COMMANDS[id].key), [4, 5, 6, 7]);
   assert.ok(S.dontMoveRange > S.stopRange && S.stopRange > S.range);
 });
 
-test('each word snapshots selection and its own bearing only when leaving the caster', () => {
+test('each word keeps its identity and snapshots bearing only when leaving the caster', () => {
   const s = cast('stop');
-  s.selected = 'run_away';
   assert.deepEqual(step(s, .11, pose(110), open, aimAt(v(0, 3, 0), v(1, 0, 0))), []);
-  assert.equal(s.status(true, null, 110, 0).caption, null);
+  assert.equal(s.status('run_away', true, null, 110, 0).caption, null);
   const aim = v(0, 0, -1);
   const [release] = step(s, .09, pose(-67, 0, 5), open, aimAt(v(0, 5, 22), aim));
   assert.ok(release.released && !release.hit);
-  assert.equal(s.status(true, null, 110, 0).caption?.command, 'stop');
+  assert.equal(s.status('run_away', true, null, 110, 0).caption?.command, 'stop');
   assert.ok(s.tryCast('run_away', aimAt()), 'the second word can start while the first is travelling');
   const [second, first] = step(s, .32, pose(-67, 0, 5), open, aimAt(v(82, 0, 100), v(0, 1, 0)));
   assert.ok(second.released && second.wave.command === 'run_away' && !second.hit);
   assert.ok(first.wave.command === 'stop' && first.hit?.point.equals(v(0, 5, -67)));
-  assert.equal(s.status(true, null, 110, 0).caption?.command, 'run_away');
+  assert.equal(s.status('run_away', true, null, 110, 0).caption?.command, 'run_away');
   assert.deepEqual(s.waves.map(w => w.direction.toArray()), [[0, 0, -1], [0, 1, 0]]);
   assert.deepEqual(step(s, .02, pose(-67, 0, 5)), []);
 });
@@ -89,13 +86,13 @@ test('cover clips the front; an off-axis victim also needs a clear path from the
   const [contact] = step(s, .53, pose(33), wall);
   assert.equal(contact.hit, null);
   assert.ok(contact.wall && contact.wall.distance === 19);
-  assert.equal(s.status(true, null, 33, 0).hint, 'cover');
+  assert.equal(s.status('stop', true, null, 33, 0).hint, 'cover');
   const sideWall: SpeechRay = (o, d, max) => d.x > .02 ? wall(o, d, max) : null;
   const side = cast('sleep');
   assert.equal(step(side, .37, pose(40, 9), sideWall)[0].hit, null);
   assert.equal(side.waves[0].reach, S.range);
   step(side, .55, pose(42, 9), sideWall);
-  assert.equal(side.status(true, null, 42, 0).hint, 'cover');
+  assert.equal(side.status('sleep', true, null, 42, 0).hint, 'cover');
   const [visible] = step(cast('sleep'), .51, pose(40, 9));
   assert.ok(visible.hit);
 });
@@ -103,12 +100,11 @@ test('cover clips the front; an off-axis victim also needs a clear path from the
 test('only that word’s cooldown waits for its own pulse and binding to finish', () => {
   const s = cast('run_away');
   assert.ok(s.tryCast('sleep', aimAt()));
-  const status = () => s.status(true, 'sleep', 251, 2);
+  const status = () => s.status('sleep', true, 'sleep', 251, 2);
   s.tick(1, 0, null, 2);
   assert.equal(status().cooldowns.run_away, SPEECH_COMMANDS.run_away.cooldown);
   assert.equal(status().cooldowns.sleep, SPEECH_COMMANDS.sleep.cooldown);
   step(s, 1.3, pose(251));
-  s.selected = 'sleep';
   assert.equal(status().hint, 'miss');
   assert.equal(status().caption?.command, 'sleep');
   s.tick(.5, 2, 'sleep', 2);
@@ -130,10 +126,9 @@ test('cancelling windups keeps released words and charges only their respective 
   assert.ok(s.tryCast('sleep', aimAt()));
   s.cancelWindups();
   assert.deepEqual(s.waves.map(w => w.command), ['stop']);
-  assert.equal(s.status(true, null, 130, 0).cooldowns.sleep, SPEECH_COMMANDS.sleep.cooldown);
+  assert.equal(s.status('stop', true, null, 130, 0).cooldowns.sleep, SPEECH_COMMANDS.sleep.cooldown);
   assert.ok(step(s, .4, pose(130)).some(e => e.hit));
   s.reset();
-  assert.equal(s.selected, 'stop');
   assert.ok(SPEECH_ORDER.every(id => s.canCast(id)));
 });
 
