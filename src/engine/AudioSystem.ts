@@ -8,7 +8,7 @@ import type { SpeechCommand } from '../spells/CursedSpeechConfig';
 type GateAudioTrack = 'armory' | 'deluge';
 type EaCue = 'summon' | 'hover' | 'unseal' | 'recall' | 'forge' | 'charge' | 'spark' | 'star' | 'focus' | 'release' | 'dissolve' | 'rubble';
 type EaLoop = 'lattice' | 'forge' | 'rotor' | 'beam';
-type SpeechCue = 'breath' | 'word' | 'bind' | 'surface' | 'wake' | 'pulse' | 'land';
+type SpeechCue = 'breath' | 'word' | 'bind' | 'surface' | 'wake' | 'pulse' | 'land' | 'slam';
 const SPEECH_PITCH: Record<SpeechCommand, readonly [number, number, number]> = {
   dont_move: [142, 166, 109], stop: [151, 116, 104], sleep: [128, 112, 95], run_away: [177, 142, 165],
   silence: [162, 102, 81], launch: [117, 171, 238], come_here: [183, 131, 114],
@@ -404,9 +404,11 @@ export class AudioSystem {
           tone(1220, 690, .18, .082, .082);
           return;
         case 'launch':
-          tone(116, 690, .37, .38, 0, 'triangle');
-          tone(411, 1770, .21, .28, .048);
-          breath(530, 2470, .36, .32, .036);
+          tone(146, 39, .56, .28);
+          tone(118, 1050, .32, .49, .023, 'triangle');
+          tone(418, 2030, .17, .31, .091);
+          breath(4100, 435, .50, .26, .009);
+          breath(615, 3780, .44, .46, .076, .039);
           return;
         case 'come_here':
           breath(480, 2980, .42, .28, .15);
@@ -414,9 +416,10 @@ export class AudioSystem {
           tone(615, 239, .21, .27, .073);
           return;
         case 'blast_away':
-          tone(118, 35, .66, .53);
-          tone(264, 62, .35, .22, 0, 'triangle');
-          breath(3450, 180, .74, .40, .009);
+          tone(126, 30, .74, .71);
+          tone(234, 49, .32, .32, .018, 'triangle');
+          breath(5370, 621, .78, .28, .005);
+          breath(1210, 191, .58, .58, .027, .039);
           return;
         case 'crush':
           tone(158, 56, .42, .47, 0, 'triangle');
@@ -434,10 +437,17 @@ export class AudioSystem {
     } else if (cue === 'pulse') {
       tone(102, 47, .30, .18, 0, 'triangle');
       breath(728, 238, .15, .14, .009);
-    } else if (cue === 'land') {
+    } else if (cue === 'slam') {
       const crush = command === 'crush';
-      tone(crush ? 102 : 76, 38, crush ? .51 : .30, .27, 0, 'triangle');
-      breath(1060, 220, crush ? .35 : .24, .28, .018);
+      // A dry crack at contact, then a lower concrete rumble and a rubble tail.
+      breath(crush ? 5160 : 4260, 344, .70, .24, .005);
+      tone(crush ? 104 : 128, crush ? 29 : 38, .77, crush ? .77 : .55);
+      tone(164, 55, .30, .35, .023, 'triangle');
+      breath(610, 117, .55, .63, .044, .037);
+      breath(1520, 234, .25, .46, .074, .105);
+    } else if (cue === 'land') {
+      tone(76, 38, .30, .27, 0, 'triangle');
+      breath(1060, 220, .24, .28, .018);
     } else {
       tone(369, 523, .108, .42);
       tone(513, 923, .059, .49, .074);

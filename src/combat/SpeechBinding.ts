@@ -4,6 +4,7 @@ import { CURSED_SPEECH as S, type SpeechBindingCommand } from '../spells/CursedS
 const EPS = 1e-6;
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 export type SpeechCollision = (pos: Vector3, vel: Vector3, radius: number, normal: Vector3) => boolean;
+export interface CrushSurfaceContact { point: Vector3; normal: Vector3; speed: number }
 
 /** At most one physical titah owns the body. Silence lives separately;
  * Blast Away uses the real impact/launch path rather than prescribed motion. */
@@ -16,6 +17,10 @@ export class SpeechBinding {
   private readonly normal = new Vector3();
   private readonly probe = new Vector3();
   private fall = 0;
+  private crushContact: CrushSurfaceContact | null = null;
+
+  /** Contact is latched for this cast, not every subsequent floor probe. */
+  public get crushImpact(): CrushSurfaceContact | null { return this.crushContact; }
 
   public readonly command: SpeechBindingCommand;
 
@@ -120,10 +125,10 @@ export class SpeechBinding {
 
   private stepLaunch(dt: number, pos: Vector3, vel: Vector3, radius: number, collide: SpeechCollision): boolean {
     if (dt <= 0) return false;
-    const steps = Math.max(1, Math.ceil(dt * (Math.abs(this.fall) + dt * S.gravity) / (radius * .5)));
+    const steps = Math.max(1, Math.ceil(dt * (Math.abs(this.fall) + dt * S.launchGravity) / (radius * .5)));
     const h = dt / steps;
     for (let i = 0; i < steps; i++) {
-      const travel = this.fallDistance(h, S.gravity, S.fallSpeed);
+      const travel = this.fallDistance(h, S.launchGravity, S.launchFallSpeed);
       vel.set(0, -this.fall, 0);
       const intendedY = pos.y - travel;
       pos.y = intendedY;
@@ -148,18 +153,27 @@ export class SpeechBinding {
     if (this.outsideCrush(pos)) return true;
     const span = Math.min(dt, S.crushTime - this.age);
     if (span <= 0) return this.age + EPS >= S.crushTime;
-    const steps = Math.max(1, Math.ceil(span * Math.hypot(Math.hypot(vel.x, vel.z), S.crushFallSpeed) / (radius * .5)));
+    const maxFall = Math.min(S.crushFallSpeed, this.fall + S.crushGravity * span);
+    const steps = Math.max(1, Math.ceil(span * Math.hypot(vel.x, vel.z, maxFall) / (radius * .5)));
     const h = span / steps, drag = Math.exp(-S.crushDrag * h), travelFactor = (1 - drag) / S.crushDrag;
     for (let i = 0; i < steps; i++) {
       pos.x += vel.x * travelFactor;
       pos.z += vel.z * travelFactor;
       // Keep pressing into the floor, but don't suspend the Boss if its
       // remaining horizontal motion carries it off the edge of a roof.
-      pos.y -= this.landed ? .045 : this.fallDistance(h, S.crushGravity, S.crushFallSpeed);
-      vel.set(vel.x * drag, -this.fall, vel.z * drag);
+      const falling = !this.landed;
+      pos.y -= falling ? this.fallDistance(h, S.crushGravity, S.crushFallSpeed) : .045;
+      const vx = vel.x * drag, vz = vel.z * drag;
+      vel.set(vx, -this.fall, vz);
       this.landed = collide(pos, vel, radius, this.normal) && this.normal.y > .24;
-      if (this.landed) this.fall = vel.y = 0;
-      if (this.outsideCrush(pos)) return true; // no damage beyond the rim
+      if (this.outsideCrush(pos)) return true; // no slam or damage beyond the rim
+      if (this.landed) {
+        if (falling && !this.crushContact) {
+          const speed = this.fall * this.normal.y - vx * this.normal.x - vz * this.normal.z;
+          if (speed > EPS) this.crushContact = { point: pos.clone().addScaledVector(this.normal, -radius), normal: this.normal.clone(), speed };
+        }
+        this.fall = vel.y = 0;
+      }
       this.age += h;
       this.damageTicks = Math.floor((this.age + EPS) / S.crushInterval);
     }

@@ -30,6 +30,7 @@ export class PostProcessor {
   private impactDuration = 0.16;
   private impactCenter = new THREE.Vector2(0.5, 0.5);
   private impactSeed = 0;
+  private speechImpactMix: number | null = null;
   private readonly delugeFrames = new DelugeImpactFrames();
   private chromaStrength = 0;
   private flashStrength = 0;
@@ -229,7 +230,7 @@ export class PostProcessor {
         uEaShock: { value: 0 },
         uEaShockPower: { value: 0 },
         uEaShockCenter: { value: this.eaShockCenter },
-        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash, 51-55=Shrine, 61=Royal Deluge
+        uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash, 51-55=Shrine, 61=Royal Deluge, 62=Crush
         uImpactFade: { value: 1.0 },
         uImpactMix: { value: 1.0 },
         uImpactCenter: { value: new THREE.Vector2(0.5, 0.5) },
@@ -693,6 +694,32 @@ export class PostProcessor {
               etched = mix(etched, vec3(.99, .77, .40), beat * min(.76, rim * .44 + rays * .69 + snap * .74));
               col = etched;
             }
+            else if (uImpactMode == 62) {
+              // Crush: one ink plate, weighted down a vertical column and
+              // torn open at the surface. Tone and shock ridge decay together.
+              float phase = 1.0 - uImpactFade;
+              vec2 plane = delta * vec2(1.0, 2.75);
+              float floorR = length(plane);
+              float ring = .078 + .67 * pow(phase, .82);
+              float jag = (rayHashMed - .5) * .039 + sin(ang * 13.0 + uImpactSeed) * .009;
+              float edge = 1.0 - smoothstep(.006, .030, abs(floorR - ring + jag));
+              vec3 light = rawScene + bloom * .61;
+              light /= light + vec3(.70);
+              float lum = dot(light, vec3(.22, .69, .09));
+              float gray = smoothstep(.12, .61, lum + (pxHash - .5) * .072);
+              vec3 paper = mix(vec3(.031, .015, .052), vec3(.78, .70, .89), gray);
+              vec2 tap = 2.0 / uResolution;
+              float geo = sampleDarkGeo(uv);
+              float contour = max(abs(geo - sampleDarkGeo(uv + vec2(tap.x, 0.0))),
+                                  abs(geo - sampleDarkGeo(uv + vec2(0.0, tap.y))));
+              paper = mix(paper, vec3(.87, .76, .96), contour * .57);
+              float streak = step(.78, hash12(vec2(floor(delta.x * 186.0), uImpactSeed)));
+              float downstroke = streak * smoothstep(0.0, .095, delta.y) * exp(-abs(delta.x) * 14.0) * .56;
+              float scatter = step(.94, rayHashFine) * (1.0 - smoothstep(.11, .52, r)) * smoothstep(.020,.13,r);
+              float spark = exp(-dot(plane, plane) * 213.0) * (.47 + .53 * pxHash);
+              float tear = clamp(edge * .79 + downstroke + scatter * .48 + spark, 0.0, 1.0);
+              col = mix(paper, vec3(1.0, .88, .99), tear);
+            }
             // =======================================================================
             // MALEVOLENT SHRINE (伏魔御廚子) 5-STAGE SAKUGA MANGA IMPACT FRAME
             // =======================================================================
@@ -1014,16 +1041,20 @@ export class PostProcessor {
     this.quadScene.add(this.quadMesh);
   }
 
+  private beginImpactFrame(style: ImpactFrameStyle, duration: number): void {
+    this.impactStyle = style;
+    this.impactTimer = this.impactDuration = duration;
+    this.impactSeed = Math.random() * 100;
+    this.speechImpactMix = null;
+  }
+
   public triggerImpactFrame(
     style: ImpactFrameStyle,
     duration = 0.17,
     worldPos?: THREE.Vector3,
     camera?: THREE.Camera,
   ): void {
-    this.impactStyle = style;
-    this.impactDuration = Math.max(0.11, duration);
-    this.impactTimer = this.impactDuration;
-    this.impactSeed = Math.random() * 100;
+    this.beginImpactFrame(style, Math.max(.11, duration));
     if (worldPos && camera) {
       const ndc = worldPos.clone().project(camera);
       this.impactCenter.set(
@@ -1034,6 +1065,28 @@ export class PostProcessor {
       this.impactCenter.set(0.5, 0.5);
     }
     this.chromaStrength = Math.max(this.chromaStrength, 1.35);
+  }
+
+  public triggerSpeechImpact(style: 'jugon_crush' | 'halftone' | 'silhouette', duration: number,
+    point: THREE.Vector3, camera: THREE.Camera, strength: number): void {
+    if (strength <= 0) return;
+    camera.updateWorldMatrix(true, false);
+    const ndc = point.clone().project(camera);
+    if (ndc.z < -1 || ndc.z > 1) return;
+    // The slammed target can drop below the view faster than camera lock
+    // can track. Pin its ink burst to that edge, never the crosshair.
+    const inView = Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
+    this.beginImpactFrame(style, duration);
+    this.impactCenter.set(THREE.MathUtils.clamp(ndc.x * .5 + .5, .08, .92),
+      THREE.MathUtils.clamp(ndc.y * .5 + .5, .08, .92));
+    this.speechImpactMix = Math.min(1, strength) * (inView ? 1 : .67);
+  }
+
+  public clearSpeechImpact(): void {
+    if (this.speechImpactMix === null) return;
+    this.speechImpactMix = null;
+    this.impactStyle = 'none';
+    this.impactTimer = 0;
   }
 
   public triggerDelugeImpact(contact: DelugeImpactContact, point: THREE.Vector3, camera: THREE.Camera, intensity: number): void {
@@ -1049,10 +1102,7 @@ export class PostProcessor {
   public clearDelugeImpact(): void { this.delugeFrames.clear(); }
 
   public triggerDismantleImpact(slashAngleRad = 0, duration = 0.24): void {
-    this.impactStyle = 'dismantle';
-    this.impactDuration = Math.max(0.18, duration);
-    this.impactTimer = this.impactDuration;
-    this.impactSeed = Math.random() * 100;
+    this.beginImpactFrame('dismantle', Math.max(0.18, duration));
     this.impactCenter.set(0.5, 0.5);
     this.slashAngle = slashAngleRad;
     // Queue Space-Warp Bubble Refraction Wave right as the 4-stage impact frame finishes!
@@ -1068,10 +1118,7 @@ export class PostProcessor {
   }
 
   public triggerWorldCuttingSlashImpact(slashAngleRad = 0, duration = 0.34): void {
-    this.impactStyle = 'wcs';
-    this.impactDuration = Math.max(0.28, duration);
-    this.impactTimer = this.impactDuration;
-    this.impactSeed = Math.random() * 100;
+    this.beginImpactFrame('wcs', Math.max(0.28, duration));
     this.impactCenter.set(0.5, 0.5);
     this.slashAngle = slashAngleRad;
     // Screen halves stay visibly sheared & split through impact + 0.90s stitch-back!
@@ -1086,10 +1133,7 @@ export class PostProcessor {
   }
 
   public triggerBlackFlashImpact(worldPos?: THREE.Vector3, camera?: THREE.Camera, duration = 0.28): void {
-    this.impactStyle = 'black_flash';
-    this.impactDuration = Math.max(0.22, duration);
-    this.impactTimer = this.impactDuration;
-    this.impactSeed = Math.random() * 100;
+    this.beginImpactFrame('black_flash', Math.max(0.22, duration));
     if (worldPos && camera) {
       const p = worldPos.clone().project(camera);
       this.impactCenter.set(
@@ -1113,10 +1157,7 @@ export class PostProcessor {
   }
 
   public triggerShrineImpact(duration = 0.32): void {
-    this.impactStyle = 'shrine';
-    this.impactDuration = Math.max(0.24, duration);
-    this.impactTimer = this.impactDuration;
-    this.impactSeed = Math.random() * 100;
+    this.beginImpactFrame('shrine', Math.max(0.24, duration));
     this.impactCenter.set(0.5, 0.5);
     this.spaceWarpTimer = this.spaceWarpDur + this.impactDuration * 0.85;
     this.shrineWaveTimer = this.shrineWaveDur + this.impactDuration * 0.75;
@@ -1221,6 +1262,7 @@ export class PostProcessor {
       this.impactTimer = Math.max(0, this.impactTimer - dt);
       if (this.impactTimer <= 0) {
         this.impactStyle = 'none';
+        this.speechImpactMix = null;
       }
     }
   }
@@ -1334,7 +1376,10 @@ export class PostProcessor {
     if (this.impactTimer > 0 && this.impactStyle !== 'none') {
       const progress = 1 - this.impactTimer / Math.max(0.001, this.impactDuration);
 
-      if (this.impactStyle === 'shrine') {
+      if (this.impactStyle === 'jugon_crush') {
+        mode = 62;
+        fade = 1 - THREE.MathUtils.smoothstep(progress, .16, 1);
+      } else if (this.impactStyle === 'shrine') {
         // Malevolent Shrine 5-Stage Sakuga Impact Frame:
         // Dead-Silent Eclipse (51) -> White Manga Inversion (52) -> Blood Woodblock (53) -> Black-Red Strobe (54) -> Dissolve (55)!
         if (progress < 0.18) {
@@ -1426,7 +1471,7 @@ export class PostProcessor {
       }
     }
 
-    let mix = 1;
+    let mix = (this.speechImpactMix ?? 1) * (mode === 62 ? fade * .94 : 1);
     if (deluge) {
       mode = deluge.mode;
       fade = mode === 4 ? 1 : deluge.fade;

@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import type { SpeechWave } from '../combat/CursedSpeech';
 import type { SpeechBinding } from '../combat/SpeechBinding';
 import type { ProjectileSystem } from '../combat/ProjectileSystem';
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand, type SpeechMotion } from '../spells/CursedSpeechConfig';
+import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand, type SpeechMotion, type SpeechSlam } from '../spells/CursedSpeechConfig';
 import type { GraphicsQuality } from '../types/game';
 
 const TAU = 2 * Math.PI;
 const Z = new THREE.Vector3(0, 0, 1);
 const UP = new THREE.Vector3(0, 1, 0);
+const WAKE_FINS = 36;
 const clamp01 = (x: number): number => Math.max(0, Math.min(x, 1));
 const random = (i: number): number => { const x = Math.sin(18.77 * i + 16.53) * 43758.54; return x - Math.floor(x); };
 const ECHO_LAGS = [0, 4, 9.5, 16.5, 25.5, 37];
@@ -74,6 +75,7 @@ interface Echo {
   life: number;
   radius: number;
   command: SpeechCommand;
+  surface: boolean;
 }
 interface SpeechFxTarget {
   binding: SpeechBinding | null;
@@ -97,6 +99,7 @@ export class CursedSpeechVFX {
   private readonly fronts = new Map<SpeechCommand, WaveFx>();
   private readonly braces: Disc[] = [];
   private readonly echoes: Echo[] = [];
+  private readonly wake: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly mouthMark: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly frozenMarks: THREE.InstancedMesh<THREE.OctahedronGeometry, THREE.MeshBasicMaterial>;
   private readonly marker = new THREE.Object3D();
@@ -113,10 +116,12 @@ export class CursedSpeechVFX {
     this.root.add(this.mouth, this.waveRoot, this.bound, this.muteSeal);
     for (const command of SPEECH_ORDER) this.fronts.set(command, this.createFront());
     this.braces = Array.from({ length: 4 }, () => this.disc(this.bound));
-    for (let i = 0; i < 3; i++) {
+    this.wake = this.createWake();
+    this.root.add(this.wake);
+    for (let i = 0; i < 4; i++) {
       const group = new THREE.Group();
       this.root.add(group);
-      this.echoes.push({ group, discs: [this.disc(group), this.disc(group)], age: 0, life: 0, radius: 0, command: 'dont_move' });
+      this.echoes.push({ group, discs: [this.disc(group), this.disc(group)], age: 0, life: 0, radius: 0, command: 'dont_move', surface: false });
     }
 
     const mouthLines: number[] = [];
@@ -220,9 +225,70 @@ export class CursedSpeechVFX {
     u.uAngular.value = angular;
   }
 
-  public setQuality(quality: GraphicsQuality): void { this.detail = quality === 'high' ? 1 : quality === 'balanced' ? .73 : .46; }
+  private createWake(): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
+    // A single set of tapered pressure splinters, aligned with true velocity
+    // instead of scrolling over the screen or tracking the cast direction.
+    const points: number[] = [], weights: number[] = [];
+    for (let i = 0; i < WAKE_FINS; i++) {
+      const a = i * 2.39996 + random(i + 2) * .45;
+      const c = Math.cos(a), s = Math.sin(a), r = .36 + random(i + 8) * .81;
+      const w = (i % 4 === 0 ? .128 : .054) * (.64 + random(i + 9) * .90);
+      const stem = -.065 - .25 * random(i + 5), middle = stem - .088 - .19 * random(i + 10);
+      const tip = middle - .18 - .63 * random(i + 16);
+      const head = [c * r * .58, s * r * .58, stem];
+      const left = [c * r - s * w, s * r + c * w, middle];
+      const right = [c * r + s * w, s * r - c * w, middle];
+      const end = [c * r * 1.51, s * r * 1.51, tip];
+      points.push(...head, ...left, ...right, ...left, ...end, ...right);
+      weights.push(.28, 1, .89, 1, 0, .89);
+    }
+    const geo = new THREE.BufferGeometry()
+      .setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+      .setAttribute('aWeight', new THREE.Float32BufferAttribute(weights, 1));
+    const material = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { uInk: { value: COLORS.launch }, uAlpha: { value: 0 } },
+      vertexShader: /* glsl */ `
+        attribute float aWeight;
+        varying float vWeight;
+        void main() {
+          vWeight = aWeight;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uInk;
+        uniform float uAlpha;
+        varying float vWeight;
+        void main() {
+          vec3 tone = mix(uInk * .39, uInk * .92 + vec3(.66, .65, .73), pow(vWeight, 1.4));
+          gl_FragColor = vec4(tone, uAlpha * smoothstep(.02, 1.0, vWeight));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    const wake = new THREE.Mesh(geo, material);
+    wake.name = 'Jugon · kinetic wake';
+    wake.visible = false;
+    return wake;
+  }
+
+  public setQuality(quality: GraphicsQuality): void {
+    this.detail = quality === 'high' ? 1 : quality === 'balanced' ? .73 : .46;
+    this.wake.geometry.setDrawRange(0, Math.round(WAKE_FINS * this.detail) * 6);
+  }
 
   public echo(point: THREE.Vector3, dir: THREE.Vector3, command: SpeechCommand, radius: number, life: number): void {
+    this.emitEcho(point, dir, command, radius, life, false);
+  }
+
+  public slam(point: THREE.Vector3, normal: THREE.Vector3, word: SpeechSlam, power: number): void {
+    const crush = word === 'crush';
+    this.emitEcho(point, normal, word, crush ? 53 + 17 * power : 32 + 15 * power, crush ? .74 : .57, true);
+  }
+
+  private emitEcho(point: THREE.Vector3, dir: THREE.Vector3, command: SpeechCommand, radius: number, life: number, surface: boolean): void {
     const e = this.echoes.find(slot => slot.age >= slot.life) ?? this.echoes.reduce((a, b) => a.age / a.life > b.age / b.life ? a : b);
     e.group.position.copy(point).addScaledVector(dir, .20);
     e.group.quaternion.setFromUnitVectors(Z, dir);
@@ -230,6 +296,7 @@ export class CursedSpeechVFX {
     e.life = life;
     e.age = 0;
     e.command = command;
+    e.surface = surface;
   }
 
   public update(dt: number, waves: readonly SpeechWave[], target: SpeechFxTarget, viewer: THREE.Vector3,
@@ -257,6 +324,7 @@ export class CursedSpeechVFX {
     this.blastAge = motion === 'blast_away' ? this.blastAge + dt : 0;
     if (binding) this.drawBinding(binding, pos, vel);
     else if (blast) this.drawBlast(pos, vel);
+    this.drawWake(motion, pos, vel);
     this.drawMute(silenceLeft, pos, viewer);
     this.crushRim.visible = binding?.command === 'crush';
     if (binding?.command === 'crush') {
@@ -268,7 +336,12 @@ export class CursedSpeechVFX {
       e.age += dt;
       e.group.visible = e.age < e.life;
       if (!e.group.visible) continue;
-      const t = e.age / e.life, q = 1 - (1 - t) ** 2;
+      const t = e.age / e.life;
+      if (e.surface) {
+        this.drawSlam(e, t, intensity);
+        continue;
+      }
+      const q = 1 - (1 - t) ** 2;
       e.discs.forEach((d, i) => {
         d.position.z = q * (i === 0 ? 1.3 : 3.1);
         d.rotation.z = i * .8 + t * .22;
@@ -280,6 +353,18 @@ export class CursedSpeechVFX {
       if (power > this.lens.power) this.setLens(e.group.position, e.radius * (.37 + q * 2.19), power, e.command);
     }
     return this.lens.power > .008 ? this.lens : null;
+  }
+
+  private drawSlam(e: Echo, t: number, intensity: number): void {
+    const outward = t ** .79;
+    for (const [i, d] of e.discs.entries()) {
+      const r = e.radius * (i ? .12 + outward * .48 : .20 + outward * .80);
+      d.position.z = i ? 1.25 + outward * 3.2 : .38 + outward * .85;
+      d.rotation.z = i * .94 - t * .33;
+      d.scale.set(r, r, r * (i ? .46 : .17));
+      this.paint(d, e.command, e.age, 11 + 3.1 * i, (1 - t) ** (i ? 2.1 : 1.4) * (i ? .98 : 1.34), -.44, i ? .90 : .45);
+    }
+    this.setLens(e.group.position, e.radius * (.24 + outward * .76), .94 * (1 - t) ** 1.7 * intensity, e.command);
   }
 
   private setLens(at: THREE.Vector3, radius: number, power: number, command: SpeechCommand): void {
@@ -382,9 +467,11 @@ export class CursedSpeechVFX {
       } else if (command === 'launch') {
         const flow = vel.y > 0 ? 1 : -1;
         d.rotation.set(-Math.PI / 2, 0, age * .82 + i * 1.23);
-        d.position.y = -flow * (2.6 + i * (2.28 + Math.abs(vel.y) * .023));
-        d.scale.setScalar(4.4 + i * 2.4);
-        this.paint(d, command, age, i * 1.4, begin * (.94 - i * .173) * (.25 + .75 * clamp01(speed / 62)), .78, .39);
+        const energy = clamp01(speed / 139);
+        d.position.y = -flow * (3.0 + i * (3.3 + Math.abs(vel.y) * .039));
+        const scale = (4.5 + i * (2.9 + energy * .54)) * (1 + .27 * Math.exp(-age * 10));
+        d.scale.set(scale, scale, scale * .75);
+        this.paint(d, command, age, i * 1.4, begin * (1.16 - i * .192) * (.21 + .79 * energy), .94, .54);
       } else if (command === 'come_here') {
         d.quaternion.copy(this.orient.setFromUnitVectors(Z, binding.axis));
         const t = (age * 3.2 + i * .25) % 1;
@@ -393,10 +480,11 @@ export class CursedSpeechVFX {
         this.paint(d, command, age, i * 1.34, begin * (.2 + .8 * Math.sin(Math.PI * t)), -.79, .53);
       } else if (command === 'crush') {
         const t = (age / S.crushInterval + i * .25) % 1;
-        d.position.y = 8.9 - t * 11;
+        d.position.y = binding.landed ? 8.9 - t * 11 : i * (6.2 + speed * .017) + 2.4;
         d.rotation.set(-Math.PI / 2, 0, i * .78 - age * 1.38);
-        d.scale.set(8.7 - 4 * t, 8.7 - 4 * t, 3.7);
-        this.paint(d, command, age, i * 2.1, begin * (.35 + .58 * Math.sin(Math.PI * t)), -.71, .84);
+        const r = binding.landed ? 8.7 - 4 * t : 6.7 + 2.9 * i;
+        d.scale.set(r, r, binding.landed ? 3.7 : 5.4);
+        this.paint(d, command, age, i * 2.1, binding.landed ? begin * (.35 + .58 * Math.sin(Math.PI * t)) : 1.14 - .19 * i, -.71, .84);
       } else {
         const scale = 5.7 + .8 * i;
         d.rotation.set(i * .92 + .28, -i * .63 + .27, age * (i % 2 ? -.59 : .63) + i * 1.34);
@@ -425,10 +513,29 @@ export class CursedSpeechVFX {
       const d = this.braces[i];
       d.quaternion.copy(this.orient.setFromUnitVectors(Z, axis));
       d.rotateZ(this.blastAge * (i % 2 ? -.79 : 1.15) + i * 1.4);
-      d.position.copy(axis).multiplyScalar(-3.4 - i * (4.6 + .033 * speed));
-      d.scale.setScalar(5.8 + i * 3.35);
-      this.paint(d, 'blast_away', this.blastAge, i * 1.7, (.96 - .18 * i) * clamp01(speed / 110), 1.06, .76);
+      d.position.copy(axis).multiplyScalar(-4.2 - i * (5.5 + .047 * speed));
+      const r = (5.7 + i * 3.7) * (.78 + .22 * clamp01(speed / 325));
+      d.scale.set(r, r, r * .70);
+      this.paint(d, 'blast_away', this.blastAge, i * 1.7, (1.18 - .19 * i) * clamp01(speed / 194), 1.19, .90);
     }
+  }
+
+  private drawWake(motion: SpeechMotion | null, pos: THREE.Vector3, vel: THREE.Vector3): void {
+    this.wake.visible = false;
+    if (motion !== 'blast_away' && motion !== 'launch' && motion !== 'crush') return;
+    const blast = motion === 'blast_away', launch = motion === 'launch';
+    const axis = this.tmp.copy(vel);
+    if (!blast) axis.set(0, vel.y, 0);
+    const speed = axis.length();
+    if (speed < (blast ? 100 : launch ? 26 : 80)) return;
+    const strength = clamp01(speed / (blast ? 330 : launch ? 157 : 400));
+    const width = blast ? 6.2 + strength * 3.8 : launch ? 5.5 + strength * 2.4 : 6 + strength * 2.9;
+    this.wake.visible = true;
+    this.wake.position.copy(pos);
+    this.wake.quaternion.setFromUnitVectors(Z, axis.divideScalar(speed));
+    this.wake.scale.set(width, width, 13 + .21 * speed);
+    this.wake.material.uniforms.uInk.value = COLORS[motion];
+    this.wake.material.uniforms.uAlpha.value = strength * (launch && vel.y < 0 ? .57 : .94);
   }
 
   private drawFrozen(projectiles: ProjectileSystem): void {
@@ -469,6 +576,7 @@ export class CursedSpeechVFX {
     this.scene.remove(this.root);
     this.root.traverse(o => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) (o.material as THREE.Material).dispose(); });
     this.discGeo.dispose();
+    this.wake.geometry.dispose();
     this.mouthMark.geometry.dispose();
     this.muteStroke.geometry.dispose();
     this.crushRim.geometry.dispose();

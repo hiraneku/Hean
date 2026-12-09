@@ -59,10 +59,10 @@ Lima titah tambahan bisa dipasang ke **slot mana saja**. Susunan bawaan dan simp
 | Titah | Efek saat gelombang mengenai Boss | Mana / cooldown |
 | --- | --- | --- |
 | **Silence** · 黙れ (*Damare*) | Memutus persiapan skill dan menonaktifkan serangan, funnel, serta Hex Guard selama **7 detik duel aktif**. Boss masih bisa bergerak dan naik/turun. Tembakan yang sudah lepas tidak ikut berhenti. | 27 / 6,4 dtk |
-| **Launch** · 舞い上がれ (*Maiagare*) | Melontarkan Boss vertikal tanpa damage. Gravitasi menariknya kembali; kontrol kembali saat ia mendarat di lantai atau permukaan solid. | 22 / 3,9 dtk |
+| **Launch** · 舞い上がれ (*Maiagare*) | Sentakan vertikal hingga **182 m/dtk**, sekitar **132 m** lebih tinggi bila ruang bebas. Tidak memberi damage; kontrol pulih saat Boss mendarat di permukaan solid. | 22 / 3,9 dtk |
 | **Come Here** · 来い (*Koi*) | Menarik Boss ke posisi pemain saat ini tanpa damage, berhenti pada jarak **16 m** atau lebih awal saat terbentur medan. | 20 / 3,6 dtk |
-| **Blast Away** · 吹き飛べ (*Fukitobe*) | **170 damage** ketika gelombang mengenai Boss, lalu hempasan kuat ke arah rambatan. Berbeda dari Run Away, ini benturan berat dengan reaksi fisik terhadap medan. | 34 / 5,6 dtk |
-| **Crush** · 潰れろ (*Tsuburero*) | Menekan Boss ke bawah dalam kolom beradius **25 m** dari titik kena. **24 damage tiap 0,4 dtk**, hingga **3,2 dtk** atau sampai ia terdorong keluar zona. | 36 / 6 dtk |
+| **Blast Away** · 吹き飛べ (*Fukitobe*) | **170 damage** saat gelombang kena, lalu hempasan **448 m/dtk**. Bisa melesat sekitar **560 m** di jalur terbuka; benturan medan tidak memberi damage kedua. | 34 / 5,6 dtk |
+| **Crush** · 潰れろ (*Tsuburero*) | Menghunjamkan Boss hingga **556 m/dtk**. Impact frame, hitstop, gelombang permukaan, dan puing muncul **saat Boss menghantam lantai atau atap**, bukan saat titah diucapkan. Tekanan tetap **24 damage tiap 0,4 dtk** selama maksimal **3,2 dtk** atau sampai Boss keluar dari zona beradius **25 m**. | 36 / 6 dtk |
 
 Cooldown tiap titah mulai setelah gelombang dan efek **titah itu** selesai, dan tetap sama lintas preset serta Deck A/B. Titah lain tetap bisa dirapal saat yang sebelumnya aktif. Titah fisik terakhir yang mengenai Boss mengganti kendali gerak lama; **Silence berjalan terpisah** dan tidak membatalkan ikatan fisik. Mengganti preset tidak memutus persiapan, gelombang, atau efek. Enkidu atau Ea yang sudah mengikat Boss tetap mendapat prioritas.
 

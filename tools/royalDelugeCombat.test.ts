@@ -12,7 +12,7 @@ import { RoyalDeluge } from '../src/combat/RoyalDeluge.ts';
 import { Enkidu } from '../src/combat/Enkidu.ts';
 import { ENKIDU } from '../src/spells/EnkiduConfig.ts';
 import { EA } from '../src/spells/EaConfig.ts';
-import { CURSED_SPEECH, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand } from '../src/spells/CursedSpeechConfig.ts';
+import { CURSED_SPEECH, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand, type SpeechSlam } from '../src/spells/CursedSpeechConfig.ts';
 import { JugonDeck, jugonRepeat, type JugonSlot } from '../src/spells/JugonDeck.ts';
 import { CursedSpeech } from '../src/combat/CursedSpeech.ts';
 import { clipEaPath, lockEaPath, eaObstacleContacts } from '../src/combat/EaSweep.ts';
@@ -45,6 +45,7 @@ function fixture() {
   const audio = new AudioSystem();
   const explosions = { spawn() {} };
   const craters: number[] = [], breaks: THREE.Vector3[] = [];
+  const speechSlams: { word: SpeechSlam; point: THREE.Vector3; normal: THREE.Vector3; power: number }[] = [];
   const destruction = {
     spawnDust() {}, spawnSkimDebris() {},
     spawnCrater: (_point: THREE.Vector3, _normal: THREE.Vector3, radius: number) => craters.push(radius),
@@ -73,6 +74,7 @@ function fixture() {
       observedEnkidu?.breakOnImpact(point, direction);
     },
     onHitstop: (time: number) => freezes.push(time),
+    onSpeechSlam: (word, point, normal, power) => speechSlams.push({ word, point: point.clone(), normal: normal.clone(), power }),
     onCameraShake: (amount: number) => shakes.push(amount), onFlash() {}, onImpactFrame: (style: string) => frames.push(style),
     onEpicNotice: (label: string) => notices.push(label),
   });
@@ -112,7 +114,7 @@ function fixture() {
   const strikes = scene.getObjectByName('royal-deluge-relic-contacts') as THREE.InstancedMesh;
   const cracks = scene.getObjectByName('royal-deluge-pressure-cracks') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   const pivot = scene.getObjectByName('royal-deluge-body-recoil') as THREE.Group;
-  return { scene, projectiles, audio, world, player, forward, boss, hex, advance, spawnRelic, shoot, bossStep, panel, wall, freezes, notices, frames, shakes, sounds, craters, breaks, marks: () => marks, strikes, cracks, pivot, chainBreaks,
+  return { scene, projectiles, audio, world, player, forward, boss, hex, advance, spawnRelic, shoot, bossStep, panel, wall, freezes, notices, frames, shakes, sounds, craters, breaks, speechSlams, marks: () => marks, strikes, cracks, pivot, chainBreaks,
     observeEnkidu: (spell: Enkidu) => { observedEnkidu = spell; }, setBurstAt: (hit: number) => { burstAt = hit; },
   };
 }
@@ -1395,6 +1397,7 @@ test('Launch has no damage or impact pause and returns control on an actual roof
   boss.vel.set(18, -9, 67);
   const start = boss.pos.clone();
   assert.ok(boss.trySpeechBind('launch', player, forward));
+  assert.equal(boss.vel.y, CURSED_SPEECH.launchSpeed);
   let peak = boss.pos.y;
   for (let i = 0; i < 96 && boss.speechMotion; i++) {
     bossStep(.04, true);
@@ -1402,10 +1405,27 @@ test('Launch has no damage or impact pause and returns control on an actual roof
     assert.equal(boss.pos.x, start.x);
     assert.equal(boss.pos.z, start.z);
   }
-  assert.ok(peak - start.y > 60 && boss.speechMotion === null);
+  assert.ok(peak - start.y > 132 && peak - start.y < 133 && boss.speechMotion === null);
   assert.ok(Math.abs(boss.pos.y - (18 + boss.radius)) < 1e-8);
   assert.equal(boss.hp, boss.maxHp);
   assert.deepEqual([craters, frames, freezes], [[], [], []]);
+});
+
+test('Launch hits the arena ceiling without releasing the body or passing through it', () => {
+  const { boss, bossStep, world, player, forward, speechSlams } = fixture();
+  world.maxAltitude = 320;
+  boss.pos.setY(311);
+  assert.ok(boss.trySpeechBind('launch', player, forward));
+  bossStep(.04);
+  assert.equal(boss.speechMotion, 'launch');
+  bossStep(.04);
+  assert.ok(boss.pos.y <= world.maxAltitude && boss.pos.y > 319);
+  assert.equal(boss.speechMotion, 'launch');
+  for (let i = 0; i < 100 && boss.speechMotion; i++) {
+    bossStep(.04);
+    assert.ok(boss.pos.y <= world.maxAltitude && boss.pos.y >= boss.radius);
+  }
+  assert.deepEqual([boss.pos.y, boss.speechMotion, boss.hp, speechSlams], [boss.radius, null, boss.maxHp, []]);
 });
 
 test('Come Here carries no damage and stops on the surface of an intact turned monolith', () => {
@@ -1431,7 +1451,7 @@ test('Come Here carries no damage and stops on the surface of an intact turned m
 test('Blast Away deals exactly one hit and throws much farther than harmless Run Away in open air', () => {
   for (const dt of [1 / 60, .04]) {
     const demo = (word: 'run_away' | 'blast_away') => {
-      const { boss, bossStep, player, forward, frames, freezes, craters } = fixture();
+      const { boss, bossStep, player, forward, freezes, speechSlams, craters } = fixture();
       const start = boss.pos.clone();
       assert.ok(boss.trySpeechBind(word, player, forward));
       assert.equal(boss.speechMotion, word);
@@ -1439,48 +1459,87 @@ test('Blast Away deals exactly one hit and throws much farther than harmless Run
       assert.ok(!boss.trySpeechBind(word, player, forward));
       if (word === 'blast_away') assert.ok(boss.pendingLaunchVel && boss.pos.equals(start));
       boss.releaseQueuedLaunch();
+      if (word === 'blast_away') assert.ok(boss.vel.dot(forward) > 440);
       for (let i = 0; i < 180 && boss.speechMotion; i++) bossStep(dt);
       assert.equal(boss.speechMotion, null);
       assert.equal(boss.maxHp - boss.hp, loss);
-      return { distance: start.z - boss.pos.z, lift: boss.pos.y - start.y, loss, frames, freezes, craters };
+      if (word === 'blast_away') assert.ok(boss.vel.length() <= CURSED_SPEECH.blastReleaseSpeed + 1e-6);
+      return { distance: start.z - boss.pos.z, lift: boss.pos.y - start.y, loss, freezes, speechSlams, craters };
     };
     const run = demo('run_away'), blast = demo('blast_away');
     assert.ok(Math.abs(run.distance - CURSED_SPEECH.retreatDistance) < .001);
-    assert.deepEqual([run.loss, run.lift, run.frames, run.freezes], [0, 0, [], []]);
-    assert.ok(blast.distance > run.distance * 1.9 && blast.lift > 0);
-    assert.deepEqual([blast.loss, blast.frames, blast.freezes, blast.craters], [CURSED_SPEECH.blastDamage, ['silhouette'], [.095], []]);
+    assert.deepEqual([run.loss, run.lift, run.speechSlams, run.freezes], [0, 0, [], []]);
+    assert.ok(blast.distance > 550 && blast.distance < 564 && blast.lift > 0, `open air: ${blast.distance} m`);
+    assert.deepEqual([blast.loss, blast.speechSlams, blast.freezes, blast.craters], [CURSED_SPEECH.blastDamage, [], [CURSED_SPEECH.blastHitstop], []]);
   }
 });
 
 test('Blast Away can slam into a real thin wall once, without ghosting through or applying another Boss hit', () => {
-  const { boss, bossStep, player, forward, wall, craters, frames, freezes } = fixture();
+  const { boss, bossStep, player, forward, wall, craters, speechSlams, freezes } = fixture();
   const cover = wall(85);
   cover.breakable = false;
+  cover.size.z = .28;
+  cover.box.setFromCenterAndSize(cover.center, cover.size);
   assert.ok(boss.trySpeechBind('blast_away', player, forward));
+  assert.deepEqual(speechSlams, []);
   boss.releaseQueuedLaunch();
   for (let i = 0; i < 85 && boss.speechMotion; i++) {
     bossStep(.04);
     assert.ok(boss.pos.z - boss.radius >= cover.box.max.z - 1e-6);
   }
   assert.equal(boss.hp, boss.maxHp - CURSED_SPEECH.blastDamage);
-  assert.deepEqual([craters.length, frames, freezes], [1, ['silhouette', 'halftone'], [.095, .07]]);
+  assert.deepEqual([craters.length, speechSlams.length, freezes], [1, 1, [CURSED_SPEECH.blastHitstop, CURSED_SPEECH.blastSlamHitstop]]);
+  const [slam] = speechSlams;
+  assert.equal(slam.word, 'blast_away');
+  assert.ok(Math.abs(slam.point.z - cover.box.max.z) < 1e-8 && slam.power > .9);
+  assert.deepEqual(slam.normal.toArray(), [0, 0, 1]);
 });
 
-test('Crush pushes to the floor while applying eight scheduled damage ticks and no slam damage', () => {
-  const { boss, bossStep, player, forward, craters, frames, freezes } = fixture();
-  const start = boss.pos.y;
-  assert.ok(boss.trySpeechBind('crush', player, forward));
-  for (let i = 0; i < 9; i++) bossStep(.04, true);
-  assert.ok(boss.pos.y < start - 25);
-  assert.equal(boss.hp, boss.maxHp);
-  for (let tick = 1; tick <= 8; tick++) {
-    const steps = tick === 1 ? 1 : 10;
-    for (let i = 0; i < steps; i++) bossStep(.04, true);
-    assert.equal(boss.hp, boss.maxHp - tick * CURSED_SPEECH.crushDamage);
+test('Crush slams once on the floor or a thin solid roof, not at word contact or on DOT ticks', () => {
+  const S = CURSED_SPEECH;
+  for (const surface of [0, 76]) {
+    const { boss, bossStep, player, forward, world, craters, speechSlams, freezes, breaks } = fixture();
+    const support = boss.pos.clone().setY(surface - .14), size = new THREE.Vector3(22, .28, 26);
+    if (surface) world.obstacles.push({ center: support, size, hp: 110, intact: true, breakable: true, mesh: new THREE.Mesh(),
+      box: new THREE.Box3().setFromCenterAndSize(support, size) });
+    boss.pos.y = surface + 104;
+    assert.ok(boss.trySpeechBind('crush', player, forward));
+    assert.equal(boss.vel.y, -S.crushStartFall);
+    assert.deepEqual([craters, speechSlams, freezes], [[], [], []]);
+    let when = -1;
+    for (let i = 1; i <= 80; i++) {
+      bossStep(.04, true);
+      assert.ok(boss.pos.y + 1e-6 >= surface + boss.radius, 'no tunneling into the support');
+      if (when < 0 && boss.speechBinding?.landed) {
+        when = i * .04;
+        assert.equal(speechSlams.length, 1, 'the same step as surface contact');
+        assert.equal(boss.hp, boss.maxHp, 'no bonus damage on landing');
+        assert.equal(boss.vel.y, 0);
+      }
+      assert.equal(speechSlams.length, when < 0 ? 0 : 1);
+      assert.equal(boss.hp, boss.maxHp - Math.floor(i / 10) * S.crushDamage);
+    }
+    assert.ok(when >= .20 && when <= .28, `landing time ${when}`);
+    const [slam] = speechSlams;
+    assert.equal(slam.word, 'crush');
+    assert.ok(Math.abs(slam.point.y - surface) < 1e-8);
+    assert.deepEqual(slam.normal.toArray(), [0, 1, 0]);
+    assert.ok(slam.power > .75);
+    assert.ok(craters[0] > 20);
+    assert.deepEqual([boss.speechMotion, craters.length, freezes, breaks.length], [null, 1, [S.crushSlamHitstop], 0]);
+    bossStep(.04, true);
+    assert.equal(boss.hp, boss.maxHp - 8 * S.crushDamage);
   }
-  assert.deepEqual([boss.pos.y, boss.speechMotion, craters, frames, freezes], [boss.radius, null, [], [], []]);
-  bossStep(.04, true);
-  assert.equal(boss.hp, boss.maxHp - 8 * CURSED_SPEECH.crushDamage);
+});
+
+test('a replaced Crush cannot fire a late impact frame or crater', () => {
+  const { boss, bossStep, player, forward, craters, speechSlams, freezes } = fixture();
+  assert.ok(boss.trySpeechBind('crush', player, forward));
+  bossStep(.04);
+  assert.ok(boss.pos.y > boss.radius);
+  assert.ok(boss.trySpeechBind('stop', player, forward));
+  for (let i = 0; i < 100; i++) bossStep(.04);
+  assert.deepEqual([boss.speechMotion, boss.hp, craters, speechSlams, freezes], ['stop', boss.maxHp, [], [], []]);
 });
 
 test('a genuine sideways hit can drive a crushed Boss out of its fixed column and stop subsequent damage', () => {

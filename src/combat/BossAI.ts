@@ -17,8 +17,8 @@ import { RibbonTrail } from '../vfx/RibbonTrail';
 import { DelugeBossReaction } from '../vfx/DelugeBossReaction';
 import type { EnkiduTarget } from './Enkidu';
 import { EA } from '../spells/EaConfig';
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, type SpeechCommand, type SpeechMotion } from '../spells/CursedSpeechConfig';
-import { SpeechBinding, type SpeechCollision } from './SpeechBinding';
+import { CURSED_SPEECH as S, SPEECH_COMMANDS, type SpeechCommand, type SpeechMotion, type SpeechSlam } from '../spells/CursedSpeechConfig';
+import { SpeechBinding, type CrushSurfaceContact, type SpeechCollision } from './SpeechBinding';
 
 type BossHitImpact = 'tick' | 'direct' | 'heavy';
 
@@ -78,6 +78,7 @@ export interface BossCombatHooks {
   onRoyalTreasuryHit: () => { stacks: number; max: number; burst: number | null };
   onCameraShake: (amount: number) => void;
   onImpactFrame: (style: 'halftone' | 'silhouette', duration: number, worldPos: THREE.Vector3) => void;
+  onSpeechSlam?: (word: SpeechSlam, point: THREE.Vector3, normal: THREE.Vector3, power: number) => void;
   onHitstop: (duration: number) => void;
   onEnkiduImpact?: (point: THREE.Vector3, direction: THREE.Vector3) => void;
   onFlash: (amount: number) => void;
@@ -628,13 +629,13 @@ export class BossAI implements EnkiduTarget {
       this.interruptAttack(true);
       this.launchBoss(shove.setLength(S.blastSpeed).setY(S.blastLift), S.blastTime, true);
       this.speechBlastLaunch = true;
+      this.tumbleSpin.multiplyScalar(1.57);
+      this.trail.clear();
       this.stateLabel = 'JUGON · TERHEMPAS';
       this.syncCombatSigil();
       this.syncCombatSigilWindow();
-      this.explosions.spawn(this.pos, 11.4, .88, 'energy_clash');
-      this.hooks.onImpactFrame('silhouette', .14, this.pos);
-      this.hooks.onHitstop(.095);
-      this.hooks.onCameraShake(1.5);
+      this.explosions.spawn(this.pos, 17.5, .77, 'energy_clash');
+      this.hooks.onHitstop(S.blastHitstop);
       return true;
     }
 
@@ -645,7 +646,7 @@ export class BossAI implements EnkiduTarget {
     this.launchTimer = this.delugeFlinch = this.staggerMeter = this.delugePressure = this.hurtFlash = 0;
     this.speechBlastLaunch = this.delugeSwordDrop = false;
     this.pendingLaunchVel = null;
-    if (command === 'crush') this.vel.setY(0).clampLength(0, S.crushCarry);
+    if (command === 'crush') this.vel.setY(0).clampLength(0, S.crushCarry).setY(-S.crushStartFall);
     else this.vel.set(0, command === 'launch' ? S.launchSpeed : 0, 0);
     this.interruptAttack(true);
     this.delugeReaction.reset();
@@ -660,7 +661,8 @@ export class BossAI implements EnkiduTarget {
     if (!this.speechBinding) return;
     this.speechBinding = null;
     this.projectiles.setBossProjectilesFrozen(false);
-    if (!carryMomentum) this.vel.set(0, 0, 0);
+    if (carryMomentum) this.vel.y = 0; // retain the sideways hit, not Crush's artificial downforce
+    else this.vel.set(0, 0, 0);
     this.targetPos.copy(this.pos);
     this.smoothTarget.copy(this.pos);
     this.repositionTimer = Math.min(this.repositionTimer, .38);
@@ -702,7 +704,9 @@ export class BossAI implements EnkiduTarget {
     if (!binding) return;
     this.speechPrevious.copy(this.pos);
     const before = binding.damageTicks;
+    const hitSurface = binding.crushImpact !== null;
     const finished = binding.step(dt, this.pos, this.vel, this.radius, this.collideSpeech, realDt, playerPos);
+    if (!hitSurface && binding.crushImpact) this.slamCrushedBoss(binding.crushImpact);
     if (binding.damageTicks > before) {
       this.applyDamage((binding.damageTicks - before) * S.crushDamage, false, 'quiet');
       if (this.hp <= 0) { this.hideDefeatedVisuals(); return; }
@@ -715,13 +719,25 @@ export class BossAI implements EnkiduTarget {
         f.sigil.mesh.position.add(offset);
         this.updateFunnelTether(f);
       }
-      const lean = binding.command === 'sleep' ? 1.25 : binding.command === 'launch' ? -.31 :
-        binding.command === 'crush' ? .83 : binding.command === 'come_here' ? .57 : -.59;
-      this.bodyMesh.rotation.x = THREE.MathUtils.lerp(this.bodyMesh.rotation.x, lean, 1 - Math.exp(-11 * dt));
-      if (binding.command === 'launch') this.bodyMesh.rotation.z += dt * (this.vel.y > 0 ? 1.95 : -.84);
+      const lean = binding.command === 'sleep' ? 1.25 : binding.command === 'launch' ? (this.vel.y > 0 ? -.77 : .24) :
+        binding.command === 'crush' ? (binding.landed ? 1.34 : 1.04) : binding.command === 'come_here' ? .57 : -.59;
+      const settle = binding.command === 'crush' || binding.command === 'launch' ? 16 : 11;
+      this.bodyMesh.rotation.x = THREE.MathUtils.lerp(this.bodyMesh.rotation.x, lean, 1 - Math.exp(-settle * dt));
+      if (binding.command === 'launch') this.bodyMesh.rotation.z += dt * (this.vel.y > 0 ? 3.0 : -.94);
     }
     if (finished) this.releaseSpeech(binding.command === 'crush');
     else this.stateLabel = `JUGON · ${SPEECH_COMMANDS[binding.command].state}`;
+  }
+
+  private slamCrushedBoss({ point, normal, speed }: CrushSurfaceContact): void {
+    const power = THREE.MathUtils.smoothstep(speed, 210, S.crushFallSpeed);
+    // The collider, not an altitude guess or a VFX timer, owns this first hit.
+    // Leave the support intact: the pressure ticks continue on the real surface.
+    this.bodyMesh.rotation.x = 1.34;
+    this.destruction.spawnCrater(point, normal, 15.8 + power * 6.4);
+    this.explosions.spawn(point.clone().addScaledVector(normal, 1.25), 11.5 + power * 5.6, .67, 'energy_clash');
+    this.hooks.onSpeechSlam?.('crush', point, normal, power);
+    this.hooks.onHitstop(S.crushSlamHitstop);
   }
 
   /** A hard contact wakes Sleep before applying the blow; ordinary hits
@@ -977,57 +993,75 @@ export class BossAI implements EnkiduTarget {
       this.isTelegraphingBigAttack = false;
       this.stateLabel = 'BEAM CLASH!';
     } else if (this.launchTimer > 0) {
-      const travelDt = this.speechBlastLaunch ? Math.min(dt, this.launchTimer) : dt;
+      const blast = this.speechBlastLaunch;
+      const travelDt = blast ? Math.min(dt, this.launchTimer) : dt;
       this.launchTimer = Math.max(0, this.launchTimer - dt);
-      this.stateLabel = this.speechBlastLaunch ? 'JUGON · TERHEMPAS' : this.delugeSwordDrop ? 'ROYAL DELUGE · TERHEMPAS' : 'STAGGERED / LAUNCHED!';
+      this.stateLabel = blast ? 'JUGON · TERHEMPAS' : this.delugeSwordDrop ? 'ROYAL DELUGE · TERHEMPAS' : 'STAGGERED / LAUNCHED!';
       this.telegraphLine.visible = false;
       this.isTelegraphingBigAttack = false;
 
       this.vel.y -= 32 * travelDt;
       this.vel.multiplyScalar(Math.exp(-0.34 * travelDt));
 
-      // The blade drives the Boss much faster than an ordinary launch.
-      // Body-sized substeps keep thin/sliced roofs solid even at low FPS.
+      // The blade and supersonic voice shove use body-sized substeps so
+      // thin walls and sliced roofs stay solid even at low FPS.
       if (this.delugeSwordDrop) this.vel.set(0, Math.min(0, this.vel.y), 0);
       const velBefore = this.vel.clone();
       const hitNormal = new THREE.Vector3();
       const steps = this.delugeSwordDrop ? Math.max(1, Math.ceil(-this.vel.y * dt / this.radius)) :
-        this.speechBlastLaunch ? Math.max(1, Math.ceil(this.vel.length() * travelDt / (this.radius * .5))) : 1;
+        blast ? Math.max(1, Math.ceil(this.vel.length() * travelDt / (this.radius * .5))) : 1;
+      const slamThreshold = blast ? 53 : 18;
       let impact = 0;
       for (let i = 0; i < steps; i++) {
-        if (this.speechBlastLaunch) velBefore.copy(this.vel);
+        if (blast) velBefore.copy(this.vel);
         this.pos.addScaledVector(this.vel, travelDt / steps);
         if (!this.world.resolveSphereCollision(this.pos, this.vel, this.radius, hitNormal)) continue;
         impact = -velBefore.dot(hitNormal);
         if (this.delugeSwordDrop) this.vel.set(0, 0, 0);
         // Only a hard first contact interrupts substepping. Shallow contact
         // can slide along the surface instead of losing an entire frame.
-        if (!this.speechBlastLaunch || (impact > 18 && !this.hasSlammedThisLaunch)) break;
+        if (!blast || (impact > slamThreshold && !this.hasSlammedThisLaunch)) break;
       }
 
-      if (impact > 18 && !this.hasSlammedThisLaunch) {
+      if (impact > slamThreshold && !this.hasSlammedThisLaunch) {
         this.hasSlammedThisLaunch = true;
-        const craterPos = this.pos.clone().addScaledVector(hitNormal, -this.radius * 0.7);
-        const craterRad = THREE.MathUtils.clamp(impact * 0.14, 6.5, 11.5);
+        const craterPos = this.pos.clone().addScaledVector(hitNormal, -this.radius * (blast ? 1 : .7));
+        const power = blast ? THREE.MathUtils.smoothstep(impact, 68, S.blastSpeed) : 0;
+        const craterRad = blast ? 11.2 + power * 6.2 : THREE.MathUtils.clamp(impact * 0.14, 6.5, 11.5);
         const brokenPillars = this.world.damageBreakableNear(craterPos, 5.5, 130);
         for (const p of brokenPillars) {
           this.destruction.shatterPillar(p.center, p.size);
           this.explosions.spawn(p.center, 9.2, 0.8);
         }
         this.destruction.spawnCrater(craterPos, hitNormal, craterRad);
-        this.explosions.spawn(craterPos, 9.5, 0.85);
-        this.audio.playExplosion(1.65);
-        this.hooks.onCameraShake(1.65);
-        this.hooks.onImpactFrame('halftone', 0.11, craterPos);
-        this.hooks.onHitstop(0.07);
-        this.vel.copy(velBefore.reflect(hitNormal).multiplyScalar(0.36));
+        if (blast) {
+          this.explosions.spawn(craterPos, 11.2 + power * 6.1, .75);
+          this.hooks.onSpeechSlam?.('blast_away', craterPos, hitNormal, power);
+          this.hooks.onHitstop(S.blastSlamHitstop);
+          // Bleed the shove into the obstruction instead of ricocheting
+          // hundreds of metres back the way the pressure wave came.
+          this.vel.multiplyScalar(.7).addScaledVector(hitNormal, Math.min(44, impact * .14));
+          this.launchTimer = Math.min(this.launchTimer, .52);
+        } else {
+          this.explosions.spawn(craterPos, 9.5, 0.85);
+          this.audio.playExplosion(1.65);
+          this.hooks.onCameraShake(1.65);
+          this.hooks.onImpactFrame('halftone', 0.11, craterPos);
+          this.hooks.onHitstop(0.07);
+          this.vel.copy(velBefore.reflect(hitNormal).multiplyScalar(0.36));
+        }
       }
 
       if (!this.delugeSwordDrop && this.vel.length() > 16) {
         const bossSurf = this.world.sampleGroundSurfaceHeight(this.pos, 8.5);
         if (bossSurf) this.destruction.spawnSkimDebris(this.pos, this.vel, 1.75, bossSurf.y);
       }
-      if (this.launchTimer <= 0) this.speechBlastLaunch = this.delugeSwordDrop = false;
+      if (this.launchTimer <= 0) {
+        this.speechBlastLaunch = this.delugeSwordDrop = false;
+        // Don't carry a supersonic velocity into the ordinary hover solver,
+        // which does not use the flight's body-sized collision substeps.
+        if (blast) this.vel.clampLength(0, S.blastReleaseSpeed);
+      }
 
       this.bodyMesh.rotation.x += this.tumbleSpin.x * dt;
       this.bodyMesh.rotation.y += this.tumbleSpin.y * dt;

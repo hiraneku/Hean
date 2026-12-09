@@ -251,7 +251,8 @@ test('Launch follows a vertical ballistic arc and loses control until a real lan
       near(pos.x, start.x); near(pos.z, start.z);
     }
     assert.ok(rose && fell && landed && b.landed);
-    near(peak - start.y, S.launchSpeed ** 2 / (2 * S.gravity), .09);
+    near(peak - start.y, S.launchSpeed ** 2 / (2 * S.launchGravity), .09);
+    assert.ok(peak - start.y > 130);
     near(pos.y, 3.2); near(vel.length(), 0);
   }
 });
@@ -260,8 +261,10 @@ test('Launch clips an overhead obstruction, including the arena ceiling that cla
   for (const isRoof of [true, false]) {
     const pos = v(0, 9, 22), vel = v();
     const launch = new SpeechBinding('launch', v(), pos, direction);
+    let struck = false;
     const roof: SpeechCollision = (p, vx, r, normal) => {
       if (p.y + r > 20) {
+        struck = true;
         p.y = 20 - r;
         vx.y = 0;
         normal.set(0, -1, 0);
@@ -274,7 +277,8 @@ test('Launch clips an overhead obstruction, including the arena ceiling that cla
       launch.step(.04, pos, vel, 3.2, roof);
       peak = Math.max(peak, pos.y);
     }
-    near(peak, 16.8);
+    // An ascent can clip the roof and start to fall within one frame.
+    assert.ok(struck && peak > 16.7 && peak <= 16.8);
     near(pos.y, 3.2);
     assert.ok(launch.landed);
   }
@@ -307,19 +311,30 @@ test('Come Here cannot sweep through the back of a thin wall', () => {
   near(pos.z, 63.2);
 });
 
-test('Crush forces a descent, ticks after each interval and does not deal extra landing damage', () => {
+test('Crush records the actual surface point and incident speed once, before pressure damage', () => {
   for (const dt of [1 / 144, 1 / 60, .04]) {
     const pos = v(2, 141, 3), vel = v();
     const crush = new SpeechBinding('crush', v(), pos, direction);
-    assert.equal(crush.step(.39, pos, vel, 3.2, floor(0)), false);
+    assert.equal(crush.step(.08, pos, vel, 3.2, floor(0)), false);
+    assert.equal(crush.crushImpact, null);
+    assert.ok(pos.y < 115 && vel.y < -385);
+    while (!crush.landed) {
+      assert.equal(crush.step(dt, pos, vel, 3.2, floor(0)), false);
+      if (pos.y > 3.2) assert.equal(crush.crushImpact, null);
+      assert.ok(crush.age < S.crushInterval);
+    }
+    const contact = crush.crushImpact!;
+    assert.deepEqual(contact.point.toArray(), [2, 0, 3]);
+    assert.deepEqual(contact.normal.toArray(), [0, 1, 0]);
+    near(contact.speed, S.crushFallSpeed);
     assert.equal(crush.damageTicks, 0);
-    assert.ok(pos.y < 102);
     let finished = false;
     for (let i = 0; i < 500 && !finished; i++) finished = crush.step(dt, pos, vel, 3.2, floor(0));
     assert.ok(finished && crush.landed);
     near(crush.age, S.crushTime);
     near(pos.y, 3.2);
     assert.equal(crush.timeLeft, 0);
+    assert.equal(crush.crushImpact, contact);
     assert.equal(crush.damageTicks, S.crushTime / S.crushInterval);
   }
 });

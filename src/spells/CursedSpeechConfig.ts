@@ -2,6 +2,7 @@ export const SPEECH_STARTERS = ['dont_move', 'stop', 'sleep', 'run_away'] as con
 export const SPEECH_ORDER = [...SPEECH_STARTERS, 'silence', 'launch', 'come_here', 'blast_away', 'crush'] as const;
 export type SpeechCommand = typeof SPEECH_ORDER[number];
 export type SpeechMotion = Exclude<SpeechCommand, 'silence'>;
+export type SpeechSlam = Extract<SpeechCommand, 'blast_away' | 'crush'>;
 export type SpeechBindingCommand = Exclude<SpeechMotion, 'blast_away'>;
 export type SpeechCategory = 'control' | 'motion' | 'damage';
 export const SPEECH_CATEGORIES = { control: 'Kontrol', motion: 'Gerak', damage: 'Damage' } as const satisfies Record<SpeechCategory, string>;
@@ -23,20 +24,26 @@ export const CURSED_SPEECH = {
   retreatTime: 1.04,
   retreatDistance: 124,
   silenceTime: 7,
-  launchSpeed: 112,
+  launchSpeed: 182,
+  launchGravity: 125,
+  launchFallSpeed: 156,
   pullGap: 16,
   pullSpeed: 238,
   blastDamage: 170,
-  blastSpeed: 236,
-  blastLift: 29,
-  blastTime: 1.30,
+  blastSpeed: 448,
+  blastLift: 48,
+  blastTime: 1.63,
+  blastReleaseSpeed: 36,
+  blastHitstop: .108,
+  blastSlamHitstop: .092,
   crushTime: 3.2,
   crushRadius: 25,
   crushInterval: .4,
   crushDamage: 24,
-  crushStartFall: 56,
-  crushGravity: 255,
-  crushFallSpeed: 184,
+  crushStartFall: 336,
+  crushGravity: 860,
+  crushFallSpeed: 556,
+  crushSlamHitstop: .14,
   crushCarry: 36,
   crushDrag: 3.45,
 } as const;
@@ -53,13 +60,13 @@ export const SPEECH_COMMANDS = {
   silence: { label: 'SILENCE', japanese: '黙れ', reading: 'Damare', rune: '黙', color: '#9af4d1',
     category: 'control', mana: 27, cooldown: 6.4, state: 'BUNGKAM', description: `Bungkam semua skill dan Hex Guard Boss selama ${CURSED_SPEECH.silenceTime} detik. Ia tetap bisa bergerak; tembakan yang sudah lepas tetap melaju.` },
   launch: { label: 'LAUNCH', japanese: '舞い上がれ', reading: 'Maiagare', rune: '舞', color: '#ffdd91',
-    category: 'motion', mana: 22, cooldown: 3.9, state: 'MELAMBUNG', description: 'Lontarkan Boss lurus ke atas tanpa damage. Kendalinya hilang sampai jatuh dan mendarat pada permukaan yang solid.' },
+    category: 'motion', mana: 22, cooldown: 3.9, state: 'MELAMBUNG', description: 'Sentakkan Boss tinggi lurus ke atas tanpa damage. Gravitasi menariknya kembali; kendali pulih saat mendarat.' },
   come_here: { label: 'COME HERE', japanese: '来い', reading: 'Koi', rune: '来', color: '#83ddfd',
     category: 'motion', mana: 20, cooldown: 3.6, state: 'TERTARIK', description: `Tarik Boss ke posisimu saat ini tanpa damage. Berhenti ${CURSED_SPEECH.pullGap} m darimu atau lebih awal bila terhalang medan.` },
   blast_away: { label: 'BLAST AWAY', japanese: '吹き飛べ', reading: 'Fukitobe', rune: '吹', color: '#ffa184',
-    category: 'damage', mana: 34, cooldown: 5.6, state: 'TERHEMPAS', description: `Hantam Boss dengan ${CURSED_SPEECH.blastDamage} damage sekali saat gelombang mengenai, lalu hempaskan jauh ke belakang dengan benturan berat.` },
+    category: 'damage', mana: 34, cooldown: 5.6, state: 'TERHEMPAS', description: `${CURSED_SPEECH.blastDamage} damage saat gelombang kena, lalu hempaskan Boss jauh dengan laju supersonik. Medan bisa menghentikannya dengan benturan berat.` },
   crush: { label: 'CRUSH', japanese: '潰れろ', reading: 'Tsuburero', rune: '潰', color: '#efa1fb',
-    category: 'damage', mana: 36, cooldown: 6, state: 'TERTEKAN', description: `Tekan Boss turun dalam zona ${CURSED_SPEECH.crushRadius} m. ${CURSED_SPEECH.crushDamage} damage tiap ${String(CURSED_SPEECH.crushInterval).replace('.', ',')} detik, maksimal ${String(CURSED_SPEECH.crushTime).replace('.', ',')} detik atau sampai keluar zona.` },
+    category: 'damage', mana: 36, cooldown: 6, state: 'TERTEKAN', description: `Hunjamkan Boss; impact frame muncul saat ia menghantam permukaan. Tekanan dalam zona ${CURSED_SPEECH.crushRadius} m memberi ${CURSED_SPEECH.crushDamage} damage tiap ${String(CURSED_SPEECH.crushInterval).replace('.', ',')} detik, maksimal ${String(CURSED_SPEECH.crushTime).replace('.', ',')} detik atau sampai keluar zona.` },
 } as const satisfies Record<SpeechCommand, {
   label: string; japanese: string; reading: string; rune: string; color: string;
   category: SpeechCategory; mana: number; cooldown: number; state: string; description: string;

@@ -30,7 +30,7 @@ import { EnkiduVFX } from '../vfx/EnkiduVFX';
 import { Enkidu } from '../combat/Enkidu';
 import { CursedSpeech, type SpeechAim, type SpeechRay } from '../combat/CursedSpeech';
 import { CursedSpeechVFX } from '../vfx/CursedSpeechVFX';
-import { SPEECH_COMMANDS, type SpeechCommand } from '../spells/CursedSpeechConfig';
+import { SPEECH_COMMANDS, type SpeechCommand, type SpeechSlam } from '../spells/CursedSpeechConfig';
 import { Ea, eaBossPulse, type EaBearing, type EaBeamFrame } from '../combat/Ea';
 import { clipEaPath, eaContactBearing, lockEaPath, type EaPath } from '../combat/EaSweep';
 import { EA, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaPatternHalfSpan, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
@@ -397,6 +397,7 @@ export class GameEngine {
         onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
         onHitstop: (dur) => this.triggerHitstop(dur),
         onEnkiduImpact: (point, direction) => this.enkidu.breakOnImpact(point, direction),
+        onSpeechSlam: (word, point, normal, power) => this.resolveSpeechSlam(word, point, normal, power),
         onFlash: (a) => this.post.addFlash(a * this.effectFlashScale),
         onEpicNotice: (text, tone) => this.pushEpicNotice(text, tone),
       }
@@ -483,6 +484,7 @@ export class GameEngine {
     this.post.setShrineDomainTint(0);
     this.post.setShrineRitualTint(0);
     this.post.clearDelugeImpact();
+    this.post.clearSpeechImpact();
     this.world.resetBreakables();
     this.destruction.reset();
     this.hexShields.reset();
@@ -525,7 +527,10 @@ export class GameEngine {
     this.effectShakeScale = s;
     this.effectFlashScale = f;
     this.effectFovScale = p;
-    if (f === 0) this.post.clearDelugeImpact();
+    if (f === 0) {
+      this.post.clearDelugeImpact();
+      this.post.clearSpeechImpact();
+    }
     this.player.setAccessibilityIntensity(s, f, p);
   }
 
@@ -1609,11 +1614,20 @@ export class GameEngine {
         const { command, direction } = wave;
         if (this.boss.trySpeechBind(command, command === 'blast_away' ? wave.origin : this.player.pos, direction)) {
           const echoDir = command === 'launch' ? SPEECH_UP : command === 'crush' ? SPEECH_DOWN : direction;
-          const radius = command === 'blast_away' ? 15 : command === 'crush' ? 10 : command === 'silence' ? 6.5 : 8.4;
-          this.speechVfx.echo(hit.point, echoDir, command, radius, .54);
-          const [pan, level] = this.speechAudibility(hit.point);
+          const blast = command === 'blast_away', launch = command === 'launch';
+          const radius = blast ? 26 : launch ? 17.4 : command === 'crush' ? 10 : command === 'silence' ? 6.5 : 8.4;
+          const point = blast || launch ? this.boss.pos : hit.point;
+          this.speechVfx.echo(point, echoDir, command, radius, blast || launch ? .66 : .54);
+          const [pan, level] = this.speechAudibility(point);
           this.audio.playCursedSpeech('bind', command, pan, level);
-          this.addCameraShake(.68 * level, 'impact');
+          const recoil = blast ? 2.04 : launch ? 1.36 : .68;
+          this.addCameraShake(recoil * level, 'impact');
+          if (blast || launch) {
+            this.blinkFovPunch = Math.max(this.blinkFovPunch, (blast ? 5.8 : 4.7) * level * this.effectFovScale);
+            if (blast && this.boss.speechMotion === 'blast_away' && this.sandbox.impactFrames) {
+              this.post.triggerSpeechImpact('silhouette', .175, point, this.camera, this.effectFlashScale);
+            }
+          }
         } else this.speech.report(wave.command, 'denied');
       }
       if (wall) {
@@ -1623,6 +1637,18 @@ export class GameEngine {
         this.audio.playCursedSpeech('surface', wave.command, pan, level * .77);
       }
     }
+  }
+
+  private resolveSpeechSlam(word: SpeechSlam, point: THREE.Vector3, normal: THREE.Vector3, power: number): void {
+    const crush = word === 'crush';
+    this.speechVfx.slam(point, normal, word, power);
+    const [pan, level] = this.speechAudibility(point);
+    this.audio.playCursedSpeech('slam', word, pan, level * (.83 + .17 * power));
+    this.addCameraShake((crush ? 2.65 + .94 * power : 1.56 + .72 * power) * level, 'impact');
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, (crush ? 6.8 : 4.5) * level * this.effectFovScale);
+    this.post.addImpactDust((crush ? .54 : .36) * level * this.effectFlashScale);
+    if (this.sandbox.impactFrames) this.post.triggerSpeechImpact(crush ? 'jugon_crush' : 'halftone',
+      crush ? .245 : .135, point, this.camera, this.effectFlashScale);
   }
 
   private speechAudibility(point: THREE.Vector3): [number, number] {
@@ -1839,7 +1865,10 @@ export class GameEngine {
     }
 
     // Update post-processor timers in real time (impact frames stay snappy even during hitstop!)
-    if (!this.sandbox.impactFrames) this.post.clearDelugeImpact();
+    if (!this.sandbox.impactFrames) {
+      this.post.clearDelugeImpact();
+      this.post.clearSpeechImpact();
+    }
     this.post.update(rawDt);
     this.cameraShake = Math.max(0, this.cameraShake - rawDt * 4.2);
     this.cameraShakeImpact = Math.max(0, this.cameraShakeImpact - rawDt * 4.2);
@@ -1997,12 +2026,12 @@ export class GameEngine {
 
         if (!this.boss.isDefeated() && this.player.hp > 0) {
           let launchLanded = false;
-          if (word?.landed && !wasLanded) {
+          if (word?.landed && !wasLanded && word.command !== 'crush') {
             const floor = this.boss.pos.clone().addScaledVector(SPEECH_DOWN, this.boss.radius * .88);
-            this.speechVfx.echo(floor, SPEECH_UP, word.command, word.command === 'crush' ? 8.2 : 5.2, word.command === 'sleep' ? .53 : .46);
-            if (word.command === 'crush' || word.command === 'launch') {
+            this.speechVfx.echo(floor, SPEECH_UP, word.command, 5.2, word.command === 'sleep' ? .53 : .46);
+            if (word.command === 'launch') {
               this.audio.playCursedSpeech('land', word.command, ...this.speechAudibility(floor));
-              launchLanded = word.command === 'launch';
+              launchLanded = true;
             }
           }
           if (word?.command === 'crush' && word.damageTicks > damageTicks) {
