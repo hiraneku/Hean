@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JUGON_NAME_LIMIT, JUGON_SLOT_KEYS, JUGON_STORAGE_KEY, JugonDeck, jugonRepeat } from '../src/spells/JugonDeck.ts';
-import { SPEECH_ORDER } from '../src/spells/CursedSpeechConfig.ts';
+import { SPEECH_STARTERS } from '../src/spells/CursedSpeechConfig.ts';
 
 function storage(seed: Record<string, string> = {}) {
   const values = new Map(Object.entries(seed));
@@ -15,11 +15,11 @@ test('Jugon defaults preserve the old 4–7 layout in J1 and offer a separate J2
   const deck = new JugonDeck(null);
   assert.deepEqual(JUGON_SLOT_KEYS, [4, 5, 6, 7]);
   assert.equal(deck.getActivePreset().id, 'J1');
-  assert.deepEqual(deck.getActivePreset().slots, SPEECH_ORDER);
+  assert.deepEqual(deck.getActivePreset().slots, SPEECH_STARTERS);
   assert.equal(jugonRepeat(deck.getActivePreset()), 'dont_move');
   assert.equal(deck.swap(), 'J2');
   assert.equal(jugonRepeat(deck.getActivePreset()), 'run_away');
-  assert.deepEqual([...deck.getActivePreset().slots].sort(), [...SPEECH_ORDER].sort());
+  assert.deepEqual([...deck.getActivePreset().slots].sort(), [...SPEECH_STARTERS].sort());
   assert.notDeepEqual(deck.getActivePreset().slots, deck.getPreset('J1').slots);
 });
 
@@ -75,7 +75,7 @@ test('stale or partial saves recover per slot and cannot restore a hidden or inv
   assert.equal(deck.getPreset('J2').name.length, JUGON_NAME_LIMIT);
   assert.equal(jugonRepeat(deck.getPreset('J2')), 'run_away');
   memory.setItem(JUGON_STORAGE_KEY, '{broken');
-  assert.deepEqual(new JugonDeck(memory).getActivePreset().slots, SPEECH_ORDER);
+  assert.deepEqual(new JugonDeck(memory).getActivePreset().slots, SPEECH_STARTERS);
 });
 
 test('blocked storage does not prevent editing and switching locally', () => {
@@ -86,4 +86,22 @@ test('blocked storage does not prevent editing and switching locally', () => {
   deck.assign('J2', 0, 'stop');
   assert.equal(deck.getActivePreset().name, 'Angin');
   assert.equal(jugonRepeat(deck.getActivePreset()), 'stop');
+});
+
+test('new catalogue words replace one slot without modifying the other preset or restoring stale repeat', () => {
+  const memory = storage();
+  const old = new JugonDeck(memory);
+  old.rememberCast('dont_move');
+  const unchanged = old.getPreset('J2');
+  const deck = new JugonDeck(memory);
+  assert.deepEqual(deck.getActivePreset().slots, SPEECH_STARTERS);
+  assert.deepEqual(deck.assign('J1', 0, 'crush'), { replaced: 'dont_move', swappedWith: null });
+  assert.equal(deck.getActivePreset().lastCast, null);
+  deck.assign('J1', 2, 'silence');
+  assert.deepEqual(deck.assign('J1', 1, 'crush'), { replaced: 'stop', swappedWith: 0 });
+  deck.rememberCast('silence');
+  assert.deepEqual(deck.getPreset('J2'), unchanged);
+  const restored = new JugonDeck(memory);
+  assert.deepEqual(restored.getActivePreset().slots, ['stop', 'crush', 'silence', 'run_away']);
+  assert.equal(jugonRepeat(restored.getActivePreset()), 'silence');
 });

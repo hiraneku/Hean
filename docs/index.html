@@ -10,8 +10,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
-    <script type="module" crossorigin src="./assets/index-fQvOjv3f.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CwVKQja6.css">
+    <script type="module" crossorigin src="./assets/index-BBJ3YqPW.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DYC6WPBi.css">
   </head>
   <body>
     <div id="game-root"></div>
@@ -24,6 +24,7 @@
           <div class="boss-header">
             <span class="boss-name">ARCHMAGE</span>
             <span id="boss-phase" class="boss-phase">PHASE I</span>
+            <span id="boss-silence" class="boss-silence hidden" title="Skill Boss dibungkam"><span class="boss-silence-label">BUNGKAM</span><span id="boss-silence-time"></span></span>
             <span id="boss-state" class="boss-state">ARCANE SKIRMISH</span>
           </div>
           <div class="bar-track boss-track">
@@ -391,7 +392,7 @@
               <li><kbd>1ST / 3RD</kbd> <span>Toggle kamera <strong>First-Person</strong> ↔ <strong>Third-Person</strong> (PC: V)</span></li>
               <li><kbd>FIRE / HEAVY</kbd> <span>Tembak Primary (LMB) · Heavy (RMB / F / Q): tahan atau tekan sekali sesuai spell di Grimoire</span></li>
               <li><kbd>SALVO</kbd> <span><strong>Homing Zoltraak Barrage</strong> — 8 lingkaran sihir + 12 tombak pelacak (PC: E / 3)</span></li>
-              <li><kbd>JUGON</kbd> <span><strong>Cursed Speech</strong> — atur empat slot di Grimoire → Deck Jugon. Saat duel, ketuk kartu (PC: 4–7), ulangi dengan JUGON (E / 3), dan ganti preset dengan J1 / J2 (J). Jangkauan 190 m; cooldown tetap per titah.</span></li>
+              <li><kbd>JUGON</kbd> <span><strong>Cursed Speech</strong> — pilih empat dari sembilan titah di Grimoire → Deck Jugon. Saat duel, ketuk kartu (PC: 4–7), ulangi dengan JUGON (E / 3), dan ganti preset dengan J1 / J2 (J). Jangkauan 190 m; cooldown tetap per titah.</span></li>
               <li><kbd>UTILITY</kbd> <span><strong>X / 2 / B</strong> atau ketuk tombol Utility terpasang. <strong>EA</strong> — ketuk sekali, lalu arahkan Enuma Elish saat menyala selama 8 detik. Boss di depan bisa terkunci dan tertahan saat terkena. Tekan EA lagi saat menyala untuk membidik bebas. <strong>BLINK</strong> — ketuk untuk Warp, tahan untuk Portal Beacon.</span></li>
               <li><kbd>DASH</kbd> <span>Sonic Dash / Wall-Kick · Dash di detik akhir = <strong>PERFECT DODGE</strong> (Shift)</span></li>
               <li><kbd>SHORTCUTS</kbd> <span><strong>Tab</strong> = Cam Lock · <strong>T</strong> = Slow-Mo · <strong>R</strong> = Reset · <strong>ESC</strong> = Menu</span></li>

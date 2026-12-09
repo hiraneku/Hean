@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Vector3 } from 'three';
 import { CursedSpeech, speechArrival, type SpeechRay, type SpeechTarget, type SpeechWave } from '../src/combat/CursedSpeech.ts';
 import { SpeechBinding, type SpeechCollision } from '../src/combat/SpeechBinding.ts';
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand } from '../src/spells/CursedSpeechConfig.ts';
+import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, SPEECH_STARTERS, speechWordActive, type SpeechCommand } from '../src/spells/CursedSpeechConfig.ts';
 
 const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
 const near = (a: number, b: number, tol = 1e-5) => assert.ok(Math.abs(a - b) < tol, `${a} ≠ ${b}`);
@@ -28,8 +28,10 @@ function cast(command: SpeechCommand): CursedSpeech {
   return s;
 }
 
-test('four Japanese commands share one Signature and have distinct binding rules', () => {
-  assert.deepEqual(SPEECH_ORDER.map(id => SPEECH_COMMANDS[id].japanese), ['動くな', '止まれ', '眠れ', '逃げろ']);
+test('nine Japanese titah share a Signature without changing the four original words', () => {
+  assert.deepEqual(SPEECH_STARTERS.map(id => SPEECH_COMMANDS[id].japanese), ['動くな', '止まれ', '眠れ', '逃げろ']);
+  assert.deepEqual(SPEECH_ORDER.slice(4).map(id => SPEECH_COMMANDS[id].label), ['SILENCE', 'LAUNCH', 'COME HERE', 'BLAST AWAY', 'CRUSH']);
+  assert.equal(new Set(SPEECH_ORDER.map(id => SPEECH_COMMANDS[id].rune)).size, 9);
   assert.ok(S.dontMoveRange > S.stopRange && S.stopRange > S.range);
 });
 
@@ -204,4 +206,133 @@ test('Run Away has a frame-rate independent distance and obeys an early solid co
   })) assert.ok(++count < 80);
   near(pos.z, 32.8);
   assert.equal(vel.length(), 0);
+});
+
+test('all nine titah can travel independently; Silence and one motion order hold only their own cooldowns', () => {
+  const s = new CursedSpeech();
+  for (const word of SPEECH_ORDER) assert.ok(s.tryCast(word, aimAt()), word);
+  assert.equal(s.waves.length, 9);
+  assert.deepEqual(step(s, .65, pose(71)).filter(e => e.hit).map(e => e.wave.command), SPEECH_ORDER);
+  assert.equal(s.status('silence', true, 'launch', 71, 0, 5).caption?.command, 'crush');
+  step(s, .9, pose(71));
+  assert.equal(s.waves.length, 0);
+  s.tick(.4, .4, 'launch', 1, true);
+  const frame = s.status('blast_away', true, 'launch', 71, 0, 5);
+  for (const word of SPEECH_ORDER) {
+    const active = word === 'silence' || word === 'launch';
+    assert.equal(speechWordActive(frame, word), active);
+    near(frame.cooldowns[word], SPEECH_COMMANDS[word].cooldown - (active ? 0 : .4));
+  }
+});
+
+test('each added word uses the same 190m forward flight, can miss and respects intervening terrain', () => {
+  for (const word of SPEECH_ORDER.slice(4)) {
+    const s = cast(word);
+    assert.ok(step(s, .82, pose(186)).some(e => e.hit && e.wave.command === word), word);
+    const blocked = cast(word);
+    assert.ok(!step(blocked, .83, pose(30), wall).some(e => e.hit), word);
+    assert.equal(blocked.status(word, true, null, 30, 0).hint, 'cover');
+    const far = cast(word);
+    assert.ok(!step(far, .84, pose(S.range + 7)).some(e => e.hit));
+    assert.equal(far.status(word, true, null, 200, 0).hint, 'miss');
+  }
+});
+
+test('Launch follows a vertical ballistic arc and loses control until a real landing', () => {
+  for (const dt of [.007, 1 / 60, .04]) {
+    const start = v(13, 24, -18), pos = start.clone(), vel = v(40, -25, 55);
+    const b = new SpeechBinding('launch', v(0, 2, 0), pos, direction);
+    let landed = false, peak = pos.y, rose = false, fell = false;
+    for (let i = 0; i < 500 && !landed; i++) {
+      landed = b.step(dt, pos, vel, 3.2, floor(0));
+      rose ||= vel.y > 0;
+      fell ||= vel.y < 0;
+      peak = Math.max(peak, pos.y);
+      near(pos.x, start.x); near(pos.z, start.z);
+    }
+    assert.ok(rose && fell && landed && b.landed);
+    near(peak - start.y, S.launchSpeed ** 2 / (2 * S.gravity), .09);
+    near(pos.y, 3.2); near(vel.length(), 0);
+  }
+});
+
+test('Launch clips an overhead obstruction, including the arena ceiling that clamps without collision', () => {
+  for (const isRoof of [true, false]) {
+    const pos = v(0, 9, 22), vel = v();
+    const launch = new SpeechBinding('launch', v(), pos, direction);
+    const roof: SpeechCollision = (p, vx, r, normal) => {
+      if (p.y + r > 20) {
+        p.y = 20 - r;
+        vx.y = 0;
+        normal.set(0, -1, 0);
+        return isRoof;
+      }
+      return floor(0)(p, vx, r, normal);
+    };
+    let peak = 0;
+    for (let i = 0; i < 100 && !launch.landed; i++) {
+      launch.step(.04, pos, vel, 3.2, roof);
+      peak = Math.max(peak, pos.y);
+    }
+    near(peak, 16.8);
+    near(pos.y, 3.2);
+    assert.ok(launch.landed);
+  }
+});
+
+test('Come Here tracks the moving player in three dimensions, stopping without overshooting the gap', () => {
+  const pos = v(2, 32, 177), vel = v(0, -10, 4), player = v(0, 24, 12);
+  const pull = new SpeechBinding('come_here', player, pos, direction);
+  let finished = false;
+  for (let i = 0; i < 120 && !finished; i++) {
+    if (i < 12) { player.x += 3.5; player.y += 1.9; }
+    finished = pull.step(.027, pos, vel, 3.2, floor(0), .027, player);
+    assert.ok(pos.distanceTo(player) >= S.pullGap - 1e-6);
+  }
+  assert.ok(finished);
+  near(pos.distanceTo(player), S.pullGap);
+  assert.ok(pos.x > 31 && pos.y > 37);
+});
+
+test('Come Here cannot sweep through the back of a thin wall', () => {
+  const pos = v(0, 17, 93), vel = v(), player = v(0, 17, 0);
+  const pull = new SpeechBinding('come_here', player, pos, direction);
+  const thinWall: SpeechCollision = (p, v, r, normal) => {
+    if (p.z - r > 60 || p.z + r < 59.7) return false;
+    p.z = 60 + r; v.z = 0; normal.set(0, 0, 1);
+    return true;
+  };
+  let indices = 0;
+  while (!pull.step(.04, pos, vel, 3.2, thinWall, .04, player)) assert.ok(++indices < 40);
+  near(pos.z, 63.2);
+});
+
+test('Crush forces a descent, ticks after each interval and does not deal extra landing damage', () => {
+  for (const dt of [1 / 144, 1 / 60, .04]) {
+    const pos = v(2, 141, 3), vel = v();
+    const crush = new SpeechBinding('crush', v(), pos, direction);
+    assert.equal(crush.step(.39, pos, vel, 3.2, floor(0)), false);
+    assert.equal(crush.damageTicks, 0);
+    assert.ok(pos.y < 102);
+    let finished = false;
+    for (let i = 0; i < 500 && !finished; i++) finished = crush.step(dt, pos, vel, 3.2, floor(0));
+    assert.ok(finished && crush.landed);
+    near(crush.age, S.crushTime);
+    near(pos.y, 3.2);
+    assert.equal(crush.timeLeft, 0);
+    assert.equal(crush.damageTicks, S.crushTime / S.crushInterval);
+  }
+});
+
+test('Crush is fixed to the contact column and stops damage at the rim', () => {
+  const pos = v(97, 81, -50), vel = v();
+  const crush = new SpeechBinding('crush', v(0, 140, 20), pos, direction);
+  assert.equal(crush.step(.43, pos, vel, 3.2, floor(0)), false);
+  assert.equal(crush.damageTicks, 1);
+  vel.x = 182;
+  let done = false;
+  for (let i = 0; i < 32 && !done; i++) done = crush.step(.026, pos, vel, 3.2, floor(0));
+  assert.ok(done && pos.x >= 97 + S.crushRadius);
+  assert.ok(crush.age < .8);
+  assert.equal(crush.damageTicks, 1);
 });

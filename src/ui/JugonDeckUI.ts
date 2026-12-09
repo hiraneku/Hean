@@ -1,5 +1,5 @@
 import './jugonDeck.css';
-import { SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand } from '../spells/CursedSpeechConfig';
+import { SPEECH_CATEGORIES, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCategory, type SpeechCommand } from '../spells/CursedSpeechConfig';
 import { JUGON_NAME_LIMIT, JUGON_PRESET_IDS, JUGON_PRESET_KEY, JUGON_SLOTS, JUGON_SLOT_KEYS, type JugonDeck, type JugonPresetId, type JugonSlot } from '../spells/JugonDeck';
 import { renderSpellSigilSvg } from '../spells/SpellRegistry';
 
@@ -10,6 +10,7 @@ interface SlotCard {
   label: HTMLElement;
 }
 
+const FILTERS = [['all', 'Semua'], ...Object.entries(SPEECH_CATEGORIES)] as [SpeechCategory | 'all', string][];
 const slotNumber = (slot: JugonSlot): number => JUGON_SLOT_KEYS[slot];
 
 /** Non-casting editor shared by the title and pause menu. All changes update
@@ -26,6 +27,8 @@ export class JugonDeckUI {
   private readonly presetButtons: HTMLButtonElement[];
   private readonly slotCards: SlotCard[];
   private readonly words: HTMLButtonElement[];
+  private readonly filters: HTMLButtonElement[];
+  private filter: SpeechCategory | 'all' = 'all';
   private editing: JugonPresetId = 'J1';
   private slot: JugonSlot = 0;
 
@@ -42,7 +45,7 @@ export class JugonDeckUI {
         <div class="jugon-title-block">
           <span class="jugon-kicker"><span lang="ja">呪言</span> <i></i> CURSED SPEECH</span>
           <h2 id="jugon-editor-title" tabindex="-1">Deck Jugon</h2>
-          <p>Susun empat titah yang ingin kamu bawa ke duel.</p>
+          <p>Pilih empat dari ${SPEECH_ORDER.length} titah untuk dibawa ke duel.</p>
         </div>
         <div class="jugon-folio-mark" aria-hidden="true"><b>02</b><span>PRESET</span></div>
       </header>
@@ -89,6 +92,9 @@ export class JugonDeckUI {
             <p class="jugon-destination"></p>
             <p class="jugon-status" role="status"></p>
           </div>
+          <div class="jugon-filters" role="group" aria-label="Filter koleksi titah">
+            ${FILTERS.map(([id, name]) => `<button type="button" data-library-filter="${id}" aria-pressed="${id === 'all'}">${name}</button>`).join('')}
+          </div>
           <div class="jugon-word-list" role="group" aria-label="Titah yang bisa dipasang">
             ${SPEECH_ORDER.map(word => {
               const spec = SPEECH_COMMANDS[word];
@@ -120,6 +126,8 @@ export class JugonDeckUI {
       label: button.querySelector('.jugon-slot-label')!,
     }));
     this.words = Array.from(root.querySelectorAll('[data-library-word]'));
+    this.filters = Array.from(root.querySelectorAll('[data-library-filter]'));
+    for (const [i, button] of this.filters.entries()) button.addEventListener('click', () => this.filterLibrary(FILTERS[i][0]));
 
     root.querySelector('.jugon-back')!.addEventListener('click', close);
     this.activate.addEventListener('click', () => {
@@ -150,7 +158,7 @@ export class JugonDeckUI {
         this.slot = slot;
         this.render();
         this.status.textContent = '';
-        if (window.matchMedia('(max-width: 700px) and (orientation: portrait)').matches) this.words[0]?.scrollIntoView({ block: 'nearest' });
+        if (window.matchMedia('(max-width: 700px) and (orientation: portrait)').matches) this.words.find(word => !word.classList.contains('hidden'))?.scrollIntoView({ block: 'nearest' });
       });
     }
     for (const [i, button] of this.words.entries()) button.addEventListener('click', () => this.assign(SPEECH_ORDER[i]));
@@ -158,6 +166,7 @@ export class JugonDeckUI {
 
   public open(): void {
     this.root.classList.remove('hidden');
+    this.filterLibrary('all');
     this.edit(this.deck.getActivePreset().id);
     this.title.focus({ preventScroll: true });
     this.root.scrollIntoView({ block: 'start' });
@@ -174,13 +183,21 @@ export class JugonDeckUI {
     this.status.textContent = '';
   }
 
+  private filterLibrary(filter: SpeechCategory | 'all'): void {
+    this.filter = filter;
+    for (const [i, button] of this.filters.entries()) button.setAttribute('aria-pressed', String(FILTERS[i][0] === this.filter));
+    for (const [i, button] of this.words.entries()) {
+      button.classList.toggle('hidden', this.filter !== 'all' && SPEECH_COMMANDS[SPEECH_ORDER[i]].category !== this.filter);
+    }
+  }
+
   private assign(word: SpeechCommand): void {
     const changed = this.deck.assign(this.editing, this.slot, word);
     this.render();
-    const reading = SPEECH_COMMANDS[word].reading;
+    const label = SPEECH_COMMANDS[word].label;
     this.status.textContent = changed?.swappedWith != null
-      ? `${reading} dan ${SPEECH_COMMANDS[changed.replaced].reading} bertukar slot.`
-      : changed ? `${reading} dipasang ke tombol ${slotNumber(this.slot)}.` : `${reading} sudah ada di slot ini.`;
+      ? `${SPEECH_COMMANDS[word].reading} dan ${SPEECH_COMMANDS[changed.replaced].reading} bertukar slot.`
+      : changed ? `${label} dipasang ke tombol ${slotNumber(this.slot)}.` : `${label} sudah ada di slot ini.`;
   }
 
   private render(): void {

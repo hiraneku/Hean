@@ -259,6 +259,18 @@
 }
 .jugon-status { color: #adf6e1; font-size: 11px; line-height: 1.4; }
 .jugon-status:not(:empty) { margin-top: 5px; }
+.jugon-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.jugon-editor .jugon-filters button {
+  min-height: 31px;
+  padding: 3px;
+  border: 1px solid var(--jd-line);
+  border-radius: 5px;
+  background: #100d1b;
+  color: var(--jd-muted);
+  font-size: 10.5px;
+  font-weight: 750;
+}
+.jugon-editor .jugon-filters [aria-pressed='true'] { border-color: #c9a1f7; background: #3a2657; color: #f2deff; }
 .jugon-word-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .jugon-editor .jugon-word {
   display: grid;
@@ -336,6 +348,6 @@
   .jugon-editor .jugon-slot { min-height: 75px; }
 }
 @media (pointer: coarse) {
-  .jugon-editor :is(.jugon-back, .jugon-activate, .jugon-rename button) { min-height: 44px; }
+  .jugon-editor :is(.jugon-back, .jugon-activate, .jugon-rename button, .jugon-filters button) { min-height: 44px; }
   .jugon-rename input { font-size: 16px; }
 }

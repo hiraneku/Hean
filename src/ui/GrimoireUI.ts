@@ -1,3 +1,4 @@
+import { SPEECH_ORDER } from '../spells/CursedSpeechConfig';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import {
   SPELL_CATALOG,
@@ -324,7 +325,7 @@ export class GrimoireUI {
         <button type="button" class="g-jugon-entry" data-g-action="open-jugon" aria-controls="jugon-editor">
           <span class="g-jugon-seal" lang="ja" aria-hidden="true">呪言</span>
           <span class="g-jugon-entry-copy"><small>SIGNATURE · CURSED SPEECH</small><strong>Deck Jugon</strong></span>
-          <span class="g-jugon-entry-meta">2 PRESET <i></i> 4 SLOT</span>
+          <span class="g-jugon-entry-meta">${SPEECH_ORDER.length} TITAH <i></i> 4 SLOT</span>
           <span class="g-jugon-cta">Atur Deck <span aria-hidden="true">→</span></span>
         </button>
 

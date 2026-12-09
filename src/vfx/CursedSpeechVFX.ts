@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { SpeechWave } from '../combat/CursedSpeech';
 import type { SpeechBinding } from '../combat/SpeechBinding';
 import type { ProjectileSystem } from '../combat/ProjectileSystem';
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand } from '../spells/CursedSpeechConfig';
+import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand, type SpeechMotion } from '../spells/CursedSpeechConfig';
 import type { GraphicsQuality } from '../types/game';
 
 const TAU = 2 * Math.PI;
@@ -11,6 +11,14 @@ const UP = new THREE.Vector3(0, 1, 0);
 const clamp01 = (x: number): number => Math.max(0, Math.min(x, 1));
 const random = (i: number): number => { const x = Math.sin(18.77 * i + 16.53) * 43758.54; return x - Math.floor(x); };
 const ECHO_LAGS = [0, 4, 9.5, 16.5, 25.5, 37];
+const FRONT_PROFILE: Partial<Record<SpeechCommand, { edge: number; curl: number; lag: number }>> = {
+  stop: { edge: .41, curl: .84, lag: 1 },
+  silence: { edge: .92, curl: .26, lag: .82 },
+  launch: { edge: .31, curl: 1.03, lag: 1.13 },
+  come_here: { edge: .45, curl: -.69, lag: 1.22 },
+  blast_away: { edge: .82, curl: 1.35, lag: .75 },
+  crush: { edge: .69, curl: -.88, lag: .9 },
+};
 const COLORS = Object.fromEntries(Object.entries(SPEECH_COMMANDS).map(([id, c]) => [id, new THREE.Color(c.color)])) as Record<SpeechCommand, THREE.Color>;
 
 // The striated front is a displaced annulus, not a flat decal or camera-facing sprite.
@@ -67,6 +75,13 @@ interface Echo {
   radius: number;
   command: SpeechCommand;
 }
+interface SpeechFxTarget {
+  binding: SpeechBinding | null;
+  motion: SpeechMotion | null;
+  silenceLeft: number;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+}
 export interface SpeechLensSample { point: THREE.Vector3; radius: number; power: number; color: THREE.Color }
 
 export class CursedSpeechVFX {
@@ -74,6 +89,10 @@ export class CursedSpeechVFX {
   private readonly mouth = new THREE.Group();
   private readonly waveRoot = new THREE.Group();
   private readonly bound = new THREE.Group();
+  private readonly muteSeal = new THREE.Group();
+  private readonly muteStroke: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private readonly muteHalo: Disc;
+  private readonly crushRim: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly discGeo = new THREE.PlaneGeometry(2, 2, 112, 18);
   private readonly fronts = new Map<SpeechCommand, WaveFx>();
   private readonly braces: Disc[] = [];
@@ -86,11 +105,12 @@ export class CursedSpeechVFX {
   private readonly tmp = new THREE.Vector3();
   private readonly orient = new THREE.Quaternion();
   private detail = 1;
+  private blastAge = 0;
 
   constructor(private readonly scene: THREE.Scene) {
     this.root.name = 'Cursed Speech · sound pressure';
     scene.add(this.root);
-    this.root.add(this.mouth, this.waveRoot, this.bound);
+    this.root.add(this.mouth, this.waveRoot, this.bound, this.muteSeal);
     for (const command of SPEECH_ORDER) this.fronts.set(command, this.createFront());
     this.braces = Array.from({ length: 4 }, () => this.disc(this.bound));
     for (let i = 0; i < 3; i++) {
@@ -118,6 +138,41 @@ export class CursedSpeechVFX {
       new THREE.LineBasicMaterial({ color: 0xead8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.mouth.add(this.mouthMark);
     this.disc(this.mouth);
+
+    // A cut waveform reads as a skill lock, not a stationary prison. It
+    // follows the Boss even if a second titah is currently driving its body.
+    const seal: number[] = [];
+    for (let i = 0; i < 36; i++) {
+      if (i % 9 === 0) continue;
+      const a = TAU * i / 36, b = TAU * (i + 1) / 36;
+      seal.push(1.76 * Math.cos(a), 1.14 * Math.sin(a), 0, 1.76 * Math.cos(b), 1.14 * Math.sin(b), 0);
+    }
+    seal.push(-1.3, -.14, 0, -.85, -.14, 0, -.85, -.14, 0, -.59, .4, 0, -.59, .4, 0, -.28, -.37, 0,
+       .28, .37, 0, .59, -.4, 0, .59, -.4, 0, .85, .14, 0, .85, .14, 0, 1.3, .14, 0,
+       -.88, -.88, .02, .88, .88, .02, -.79, -.94, .02, .97, .82, .02);
+    this.muteStroke = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(seal, 3)),
+      new THREE.LineBasicMaterial({ color: COLORS.silence, transparent: true, opacity: .92, depthWrite: false }));
+    this.muteSeal.add(this.muteStroke);
+    this.muteHalo = this.disc(this.muteSeal);
+    this.muteHalo.position.z = -.04;
+    this.muteHalo.scale.set(1.78, 1.15, 1);
+
+    // Horizontal projection of the anchored Crush column. Teeth point in
+    // towards the source of the pressure; the outer strokes mark the real rim.
+    const rim: number[] = [];
+    for (let i = 0; i < 96; i++) {
+      if (i % 12 === 0) continue;
+      const a = TAU * i / 96, b = TAU * (i + 1) / 96;
+      rim.push(Math.cos(a), 0, Math.sin(a), Math.cos(b), 0, Math.sin(b));
+      if (i % 6 === 3) {
+        rim.push(Math.cos(a - .031), 0, Math.sin(a - .031), .88 * Math.cos(a), 0, .88 * Math.sin(a),
+          .88 * Math.cos(a), 0, .88 * Math.sin(a), Math.cos(a + .031), 0, Math.sin(a + .031));
+      }
+    }
+    this.crushRim = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(rim, 3)),
+      new THREE.LineBasicMaterial({ color: COLORS.crush, transparent: true, opacity: .9, depthWrite: false }));
+    this.crushRim.scale.setScalar(S.crushRadius);
+    this.root.add(this.crushRim);
 
     this.frozenMarks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0),
       new THREE.MeshBasicMaterial({ color: 0xaad9ff, wireframe: true, transparent: true, opacity: .56, depthWrite: false }), 132);
@@ -177,7 +232,7 @@ export class CursedSpeechVFX {
     e.command = command;
   }
 
-  public update(dt: number, waves: readonly SpeechWave[], binding: SpeechBinding | null, bossPos: THREE.Vector3, bossSpeed: number,
+  public update(dt: number, waves: readonly SpeechWave[], target: SpeechFxTarget, viewer: THREE.Vector3,
     projectiles: ProjectileSystem, intensity: number, firstPerson: boolean): SpeechLensSample | null {
     this.root.visible = true;
     this.lens.power = 0;
@@ -190,14 +245,24 @@ export class CursedSpeechVFX {
     if (breath) this.drawMouth(breath, firstPerson, intensity);
     this.waveRoot.visible = travelling > 0;
     for (const { group } of this.fronts.values()) group.visible = false;
-    // Keep each pressure front readable without quadrupling the translucent
-    // screen coverage or thread budget when the player chains all four.
+    // Keep each front readable without multiplying the entire screen
+    // coverage when someone chains words across both presets.
     const budget = Math.min(1, 2 / Math.max(1, travelling));
     for (const wave of waves) {
       if (wave.age >= 0) this.drawWave(wave, this.fronts.get(wave.command)!, intensity, budget);
     }
-    this.bound.visible = binding !== null;
-    if (binding) this.drawBinding(binding, bossPos, bossSpeed);
+    const { binding, motion, silenceLeft, pos, vel } = target;
+    const blast = motion === 'blast_away' && vel.lengthSq() > 40;
+    this.bound.visible = binding !== null || blast;
+    this.blastAge = motion === 'blast_away' ? this.blastAge + dt : 0;
+    if (binding) this.drawBinding(binding, pos, vel);
+    else if (blast) this.drawBlast(pos, vel);
+    this.drawMute(silenceLeft, pos, viewer);
+    this.crushRim.visible = binding?.command === 'crush';
+    if (binding?.command === 'crush') {
+      this.crushRim.position.set(binding.anchor.x, Math.max(.14, pos.y - 3.02), binding.anchor.z);
+      this.crushRim.material.opacity = .53 + .35 * (1 - (binding.age % S.crushInterval) / S.crushInterval) ** 3;
+    }
     this.drawFrozen(projectiles);
     for (const e of this.echoes) {
       e.age += dt;
@@ -208,7 +273,8 @@ export class CursedSpeechVFX {
         d.position.z = q * (i === 0 ? 1.3 : 3.1);
         d.rotation.z = i * .8 + t * .22;
         d.scale.setScalar(e.radius * (.31 + q * (i ? 1.01 : 1.58)));
-        this.paint(d, e.command, e.age, i * 2, (1 - t) ** (i ? 1.3 : 1.6) * (.74 + .26 * intensity), .37, e.command === 'stop' ? .74 : 0);
+        this.paint(d, e.command, e.age, i * 2, (1 - t) ** (i ? 1.3 : 1.6) * (.74 + .26 * intensity),
+          e.command === 'blast_away' ? 1.05 : .37, e.command === 'stop' ? .74 : FRONT_PROFILE[e.command]?.edge ?? 0);
       });
       const power = (1 - t) ** 1.65 * intensity * .82;
       if (power > this.lens.power) this.setLens(e.group.position, e.radius * (.37 + q * 2.19), power, e.command);
@@ -242,14 +308,15 @@ export class CursedSpeechVFX {
     const z = wave.age * S.speed;
     const at = Math.min(z, wave.reach);
     const { group, discs, positions, colors, threads } = frontFx;
-    const visibleLayers = Math.floor((this.detail > .8 ? 6 : this.detail > .5 ? 5 : 4) * budget);
+    const visibleLayers = Math.max(1, Math.floor((this.detail > .8 ? 6 : this.detail > .5 ? 5 : 4) * budget));
+    const profile = FRONT_PROFILE[wave.command];
     const wallReach = wave.surface ? Math.max(0, wave.reach - .16) : wave.reach;
     group.visible = true;
     group.position.copy(wave.origin);
     group.quaternion.setFromUnitVectors(Z, wave.direction);
     const powered = .78 + .22 * Math.min(intensity, 1.5);
     for (let i = 0; i < discs.length; i++) {
-      const d = discs[i], front = z - ECHO_LAGS[i];
+      const d = discs[i], front = z - ECHO_LAGS[i] * (profile?.lag ?? 1);
       if (front < 0 || i >= visibleLayers) { d.visible = false; continue; }
       const depth = Math.min(front, wallReach);
       const radius = S.baseRadius + depth * S.spread;
@@ -259,7 +326,7 @@ export class CursedSpeechVFX {
       d.position.set(Math.sin(wave.age * 31 + i) * .051 * radius, Math.cos(wave.age * 23 + i * .9) * .028 * radius, depth);
       d.rotation.z = wave.age * (i % 2 ? -.47 : .54) + i * .89;
       d.scale.set(radius, radius * (1 - .025 * (i % 3)), radius * (i ? .28 : .41));
-      this.paint(d, wave.command, wave.age, i * .79, powered * energy, .84, wave.command === 'stop' ? .41 : 0);
+      this.paint(d, wave.command, wave.age, i * .79, powered * energy * (.58 + .42 * budget), profile?.curl ?? .84, profile?.edge ?? 0);
     }
     const gone = clamp01((z - wave.reach) / (S.speed * .21));
     const lensDepth = Math.min(Math.max(z, 2.5), wave.reach);
@@ -287,8 +354,9 @@ export class CursedSpeechVFX {
     positions.needsUpdate = colors.needsUpdate = true;
   }
 
-  private drawBinding(binding: SpeechBinding, pos: THREE.Vector3, speed: number): void {
+  private drawBinding(binding: SpeechBinding, pos: THREE.Vector3, vel: THREE.Vector3): void {
     const { age, command } = binding;
+    const speed = vel.length();
     this.bound.position.copy(pos);
     this.bound.quaternion.identity();
     const begin = Math.min(1, age / .085 + .18);
@@ -311,12 +379,55 @@ export class CursedSpeechVFX {
         d.position.addScaledVector(binding.axis, -(3.2 + i * (3.2 + speed * .033)));
         d.scale.setScalar((4.9 + i * 3.5) * (.90 + .15 * Math.sin(age * 17 + i)));
         this.paint(d, command, age, i, begin * (.98 - i * .177) * clamp01(speed / 60 + .19), .97);
+      } else if (command === 'launch') {
+        const flow = vel.y > 0 ? 1 : -1;
+        d.rotation.set(-Math.PI / 2, 0, age * .82 + i * 1.23);
+        d.position.y = -flow * (2.6 + i * (2.28 + Math.abs(vel.y) * .023));
+        d.scale.setScalar(4.4 + i * 2.4);
+        this.paint(d, command, age, i * 1.4, begin * (.94 - i * .173) * (.25 + .75 * clamp01(speed / 62)), .78, .39);
+      } else if (command === 'come_here') {
+        d.quaternion.copy(this.orient.setFromUnitVectors(Z, binding.axis));
+        const t = (age * 3.2 + i * .25) % 1;
+        d.position.addScaledVector(binding.axis, 2.4 + 15 * t);
+        d.scale.setScalar(7.4 - 4.4 * t);
+        this.paint(d, command, age, i * 1.34, begin * (.2 + .8 * Math.sin(Math.PI * t)), -.79, .53);
+      } else if (command === 'crush') {
+        const t = (age / S.crushInterval + i * .25) % 1;
+        d.position.y = 8.9 - t * 11;
+        d.rotation.set(-Math.PI / 2, 0, i * .78 - age * 1.38);
+        d.scale.set(8.7 - 4 * t, 8.7 - 4 * t, 3.7);
+        this.paint(d, command, age, i * 2.1, begin * (.35 + .58 * Math.sin(Math.PI * t)), -.71, .84);
       } else {
         const scale = 5.7 + .8 * i;
         d.rotation.set(i * .92 + .28, -i * .63 + .27, age * (i % 2 ? -.59 : .63) + i * 1.34);
         d.scale.set(scale, scale * .88, scale * .8);
         this.paint(d, command, age, i * 1.34, begin * (.75 - i * .085), .45);
       }
+    }
+  }
+
+  private drawMute(left: number, pos: THREE.Vector3, viewer: THREE.Vector3): void {
+    this.muteSeal.visible = left > 0;
+    if (!this.muteSeal.visible) return;
+    const age = S.silenceTime - left;
+    this.muteSeal.position.copy(pos).addScaledVector(UP, 5.25 + .17 * Math.sin(age * 3.15));
+    this.muteSeal.lookAt(viewer);
+    this.muteSeal.scale.setScalar(1.18 + .29 * Math.exp(-age * 7.4));
+    this.muteStroke.material.opacity = .79 + .15 * Math.sin(age * 6);
+    this.paint(this.muteHalo, 'silence', age, 2.3, .47, .18, .96);
+  }
+
+  private drawBlast(pos: THREE.Vector3, vel: THREE.Vector3): void {
+    const speed = vel.length(), axis = this.tmp.copy(vel).normalize();
+    this.bound.position.copy(pos);
+    this.bound.quaternion.identity();
+    for (let i = 0; i < this.braces.length; i++) {
+      const d = this.braces[i];
+      d.quaternion.copy(this.orient.setFromUnitVectors(Z, axis));
+      d.rotateZ(this.blastAge * (i % 2 ? -.79 : 1.15) + i * 1.4);
+      d.position.copy(axis).multiplyScalar(-3.4 - i * (4.6 + .033 * speed));
+      d.scale.setScalar(5.8 + i * 3.35);
+      this.paint(d, 'blast_away', this.blastAge, i * 1.7, (.96 - .18 * i) * clamp01(speed / 110), 1.06, .76);
     }
   }
 
@@ -351,6 +462,7 @@ export class CursedSpeechVFX {
     this.hide();
     for (const e of this.echoes) e.age = e.life;
     this.frozenMarks.count = 0;
+    this.blastAge = 0;
   }
 
   public dispose(): void {
@@ -358,6 +470,8 @@ export class CursedSpeechVFX {
     this.root.traverse(o => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) (o.material as THREE.Material).dispose(); });
     this.discGeo.dispose();
     this.mouthMark.geometry.dispose();
+    this.muteStroke.geometry.dispose();
+    this.crushRim.geometry.dispose();
     for (const { threads } of this.fronts.values()) threads.geometry.dispose();
     this.frozenMarks.geometry.dispose();
     this.frozenMarks.dispose();

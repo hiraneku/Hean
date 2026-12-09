@@ -12,7 +12,7 @@ import { RoyalDeluge } from '../src/combat/RoyalDeluge.ts';
 import { Enkidu } from '../src/combat/Enkidu.ts';
 import { ENKIDU } from '../src/spells/EnkiduConfig.ts';
 import { EA } from '../src/spells/EaConfig.ts';
-import { CURSED_SPEECH, SPEECH_COMMANDS, type SpeechCommand } from '../src/spells/CursedSpeechConfig.ts';
+import { CURSED_SPEECH, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand } from '../src/spells/CursedSpeechConfig.ts';
 import { JugonDeck, jugonRepeat, type JugonSlot } from '../src/spells/JugonDeck.ts';
 import { CursedSpeech } from '../src/combat/CursedSpeech.ts';
 import { clipEaPath, lockEaPath, eaObstacleContacts } from '../src/combat/EaSweep.ts';
@@ -100,7 +100,7 @@ function fixture() {
     advance(6);
     return bolt;
   };
-  const bossStep = (dt: number, bossActive = false) => boss.update(dt, player, player, new THREE.Vector3(), { bossActive, bossDifficulty: 'normal' } as SandboxConfig);
+  const bossStep = (dt: number, bossActive = false, realDt = dt) => boss.update(dt, player, player, new THREE.Vector3(), { bossActive, bossDifficulty: 'normal' } as SandboxConfig, realDt);
   const centerAt = (distance: number) => player.clone().addScaledVector(forward, distance);
   const panel = (distance: number) => hex.spawnCluster(centerAt(distance), forward.clone().negate(), { team: 'boss', scale: 10, duration: 5 });
   const wall = (distance: number) => {
@@ -1276,4 +1276,225 @@ test('Shrine ticks neither damage a sleeping Boss nor play a false execution seq
   assert.ok(boss.isDefeated());
   assert.deepEqual(effects, ['heartbeat', 'slash', 'shatter', 'audio', 'frame', 'notice']);
   assert.ok(game.hitstopTimer > 0);
+});
+
+test('Silence shuts down all Boss attack paths for seven active seconds without touching locomotion or old shots', () => {
+  const { boss, bossStep, projectiles: q, player, forward, advance, frames, notices } = fixture();
+  boss.phase = 3;
+  boss.vel.set(8, 3, -2);
+  boss.targetPos.copy(boss.pos).add(new THREE.Vector3(42, 18, 0));
+  boss.smoothTarget.copy(boss.targetPos);
+  const startedAt = boss.pos.clone();
+  const velocity = boss.vel.clone(), waypoint = boss.targetPos.clone();
+  for (const funnel of boss.funnels) {
+    funnel.active = true;
+    funnel.fireTimer = funnel.beamCooldown = 0;
+  }
+  const old = q.spawnBolt({ team: 'boss', origin: player.clone().setX(90), direction: forward, speed: 14, maxAge: 12 });
+  const beam = q.spawnBeam({ team: 'boss', origin: player.clone().setX(90), direction: forward, duration: 12, maxLength: 80 });
+  const [slot, fired] = boss.skySlots;
+  Object.assign(slot, { active: true, fired: false, age: slot.telegraphDur - .01 });
+  Object.assign(fired, { active: true, fired: true, age: fired.telegraphDur + .01, totalDur: fired.telegraphDur + 1 });
+  boss.attackMode = 'skyfall_meteor_rain';
+  boss.skyPhase = 'fade'; // the last meteor can still be unreleased during the outro
+  boss.isTelegraphingBigAttack = boss.telegraphLine.visible = true;
+  const skills: string[] = [];
+  const spawnBolt = q.spawnBolt.bind(q), spawnBeam = q.spawnBeam.bind(q);
+  q.spawnBolt = options => { skills.push(options.style ?? 'bolt'); return spawnBolt(options); };
+  q.spawnBeam = options => { skills.push('beam'); return spawnBeam(options); };
+
+  assert.ok(boss.trySpeechBind('silence', player, forward));
+  assert.equal(boss.speechSilenceLeft, 7);
+  assert.equal(boss.speechBinding, null);
+  assert.equal(q.areBossProjectilesFrozen, false);
+  assert.equal(boss.isTelegraphingBigAttack, false);
+  assert.deepEqual([slot.active, fired.active], [false, true]);
+  assert.ok(boss.vel.equals(velocity) && boss.targetPos.equals(waypoint));
+  assert.ok(!boss.trySpeechBind('silence', player, forward), 'reapplying cannot refresh the clock');
+  for (let i = 0; i < 174; i++) {
+    // Real active time is intentionally faster than the motion clock.
+    bossStep(.012, true, .04);
+    advance(1, .012);
+  }
+  assert.deepEqual(skills, []);
+  assert.ok(boss.pos.x - startedAt.x > 20 && boss.pos.y - startedAt.y > 12);
+  assert.ok(old.age > 2 && beam.age > 2 && q.bolts.includes(old) && q.beams.includes(beam));
+  assert.equal(boss.stateLabel, 'JUGON · BUNGKAM');
+  assert.ok(Math.abs(boss.speechSilenceLeft - .04) < 1e-7);
+  assert.equal(boss.hp, boss.maxHp);
+  assert.deepEqual([frames, notices], [[], []]);
+  bossStep(.012, true, .04);
+  assert.equal(boss.speechSilenceLeft, 0);
+  assert.ok(skills.length > 0, 'the ready funnels can fire after the full seven seconds');
+  let resumed = false;
+  for (let i = 0; i < 90; i++) {
+    bossStep(.016, true);
+    resumed ||= boss.attackMode !== 'idle';
+  }
+  assert.ok(resumed, 'the main attack scheduler also resumes');
+});
+
+test('Silence retires existing Hex panels for the Boss only and blocks fresh reactive defense until expiry', () => {
+  const { boss, hex, player, forward, panel, projectiles: q, advance } = fixture();
+  panel(20);
+  hex.spawnCluster(player.clone().addScaledVector(forward, 20), forward.clone().negate(), { team: 'player', scale: 10, duration: 4 });
+  const intercept = (team: 'boss' | 'player') => hex.interceptBeam(player, forward, 50, team);
+  assert.ok(intercept('boss') && intercept('player'));
+  assert.ok(boss.trySpeechBind('silence', player, forward));
+  assert.equal(intercept('boss'), null);
+  assert.ok(intercept('player'));
+  boss.shieldCooldown = 0;
+  const plan = hex.planDefenseForThreat.bind(hex);
+  let newPlans = 0;
+  hex.planDefenseForThreat = (...args) => { if (args[4] === 'boss') newPlans++; return plan(...args); };
+  const shoot = () => {
+    const hp = boss.hp;
+    q.spawnBolt({ team: 'player', origin: player, direction: forward, speed: 100, damage: 14, radius: 1, knockbackForce: 0 });
+    advance(12);
+    return hp - boss.hp;
+  };
+  assert.equal(shoot(), 14);
+  assert.equal(newPlans, 0);
+  assert.ok(intercept('player'));
+  boss.stepSpeechSilence(CURSED_SPEECH.silenceTime); // also runs through an engine hitstop
+  assert.equal(shoot(), 0, 'reactive defense is restored');
+  assert.ok(newPlans > 0 && intercept('player'));
+});
+
+test('Silence is independent of Stop, pinning, and launch, and clears cleanly on reset or defeat', () => {
+  const { boss, player, forward, projectiles: q } = fixture();
+  assert.ok(boss.trySpeechBind('stop', player, forward));
+  assert.ok(boss.trySpeechBind('silence', player, forward));
+  assert.ok(q.areBossProjectilesFrozen && boss.speechMotion === 'stop');
+  boss.stepSpeechSilence(4.5);
+  assert.ok(boss.trySpeechBind('launch', player, forward));
+  assert.ok(!q.areBossProjectilesFrozen && boss.speechMotion === 'launch');
+  assert.equal(boss.speechSilenceLeft, 2.5);
+  assert.ok(boss.takeEaHit(boss.pos, forward, true));
+  assert.equal(boss.speechMotion, null);
+  assert.equal(boss.speechSilenceLeft, 2.5);
+  assert.ok(boss.isEaPinned());
+  for (const word of SPEECH_ORDER.slice(4)) assert.equal(boss.trySpeechBind(word, player, forward), false);
+  boss.reset();
+  assert.equal(boss.speechSilenceLeft, 0);
+  assert.ok(boss.tryEnkiduBind());
+  for (const word of SPEECH_ORDER.slice(4)) assert.equal(boss.trySpeechBind(word, player, forward), false);
+  boss.releaseEnkidu();
+  assert.ok(boss.trySpeechBind('silence', player, forward));
+  assert.ok(boss.trySpeechBind('stop', player, forward));
+  boss.takeDismantleHit(boss.hp, forward);
+  assert.deepEqual([boss.hp, boss.speechMotion, boss.speechSilenceLeft, q.areBossProjectilesFrozen], [0, null, 0, false]);
+});
+
+test('Launch has no damage or impact pause and returns control on an actual rooftop', () => {
+  const { boss, bossStep, world, player, forward, craters, frames, freezes } = fixture();
+  const roof = new THREE.Vector3(0, 9, -40), size = new THREE.Vector3(22, 18, 24);
+  world.obstacles.push({ center: roof, size, intact: true, breakable: false, mesh: new THREE.Mesh(),
+    box: new THREE.Box3().setFromCenterAndSize(roof, size) });
+  boss.pos.setY(35);
+  boss.vel.set(18, -9, 67);
+  const start = boss.pos.clone();
+  assert.ok(boss.trySpeechBind('launch', player, forward));
+  let peak = boss.pos.y;
+  for (let i = 0; i < 96 && boss.speechMotion; i++) {
+    bossStep(.04, true);
+    peak = Math.max(peak, boss.pos.y);
+    assert.equal(boss.pos.x, start.x);
+    assert.equal(boss.pos.z, start.z);
+  }
+  assert.ok(peak - start.y > 60 && boss.speechMotion === null);
+  assert.ok(Math.abs(boss.pos.y - (18 + boss.radius)) < 1e-8);
+  assert.equal(boss.hp, boss.maxHp);
+  assert.deepEqual([craters, frames, freezes], [[], [], []]);
+});
+
+test('Come Here carries no damage and stops on the surface of an intact turned monolith', () => {
+  const { boss, bossStep, world, player, forward, craters, frames } = fixture();
+  boss.pos.copy(player).addScaledVector(forward, 110);
+  assert.ok(boss.trySpeechBind('come_here', player, forward));
+  // The player moves behind cover after the wave made contact. Give the
+  // collider the real OBB, not the broadphase AABB.
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(35, 24, .9));
+  mesh.position.copy(player).addScaledVector(forward, 55);
+  mesh.rotation.y = -.43;
+  mesh.geometry.computeBoundingBox();
+  mesh.updateMatrixWorld();
+  world.obstacles.push({ intact: true, isRotated: true, mesh, box: new THREE.Box3().setFromObject(mesh) });
+  player.x = 10;
+  for (let i = 0; i < 100 && boss.speechMotion; i++) bossStep(.04, true);
+  const localHit = mesh.worldToLocal(boss.pos.clone());
+  assert.ok(Math.abs(localHit.z - (-.45 - boss.radius)) < .005, localHit.toArray().join(','));
+  assert.ok(boss.pos.distanceTo(player) > 16);
+  assert.deepEqual([boss.speechMotion, boss.vel.lengthSq(), boss.hp, craters, frames], [null, 0, boss.maxHp, [], []]);
+});
+
+test('Blast Away deals exactly one hit and throws much farther than harmless Run Away in open air', () => {
+  for (const dt of [1 / 60, .04]) {
+    const demo = (word: 'run_away' | 'blast_away') => {
+      const { boss, bossStep, player, forward, frames, freezes, craters } = fixture();
+      const start = boss.pos.clone();
+      assert.ok(boss.trySpeechBind(word, player, forward));
+      assert.equal(boss.speechMotion, word);
+      const loss = boss.maxHp - boss.hp;
+      assert.ok(!boss.trySpeechBind(word, player, forward));
+      if (word === 'blast_away') assert.ok(boss.pendingLaunchVel && boss.pos.equals(start));
+      boss.releaseQueuedLaunch();
+      for (let i = 0; i < 180 && boss.speechMotion; i++) bossStep(dt);
+      assert.equal(boss.speechMotion, null);
+      assert.equal(boss.maxHp - boss.hp, loss);
+      return { distance: start.z - boss.pos.z, lift: boss.pos.y - start.y, loss, frames, freezes, craters };
+    };
+    const run = demo('run_away'), blast = demo('blast_away');
+    assert.ok(Math.abs(run.distance - CURSED_SPEECH.retreatDistance) < .001);
+    assert.deepEqual([run.loss, run.lift, run.frames, run.freezes], [0, 0, [], []]);
+    assert.ok(blast.distance > run.distance * 1.9 && blast.lift > 0);
+    assert.deepEqual([blast.loss, blast.frames, blast.freezes, blast.craters], [CURSED_SPEECH.blastDamage, ['silhouette'], [.095], []]);
+  }
+});
+
+test('Blast Away can slam into a real thin wall once, without ghosting through or applying another Boss hit', () => {
+  const { boss, bossStep, player, forward, wall, craters, frames, freezes } = fixture();
+  const cover = wall(85);
+  cover.breakable = false;
+  assert.ok(boss.trySpeechBind('blast_away', player, forward));
+  boss.releaseQueuedLaunch();
+  for (let i = 0; i < 85 && boss.speechMotion; i++) {
+    bossStep(.04);
+    assert.ok(boss.pos.z - boss.radius >= cover.box.max.z - 1e-6);
+  }
+  assert.equal(boss.hp, boss.maxHp - CURSED_SPEECH.blastDamage);
+  assert.deepEqual([craters.length, frames, freezes], [1, ['silhouette', 'halftone'], [.095, .07]]);
+});
+
+test('Crush pushes to the floor while applying eight scheduled damage ticks and no slam damage', () => {
+  const { boss, bossStep, player, forward, craters, frames, freezes } = fixture();
+  const start = boss.pos.y;
+  assert.ok(boss.trySpeechBind('crush', player, forward));
+  for (let i = 0; i < 9; i++) bossStep(.04, true);
+  assert.ok(boss.pos.y < start - 25);
+  assert.equal(boss.hp, boss.maxHp);
+  for (let tick = 1; tick <= 8; tick++) {
+    const steps = tick === 1 ? 1 : 10;
+    for (let i = 0; i < steps; i++) bossStep(.04, true);
+    assert.equal(boss.hp, boss.maxHp - tick * CURSED_SPEECH.crushDamage);
+  }
+  assert.deepEqual([boss.pos.y, boss.speechMotion, craters, frames, freezes], [boss.radius, null, [], [], []]);
+  bossStep(.04, true);
+  assert.equal(boss.hp, boss.maxHp - 8 * CURSED_SPEECH.crushDamage);
+});
+
+test('a genuine sideways hit can drive a crushed Boss out of its fixed column and stop subsequent damage', () => {
+  const { boss, bossStep, player, forward } = fixture();
+  const origin = boss.pos.clone();
+  assert.ok(boss.trySpeechBind('crush', player, forward));
+  for (let i = 0; i < 11; i++) bossStep(.04);
+  assert.equal(boss.hp, boss.maxHp - CURSED_SPEECH.crushDamage);
+  assert.ok(boss.takeDismantleHit(180, forward));
+  assert.equal(boss.speechMotion, 'crush', 'the sideways hit must actually exit the zone to stop pressure');
+  for (let i = 0; i < 32 && boss.speechMotion; i++) bossStep(.04);
+  assert.ok(origin.z - boss.pos.z >= CURSED_SPEECH.crushRadius);
+  assert.equal(boss.speechMotion, null);
+  assert.ok(boss.vel.z < 0, 'no invisible stop at the rim');
+  for (let i = 0; i < 90; i++) bossStep(.04);
+  assert.equal(boss.hp, boss.maxHp - CURSED_SPEECH.crushDamage - 180);
 });

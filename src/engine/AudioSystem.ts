@@ -8,6 +8,12 @@ import type { SpeechCommand } from '../spells/CursedSpeechConfig';
 type GateAudioTrack = 'armory' | 'deluge';
 type EaCue = 'summon' | 'hover' | 'unseal' | 'recall' | 'forge' | 'charge' | 'spark' | 'star' | 'focus' | 'release' | 'dissolve' | 'rubble';
 type EaLoop = 'lattice' | 'forge' | 'rotor' | 'beam';
+type SpeechCue = 'breath' | 'word' | 'bind' | 'surface' | 'wake' | 'pulse' | 'land';
+const SPEECH_PITCH: Record<SpeechCommand, readonly [number, number, number]> = {
+  dont_move: [142, 166, 109], stop: [151, 116, 104], sleep: [128, 112, 95], run_away: [177, 142, 165],
+  silence: [162, 102, 81], launch: [117, 171, 238], come_here: [183, 131, 114],
+  blast_away: [132, 168, 101], crush: [148, 111, 77],
+};
 
 export class AudioSystem {
   private ctx: AudioContext | null = null;
@@ -333,7 +339,7 @@ export class AudioSystem {
   }
 
   /** Original synthetic breath/formants and pressure, never sampled dialogue. */
-  public playCursedSpeech(cue: 'breath' | 'word' | 'bind' | 'surface' | 'wake', command: SpeechCommand, pan: number, level = 1): void {
+  public playCursedSpeech(cue: SpeechCue, command: SpeechCommand, pan: number, level = 1): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
     const ctx = this.ctx, time = ctx.currentTime, out = this.gatePan(pan * .86);
     let active = 0;
@@ -372,14 +378,12 @@ export class AudioSystem {
       breath(488, 2760, .31, .216, .121);
       tone(82, 194, .095, .196, 0, 'triangle');
     } else if (cue === 'word') {
-      const pitches = command === 'stop' ? [151, 116, 104] : command === 'sleep' ? [128, 112, 95] :
-        command === 'run_away' ? [177, 142, 165] : [142, 166, 109];
-      pitches.forEach((f, i) => {
+      SPEECH_PITCH[command].forEach((f, i) => {
         const delay = i * .068, dur = i === 2 ? .208 : .125, at = time + delay;
         const osc = ctx.createOscillator(), formant = ctx.createBiquadFilter();
         osc.type = 'sawtooth';
         osc.frequency.setValueAtTime(f, at);
-        osc.frequency.exponentialRampToValueAtTime(f * .78, at + dur);
+        osc.frequency.exponentialRampToValueAtTime(f * (command === 'launch' ? 1.23 : command === 'crush' ? .65 : .78), at + dur);
         formant.type = 'bandpass';
         formant.Q.value = 4.8;
         formant.frequency.setValueAtTime(720 + i * 195, at);
@@ -391,6 +395,35 @@ export class AudioSystem {
       tone(109, 36, .54, .56);
       tone(74, 42, .27, .45, .067, 'triangle');
     } else if (cue === 'bind') {
+      // A short cut, a rise, an intake, a crack, and a collapsing register.
+      // No sustained voices or samples; each cue releases its own audio nodes.
+      switch (command) {
+        case 'silence':
+          breath(2460, 490, .26, .17, .008);
+          tone(340, 86, .34, .15, 0, 'triangle');
+          tone(1220, 690, .18, .082, .082);
+          return;
+        case 'launch':
+          tone(116, 690, .37, .38, 0, 'triangle');
+          tone(411, 1770, .21, .28, .048);
+          breath(530, 2470, .36, .32, .036);
+          return;
+        case 'come_here':
+          breath(480, 2980, .42, .28, .15);
+          tone(372, 106, .37, .33, .055, 'triangle');
+          tone(615, 239, .21, .27, .073);
+          return;
+        case 'blast_away':
+          tone(118, 35, .66, .53);
+          tone(264, 62, .35, .22, 0, 'triangle');
+          breath(3450, 180, .74, .40, .009);
+          return;
+        case 'crush':
+          tone(158, 56, .42, .47, 0, 'triangle');
+          tone(842, 131, .29, .37, .048);
+          breath(1150, 172, .35, .44, .032);
+          return;
+      }
       const stop = command === 'stop', sleep = command === 'sleep';
       tone(stop ? 234 : sleep ? 420 : 187, stop ? 59 : 75, .38, sleep ? .48 : .29);
       tone(stop ? 1410 : sleep ? 712 : 926, sleep ? 517 : 616, .125, sleep ? .41 : .23, .033, 'triangle');
@@ -398,6 +431,13 @@ export class AudioSystem {
     } else if (cue === 'surface') {
       breath(1490, 211, .39, .31, .021);
       tone(94, 42, .23, .297);
+    } else if (cue === 'pulse') {
+      tone(102, 47, .30, .18, 0, 'triangle');
+      breath(728, 238, .15, .14, .009);
+    } else if (cue === 'land') {
+      const crush = command === 'crush';
+      tone(crush ? 102 : 76, 38, crush ? .51 : .30, .27, 0, 'triangle');
+      breath(1060, 220, crush ? .35 : .24, .28, .018);
     } else {
       tone(369, 523, .108, .42);
       tone(513, 923, .059, .49, .074);

@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCaption, type SpeechCommand, type SpeechStatus } from '../spells/CursedSpeechConfig.ts';
+import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCaption, type SpeechCommand, type SpeechMotion, type SpeechStatus } from '../spells/CursedSpeechConfig.ts';
 
 const EPS = 1e-6;
 export interface SpeechSurface { distance: number; point: Vector3; normal: Vector3 }
@@ -92,9 +92,9 @@ export class CursedSpeech {
     return true;
   }
 
-  public tick(dt: number, realDt: number, binding: SpeechCommand | null, cooldownRate: number): void {
+  public tick(dt: number, realDt: number, binding: SpeechMotion | null, cooldownRate: number, silenced = false): void {
     for (const command of SPEECH_ORDER) {
-      if (!this.canCast(command) && command !== binding && !this.flights.some(wave => wave.command === command)) {
+      if (!this.canCast(command) && command !== binding && !(command === 'silence' && silenced) && !this.flights.some(wave => wave.command === command)) {
         this.cooldowns[command] = Math.max(0, this.cooldowns[command] - dt * cooldownRate);
       }
     }
@@ -173,9 +173,9 @@ export class CursedSpeech {
     for (const command of SPEECH_ORDER) this.cooldowns[command] = 0;
   }
 
-  public status(selected: SpeechCommand, hasMana: boolean, binding: SpeechCommand | null, distance: number, sleepLeft: number): SpeechStatus {
+  public status(selected: SpeechCommand, hasMana: boolean, binding: SpeechMotion | null, distance: number, bindingLeft: number, silenceLeft = 0): SpeechStatus {
     return { selected, casting: this.flights.map(wave => wave.command), binding,
-      cooldowns: { ...this.cooldowns }, hasMana, distance, sleepLeft, caption: this.caption,
+      cooldowns: { ...this.cooldowns }, hasMana, distance, bindingLeft, silenceLeft, caption: this.caption,
       hint: this.hint?.command === selected ? this.hint.reason : null };
   }
 }

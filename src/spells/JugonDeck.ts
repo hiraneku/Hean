@@ -1,4 +1,4 @@
-import { SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand } from './CursedSpeechConfig.ts';
+import { SPEECH_COMMANDS, SPEECH_ORDER, SPEECH_STARTERS, type SpeechCommand } from './CursedSpeechConfig.ts';
 
 export const JUGON_PRESET_IDS = ['J1', 'J2'] as const;
 export const JUGON_SLOTS = [0, 1, 2, 3] as const;
@@ -26,7 +26,7 @@ interface JugonDeckState {
 type DeckStorage = Pick<Storage, 'getItem' | 'setItem'>;
 type SlotChange = { replaced: SpeechCommand; swappedWith: number | null };
 const DEFAULTS: Record<JugonPresetId, { name: string; slots: JugonSlots }> = {
-  J1: { name: 'Kontrol', slots: ['dont_move', 'stop', 'sleep', 'run_away'] },
+  J1: { name: 'Kontrol', slots: SPEECH_STARTERS },
   J2: { name: 'Jarak', slots: ['run_away', 'sleep', 'stop', 'dont_move'] },
 };
 

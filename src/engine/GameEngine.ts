@@ -54,6 +54,9 @@ import { GrimoireManager } from '../spells/GrimoireManager';
 import { JugonDeck, jugonRepeat } from '../spells/JugonDeck';
 import type { DeckId } from '../spells/SpellTypes';
 
+const SPEECH_UP = new THREE.Vector3(0, 1, 0);
+const SPEECH_DOWN = new THREE.Vector3(0, -1, 0);
+
 export class GameEngine {
   private readonly bossFlight: FlightTarget;
   private renderer: THREE.WebGLRenderer;
@@ -1603,10 +1606,13 @@ export class GameEngine {
         this.blinkFovPunch = Math.max(this.blinkFovPunch, 3.3 * this.effectFovScale);
       }
       if (hit) {
-        if (this.boss.trySpeechBind(wave.command, this.player.pos, wave.direction)) {
-          this.speechVfx.echo(hit.point, wave.direction, wave.command, 8.4, .54);
+        const { command, direction } = wave;
+        if (this.boss.trySpeechBind(command, command === 'blast_away' ? wave.origin : this.player.pos, direction)) {
+          const echoDir = command === 'launch' ? SPEECH_UP : command === 'crush' ? SPEECH_DOWN : direction;
+          const radius = command === 'blast_away' ? 15 : command === 'crush' ? 10 : command === 'silence' ? 6.5 : 8.4;
+          this.speechVfx.echo(hit.point, echoDir, command, radius, .54);
           const [pan, level] = this.speechAudibility(hit.point);
-          this.audio.playCursedSpeech('bind', wave.command, pan, level);
+          this.audio.playCursedSpeech('bind', command, pan, level);
           this.addCameraShake(.68 * level, 'impact');
         } else this.speech.report(wave.command, 'denied');
       }
@@ -1798,7 +1804,7 @@ export class GameEngine {
 
     const elapsed = Math.max(0, (now - this.lastTime) / 1000);
     const rawDt = Math.min(0.04, Math.max(0.0005, elapsed));
-    // Sleep runs on the active-duel clock, not the hitstop/slow-mo clock.
+    // Sleep and Silence count active-duel seconds, not hitstop/slow-mo time.
     const speechDt = document.hidden ? 0 : Math.min(.25, elapsed);
     this.lastTime = now;
 
@@ -1889,11 +1895,17 @@ export class GameEngine {
       this.player.setFirstPersonVisualMode(fpVisualNow);
       if (this.matchStatus === 'playing') {
         this.duelTime += rawDt;
-        this.speech.tick(simDt, speechDt, this.boss.speechBinding?.command ?? null, this.player.getSpellCooldownRate());
+        const motion = this.boss.speechMotion;
+        const silenced = this.boss.speechSilenceLeft > 0;
+        this.speech.tick(simDt, speechDt, motion, this.player.getSpellCooldownRate(), silenced);
         if (!this.speechEquipped()) this.speech.cancelWindups();
         const word = this.boss.speechBinding;
         const wasLanded = word?.landed;
-        if (simDt <= 0) this.boss.stepSpeechBinding(0, speechDt);
+        const damageTicks = word?.damageTicks ?? 0;
+        if (simDt <= 0) {
+          this.boss.stepSpeechSilence(speechDt);
+          this.boss.stepSpeechBinding(0, speechDt, this.player.pos);
+        }
         // The off switch still works when other inputs are paused by hitstop.
         // Switching decks is harmless; removing the spell from both isn't.
         if (this.enkidu.active && (
@@ -1983,15 +1995,28 @@ export class GameEngine {
           }
         }
 
-        if (word && !this.boss.isDefeated() && this.player.hp > 0) {
-          if (word.command === 'sleep' && word.landed && !wasLanded) {
-            const floor = this.boss.pos.clone();
-            floor.y -= this.boss.radius * .88;
-            this.speechVfx.echo(floor, new THREE.Vector3(0, 1, 0), 'sleep', 5.2, .53);
+        if (!this.boss.isDefeated() && this.player.hp > 0) {
+          let launchLanded = false;
+          if (word?.landed && !wasLanded) {
+            const floor = this.boss.pos.clone().addScaledVector(SPEECH_DOWN, this.boss.radius * .88);
+            this.speechVfx.echo(floor, SPEECH_UP, word.command, word.command === 'crush' ? 8.2 : 5.2, word.command === 'sleep' ? .53 : .46);
+            if (word.command === 'crush' || word.command === 'launch') {
+              this.audio.playCursedSpeech('land', word.command, ...this.speechAudibility(floor));
+              launchLanded = word.command === 'launch';
+            }
           }
-          if (!this.boss.speechBinding) {
-            this.speechVfx.echo(this.boss.pos, new THREE.Vector3(0, 1, 0), word.command, 5.4, .44);
-            this.audio.playCursedSpeech('wake', word.command, ...this.speechAudibility(this.boss.pos));
+          if (word?.command === 'crush' && word.damageTicks > damageTicks) {
+            const [pan, level] = this.speechAudibility(this.boss.pos);
+            this.audio.playCursedSpeech('pulse', 'crush', pan, level);
+            this.addCameraShake(.16 * level, 'impact');
+          }
+          if (motion && !this.boss.speechMotion && !launchLanded && motion !== 'blast_away') {
+            this.speechVfx.echo(this.boss.pos, SPEECH_UP, motion, 5.4, .44);
+            this.audio.playCursedSpeech('wake', motion, ...this.speechAudibility(this.boss.pos));
+          }
+          if (silenced && this.boss.speechSilenceLeft <= 0) {
+            this.speechVfx.echo(this.boss.pos, SPEECH_UP, 'silence', 4.9, .36);
+            this.audio.playCursedSpeech('wake', 'silence', ...this.speechAudibility(this.boss.pos));
           }
         }
         if (this.boss.isDefeated()) {
@@ -2009,7 +2034,7 @@ export class GameEngine {
           this.triggerImpactFrame('halftone', 0.17, this.player.pos);
         }
         if (this.matchStatus !== 'playing') {
-          this.boss.releaseSpeech();
+          this.boss.clearSpeechEffects();
           this.speech.clearCast();
           this.speechVfx.reset();
           if (this.ea.frame?.phase === 'beam') this.ea.frame.bossLocked = false;
@@ -2045,8 +2070,10 @@ export class GameEngine {
       this.enkiduVfx.update(simDt, this.enkidu.frame, this.effectFlashScale);
       this.updateCamera(rawDt, true);
       const eaFrame = this.ea.frame;
-      const speechLens = this.speechVfx.update(simDt, this.speech.waves, this.boss.speechBinding, this.boss.pos,
-        this.boss.vel.length(), this.projectiles, this.effectFlashScale, fpVisualNow);
+      const speechLens = this.speechVfx.update(simDt, this.speech.waves, {
+        binding: this.boss.speechBinding, motion: this.boss.speechMotion, silenceLeft: this.boss.speechSilenceLeft,
+        pos: this.boss.pos, vel: this.boss.vel,
+      }, this.camera.position, this.projectiles, this.effectFlashScale, fpVisualNow);
       this.post.setSpeechLens(speechLens, this.camera);
       const eaGrade = eaShot(eaFrame).grade;
       const casterForward = this.player.getCameraForward();
@@ -2117,8 +2144,8 @@ export class GameEngine {
       enkiduHint: this.enkidu.hint,
       ea: this.ea.status(this.canAffordEa()),
       jugonPreset,
-      speech: this.speech.status(repeatWord, this.canAffordSpeech(repeatWord), this.boss.speechBinding?.command ?? null,
-        this.player.pos.distanceTo(this.boss.pos), this.boss.speechBinding?.sleepLeft ?? 0),
+      speech: this.speech.status(repeatWord, this.canAffordSpeech(repeatWord), this.boss.speechMotion,
+        this.player.pos.distanceTo(this.boss.pos), this.boss.speechBinding?.timeLeft ?? 0, this.boss.speechSilenceLeft),
       wcsChantStage: this.player.getWcsChantStage(),
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),
       blinkCharges: this.player.getBlinkCharges(),
@@ -2435,7 +2462,7 @@ export class GameEngine {
     this.input.dispose();
     this.enkidu.reset();
     this.enkiduVfx.dispose();
-    this.boss.releaseSpeech();
+    this.boss.clearSpeechEffects();
     this.speechVfx.dispose();
     this.eaVfx.dispose();
     this.audio.setEaLoop(null);

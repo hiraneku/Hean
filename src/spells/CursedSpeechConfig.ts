@@ -1,5 +1,10 @@
-export const SPEECH_ORDER = ['dont_move', 'stop', 'sleep', 'run_away'] as const;
+export const SPEECH_STARTERS = ['dont_move', 'stop', 'sleep', 'run_away'] as const;
+export const SPEECH_ORDER = [...SPEECH_STARTERS, 'silence', 'launch', 'come_here', 'blast_away', 'crush'] as const;
 export type SpeechCommand = typeof SPEECH_ORDER[number];
+export type SpeechMotion = Exclude<SpeechCommand, 'silence'>;
+export type SpeechBindingCommand = Exclude<SpeechMotion, 'blast_away'>;
+export type SpeechCategory = 'control' | 'motion' | 'damage';
+export const SPEECH_CATEGORIES = { control: 'Kontrol', motion: 'Gerak', damage: 'Damage' } as const satisfies Record<SpeechCategory, string>;
 
 export const CURSED_SPEECH = {
   windup: .19,
@@ -17,20 +22,47 @@ export const CURSED_SPEECH = {
   fallSpeed: 92,
   retreatTime: 1.04,
   retreatDistance: 124,
+  silenceTime: 7,
+  launchSpeed: 112,
+  pullGap: 16,
+  pullSpeed: 238,
+  blastDamage: 170,
+  blastSpeed: 236,
+  blastLift: 29,
+  blastTime: 1.30,
+  crushTime: 3.2,
+  crushRadius: 25,
+  crushInterval: .4,
+  crushDamage: 24,
+  crushStartFall: 56,
+  crushGravity: 255,
+  crushFallSpeed: 184,
+  crushCarry: 36,
+  crushDrag: 3.45,
 } as const;
 
 export const SPEECH_COMMANDS = {
   dont_move: { label: 'DON’T MOVE', japanese: '動くな', reading: 'Ugoku na', rune: '動', color: '#d5a7ff',
-    mana: 17, cooldown: 2.8, state: 'TERKUNCI', description: `Tahan posisi Boss sampai benturan langsung atau jarakmu mencapai ${CURSED_SPEECH.dontMoveRange} m.` },
+    category: 'control', mana: 17, cooldown: 2.8, state: 'TERKUNCI', description: `Tahan posisi Boss sampai benturan langsung atau jarakmu mencapai ${CURSED_SPEECH.dontMoveRange} m.` },
   stop: { label: 'STOP', japanese: '止まれ', reading: 'Tomare', rune: '止', color: '#a9dbff',
-    mana: 28, cooldown: 4.6, state: 'TERHENTI', description: `Bekukan Boss dan seluruh proyektilnya; bergerak lagi saat jarakmu mencapai ${CURSED_SPEECH.stopRange} m.` },
+    category: 'control', mana: 28, cooldown: 4.6, state: 'TERHENTI', description: `Bekukan Boss dan seluruh proyektilnya; bergerak lagi saat jarakmu mencapai ${CURSED_SPEECH.stopRange} m.` },
   sleep: { label: 'SLEEP', japanese: '眠れ', reading: 'Nemure', rune: '眠', color: '#b7b5ff',
-    mana: 31, cooldown: 4.1, state: 'TERTIDUR', description: `Jatuhkan Boss yang terbang. Tidur hingga ${CURSED_SPEECH.sleepTime} detik; hit berat membangunkannya, hit ringan diabaikan.` },
+    category: 'control', mana: 31, cooldown: 4.1, state: 'TERTIDUR', description: `Jatuhkan Boss yang terbang. Tidur hingga ${CURSED_SPEECH.sleepTime} detik; hit berat membangunkannya, hit ringan diabaikan.` },
   run_away: { label: 'RUN AWAY', japanese: '逃げろ', reading: 'Nigero', rune: '逃', color: '#f6b1c9',
-    mana: 21, cooldown: 3.2, state: 'TERUSIR', description: 'Usir Boss jauh dari pemain. Tanpa damage atau knockback; medan menghentikan dorongan.' },
+    category: 'motion', mana: 21, cooldown: 3.2, state: 'TERUSIR', description: 'Usir Boss jauh dari pemain. Tanpa damage atau knockback; medan menghentikan dorongan.' },
+  silence: { label: 'SILENCE', japanese: '黙れ', reading: 'Damare', rune: '黙', color: '#9af4d1',
+    category: 'control', mana: 27, cooldown: 6.4, state: 'BUNGKAM', description: `Bungkam semua skill dan Hex Guard Boss selama ${CURSED_SPEECH.silenceTime} detik. Ia tetap bisa bergerak; tembakan yang sudah lepas tetap melaju.` },
+  launch: { label: 'LAUNCH', japanese: '舞い上がれ', reading: 'Maiagare', rune: '舞', color: '#ffdd91',
+    category: 'motion', mana: 22, cooldown: 3.9, state: 'MELAMBUNG', description: 'Lontarkan Boss lurus ke atas tanpa damage. Kendalinya hilang sampai jatuh dan mendarat pada permukaan yang solid.' },
+  come_here: { label: 'COME HERE', japanese: '来い', reading: 'Koi', rune: '来', color: '#83ddfd',
+    category: 'motion', mana: 20, cooldown: 3.6, state: 'TERTARIK', description: `Tarik Boss ke posisimu saat ini tanpa damage. Berhenti ${CURSED_SPEECH.pullGap} m darimu atau lebih awal bila terhalang medan.` },
+  blast_away: { label: 'BLAST AWAY', japanese: '吹き飛べ', reading: 'Fukitobe', rune: '吹', color: '#ffa184',
+    category: 'damage', mana: 34, cooldown: 5.6, state: 'TERHEMPAS', description: `Hantam Boss dengan ${CURSED_SPEECH.blastDamage} damage sekali saat gelombang mengenai, lalu hempaskan jauh ke belakang dengan benturan berat.` },
+  crush: { label: 'CRUSH', japanese: '潰れろ', reading: 'Tsuburero', rune: '潰', color: '#efa1fb',
+    category: 'damage', mana: 36, cooldown: 6, state: 'TERTEKAN', description: `Tekan Boss turun dalam zona ${CURSED_SPEECH.crushRadius} m. ${CURSED_SPEECH.crushDamage} damage tiap ${String(CURSED_SPEECH.crushInterval).replace('.', ',')} detik, maksimal ${String(CURSED_SPEECH.crushTime).replace('.', ',')} detik atau sampai keluar zona.` },
 } as const satisfies Record<SpeechCommand, {
   label: string; japanese: string; reading: string; rune: string; color: string;
-  mana: number; cooldown: number; state: string; description: string;
+  category: SpeechCategory; mana: number; cooldown: number; state: string; description: string;
 }>;
 
 export interface SpeechCaption { id: number; command: SpeechCommand }
@@ -38,11 +70,16 @@ export interface SpeechCaption { id: number; command: SpeechCommand }
 export interface SpeechStatus {
   selected: SpeechCommand;
   casting: readonly SpeechCommand[];
-  binding: SpeechCommand | null;
+  binding: SpeechMotion | null;
   cooldowns: Readonly<Record<SpeechCommand, number>>;
   hasMana: boolean;
   distance: number;
-  sleepLeft: number;
+  bindingLeft: number;
+  silenceLeft: number;
   hint: 'miss' | 'cover' | 'denied' | null;
   caption: SpeechCaption | null;
+}
+
+export function speechWordActive(state: SpeechStatus, word: SpeechCommand): boolean {
+  return state.binding === word || (word === 'silence' && state.silenceLeft > 0) || state.casting.includes(word);
 }

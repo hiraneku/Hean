@@ -1,6 +1,6 @@
 import './style.css';
 import { ENKIDU } from './spells/EnkiduConfig';
-import { SPEECH_COMMANDS } from './spells/CursedSpeechConfig';
+import { SPEECH_COMMANDS, speechWordActive } from './spells/CursedSpeechConfig';
 import { SpeechHud } from './ui/SpeechHud';
 import { EA, EA_LABEL } from './spells/EaConfig';
 import { GameEngine } from './engine/GameEngine';
@@ -20,6 +20,8 @@ const btnRematch = document.getElementById('btn-rematch') as HTMLButtonElement;
 const bossHpFill = document.getElementById('boss-hp-fill')!;
 const bossPhaseEl = document.getElementById('boss-phase')!;
 const bossStateEl = document.getElementById('boss-state')!;
+const bossSilenceEl = document.getElementById('boss-silence')!;
+const bossSilenceTimeEl = document.getElementById('boss-silence-time')!;
 const beamWarningEl = document.getElementById('beam-warning')!;
 const launchWarningEl = document.getElementById('launch-warning')!;
 const perfectDodgeBadgeEl = document.getElementById('perfect-dodge-badge')!;
@@ -164,7 +166,15 @@ function updateHud(state: HudState): void {
   const bossPct = Math.max(0, Math.min(100, (state.bossHp / state.bossMaxHp) * 100));
   bossHpFill.style.width = `${bossPct.toFixed(1)}%`;
   bossPhaseEl.textContent = PHASE_ROMAN[state.bossPhase];
-  bossStateEl.textContent = state.bossStateLabel;
+  const bossLabel = state.speech.binding ? SPEECH_COMMANDS[state.speech.binding].state : state.bossStateLabel;
+  if (bossStateEl.textContent !== bossLabel) bossStateEl.textContent = bossLabel;
+  const silenced = state.speech.silenceLeft > 0;
+  bossSilenceEl.classList.toggle('hidden', !silenced);
+  bossStateEl.classList.toggle('hidden', silenced && state.bossStateLabel === `JUGON · ${SPEECH_COMMANDS.silence.state}`);
+  if (silenced) {
+    const left = `${state.speech.silenceLeft.toFixed(1)}s`;
+    if (bossSilenceTimeEl.textContent !== left) bossSilenceTimeEl.textContent = left;
+  }
 
   beamWarningEl.classList.toggle('hidden', !state.bossTelegraphWarning || state.beamClashActive || state.matchStatus !== 'playing');
   if (state.bossTelegraphWarning) {
@@ -363,7 +373,7 @@ function updateHud(state: HudState): void {
     tbtnSalvoLabel.textContent = 'SEALED';
   } else if (isSpeechSig) {
     const sig = state.speech;
-    const voiced = sig.binding === sig.selected || sig.casting.includes(sig.selected);
+    const voiced = speechWordActive(sig, sig.selected);
     const cooldown = sig.cooldowns[sig.selected];
     const cooling = !voiced && (cooldown > .01 || !sig.hasMana);
     gdockStatSalvo.textContent = voiced ? 'VOX' : cooldown > .01 ? `${Math.ceil(cooldown)}s` : sig.hasMana ? 'RDY' : 'MP';

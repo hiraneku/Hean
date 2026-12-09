@@ -17,6 +17,7 @@ interface HexBarrier {
   hitCount: number;
   strain: number;
   shatter: boolean;
+  quenched: boolean;
   driftVel: THREE.Vector3;
   seed: number;
   pattern: number;
@@ -527,7 +528,7 @@ export class HexShieldSystem {
     //    If bolt would awkwardly graze an outer tip/corner, adaptively RE-CENTER that fresh panel onto the bolt!
     let edgeCandidate: { barrier: HexBarrier; hitPt: THREE.Vector3 } | null = null;
     for (const b of this.barriers) {
-      if (b.shatter || b.team !== team) continue;
+      if (b.shatter || b.quenched || b.team !== team) continue;
       const hitInfo = this.rayHitPanelInfo(boltPos, dir, along + 2.5, b);
       if (!hitInfo) continue;
 
@@ -689,7 +690,7 @@ export class HexShieldSystem {
 
     for (let i = 0; i < this.barriers.length; i++) {
       const b = this.barriers[i];
-      if (b.shatter || b.team !== defenderTeam) continue;
+      if (b.shatter || b.quenched || b.team !== defenderTeam) continue;
       if (b.maxAge - b.age < 0.03) continue;
 
       const denom = dir.dot(b.normal);
@@ -718,7 +719,7 @@ export class HexShieldSystem {
 
   public pulseBarrierHit(barrierIndex: number, hitPoint: THREE.Vector3, hitNormal: THREE.Vector3, kind: ShieldHitKind): void {
     const b = this.barriers[barrierIndex];
-    if (b && !b.shatter) {
+    if (b && !b.shatter && !b.quenched) {
       b.hitFlash = 1.0;
       b.hitCount++;
       b.maxAge = Math.max(b.maxAge, b.age + 0.34);
@@ -729,7 +730,7 @@ export class HexShieldSystem {
   /** Add a fraction of integrity loss to a panel that intercepted the shot. */
   public stressBarrierAt(barrierIndex: number, strain: number): boolean {
     const b = this.barriers[barrierIndex];
-    if (!b || b.shatter || strain <= 0) return false;
+    if (!b || b.shatter || b.quenched || strain <= 0) return false;
     b.strain = Math.min(1, b.strain + strain);
     b.mat.uniforms.uStrain.value = b.strain;
     if (b.strain < 1) return false;
@@ -737,9 +738,19 @@ export class HexShieldSystem {
     return true;
   }
 
+  /** A silenced caster's reactive panels go inert immediately, then fade
+   * through the same expiry path as a spent panel. Other teams are untouched. */
+  public quenchTeam(team: Team): void {
+    for (const b of this.barriers) {
+      if (b.team !== team || b.shatter || b.quenched) continue;
+      b.quenched = true;
+      b.maxAge = Math.min(b.maxAge, b.age + .22);
+    }
+  }
+
   public shatterBarrierAt(barrierIndex: number): void {
     const b = this.barriers[barrierIndex];
-    if (!b || b.shatter) return;
+    if (!b || b.shatter || b.quenched) return;
     b.shatter = true;
     b.age = 0;
     b.maxAge = 0.42;
@@ -773,7 +784,7 @@ export class HexShieldSystem {
 
     for (let i = 0; i < this.barriers.length; i++) {
       const b = this.barriers[i];
-      if (b.shatter || b.team !== defenderTeam) continue;
+      if (b.shatter || b.quenched || b.team !== defenderTeam) continue;
       if (b.maxAge - b.age < 0.04) continue;
 
       const denom = dir.dot(b.normal);
@@ -1012,7 +1023,7 @@ export class HexShieldSystem {
       let oldestIdx = -1;
       for (let i = 0; i < this.barriers.length; i++) {
         const b = this.barriers[i];
-        if (!b.shatter && b.team === opts.team) {
+        if (!b.shatter && !b.quenched && b.team === opts.team) {
           teamCount++;
           if (oldestIdx === -1) oldestIdx = i;
         }
@@ -1066,6 +1077,7 @@ export class HexShieldSystem {
       hitCount: 0,
       strain: 0,
       shatter: opts.shatter,
+      quenched: false,
       driftVel: opts.shatter ? normal.clone().multiplyScalar(-9.5) : new THREE.Vector3(),
       seed,
       pattern: opts.pattern,
@@ -1100,7 +1112,7 @@ export class HexShieldSystem {
   ): boolean {
     const minSq = minSpacing * minSpacing;
     for (const b of this.barriers) {
-      if (b === ignore || b.shatter || b.team !== team) continue;
+      if (b === ignore || b.shatter || b.quenched || b.team !== team) continue;
       if (b.pos.distanceToSquared(pos) < minSq) return false;
     }
     return true;
