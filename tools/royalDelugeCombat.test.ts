@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { createServer } from 'vite';
-import type { MagicBolt, BoltSpawnOptions } from '../src/combat/ProjectileSystem';
-import type { SandboxConfig } from '../src/types/game';
+import type { MagicBolt, BoltSpawnOptions, PlayerSweepResolver } from '../src/combat/ProjectileSystem';
+import type { BoxObstacle, SandboxConfig } from '../src/types/game';
 import { playerBoltContactRadius } from '../src/combat/FlightContact.ts';
 import type { DelugeRelic } from '../src/spells/gateOfBabylon/RoyalDelugePlan';
 import { gateVariantSpec } from '../src/spells/gateOfBabylon/GateOfBabylonConfig.ts';
@@ -12,9 +12,10 @@ import { RoyalDeluge } from '../src/combat/RoyalDeluge.ts';
 import { Enkidu } from '../src/combat/Enkidu.ts';
 import { ENKIDU } from '../src/spells/EnkiduConfig.ts';
 import { EA } from '../src/spells/EaConfig.ts';
-import { CURSED_SPEECH, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand, type SpeechSlam } from '../src/spells/CursedSpeechConfig.ts';
+import { CURSED_SPEECH, SPEECH_COMMANDS, SPEECH_BOSS_WORDS, type SpeechCommand, type SpeechProjectileCommand, type SpeechSlam } from '../src/spells/CursedSpeechConfig.ts';
 import { JugonDeck, jugonRepeat, type JugonSlot } from '../src/spells/JugonDeck.ts';
-import { CursedSpeech } from '../src/combat/CursedSpeech.ts';
+import { CursedSpeech, type SpeechRedirect } from '../src/combat/CursedSpeech.ts';
+import { FUGA_ARROW_SPEED, resolveFugaImpact } from '../src/combat/FugaFlight.ts';
 import { clipEaPath, lockEaPath, eaObstacleContacts } from '../src/combat/EaSweep.ts';
 import { DELUGE_BOLT_BUDGET, DELUGE_FINALE, DELUGE_PASSES, DELUGE_PRESSURE, DELUGE_RELICS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE } from '../src/spells/gateOfBabylon/RoyalDelugePlan.ts';
 
@@ -26,8 +27,8 @@ const vite = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true, include: [] },
 });
-const [{ BossAI }, { ProjectileSystem }, { HexShieldSystem }, { ArenaWorld }, { AudioSystem }, { MonolithSlicer }, { PlayerController }, { GameEngine }] = await Promise.all(
-  ['combat/BossAI', 'combat/ProjectileSystem', 'vfx/HexShieldSystem', 'world/ArenaWorld', 'engine/AudioSystem', 'world/MonolithSlicer', 'combat/PlayerController', 'engine/GameEngine']
+const [{ BossAI }, { ProjectileSystem }, { HexShieldSystem }, { ArenaWorld }, { AudioSystem }, { MonolithSlicer }, { PlayerController }, { GameEngine }, { FugaVFX }] = await Promise.all(
+  ['combat/BossAI', 'combat/ProjectileSystem', 'vfx/HexShieldSystem', 'world/ArenaWorld', 'engine/AudioSystem', 'world/MonolithSlicer', 'combat/PlayerController', 'engine/GameEngine', 'vfx/FugaVFX']
     .map(path => vite.ssrLoadModule(`/src/${path}.ts`)),
 ).finally(() => vite.close());
 
@@ -1376,11 +1377,11 @@ test('Silence is independent of Stop, pinning, and launch, and clears cleanly on
   assert.equal(boss.speechMotion, null);
   assert.equal(boss.speechSilenceLeft, 2.5);
   assert.ok(boss.isEaPinned());
-  for (const word of SPEECH_ORDER.slice(4)) assert.equal(boss.trySpeechBind(word, player, forward), false);
+  for (const word of SPEECH_BOSS_WORDS.slice(4)) assert.equal(boss.trySpeechBind(word, player, forward), false);
   boss.reset();
   assert.equal(boss.speechSilenceLeft, 0);
   assert.ok(boss.tryEnkiduBind());
-  for (const word of SPEECH_ORDER.slice(4)) assert.equal(boss.trySpeechBind(word, player, forward), false);
+  for (const word of SPEECH_BOSS_WORDS.slice(4)) assert.equal(boss.trySpeechBind(word, player, forward), false);
   boss.releaseEnkidu();
   assert.ok(boss.trySpeechBind('silence', player, forward));
   assert.ok(boss.trySpeechBind('stop', player, forward));
@@ -1556,4 +1557,283 @@ test('a genuine sideways hit can drive a crushed Boss out of its fixed column an
   assert.ok(boss.vel.z < 0, 'no invisible stop at the rim');
   for (let i = 0; i < 90; i++) bossStep(.04);
   assert.equal(boss.hp, boss.maxHp - CURSED_SPEECH.crushDamage - 180);
+});
+
+function pickCover(f: ReturnType<typeof fixture>, x: number, depth: number, size: THREE.Vector3, breakable: boolean, dy = 0) {
+  const center = f.player.clone().addScaledVector(f.forward, depth).add(new THREE.Vector3(x, dy, 0));
+  const cover: BoxObstacle = { center, size, breakable, intact: true, hp: 120, maxHp: 120,
+    mesh: new THREE.Mesh(), box: new THREE.Box3().setFromCenterAndSize(center, size) };
+  f.world.obstacles.push(cover);
+  return cover;
+}
+
+function speechFlight(f: ReturnType<typeof fixture>, command: SpeechProjectileCommand) {
+  const speech = new CursedSpeech(), events: SpeechRedirect[] = [];
+  const aim = { origin: f.player, dir: f.forward }, target = { from: f.boss.pos, to: f.boss.pos, radius: 3.2 };
+  const ray = (o: THREE.Vector3, d: THREE.Vector3, l: number) => f.world.raycast(o, d, l);
+  assert.ok(speech.tryCast(command, aim));
+  const pulse = (dt: number) => {
+    const waves = speech.stepWaves(dt, () => aim, target, ray, f.world.obstacles);
+    assert.ok(waves.every(e => !e.hit), 'projectile words do not contact the Boss binding');
+    return speech.projectileProbe(ray, e => events.push(e));
+  };
+  const step = (dt: number, resolveBossContact?: PlayerSweepResolver) => {
+    const probe = pulse(dt);
+    f.projectiles.update(dt, f.player, f.player, null, undefined, undefined, undefined, probe && { probe, resolveBossContact });
+    speech.finishProjectileStep();
+  };
+  return { speech, step, pulse, events, aim };
+}
+
+test('Break shatters exposed destructibles on arrival, not adjacent or hidden scenery and never the Boss', () => {
+  const f = fixture(), { boss, player, world, projectiles, forward, audio } = f;
+  const size = (w: number, h: number, d: number) => new THREE.Vector3(w, h, d);
+  const main = pickCover(f, 0, 42, size(5, 34, 2), true, 12);
+  const flank = pickCover(f, 10, 36, size(6, 28, 2), true);
+  const adjacent = pickCover(f, 0, 44.2, size(5, 27, 2), true);
+  const wall = pickCover(f, -6, 25, size(8, 35, .28), false);
+  const sheltered = pickCover(f, -9.5, 35, size(5, 18, 2), true);
+  const high = pickCover(f, 7, 30, size(4, 5, 2), true, 32);
+  const outOfRange = pickCover(f, 0, 191.5, size(2, 30, .3), true);
+  const speech = new CursedSpeech(), fractures: THREE.Vector3[] = [], cues: string[] = [];
+  audio.playCursedSpeech = (cue, word) => cues.push(`${cue}:${word}`);
+  // Expose the Boss within the wave, to ensure no damage or binding call leaks.
+  boss.pos.copy(player).addScaledVector(forward, 12);
+  assert.ok(boss.trySpeechBind('dont_move', player, forward));
+  const binding = boss.speechBinding, hp = boss.hp;
+  boss.trySpeechBind = () => assert.fail('Break is not a Boss command');
+  const p = {
+    pos: player, hp: 100, isLaunched: () => false, getCameraForward: () => forward.clone(), getCameraRight: () => new THREE.Vector3(1, 0, 0),
+  };
+  const engine = Object.assign(Object.create(GameEngine.prototype), {
+    world, boss, projectiles, speech, audio, player: p, bossFlight: { pos: boss.pos.clone() }, camera: { position: player },
+    post: { addImpactDust() {} }, addCameraShake() {}, sandbox: { targetLock: true },
+    grimoire: { getActiveSlotSpellId: () => 'cursed_speech' },
+    destruction: { shatterPillar: (center: THREE.Vector3) => f.breaks.push(center) },
+    speechVfx: { echo() {}, fracture: (point: THREE.Vector3) => fractures.push(point.clone()) },
+    speechRay: world.raycast.bind(world),
+  });
+  const aim = engine.speechAim('break');
+  assert.ok(aim.dir.equals(forward), 'utility words do not snap to the Boss');
+  assert.ok(speech.tryCast('break', aim));
+  engine.stepSpeech(.18);
+  assert.deepEqual(fractures, []);
+  engine.stepSpeech(.08);
+  assert.deepEqual(fractures, []);
+  engine.stepSpeech(.10);
+  assert.deepEqual(f.breaks, [flank.center, main.center]);
+  assert.ok(Math.abs(fractures[0].z + 35) < 1e-6 && Math.abs(fractures[1].z + 41) < 1e-6);
+  assert.equal(speech.status('break', true, boss.speechMotion, 12, 0).contactCount, 2);
+  for (const p of [main, flank]) assert.deepEqual([p.hp, p.intact, p.mesh.visible], [0, false, false]);
+  for (const p of [adjacent, wall, sheltered, high, outOfRange]) assert.deepEqual([p.hp, p.intact, p.mesh.visible], [120, true, true]);
+  assert.equal(world.raycast(player, forward, 100)?.obstacle, adjacent, 'cover collider disappears along with its mesh');
+  engine.stepSpeech(1);
+  assert.equal(f.breaks.length, 2);
+  assert.deepEqual(cues, ['word:break', 'fracture:break']);
+  assert.deepEqual([boss.speechBinding, boss.hp], [binding, hp]);
+  world.resetBreakables();
+  assert.deepEqual([main.hp, main.intact, main.mesh.visible], [120, true, true]);
+  assert.equal(world.raycast(player, forward, 100)?.obstacle, main);
+});
+
+test('Break cannot shatter a breakable around 190 m away just because its bounding sphere reaches the pulse', () => {
+  const f = fixture();
+  const far = pickCover(f, 0, CURSED_SPEECH.range + 1, new THREE.Vector3(4, 30, .3), true);
+  const speech = new CursedSpeech(), aim = { origin: f.player, dir: f.forward };
+  assert.ok(speech.tryCast('break', aim));
+  const events = speech.stepWaves(1.1, () => aim, { from: f.boss.pos, to: f.boss.pos, radius: f.boss.radius },
+    f.world.raycast.bind(f.world), f.world.obstacles);
+  assert.deepEqual(events.flatMap(e => e.breaks), []);
+  assert.equal(speech.status('break', true, null, 0, 0).hint, 'miss');
+  assert.equal(f.world.shatterBreakable({ ...far, breakable: false }), false);
+});
+
+test('Return intercepts the swept incoming leg before the player, then moves only the remaining time in reverse', () => {
+  const f = fixture();
+  const { projectiles: q, player, forward } = f;
+  const { step, pulse, events, speech } = speechFlight(f, 'return');
+  // Run the windup and first part of the wave; lay a fast hostile shot in the next beat.
+  const age = .024, dt = .04;
+  pulse(CURSED_SPEECH.windup + age);
+  speech.finishProjectileStep();
+  const depth = 16.8, radius = 1.2, speed = 418;
+  const shot = q.spawnBolt({ team: 'boss', style: 'cataclysm_orb', origin: player.clone().addScaledVector(forward, depth),
+    direction: forward.clone().negate(), radius, speed, damage: 93, maxAge: 4, heavyOrb: true, piercesDefense: true,
+    knockbackForce: 177, explosiveScale: 4, withTrail: true });
+  const old = { ...shot }, incoming = shot.vel.clone(), mesh = shot.mesh;
+  const p = Object.assign(Object.create(PlayerController.prototype), {
+    pos: player.clone(), radius: 2, hp: 500, mana: 100, launchTimer: 0, chainsawTimer: 0, projectiles: q,
+    isDomainAmpActive: () => false,
+  });
+  const sandbox = { autoDefense: false } as SandboxConfig;
+  step(dt, (bolt, end, wall) => p.resolveBossBoltSweep(bolt, end, sandbox, wall));
+  assert.equal(p.hp, 500);
+  const hitTime = (depth - radius - age * CURSED_SPEECH.speed) / (speed + CURSED_SPEECH.speed);
+  assert.equal(events.length, 1);
+  assert.ok(Math.abs(events[0].point.z + depth - speed * hitTime) < 1e-5);
+  assert.ok(Math.abs(shot.pos.z + depth - speed * (2 * hitTime - dt)) < 1e-5);
+  assert.deepEqual(shot.vel.toArray(), incoming.negate().toArray());
+  assert.deepEqual(q.bolts, [shot]);
+  assert.equal(shot.mesh, mesh);
+  for (const key of ['id', 'team', 'damage', 'maxAge', 'style', 'piercesDefense', 'radius', 'heavyOrb', 'knockbackForce', 'explosiveScale', 'trail', 'dispersed'] as const) {
+    assert.equal(shot[key], old[key], key);
+  }
+  assert.ok(Math.abs(shot.age - dt) < 1e-7);
+  for (let i = 0; i < 3; i++) step(dt);
+  assert.equal(events.length, 1, 'the reversed shot cannot be caught a second time by this word');
+  assert.equal(shot.vel.length(), speed);
+});
+
+test('a physical collision on the incoming segment consumes a shot before Return can bend it', () => {
+  const f = fixture(), { player, forward, projectiles: q } = f;
+  const { pulse, step, speech, events } = speechFlight(f, 'return');
+  pulse(CURSED_SPEECH.windup + .06);
+  speech.finishProjectileStep();
+  // A thin side wall is on the incoming leg, not in the line of sight to the projected bend.
+  const wall = pickCover(f, 8.6, 28, new THREE.Vector3(.28, 10, 3), false);
+  const bolt = q.spawnBolt({ team: 'boss', origin: player.clone().setX(15).setZ(-28), direction: new THREE.Vector3(-1, 0, 0),
+    radius: .55, speed: 400, damage: 11, knockbackForce: 1 });
+  const probe = pulse(.04)!;
+  const candidate = probe(bolt, bolt.pos.clone().addScaledVector(bolt.vel, .04), bolt.radius, 0);
+  assert.ok(candidate && candidate.fraction > .60, 'without a collision the bolt would be turned later in the beat');
+  q.update(.04, player, player, null, undefined, undefined, undefined, { probe });
+  speech.finishProjectileStep();
+  assert.equal(events.length, 0);
+  assert.ok(!q.bolts.includes(bolt));
+  assert.equal(wall.intact, true);
+});
+
+test('Scatter turns every exposed shot in a dense mixed barrage once, without changing their identity, speed or team', () => {
+  const f = fixture();
+  const { player, projectiles: q, forward } = f;
+  q.resolvePlayerContact = undefined;
+  const { pulse, step, speech, events } = speechFlight(f, 'scatter');
+  pulse(CURSED_SPEECH.windup + .012);
+  speech.finishProjectileStep();
+  const fire = (o: THREE.Vector3, speed: number, team: 'boss' | 'player', id: number) => q.spawnBolt({
+    team, origin: o, direction: forward.clone().negate(), style: id === 0 ? 'royal_weapon' : id === 1 ? 'sky_meteor' : 'arcane_lance',
+    weaponVariant: 'spear', speed, radius: .86, damage: 8 + id, maxAge: 3.5, knockbackForce: 4 * id,
+  });
+  const barrage = Array.from({ length: 77 }, (_, i) => fire(player.clone().setX(i % 9 - 4).setZ(-29 - i * .18), 16 + i * .35,
+    i % 2 === 0 ? 'player' : 'boss', i));
+  const originals = barrage.map(b => ({ ...b, vel: b.vel.clone() }));
+  const flank = fire(player.clone().setX(38).setZ(-36), 20, 'boss', 78);
+  const hidden = fire(player.clone().setX(17).setZ(-56), 12, 'boss', 79);
+  pickCover(f, 13, 43, new THREE.Vector3(4, 18, .28), false);
+  const beyond = fire(player.clone().setZ(-207), 12, 'player', 80);
+  const life = fire(player.clone().setX(-4).setZ(-28), 14, 'boss', 81);
+  life.maxAge = .001;
+  const dispersed = fire(player.clone().setX(-3).setZ(-36), 4, 'boss', 82);
+  dispersed.dispersed = true; dispersed.vel.set(0, 0, 0); dispersed.disperseDuration = .95;
+  const staged = fire(player.clone().setX(2).setZ(-34), 120, 'player', 83);
+  staged.stagedReveal = {
+    age: 0, origin: staged.pos.clone(), drawDirection: forward.clone(),
+    timeline: { peekStart: 0, windupStart: 10, snapStart: 20, launchAt: 30 },
+    parkAtPeek: true, peekFired: true, revealDistance: 1, peekDistance: .5, windUpPullback: .4,
+    hoverAmplitude: 0, peekTilt: 0, launchOffset: 0, baseScale: 1,
+    displayRotation: new THREE.Quaternion(), hoverRotation: new THREE.Quaternion(),
+    anchor: () => staged.pos, aim: () => ({ direction: forward.clone(), tracking: 'manual' as const }),
+    orientAperture: () => forward.clone(), onLaunch() {},
+  };
+  const beam = q.spawnBeam({ team: 'boss', origin: player.clone().setX(-4).setZ(-42), direction: forward.clone().negate(),
+    maxLength: 6, duration: 1, radius: 1, damagePerSecond: 120, knockbackForce: 120, colorCore: 0xffffff, colorOuter: 0xff3aff });
+  for (let i = 0; i < 14; i++) step(.016);
+  assert.equal(events.length, barrage.length);
+  assert.ok(events.filter(e => e.cue).length <= 2, 'an entire fan does not stack 77 simultaneous cues');
+  assert.equal(new Set(barrage.map(b => b.vel.clone().normalize().toArray().map(x => x.toFixed(5)).join(','))).size, barrage.length);
+  for (const [i, b] of barrage.entries()) {
+    const old = originals[i];
+    assert.ok(q.bolts.includes(b) && b.vel.dot(forward) > 0);
+    assert.ok(b.vel.clone().normalize().dot(old.vel.clone().normalize()) < .96);
+    assert.ok(Math.abs(b.vel.length() - old.vel.length()) < 1e-6);
+    for (const key of ['id', 'team', 'damage', 'maxAge', 'style', 'weaponVariant', 'mesh', 'trail', 'dispersed'] as const) assert.equal(b[key], old[key]);
+  }
+  assert.deepEqual([flank.vel.z, hidden.vel.z, beyond.vel.z, beam.dir.z, dispersed.vel.length(), staged.vel.z], [20, 12, 12, 1, 0, 120]);
+  assert.ok(staged.stagedReveal && !q.bolts.includes(life));
+  assert.equal(speech.status('scatter', true, null, 40, 0).contactCount, barrage.length);
+});
+
+test('Stop can hold a returned shot in place; its steering and lifetime are still present after thaw', () => {
+  const f = fixture(), { projectiles: q, player, forward, boss } = f;
+  const { step, events } = speechFlight(f, 'return');
+  const origin = player.clone().setZ(-32), speed = 133;
+  const b = q.spawnBolt({ team: 'boss', origin, direction: forward.clone().negate().setX(.12), radius: .8, speed,
+    damage: 27, maxAge: 6, knockbackForce: 10, homingStrength: 3.4, curveStrength: .52, curveAxis: new THREE.Vector3(0, 1, 0) });
+  const incoming = b.vel.clone(), curve = b.curveAxis.clone();
+  assert.ok(boss.trySpeechBind('stop', player, forward));
+  for (let i = 0; i < 25; i++) step(.02);
+  assert.deepEqual([events.length, b.age, b.speechTurnLeft, b.team], [1, 0, .24, 'boss']);
+  assert.ok(b.pos.equals(origin) && b.vel.equals(incoming.clone().negate()) && q.areBossProjectilesFrozen);
+  assert.ok(b.mesh.getWorldDirection(new THREE.Vector3()).dot(b.vel.clone().normalize()) > .99999);
+  boss.checkSpeechDistance(player.clone().setZ(300));
+  assert.ok(!q.areBossProjectilesFrozen);
+  step(.04);
+  assert.ok(Math.abs(b.pos.distanceTo(origin) - speed * .04) < 1e-6);
+  assert.ok(b.vel.equals(incoming.clone().negate()));
+  for (let i = 0; i < 8; i++) step(.04);
+  assert.ok(!b.vel.equals(incoming.clone().negate()), 'steering resumes after the initial change of direction');
+  assert.deepEqual([b.homingStrength, b.curveStrength, b.maxAge, b.damage, b.curveAxis.toArray()], [3.4, .52, 6, 27, curve.toArray()]);
+});
+
+test('a redirected shot sweeps shield and body on its post-bend leg within the same frame without changing teams', () => {
+  const f = fixture(), { projectiles: q, player, forward, boss } = f;
+  boss.pos.copy(player).addScaledVector(forward, 22);
+  boss.group.position.copy(boss.pos);
+  f.panel(15);
+  const { pulse, step, speech, events } = speechFlight(f, 'return');
+  pulse(CURSED_SPEECH.windup + .03);
+  speech.finishProjectileStep();
+  // Player bolt headed back toward the caster is flipped forward by Return and hits Boss's Hex Shield in the same beat.
+  const shielded = q.spawnBolt({ team: 'player', style: 'royal_weapon', weaponVariant: 'sword',
+    origin: player.clone().addScaledVector(forward, 11), direction: forward.clone().negate(),
+    speed: 360, radius: .8, damage: 34, knockbackForce: 40 });
+  // Boss bolt headed forward away from the caster is flipped back by Return and hits the Player in the same beat.
+  const p = Object.assign(Object.create(PlayerController.prototype), {
+    pos: player.clone().addScaledVector(forward, 6), radius: 1.8, hp: 500, mana: 100, launchTimer: 0, chainsawTimer: 0,
+    projectiles: q, hexShields: f.hex, audio: f.audio, explosions: { spawn() {} },
+    hooks: { onImpactFrame() {}, onHitstop() {}, onCameraShake() {} },
+    isDomainAmpActive: () => false, launchPlayer(damage: number) { this.hp -= damage; },
+  });
+  const bodyHit = q.spawnBolt({ team: 'boss', style: 'arcane_lance',
+    origin: player.clone().addScaledVector(forward, 9.8), direction: forward.clone(),
+    speed: 220, radius: .8, damage: 25, knockbackForce: 20 });
+  const sandbox = { autoDefense: false, godMode: false } as SandboxConfig;
+  step(.04, (bolt, end, wall) => p.resolveBossBoltSweep(bolt, end, sandbox, wall));
+  assert.equal(events.length, 2);
+  assert.equal(shielded.team, 'player');
+  assert.equal(shielded.dispersed, true, 'post-bend leg intercepts Boss Hex Shield in the same simulation step');
+  assert.equal(boss.hp, boss.maxHp);
+  assert.equal(bodyHit.team, 'boss');
+  assert.ok(!q.bolts.includes(bodyHit) && p.hp === 475, 'post-bend leg sweeps Player body in the same simulation step');
+});
+
+test('the real Fuga arrow turns in place on flight contact and keeps its damage payload and callback', () => {
+  const f = fixture(), { scene, player, forward } = f;
+  const { pulse, speech, events } = speechFlight(f, 'return');
+  pulse(CURSED_SPEECH.windup + .022);
+  speech.finishProjectileStep();
+  const vfx = new FugaVFX(scene, true);
+  const traced: [number, number, number, number, number][] = [];
+  const origin = player.clone().addScaledVector(forward, 19);
+  const target = { pos: player, vel: new THREE.Vector3(), radius: 3.2 };
+  vfx.launchArrow({ origin, direction: forward.clone().negate(), dustStacks: 5, homingTarget: () => target,
+    onTickFlight: (to, from, stacks, start, stop) => {
+      traced.push([from.z, to.z, stacks, start, stop]);
+      return resolveFugaImpact(from, to, target, player, null) !== null;
+    },
+  });
+  const [arrow] = vfx.arrows;
+  vfx.update(.04, pulse(.04));
+  speech.finishProjectileStep();
+  assert.equal(events.length, 1);
+  assert.deepEqual(vfx.arrows, [arrow]);
+  assert.ok(arrow.vel.equals(forward.clone().multiplyScalar(FUGA_ARROW_SPEED)));
+  assert.deepEqual([arrow.dustStacks, arrow.age, arrow.maxAge], [5, .04, 9]);
+  assert.equal(traced.length, 2);
+  assert.deepEqual(traced.map(t => t[2]), [5, 5]);
+  assert.equal(traced[0][1], traced[1][0]);
+  assert.equal(traced[0][4], traced[1][3]);
+  assert.equal(traced[1][4], 1);
+  assert.ok(traced[0][1] > traced[0][0] && traced[1][1] < traced[1][0]);
+  vfx.reset();
 });

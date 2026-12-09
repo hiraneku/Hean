@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { SpeechWave } from '../combat/CursedSpeech';
+import type { SpeechRedirect, SpeechWave } from '../combat/CursedSpeech';
 import type { SpeechBinding } from '../combat/SpeechBinding';
 import type { ProjectileSystem } from '../combat/ProjectileSystem';
 import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand, type SpeechMotion, type SpeechSlam } from '../spells/CursedSpeechConfig';
@@ -9,6 +9,8 @@ const TAU = 2 * Math.PI;
 const Z = new THREE.Vector3(0, 0, 1);
 const UP = new THREE.Vector3(0, 1, 0);
 const WAKE_FINS = 36;
+const TURN_MARKS = 44;
+const TURN_VERTICES = TURN_MARKS * 40;
 const clamp01 = (x: number): number => Math.max(0, Math.min(x, 1));
 const random = (i: number): number => { const x = Math.sin(18.77 * i + 16.53) * 43758.54; return x - Math.floor(x); };
 const ECHO_LAGS = [0, 4, 9.5, 16.5, 25.5, 37];
@@ -19,6 +21,9 @@ const FRONT_PROFILE: Partial<Record<SpeechCommand, { edge: number; curl: number;
   come_here: { edge: .45, curl: -.69, lag: 1.22 },
   blast_away: { edge: .82, curl: 1.35, lag: .75 },
   crush: { edge: .69, curl: -.88, lag: .9 },
+  break: { edge: 1, curl: -.48, lag: .86 },
+  return: { edge: .31, curl: -1.31, lag: 1.16 },
+  scatter: { edge: .79, curl: .72, lag: .91 },
 };
 const COLORS = Object.fromEntries(Object.entries(SPEECH_COMMANDS).map(([id, c]) => [id, new THREE.Color(c.color)])) as Record<SpeechCommand, THREE.Color>;
 
@@ -77,6 +82,10 @@ interface Echo {
   command: SpeechCommand;
   surface: boolean;
 }
+interface TurnMark {
+  event: SpeechRedirect;
+  age: number;
+}
 interface SpeechFxTarget {
   binding: SpeechBinding | null;
   motion: SpeechMotion | null;
@@ -99,6 +108,14 @@ export class CursedSpeechVFX {
   private readonly fronts = new Map<SpeechCommand, WaveFx>();
   private readonly braces: Disc[] = [];
   private readonly echoes: Echo[] = [];
+  private readonly turnMarks: (TurnMark | undefined)[] = Array(TURN_MARKS);
+  private turnCursor = 0;
+  private readonly turnPositions = new THREE.BufferAttribute(new Float32Array(TURN_VERTICES * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  private readonly turnColors = new THREE.BufferAttribute(new Float32Array(TURN_VERTICES * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  private readonly turnStroke = new THREE.LineSegments(
+    new THREE.BufferGeometry().setAttribute('position', this.turnPositions).setAttribute('color', this.turnColors),
+    new THREE.LineBasicMaterial({ transparent: true, vertexColors: true, depthWrite: false }),
+  );
   private readonly wake: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly mouthMark: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly frozenMarks: THREE.InstancedMesh<THREE.OctahedronGeometry, THREE.MeshBasicMaterial>;
@@ -117,7 +134,10 @@ export class CursedSpeechVFX {
     for (const command of SPEECH_ORDER) this.fronts.set(command, this.createFront());
     this.braces = Array.from({ length: 4 }, () => this.disc(this.bound));
     this.wake = this.createWake();
-    this.root.add(this.wake);
+    this.root.add(this.wake, this.turnStroke);
+    this.turnStroke.name = 'Jugon · projectile turns';
+    this.turnStroke.frustumCulled = false;
+    this.turnStroke.renderOrder = 18;
     for (let i = 0; i < 4; i++) {
       const group = new THREE.Group();
       this.root.add(group);
@@ -288,6 +308,74 @@ export class CursedSpeechVFX {
     this.emitEcho(point, normal, word, crush ? 53 + 17 * power : 32 + 15 * power, crush ? .74 : .57, true);
   }
 
+  public fracture(point: THREE.Vector3, normal: THREE.Vector3, radius: number): void {
+    this.emitEcho(point, normal, 'break', radius, .47, true);
+  }
+
+  public redirect(event: SpeechRedirect): void {
+    const capacity = Math.round(TURN_MARKS * (.55 + .45 * this.detail));
+    const slot = this.turnCursor++ % capacity;
+    this.turnMarks[slot] = { event, age: 0 };
+    if (event.cue) this.echo(event.point, event.incoming, event.command, 3.3 + Math.min(event.radius, 4), .36);
+  }
+
+  /** Broken brackets at contact and travelling chevrons on the NEW heading.
+   * One shared draw call; density limits here never affect flight contacts. */
+  private drawRedirects(dt: number, viewer: THREE.Vector3, intensity: number): void {
+    if (!this.turnMarks.some(Boolean)) { this.turnStroke.visible = false; return; }
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), tip = new THREE.Vector3();
+    const right = new THREE.Vector3(), eye = new THREE.Vector3();
+    let vertices = 0;
+    for (const [slot, mark] of this.turnMarks.entries()) {
+      if (!mark) continue;
+      mark.age += dt;
+      const { point, incoming, outgoing, radius, command } = mark.event;
+      const back = command === 'return', life = back ? .49 : .41;
+      const t = mark.age / life;
+      if (t >= 1) { this.turnMarks[slot] = undefined; continue; }
+      const hue = COLORS[command], energy = (1 - t) ** 1.35 * (.79 + .21 * intensity);
+      const size = THREE.MathUtils.clamp(1.6 + radius, 2, 6.5);
+      const line = (from: THREE.Vector3, to: THREE.Vector3, alpha: number, glow: number): void => {
+        this.turnPositions.setXYZ(vertices, from.x, from.y, from.z);
+        this.turnColors.setXYZW(vertices++, hue.r * glow, hue.g * glow, hue.b * glow, alpha);
+        this.turnPositions.setXYZ(vertices, to.x, to.y, to.z);
+        this.turnColors.setXYZW(vertices++, hue.r * glow, hue.g * glow, hue.b * glow, alpha * .8);
+      };
+      this.orient.setFromUnitVectors(Z, incoming);
+      const rim = size * (1.20 + 1.6 * t);
+      for (let i = 0; i < 16; i++) {
+        if (i % 4 === 3) continue;
+        const start = i * TAU / 16 + t * .62, end = start + TAU / 16;
+        const z = (i % 2) * .27;
+        a.set(Math.cos(start) * rim, Math.sin(start) * rim, z).applyQuaternion(this.orient).add(point);
+        b.set(Math.cos(end) * rim, Math.sin(end) * rim, z).applyQuaternion(this.orient).add(point);
+        line(a, b, energy * .88, .87);
+      }
+      eye.subVectors(viewer, point).normalize();
+      right.crossVectors(outgoing, eye);
+      if (right.lengthSq() < .015) right.crossVectors(outgoing, Math.abs(outgoing.y) < .92 ? UP : Z);
+      right.normalize();
+      for (let j = 0; j < 3; j++) {
+        const spacing = size * (1.04 + j * 1.20);
+        tip.copy(point).addScaledVector(outgoing, spacing + t * (size + 10 + j * 3.4));
+        a.copy(tip).addScaledVector(outgoing, -size * .96);
+        b.copy(a).addScaledVector(right, size * (.52 + j * .10));
+        line(b, tip, energy * (1 - .18 * j), 1.37);
+        b.copy(a).addScaledVector(right, -size * (.52 + j * .10));
+        line(tip, b, energy * (1 - .18 * j), 1.37);
+      }
+      // Bright filaments mark the exact kink even when the dark sky
+      // line of incoming fire overlaps the reflected path on screen.
+      a.copy(point).addScaledVector(incoming, -size * (1.45 + 1.6 * t));
+      b.copy(point).addScaledVector(outgoing, size * (2.55 + 2.7 * t));
+      line(a, point, energy * .51, 1.12);
+      line(point, b, energy * .68, 1.75);
+    }
+    this.turnStroke.geometry.setDrawRange(0, vertices);
+    this.turnStroke.visible = vertices > 0;
+    if (vertices) this.turnPositions.needsUpdate = this.turnColors.needsUpdate = true;
+  }
+
   private emitEcho(point: THREE.Vector3, dir: THREE.Vector3, command: SpeechCommand, radius: number, life: number, surface: boolean): void {
     const e = this.echoes.find(slot => slot.age >= slot.life) ?? this.echoes.reduce((a, b) => a.age / a.life > b.age / b.life ? a : b);
     e.group.position.copy(point).addScaledVector(dir, .20);
@@ -332,6 +420,7 @@ export class CursedSpeechVFX {
       this.crushRim.material.opacity = .53 + .35 * (1 - (binding.age % S.crushInterval) / S.crushInterval) ** 3;
     }
     this.drawFrozen(projectiles);
+    this.drawRedirects(dt, viewer, intensity);
     for (const e of this.echoes) {
       e.age += dt;
       e.group.visible = e.age < e.life;
@@ -569,6 +658,9 @@ export class CursedSpeechVFX {
     this.hide();
     for (const e of this.echoes) e.age = e.life;
     this.frozenMarks.count = 0;
+    this.turnMarks.fill(undefined);
+    this.turnCursor = 0;
+    this.turnStroke.visible = false;
     this.blastAge = 0;
   }
 
@@ -580,6 +672,7 @@ export class CursedSpeechVFX {
     this.mouthMark.geometry.dispose();
     this.muteStroke.geometry.dispose();
     this.crushRim.geometry.dispose();
+    this.turnStroke.geometry.dispose();
     for (const { threads } of this.fronts.values()) threads.geometry.dispose();
     this.frozenMarks.geometry.dispose();
     this.frozenMarks.dispose();

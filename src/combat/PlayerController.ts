@@ -7,7 +7,7 @@ import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { SonicBoomSystem } from '../vfx/SonicBoom';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
-import type { ProjectileSystem } from './ProjectileSystem';
+import type { BoltSweepContact, MagicBolt, ProjectileSystem } from './ProjectileSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { GateOfBabylonVFX } from '../vfx/GateOfBabylonVFX';
@@ -3414,143 +3414,20 @@ export class PlayerController {
     }
   }
 
-  public processIncomingThreats(dt: number, sandbox: SandboxConfig): void {
+  public processIncomingThreats(dt: number, sandbox: SandboxConfig, useLiveBoltTrace = false): void {
     if (this.projectiles.areBossProjectilesFrozen) return;
     const domainAmpActive = this.isDomainAmpActive();
-    const chainsawActive = this.chainsawTimer > 0;
-    const canAutoDefend =
-      !domainAmpActive &&
-      !chainsawActive &&
-      sandbox.autoDefense &&
-      this.launchTimer <= 0 &&
-      (this.mana >= 3 || sandbox.infiniteMana);
+    const canAutoDefend = !domainAmpActive && this.chainsawTimer <= 0 && this.canAutoDefendThreat(sandbox);
 
-    // A) Check incoming Boss Bolts & Heavy Cataclysm Orbs
-    for (let i = this.projectiles.bolts.length - 1; i >= 0; i--) {
-      const b = this.projectiles.bolts[i];
-      if (!b.active || b.team !== 'boss' || b.dispersed) continue;
-
-      const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
-
-      // 0. DOMAIN AMPLIFICATION (領域展延): Neutralizes ALL incoming Boss bolts & Heavy Cataclysm Orbs (even piercesDefense!)
-      if (domainAmpActive) {
-        const ampStep = nextPos.clone().sub(b.pos);
-        const ampLenSq = ampStep.lengthSq();
-        let ampPt = b.pos;
-        if (ampLenSq > 1e-6) {
-          const tAmp = THREE.MathUtils.clamp(
-            this.pos.clone().sub(b.pos).dot(ampStep) / ampLenSq,
-            0,
-            1
-          );
-          ampPt = b.pos.clone().addScaledVector(ampStep, tAmp);
-        }
-        if (this.pos.distanceTo(ampPt) <= this.radius + b.radius + 4.4) {
-          const isHeavy = b.heavyOrb || b.piercesDefense || b.style === 'curved_arc';
-          this.projectiles.removeBoltAt(i);
-          this.triggerDomainAmpAbsorption(ampPt, isHeavy);
-          continue;
-        }
-      }
-
-      // 0B. DISMANTLE CHAINSAW GUARD (解の鎖鋸): Shreds incoming Boss projectiles mid-flight into razor sparks!
-      if (chainsawActive) {
-        const sawStep = nextPos.clone().sub(b.pos);
-        const sawLenSq = sawStep.lengthSq();
-        let sawPt = b.pos;
-        if (sawLenSq > 1e-6) {
-          const tSaw = THREE.MathUtils.clamp(
-            this.pos.clone().sub(b.pos).dot(sawStep) / sawLenSq,
-            0,
-            1
-          );
-          sawPt = b.pos.clone().addScaledVector(sawStep, tSaw);
-        }
-        if (this.pos.distanceTo(sawPt) <= this.radius + b.radius + 5.2) {
-          this.projectiles.removeBoltAt(i);
-          this.autoDeflectCount++;
-          this.mana = Math.min(this.maxMana, this.mana + 7);
-          this.energyStripFlash = 1.0;
-          this.audio.playChainsawShred(b.heavyOrb);
-          this.hooks.onChainsawShredProjectile(sawPt);
-          this.hooks.onCameraShake(b.heavyOrb ? 0.28 : 0.12);
-          continue;
-        }
-      }
-
-      // 1. SMART ADAPTIVE AUTO-DEFENSE:
-      //    a) Proactively materializes compact non-overlapping Hex Panels ONLY along trajectories
-      //       that genuinely threaten the player (wide misses fly past untouched!).
-      //    b) Physically blocks a bolt ONLY when the bolt actually hits an active Hex Panel's 3D face!
-      if (!b.piercesDefense) {
-        if (canAutoDefend) {
-          this.hexShields.planDefenseForThreat(this.pos, b.id, b.pos, b.vel, 'player', 0x76e6ff);
-        }
-
-        const hitKind = b.style === 'curved_arc' ? 'heavy' : 'bolt';
-        const shieldHit = this.hexShields.interceptBolt(b.pos, nextPos, b.radius, 'player', hitKind);
-        if (shieldHit) {
-          // 100% ABSORB ON SHIELD FACE — ZERO BOUNCE, ZERO EXPLOSION (exact reference2.mp4 & reference.mp4 hit VFX!)
-          this.projectiles.absorbBoltOnShield(b, shieldHit.point, shieldHit.normal);
-          this.audio.playHexDeflect(false);
-          this.autoDeflectCount++;
-          this.energyStripFlash = 1.0;
-          if (!sandbox.infiniteMana) {
-            this.mana = Math.max(0, this.mana - 1.8);
-          }
-          this.hooks.onCameraShake(0.08);
-          continue;
-        }
-      }
-
-      // 2. Direct Hit Check (swept closest point to player body)
-      const stepVec = nextPos.clone().sub(b.pos);
-      const stepLenSq = stepVec.lengthSq();
-      let closestPt = b.pos;
-      if (stepLenSq > 1e-6) {
-        const t = THREE.MathUtils.clamp(
-          this.pos.clone().sub(b.pos).dot(stepVec) / stepLenSq,
-          0,
-          1
-        );
-        closestPt = b.pos.clone().addScaledVector(stepVec, t);
-      }
-
-      const dist = this.pos.distanceTo(closestPt);
-      if (dist < this.radius + b.radius + (b.heavyOrb ? 2.4 : 0.45)) {
-        const hitDir = b.vel.clone().normalize();
-        if (b.heavyOrb) {
-          // Iconic reference2.mp4 @ 10.01s -> 11.63s sequence!
-          // Shatter shield -> Colossal Cel Explosion -> True Freeze Hit-Pause + 4-Stage Impact Frame -> Instant 200 m/s Snap-Launch!
-          const n = hitDir.clone().negate();
-          this.hexShields.spawnCluster(this.pos.clone().addScaledVector(n, 3.6), n, {
-            team: 'player',
-            scale: 4.2,
-            duration: 0.45,
-            shatter: true,
-            sparkCount: 24,
-          });
-          this.sonicBooms.spawnClashStarburst(this.pos, this.pos.clone().addScaledVector(n, 20), 9.5);
-          this.audio.playShieldBreak();
-          this.explosions.spawn(this.pos, 13.5, 1.05);
-          this.audio.playExplosion(2.0);
-          this.hooks.onImpactFrame('halftone', 0.17, this.pos);
-          this.hooks.onHitstop(0.145);
-
-          const launchVel = hitDir.clone().multiplyScalar(b.knockbackForce);
-          launchVel.y = Math.min(launchVel.y, -38);
-          this.launchPlayer(b.damage, launchVel, 1.55, true, sandbox, true);
-        } else {
-          // Regular bolt direct hit -> crisp brief hit-pause + snap knockback!
-          this.explosions.spawn(closestPt, 3.6, 0.48);
-          this.audio.playExplosion(0.95);
-          this.hooks.onImpactFrame('silhouette', 0.125, closestPt);
-          this.hooks.onHitstop(0.105);
-          const launchVel = hitDir.clone().multiplyScalar(Math.max(125, b.knockbackForce));
-          launchVel.y += 10;
-          this.launchPlayer(b.damage, launchVel, 0.95, false, sandbox, true);
-        }
-        this.projectiles.removeBoltAt(i);
+    // When a projectile word is passing, each leg is checked by the actual
+    // flight step. Don't spend a shot here on a path it hasn't taken yet.
+    if (!useLiveBoltTrace) {
+      for (let i = this.projectiles.bolts.length - 1; i >= 0; i--) {
+        const b = this.projectiles.bolts[i];
+        if (!b.active || b.team !== 'boss' || b.dispersed || b.stagedReveal) continue;
+        const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
+        const contact = this.resolveBossBoltSweep(b, nextPos, sandbox);
+        if (contact && contact.kind !== 'shield') this.projectiles.removeBoltAt(i);
       }
     }
 
@@ -3656,6 +3533,104 @@ export class PlayerController {
         this.launchPlayer(bm.damagePerSecond * 0.42, launchVel, bm.massive ? 1.55 : 1.15, true, sandbox, true);
       }
     }
+  }
+
+  private canAutoDefendThreat(sandbox: SandboxConfig): boolean {
+    return sandbox.autoDefense && this.launchTimer <= 0 && (this.mana >= 3 || sandbox.infiniteMana);
+  }
+
+  public resolveBossBoltSweep(b: MagicBolt, end: THREE.Vector3, sandbox: SandboxConfig, wallDistance = Infinity): BoltSweepContact | null {
+    if (wallDistance <= 0) return null;
+    const domainAmpActive = this.isDomainAmpActive();
+    const chainsawActive = this.chainsawTimer > 0;
+    const canAutoDefend = !domainAmpActive && !chainsawActive && this.canAutoDefendThreat(sandbox);
+    const step = end.clone().sub(b.pos);
+    const lengthSq = step.lengthSq();
+    const fraction = Math.min(1, lengthSq > 1e-6 ? wallDistance / Math.sqrt(lengthSq) : 1);
+    const point = lengthSq > 1e-6
+      ? b.pos.clone().addScaledVector(step, THREE.MathUtils.clamp(this.pos.clone().sub(b.pos).dot(step) / lengthSq, 0, fraction))
+      : b.pos;
+    const distance = this.pos.distanceTo(point);
+
+    // 0. DOMAIN AMPLIFICATION (領域展延): Neutralizes ALL incoming Boss bolts & Heavy Cataclysm Orbs (even piercesDefense!)
+    if (domainAmpActive && distance <= this.radius + b.radius + 4.4) {
+      const isHeavy = b.heavyOrb || b.piercesDefense || b.style === 'curved_arc';
+      this.triggerDomainAmpAbsorption(point, isHeavy);
+      return { kind: 'nullify', point };
+    }
+
+    // Chainsaw Guard spends the shot at the swept contact, not at the predicted endpoint.
+    if (chainsawActive && distance <= this.radius + b.radius + 5.2) {
+      this.autoDeflectCount++;
+      this.mana = Math.min(this.maxMana, this.mana + 7);
+      this.energyStripFlash = 1.0;
+      this.audio.playChainsawShred(b.heavyOrb);
+      this.hooks.onChainsawShredProjectile(point);
+      this.hooks.onCameraShake(b.heavyOrb ? 0.28 : 0.12);
+      return { kind: 'nullify', point };
+    }
+
+    // 1. SMART ADAPTIVE AUTO-DEFENSE:
+    //    a) Proactively materializes compact non-overlapping Hex Panels ONLY along trajectories
+    //       that genuinely threaten the player (wide misses fly past untouched!).
+    //    b) Physically blocks a bolt ONLY when the bolt actually hits an active Hex Panel's 3D face!
+    if (!b.piercesDefense) {
+      if (canAutoDefend) {
+        this.hexShields.planDefenseForThreat(this.pos, b.id, b.pos, b.vel, 'player', 0x76e6ff);
+      }
+
+      const hitKind = b.style === 'curved_arc' ? 'heavy' : 'bolt';
+      const shieldHit = this.hexShields.interceptBolt(b.pos, end, b.radius, 'player', hitKind, wallDistance);
+      if (shieldHit) {
+        // 100% ABSORB ON SHIELD FACE — ZERO BOUNCE, ZERO EXPLOSION (exact reference2.mp4 & reference.mp4 hit VFX!)
+        this.projectiles.absorbBoltOnShield(b, shieldHit.point, shieldHit.normal);
+        this.audio.playHexDeflect(false);
+        this.autoDeflectCount++;
+        this.energyStripFlash = 1.0;
+        if (!sandbox.infiniteMana) {
+          this.mana = Math.max(0, this.mana - 1.8);
+        }
+        this.hooks.onCameraShake(0.08);
+        return { kind: 'shield', point: shieldHit.point };
+      }
+    }
+
+    if (distance < this.radius + b.radius + (b.heavyOrb ? 2.4 : 0.45)) {
+      const hitDir = b.vel.clone().normalize();
+      if (b.heavyOrb) {
+        // Iconic reference2.mp4 @ 10.01s -> 11.63s sequence!
+        // Shatter shield -> Colossal Cel Explosion -> True Freeze Hit-Pause + 4-Stage Impact Frame -> Instant 200 m/s Snap-Launch!
+        const n = hitDir.clone().negate();
+        this.hexShields.spawnCluster(this.pos.clone().addScaledVector(n, 3.6), n, {
+          team: 'player',
+          scale: 4.2,
+          duration: 0.45,
+          shatter: true,
+          sparkCount: 24,
+        });
+        this.sonicBooms.spawnClashStarburst(this.pos, this.pos.clone().addScaledVector(n, 20), 9.5);
+        this.audio.playShieldBreak();
+        this.explosions.spawn(this.pos, 13.5, 1.05);
+        this.audio.playExplosion(2.0);
+        this.hooks.onImpactFrame('halftone', 0.17, this.pos);
+        this.hooks.onHitstop(0.145);
+
+        const launchVel = hitDir.clone().multiplyScalar(b.knockbackForce);
+        launchVel.y = Math.min(launchVel.y, -38);
+        this.launchPlayer(b.damage, launchVel, 1.55, true, sandbox, true);
+      } else {
+        // Regular bolt direct hit -> crisp brief hit-pause + snap knockback!
+        this.explosions.spawn(point, 3.6, 0.48);
+        this.audio.playExplosion(0.95);
+        this.hooks.onImpactFrame('silhouette', 0.125, point);
+        this.hooks.onHitstop(0.105);
+        const launchVel = hitDir.clone().multiplyScalar(Math.max(125, b.knockbackForce));
+        launchVel.y += 10;
+        this.launchPlayer(b.damage, launchVel, 0.95, false, sandbox, true);
+      }
+      return { kind: 'body', point };
+    }
+    return null;
   }
 
   private launchPlayer(

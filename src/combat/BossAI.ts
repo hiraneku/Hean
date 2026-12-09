@@ -5,7 +5,7 @@ import type { DestructionSystem } from '../world/DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
-import type { MagicBolt, ProjectileSystem, PlayerSweepContact } from './ProjectileSystem';
+import type { MagicBolt, ProjectileSystem, BoltSweepContact } from './ProjectileSystem';
 import { GATE_OF_BABYLON, gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { DELUGE_FINALE, DELUGE_PRESSURE, DELUGE_RELICS, delugeRelicVariant } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import type { DelugeRelic } from '../spells/gateOfBabylon/RoyalDelugePlan';
@@ -17,7 +17,7 @@ import { RibbonTrail } from '../vfx/RibbonTrail';
 import { DelugeBossReaction } from '../vfx/DelugeBossReaction';
 import type { EnkiduTarget } from './Enkidu';
 import { EA } from '../spells/EaConfig';
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, type SpeechCommand, type SpeechMotion, type SpeechSlam } from '../spells/CursedSpeechConfig';
+import { CURSED_SPEECH as S, SPEECH_COMMANDS, type SpeechBossCommand, type SpeechMotion, type SpeechSlam } from '../spells/CursedSpeechConfig';
 import { SpeechBinding, type CrushSurfaceContact, type SpeechCollision } from './SpeechBinding';
 
 type BossHitImpact = 'tick' | 'direct' | 'heavy';
@@ -602,7 +602,7 @@ export class BossAI implements EnkiduTarget {
     return this.hp <= 0;
   }
 
-  public trySpeechBind(command: SpeechCommand, source: THREE.Vector3, direction: THREE.Vector3): boolean {
+  public trySpeechBind(command: SpeechBossCommand, source: THREE.Vector3, direction: THREE.Vector3): boolean {
     if (this.enkiduBound || this.eaPinned || this.hp <= 0 || this.speechMotion === command) return false;
     if (command === 'silence') {
       if (this.isSilenced) return false;
@@ -2128,11 +2128,12 @@ export class BossAI implements EnkiduTarget {
     bolt: MagicBolt,
     end: THREE.Vector3,
     wallDistance: number,
-    startCenter: THREE.Vector3
-  ): PlayerSweepContact | null {
+    startCenter: THREE.Vector3,
+    endCenter = this.pos,
+  ): BoltSweepContact | null {
     if (this.hp <= 0 || (this.isSleeping && !bolt.heavyOrb) || wallDistance <= 0) return null;
     const { bodyFraction, shieldDistance } = sweptContactWindow(
-      bolt.pos, end, startCenter, this.pos, playerBoltContactRadius(this.radius, bolt.radius), wallDistance
+      bolt.pos, end, startCenter, endCenter, playerBoltContactRadius(this.radius, bolt.radius), wallDistance
     );
     if (!this.isSilenced && !this.restrained && !Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.delugeFlinch <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
       const color = bolt.style === 'royal_weapon' ? 0xffd066 : 0x76e8ff;
@@ -2178,7 +2179,7 @@ export class BossAI implements EnkiduTarget {
     const variant = bolt.weaponVariant ?? 'sword';
     if (bolt.royalDeluge) {
       this.applyDamage(bolt.damage, false, 'deluge');
-      const centerAtHit = startCenter.clone().lerp(this.pos, bodyFraction);
+      const centerAtHit = startCenter.clone().lerp(endCenter, bodyFraction);
       this.resolveDelugeBodyHit(bolt, delugeRelicVariant(variant), hitPoint, hitDir, centerAtHit);
       return { kind: 'body', point: hitPoint };
     }

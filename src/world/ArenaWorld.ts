@@ -1371,6 +1371,15 @@ export class ArenaWorld {
     };
   }
 
+  /** A direct shatter affects this obstacle alone; no radius damage or actor hit. */
+  public shatterBreakable(obs: BoxObstacle): boolean {
+    if (!obs.breakable || obs.intact === false) return false;
+    obs.hp = 0;
+    obs.intact = false;
+    obs.mesh.visible = false;
+    return true;
+  }
+
   public damageBreakableNear(
     point: THREE.Vector3,
     radius: number,
@@ -1386,11 +1395,7 @@ export class ArenaWorld {
       obs.box.clampPoint(point, closest);
       if (closest.distanceToSquared(point) <= rSq) {
         obs.hp = (obs.hp ?? 110) - damage;
-        if (obs.hp <= 0) {
-          obs.intact = false;
-          obs.mesh.visible = false;
-          shattered.push(obs);
-        }
+        if (obs.hp <= 0 && this.shatterBreakable(obs)) shattered.push(obs);
       }
     }
     return shattered;

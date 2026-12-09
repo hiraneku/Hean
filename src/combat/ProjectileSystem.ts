@@ -27,6 +27,7 @@ import { correctHomingApproach, steerSoftHoming } from './HomingFlight';
 import type { FlightTarget } from './HomingFlight';
 import { playerBoltContactRadius } from './FlightContact';
 import { eaSphereContact, type EaVolume } from './EaSweep';
+import { speechSteeringTime, traceSpeechFlight, type SpeechProjectile, type SpeechTurnProbe } from './SpeechProjectile';
 
 export type { RoyalWeaponVariant };
 
@@ -76,8 +77,8 @@ interface StagedRoyalWeaponReveal extends RoyalWeaponRevealOptions {
   trailOnRelease?: { width: number; age: number };
 }
 
-export interface PlayerSweepContact {
-  kind: 'body' | 'shield';
+export interface BoltSweepContact {
+  kind: 'body' | 'shield' | 'nullify';
   point: THREE.Vector3;
 }
 
@@ -85,10 +86,24 @@ export type PlayerSweepResolver = (
   bolt: MagicBolt,
   end: THREE.Vector3,
   wallDistance: number,
-  stepStart: number
-) => PlayerSweepContact | null;
+  stepStart: number,
+  stepEnd: number,
+) => BoltSweepContact | null;
 
-export interface MagicBolt {
+interface ProjectileTurnStep {
+  probe: SpeechTurnProbe;
+  resolveBossContact?: PlayerSweepResolver;
+}
+
+interface BoltTraceFrame {
+  cameraPos: THREE.Vector3;
+  dt: number;
+  eaVolume: EaVolume | null | undefined;
+  eaSparks: number;
+  speech: ProjectileTurnStep | undefined;
+}
+
+export interface MagicBolt extends SpeechProjectile {
   active: boolean;
   id: number;
   team: Team;
@@ -103,8 +118,6 @@ export interface MagicBolt {
   /** A guided relic can reacquire after a transient loss; manual stays straight. */
   royalTracking: RoyalFlightMode;
   royalDustToNext: number;
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
   speed: number;
   damage: number;
   knockbackForce: number;
@@ -1786,6 +1799,7 @@ export class ProjectileSystem {
     decoyPos?: THREE.Vector3 | null,
     onDecoyHit?: () => void,
     eaVolume?: EaVolume | null,
+    speech?: ProjectileTurnStep,
   ): void {
     this.globalTime += dt;
     if (!this.bossProjectilesFrozen) this.bossProjectileTime += dt;
@@ -1794,7 +1808,7 @@ export class ProjectileSystem {
     for (const sm of this.sharedShaderMats) sm.uniforms.uTime.value = this.globalTime;
     for (const sm of this.bossShaderMats.values()) sm.uniforms.uTime.value = this.bossProjectileTime;
 
-    let eaSparks = 0;
+    const frame: BoltTraceFrame = { cameraPos, dt, eaVolume, eaSparks: 0, speech };
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i];
       if (!b.active) {
@@ -1802,7 +1816,24 @@ export class ProjectileSystem {
         continue;
       }
 
-      if (b.team === 'boss' && this.bossProjectilesFrozen) continue;
+      if (b.team === 'boss' && this.bossProjectilesFrozen) {
+        // Let the pressure reach a suspended shot without spending flight
+        // time or thawing it. The trajectory takes effect when Stop ends.
+        if (speech && !b.dispersed && !b.stagedReveal && b.age < b.maxAge) {
+          let start = 0, turned = false;
+          while (start < 1) {
+            const turn = speech.probe(b, b.pos, b.radius, start);
+            if (!turn) break;
+            turn.apply();
+            turned = true;
+            start += (1 - start) * turn.fraction;
+          }
+          if (turned && b.style !== 'pink_orb' && !b.heavyOrb) {
+            b.mesh.lookAt(b.pos.clone().add(b.vel));
+          }
+        }
+        continue;
+      }
 
       // Smooth progressive impact squash-and-melt dispersion on shield contact!
       if (b.dispersed) {
@@ -1843,33 +1874,34 @@ export class ProjectileSystem {
 
       // Exit and the first partial flight substep share the exact release ray.
       // Steer subsequent segments before testing cover, shield and moving body.
+      const steerDt = speechSteeringTime(b, flightDt);
       if (b.royalTracking !== 'manual') {
         b.royalTracking = resolveRoyalFlightMode(b.royalTracking, bossMotion);
-        if (bossMotion && !b.royalExit) {
+        if (bossMotion && !b.royalExit && steerDt > 0) {
           const turnScale = gateVariantSpec(b.weaponVariant ?? 'sword').homingScale;
-          steerRoyalVelocity(b.vel, b.pos, bossMotion, b.speed, turnScale, flightDt);
+          steerRoyalVelocity(b.vel, b.pos, bossMotion, b.speed, turnScale, steerDt);
         }
-      } else if (b.style !== 'royal_weapon' && (b.homingStrength > 0 || b.curveStrength > 0)) {
+      } else if (steerDt > 0 && b.style !== 'royal_weapon' && (b.homingStrength > 0 || b.curveStrength > 0)) {
         const curveLimit = b.team === 'player' ? 0.26 : 0.75;
         if (b.curveStrength > 0 && b.age < curveLimit) {
           // Preserve the outward arc at launch before applying the existing homing pull.
-          b.vel.applyAxisAngle(b.curveAxis, b.curveStrength * flightDt);
+          b.vel.applyAxisAngle(b.curveAxis, b.curveStrength * steerDt);
         }
         if (b.homingStrength > 0 && b.team === 'player' && bossMotion) {
           const response = b.homingStrength * (b.age > 0.16 ? 1.65 : 1);
-          steerSoftHoming(b.vel, b.pos, bossMotion, b.speed, flightDt, response);
+          steerSoftHoming(b.vel, b.pos, bossMotion, b.speed, steerDt, response);
         } else if (b.homingStrength > 0 && b.team === 'boss') {
           // Enemy patterns and Astral Afterimage bait intentionally keep their old handling.
           const bait = decoyPos && b.pos.distanceToSquared(decoyPos) < 125 * 125 ? decoyPos : playerPos;
           const desired = bait.clone().sub(b.pos).normalize();
-          b.vel.normalize().lerp(desired, 1 - Math.exp(-b.homingStrength * flightDt)).setLength(b.speed);
+          b.vel.normalize().lerp(desired, 1 - Math.exp(-b.homingStrength * steerDt)).setLength(b.speed);
         }
       }
 
       const tracksBoss = b.royalTracking === 'tracking' || (b.style !== 'royal_weapon' && b.homingStrength > 0);
-      if (b.team === 'player' && bossMotion && tracksBoss && !b.royalExit) {
+      if (b.team === 'player' && bossMotion && tracksBoss && !b.royalExit && steerDt > 0) {
         const radius = playerBoltContactRadius(bossMotion.radius, b.radius);
-        correctHomingApproach(b.vel, b.pos, bossMotion, b.speed, radius, flightDt);
+        correctHomingApproach(b.vel, b.pos, bossMotion, b.speed, radius, steerDt);
       }
 
       // Check if Boss projectile slams into our Astral Afterimage Decoy -> shatters decoy & destroys bolt!
@@ -1881,86 +1913,16 @@ export class ProjectileSystem {
       }
 
       const nextPos = (b.royalExit ?? b.pos).clone().addScaledVector(b.vel, flightDt);
-      const moveDir = nextPos.clone().sub(b.pos);
-      const stepDist = moveDir.length();
-      if (stepDist < 1e-7) {
-        if (eaVolume && b.team === 'boss' && eaSphereContact(eaVolume, b.pos, b.pos, b.radius) !== null) this.removeBoltAt(i);
-        continue;
-      }
-      moveDir.divideScalar(stepDist);
-      const grace = b.radius * 0.9;
-      // Use the same segment and movement beat for wall, shield and body. The
-      // world keeps its existing inflated reach + overlap for cut/dynamic rock.
-      const radius = Math.max(0.35, b.radius * 0.85);
-      const startOverlap = b.royalExit ? this.world.checkSphereHit(b.pos, radius) : null;
-      const rayHit = startOverlap ? null : this.world.raycast(b.pos, moveDir, stepDist + grace);
-      const envHit = startOverlap ?? rayHit ?? this.world.checkSphereHit(nextPos, radius);
-      const wallDistance = startOverlap ? 0 : rayHit ? Math.max(0, rayHit.distance - grace) : envHit ? stepDist : Infinity;
-      if (eaVolume && b.team === 'boss') {
-        const wallTime = wallDistance / stepDist;
-        const t = eaSphereContact(eaVolume, b.pos, nextPos, b.radius, wallTime);
-        if (t !== null && t < wallTime) {
-          if (eaSparks++ < 6) {
-            this.destruction.spawnDust(b.pos.clone().lerp(nextPos, t), eaVolume.path.dir.clone().multiplyScalar(26),
-              .6, 3.4 + b.radius * .7, .46, .72, false, 0x9f1939);
-          }
-          this.removeBoltAt(i);
-          continue;
-        }
-      }
-      b.royalExit = undefined;
-      // A shield can reposition the absorbed bolt, so keep the true trail origin.
-      const traceStart = b.trail instanceof RoyalArtifactTrail ? this.royalWakeStart.copy(b.pos) : b.pos;
-      if (b.team === 'player') {
-        const contact = this.resolvePlayerContact?.(b, nextPos, wallDistance, 1 - flightDt / Math.max(dt, 1e-6));
-        if (contact) {
-          this.traceBoltTrail(b, traceStart, contact.point, flightDt, cameraPos);
-          if (contact.kind === 'body') this.removeBoltAt(i);
-          continue;
-        }
-      }
-      if (envHit) {
-        if (b.style === 'royal_weapon') {
-          this.traceBoltTrail(b, traceStart, envHit.point, flightDt, cameraPos);
-          if (b.royalDeluge) {
-            this.spawnDelugeContact(b, envHit.point, envHit.normal, 'stone');
-          } else {
-            this.spawnRoyalImpact(envHit.point, envHit.normal, gateVariantSpec(b.weaponVariant ?? 'sword').impactScale * 0.72, b.weaponVariant);
-            this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword', 'stone');
-          }
-        }
-        if (!b.royalDeluge) this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : .4);
-        const broken = this.world.damageBreakableNear(
-          envHit.point,
-          b.heavyOrb ? 10.5 : 3.2,
-          b.heavyOrb ? 140 : b.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(b.weaponVariant)].stone : 28
-        );
-        for (const p of broken) {
-          this.destruction.shatterPillar(p.center, p.size);
-          this.explosions.spawn(p.center, 8.2, 0.7);
-          this.audio.playExplosion(1.4);
-        }
-        if (b.heavyOrb) {
-          this.destruction.spawnCrater(envHit.point, envHit.normal, 10.5);
-          this.audio.playExplosion(1.85);
-          this.onBeamImpact?.(envHit.point, envHit.normal, b.explosiveScale, true);
-        } else if (b.explosiveScale >= 1.8) {
-          this.destruction.spawnCrater(envHit.point, envHit.normal, b.explosiveScale * 1.55);
-          this.audio.playExplosion(0.5);
-        } else if (!b.royalDeluge) {
-          this.destruction.spawnDust(
-            envHit.point.clone().addScaledVector(envHit.normal, 0.5),
-            envHit.normal.clone().multiplyScalar(4.0),
-            1.4,
-            4.2,
-            0.65
-          );
-        }
-        this.removeBoltAt(i);
+      const start = 1 - flightDt / Math.max(dt, 1e-6);
+      const contact = speech && start < 1
+        ? traceSpeechFlight(b, nextPos, b.radius, dt, start, speech.probe,
+          (to, fromTime, toTime) => this.traceBoltSegment(b, to, fromTime, toTime, frame))
+        : this.traceBoltSegment(b, nextPos, start, 1, frame);
+      if (contact) {
+        if (contact === 'spend') this.removeBoltAt(i);
         continue;
       }
 
-      b.pos.copy(nextPos);
       b.mesh.position.copy(b.pos);
 
       if (b.style === 'pink_orb') {
@@ -1998,8 +1960,6 @@ export class ProjectileSystem {
         const pulse = 1 + Math.sin(b.age * 38) * 0.08;
         b.mesh.scale.setScalar(b.radius * pulse);
       }
-
-      this.traceBoltTrail(b, traceStart, nextPos, flightDt, cameraPos);
     }
     this.delugeStrikes.update(this.globalTime);
     this.royalDust.update(dt);
@@ -2106,6 +2066,92 @@ export class ProjectileSystem {
 
   private artifactDust(isDeluge?: boolean): RoyalGoldDust {
     return isDeluge ? this.delugeDust : this.royalDust;
+  }
+
+  private traceBoltSegment(
+    b: MagicBolt, nextPos: THREE.Vector3, stepStart: number, stepEnd: number, frame: BoltTraceFrame,
+  ): 'spend' | 'shield' | null {
+    const { eaVolume, cameraPos } = frame;
+    const flightDt = frame.dt * (stepEnd - stepStart);
+    const moveDir = nextPos.clone().sub(b.pos);
+    const stepDist = moveDir.length();
+    if (stepDist < 1e-7) {
+      if (eaVolume && b.team === 'boss' && eaSphereContact(eaVolume, b.pos, b.pos, b.radius) !== null) return 'spend';
+      const contact = b.team === 'boss' ? frame.speech?.resolveBossContact?.(b, nextPos, Infinity, stepStart, stepEnd) : null;
+      return contact ? contact.kind === 'shield' ? 'shield' : 'spend' : null;
+    }
+    moveDir.divideScalar(stepDist);
+    const grace = b.radius * 0.9;
+    // Use the same segment and movement beat for wall, shield and body. The
+    // world keeps its existing inflated reach + overlap for cut/dynamic rock.
+    const radius = Math.max(0.35, b.radius * 0.85);
+    const startOverlap = b.royalExit ? this.world.checkSphereHit(b.pos, radius) : null;
+    const rayHit = startOverlap ? null : this.world.raycast(b.pos, moveDir, stepDist + grace);
+    const envHit = startOverlap ?? rayHit ?? this.world.checkSphereHit(nextPos, radius);
+    const wallDistance = startOverlap ? 0 : rayHit ? Math.max(0, rayHit.distance - grace) : envHit ? stepDist : Infinity;
+    if (eaVolume && b.team === 'boss') {
+      const wallTime = wallDistance / stepDist;
+      const t = eaSphereContact(eaVolume, b.pos, nextPos, b.radius, wallTime);
+      if (t !== null && t < wallTime) {
+        if (frame.eaSparks++ < 6) {
+          this.destruction.spawnDust(b.pos.clone().lerp(nextPos, t), eaVolume.path.dir.clone().multiplyScalar(26),
+            .6, 3.4 + b.radius * .7, .46, .72, false, 0x9f1939);
+        }
+        return 'spend';
+      }
+    }
+    b.royalExit = undefined;
+    // A shield can reposition the absorbed bolt, so keep the true trail origin.
+    const traceStart = b.trail instanceof RoyalArtifactTrail ? this.royalWakeStart.copy(b.pos) : b.pos;
+    const resolveContact = b.team === 'player' ? this.resolvePlayerContact : frame.speech?.resolveBossContact;
+    const contact = resolveContact?.(b, nextPos, wallDistance, stepStart, stepEnd);
+    if (contact) {
+      this.traceBoltTrail(b, traceStart, contact.point, flightDt, cameraPos);
+      return contact.kind === 'shield' ? 'shield' : 'spend';
+    }
+    if (envHit) {
+      if (b.style === 'royal_weapon') {
+        this.traceBoltTrail(b, traceStart, envHit.point, flightDt, cameraPos);
+        if (b.royalDeluge) {
+          this.spawnDelugeContact(b, envHit.point, envHit.normal, 'stone');
+        } else {
+          this.spawnRoyalImpact(envHit.point, envHit.normal, gateVariantSpec(b.weaponVariant ?? 'sword').impactScale * 0.72, b.weaponVariant);
+          this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword', 'stone');
+        }
+      }
+      if (!b.royalDeluge) this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : .4);
+      const broken = this.world.damageBreakableNear(
+        envHit.point,
+        b.heavyOrb ? 10.5 : 3.2,
+        b.heavyOrb ? 140 : b.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(b.weaponVariant)].stone : 28
+      );
+      for (const p of broken) {
+        this.destruction.shatterPillar(p.center, p.size);
+        this.explosions.spawn(p.center, 8.2, 0.7);
+        this.audio.playExplosion(1.4);
+      }
+      if (b.heavyOrb) {
+        this.destruction.spawnCrater(envHit.point, envHit.normal, 10.5);
+        this.audio.playExplosion(1.85);
+        this.onBeamImpact?.(envHit.point, envHit.normal, b.explosiveScale, true);
+      } else if (b.explosiveScale >= 1.8) {
+        this.destruction.spawnCrater(envHit.point, envHit.normal, b.explosiveScale * 1.55);
+        this.audio.playExplosion(0.5);
+      } else if (!b.royalDeluge) {
+        this.destruction.spawnDust(
+          envHit.point.clone().addScaledVector(envHit.normal, 0.5),
+          envHit.normal.clone().multiplyScalar(4.0),
+          1.4,
+          4.2,
+          0.65
+        );
+      }
+      return 'spend';
+    }
+
+    b.pos.copy(nextPos);
+    this.traceBoltTrail(b, traceStart, nextPos, flightDt, cameraPos);
+    return null;
   }
 
   private traceBoltTrail(bolt: MagicBolt, from: THREE.Vector3, end: THREE.Vector3, dt: number, cameraPos: THREE.Vector3): void {

@@ -28,9 +28,10 @@ import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
 import { EnkiduVFX } from '../vfx/EnkiduVFX';
 import { Enkidu } from '../combat/Enkidu';
-import { CursedSpeech, type SpeechAim, type SpeechRay } from '../combat/CursedSpeech';
+import { CursedSpeech, type SpeechAim, type SpeechRay, type SpeechRedirect } from '../combat/CursedSpeech';
+import type { SpeechTurnProbe } from '../combat/SpeechProjectile';
 import { CursedSpeechVFX } from '../vfx/CursedSpeechVFX';
-import { SPEECH_COMMANDS, type SpeechCommand, type SpeechSlam } from '../spells/CursedSpeechConfig';
+import { SPEECH_COMMANDS, isBossWord, type SpeechCommand, type SpeechSlam } from '../spells/CursedSpeechConfig';
 import { Ea, eaBossPulse, type EaBearing, type EaBeamFrame } from '../combat/Ea';
 import { clipEaPath, eaContactBearing, lockEaPath, type EaPath } from '../combat/EaSweep';
 import { EA, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaPatternHalfSpan, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
@@ -413,10 +414,11 @@ export class GameEngine {
     });
     this.bossFlight = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), radius: this.boss.radius };
     this.projectiles.bossTarget = () => this.matchStatus === 'playing' && !this.boss.isDefeated() ? this.boss : null;
-    this.projectiles.resolvePlayerContact = (bolt, end, wallDistance, stepStart) => {
+    this.projectiles.resolvePlayerContact = (bolt, end, wallDistance, stepStart, stepEnd) => {
       if (this.matchStatus !== 'playing') return null;
       const center = stepStart > 0 ? this.bossFlight.pos.clone().lerp(this.boss.pos, stepStart) : this.bossFlight.pos;
-      return this.boss.resolvePlayerBoltSweep(bolt, end, wallDistance, center);
+      const endCenter = stepEnd < 1 ? this.bossFlight.pos.clone().lerp(this.boss.pos, stepEnd) : this.boss.pos;
+      return this.boss.resolvePlayerBoltSweep(bolt, end, wallDistance, center, endCenter);
     };
 
     this.resetMatch();
@@ -936,12 +938,15 @@ export class GameEngine {
       direction: payload.direction,
       dustStacks,
       homingTarget: guided ? () => (this.projectiles.bossTarget?.() ? this.bossFlight : null) : undefined,
-      onTickFlight: (pos, prevPos, stacks) => {
+      onTickFlight: (pos, prevPos, stacks, start, stop) => {
         const segment = pos.clone().sub(prevPos);
         const length = segment.length();
         const wall = length > 1e-6 ? this.world.raycast(prevPos, segment.divideScalar(length), length + FUGA_WALL_REACH) : null;
-        const targetMotion = this.boss.isDefeated() ? null : this.bossFlight;
-        const impact = resolveFugaImpact(prevPos, pos, targetMotion, this.boss.pos, wall);
+        const targetMotion = this.boss.isDefeated() ? null : start <= 0 ? this.bossFlight : {
+          ...this.bossFlight, pos: this.bossFlight.pos.clone().lerp(this.boss.pos, start),
+        };
+        const targetEnd = stop < 1 ? this.bossFlight.pos.clone().lerp(this.boss.pos, stop) : this.boss.pos;
+        const impact = resolveFugaImpact(prevPos, pos, targetMotion, targetEnd, wall);
         this.projectiles.deflectEnemyProjectilesInSphere(impact?.point ?? pos, 13.5);
         if (!impact) return false;
         this.detonateFuga(impact.point, stacks, impact.pillarAnchor);
@@ -1562,13 +1567,13 @@ export class GameEngine {
     return this.sandbox.infiniteMana || this.player.mana >= SPEECH_COMMANDS[command].mana;
   }
 
-  private speechAim(): SpeechAim {
+  private speechAim(command: SpeechCommand): SpeechAim {
     const dir = this.player.getCameraForward();
     const eye = this.player.pos.clone().add(new THREE.Vector3(0, .68, 0));
     // Don't start on the far side of cover if casting point-blank into a wall.
     const muzzle = this.world.raycast(eye, dir, 2.9);
     const origin = eye.addScaledVector(dir, muzzle ? Math.max(0, muzzle.distance - .24) : 2.9);
-    if (this.sandbox.targetLock) {
+    if (this.sandbox.targetLock && isBossWord(command)) {
       const toBoss = this.boss.pos.clone().sub(origin);
       const length = toBoss.length();
       if (length > 1 && dir.dot(toBoss) > .955 * length) dir.copy(toBoss).divideScalar(length);
@@ -1582,12 +1587,10 @@ export class GameEngine {
     if (!pressed.size && !this.input.wasSalvoPressed()) return;
     const preset = this.jugonDeck.getActivePreset();
     const commands = pressed.size ? Array.from(pressed, slot => preset.slots[slot]) : [jugonRepeat(preset)];
-    let aim: SpeechAim | undefined;
     let lastCast: SpeechCommand | null = null;
     for (const command of commands) {
       if (!this.speech.canCast(command) || !this.canAffordSpeech(command)) continue;
-      aim ??= this.speechAim();
-      if (!this.speech.tryCast(command, aim)) continue;
+      if (!this.speech.tryCast(command, this.speechAim(command))) continue;
       if (!this.sandbox.infiniteMana) this.player.mana -= SPEECH_COMMANDS[command].mana;
       lastCast = command;
       this.audio.playCursedSpeech('breath', command, 0);
@@ -1601,17 +1604,18 @@ export class GameEngine {
       this.speech.cancelWindups();
     }
     if (!this.speech.waves.length || this.player.hp <= 0 || this.boss.isDefeated()) return;
-    const events = this.speech.stepWaves(dt, () => this.speechAim(), {
+    const events = this.speech.stepWaves(dt, command => this.speechAim(command), {
       from: this.bossFlight.pos, to: this.boss.pos, radius: this.boss.radius,
-    }, this.speechRay);
-    for (const { wave, released, hit, wall } of events) {
+    }, this.speechRay, this.world.obstacles);
+    for (const { wave, released, hit, wall, breaks } of events) {
       if (released) {
         this.audio.playCursedSpeech('word', wave.command, 0);
         this.addCameraShake(.82, 'impact');
         this.blinkFovPunch = Math.max(this.blinkFovPunch, 3.3 * this.effectFovScale);
       }
       if (hit) {
-        const { command, direction } = wave;
+        const { command } = hit;
+        const { direction } = wave;
         if (this.boss.trySpeechBind(command, command === 'blast_away' ? wave.origin : this.player.pos, direction)) {
           const echoDir = command === 'launch' ? SPEECH_UP : command === 'crush' ? SPEECH_DOWN : direction;
           const blast = command === 'blast_away', launch = command === 'launch';
@@ -1630,7 +1634,20 @@ export class GameEngine {
           }
         } else this.speech.report(wave.command, 'denied');
       }
-      if (wall) {
+      let broken = 0;
+      for (const { obstacle, point, normal } of breaks) {
+        if (!this.world.shatterBreakable(obstacle)) continue;
+        this.destruction.shatterPillar(obstacle.center, obstacle.size);
+        this.speechVfx.fracture(point, normal, Math.min(17, 6.6 + obstacle.size.x * 1.5));
+        if (broken++ === 0) {
+          const [pan, level] = this.speechAudibility(point);
+          this.audio.playCursedSpeech('fracture', 'break', pan, level);
+          this.addCameraShake(1.48 * level, 'impact');
+          this.post.addImpactDust(.25 * level * this.effectFlashScale);
+        }
+      }
+      if (broken) this.speech.recordContacts(wave, broken);
+      if (wall && !breaks.some(contact => contact.obstacle === wall.obstacle)) {
         const { point, normal, distance } = wall;
         this.speechVfx.echo(point, normal, wave.command, Math.min(11.2, 2.8 + distance * .10), .38);
         const [pan, level] = this.speechAudibility(point);
@@ -1638,6 +1655,13 @@ export class GameEngine {
       }
     }
   }
+
+  private readonly onSpeechRedirect = (event: SpeechRedirect): void => {
+    this.speechVfx.redirect(event);
+    if (event.cue) {
+      this.audio.playCursedSpeech('redirect', event.command, ...this.speechAudibility(event.point));
+    }
+  };
 
   private resolveSpeechSlam(word: SpeechSlam, point: THREE.Vector3, normal: THREE.Vector3, power: number): void {
     const crush = word === 'crush';
@@ -1920,6 +1944,7 @@ export class GameEngine {
     this.bossFlight.pos.copy(this.boss.pos);
     this.bossFlight.vel.set(0, 0, 0);
     if (this.input.isPlayActive) {
+      let speechTurn: SpeechTurnProbe | undefined;
       const fpVisualNow = this.sandbox.firstPerson && !this.projectiles.isBeamClashActive();
       this.player.setFirstPersonVisualMode(fpVisualNow);
       if (this.matchStatus === 'playing') {
@@ -1945,15 +1970,17 @@ export class GameEngine {
           this.stepMalevolentShrine(simDt);
           const eaFrame = this.ea.frame;
           const autoLook = eaFrame?.phase !== 'beam' || eaFrame.bossLocked;
-          // On the arrival frame, Stop owns hostile threat resolution, even
-          // if some other word has been cast more recently.
-          const waitForWord = this.speech.waves.some(w => w.command === 'stop' && !w.touched && w.age + simDt >= 0);
+          // Let Stop latch first and let projectile words split the actual
+          // flight segment before the player can be hit by a predicted path.
+          const waitForWord = this.speech.hasProjectileFront(simDt) ||
+            this.speech.waves.some(w => w.command === 'stop' && !w.touched && w.age + simDt >= 0);
           this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox, autoLook, waitForWord);
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox, speechDt);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
           this.stepSpeech(simDt);
-          if (waitForWord) this.player.processIncomingThreats(simDt, this.sandbox);
+          speechTurn = this.speech.projectileProbe(this.speechRay, this.onSpeechRedirect);
+          if (waitForWord) this.player.processIncomingThreats(simDt, this.sandbox, speechTurn !== undefined);
           this.handleSpeechInput();
           const eaBeam = this.stepEa(simDt, true);
           // Release against the camera view currently shown on screen. The HUD
@@ -2012,7 +2039,12 @@ export class GameEngine {
               this.audio.playDecoyShatter();
               this.pushEpicNotice('DECOY BAITED!', 'violet', 1.25);
             },
-            eaBeam?.volume
+            eaBeam?.volume,
+            speechTurn ? {
+              probe: speechTurn,
+              resolveBossContact: (bolt, end, wall) => this.player.hp > 0 && !this.boss.isDefeated()
+                ? this.player.resolveBossBoltSweep(bolt, end, this.sandbox, wall) : null,
+            } : undefined,
           );
           // Sweep against the boss's movement this step, capped by the terrain
           // still standing. A KO during the barrage cancels an unfallen blade.
@@ -2085,7 +2117,8 @@ export class GameEngine {
         this.sonicBooms.update(simDt);
         this.dismantleVfx.update(simDt);
         this.cleaveVfx.update(simDt, this.camera.position);
-        this.fugaVfx.update(simDt);
+        this.fugaVfx.update(simDt, this.matchStatus === 'playing' ? speechTurn : undefined);
+        if (speechTurn) this.speech.finishProjectileStep();
         this.worldCuttingSlashVfx.update(simDt);
         this.blinkVfx.update(rawDt, this.camera.position);
         this.rctAmpVfx.update(rawDt);

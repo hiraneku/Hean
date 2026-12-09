@@ -259,7 +259,7 @@
 }
 .jugon-status { color: #adf6e1; font-size: 11px; line-height: 1.4; }
 .jugon-status:not(:empty) { margin-top: 5px; }
-.jugon-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.jugon-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: 4px; }
 .jugon-editor .jugon-filters button {
   min-height: 31px;
   padding: 3px;

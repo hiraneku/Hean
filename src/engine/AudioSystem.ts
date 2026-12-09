@@ -8,11 +8,12 @@ import type { SpeechCommand } from '../spells/CursedSpeechConfig';
 type GateAudioTrack = 'armory' | 'deluge';
 type EaCue = 'summon' | 'hover' | 'unseal' | 'recall' | 'forge' | 'charge' | 'spark' | 'star' | 'focus' | 'release' | 'dissolve' | 'rubble';
 type EaLoop = 'lattice' | 'forge' | 'rotor' | 'beam';
-type SpeechCue = 'breath' | 'word' | 'bind' | 'surface' | 'wake' | 'pulse' | 'land' | 'slam';
+type SpeechCue = 'breath' | 'word' | 'bind' | 'surface' | 'wake' | 'pulse' | 'land' | 'slam' | 'fracture' | 'redirect';
 const SPEECH_PITCH: Record<SpeechCommand, readonly [number, number, number]> = {
   dont_move: [142, 166, 109], stop: [151, 116, 104], sleep: [128, 112, 95], run_away: [177, 142, 165],
   silence: [162, 102, 81], launch: [117, 171, 238], come_here: [183, 131, 114],
   blast_away: [132, 168, 101], crush: [148, 111, 77],
+  break: [171, 111, 87], return: [121, 188, 142], scatter: [178, 218, 258],
 };
 
 export class AudioSystem {
@@ -431,6 +432,23 @@ export class AudioSystem {
       tone(stop ? 234 : sleep ? 420 : 187, stop ? 59 : 75, .38, sleep ? .48 : .29);
       tone(stop ? 1410 : sleep ? 712 : 926, sleep ? 517 : 616, .125, sleep ? .41 : .23, .033, 'triangle');
       breath(stop ? 3130 : 1380, 207, .38, .32, .009);
+    } else if (cue === 'fracture') {
+      // Splinter first, then the weight and grain of the collapsing pillar.
+      breath(4920, 730, .64, .20, .006);
+      tone(117, 34, .64, .60, .009);
+      breath(870, 175, .48, .63, .048, .03);
+      breath(2240, 530, .16, .31, .009, .119);
+    } else if (cue === 'redirect') {
+      if (command === 'return') {
+        breath(380, 2840, .24, .20, .09);
+        tone(245, 71, .38, .29, .07, 'triangle');
+        tone(832, 316, .18, .24, .064);
+      } else {
+        breath(2840, 711, .29, .25, .008);
+        tone(382, 801, .24, .22, 0, 'triangle');
+        tone(682, 1480, .15, .27, .045);
+        tone(1120, 468, .13, .23, .093, 'triangle');
+      }
     } else if (cue === 'surface') {
       breath(1490, 211, .39, .31, .021);
       tone(94, 42, .23, .297);

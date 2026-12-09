@@ -2432,7 +2432,7 @@ body,
   src: url('./assets/fonts/ResonanceKana.woff2') format('woff2');
   font-weight: 600;
   font-display: swap;
-  unicode-range: U+3044, U+304C, U+304D, U+304F, U+3052, U+306A, U+3079, U+307E, U+308C, U+308D, U+4E0A, U+52D5, U+5439, U+546A, U+6765, U+6B62, U+6F70, U+7720, U+821E, U+8A00, U+9003, U+98DB, U+9ED9;
+  unicode-range: U+3044,U+304C,U+304D,U+304F,U+3051,U+3052,U+306A,U+3079,U+307E,U+308C,U+308D,U+4E0A,U+52D5,U+5439,U+546A,U+623B,U+6563,U+6765,U+6B62,U+6F70,U+7720,U+7815,U+821E,U+8A00,U+9003,U+98DB,U+9ED9;
 }
 
 .speech-palette,

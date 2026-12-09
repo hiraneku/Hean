@@ -1,11 +1,17 @@
 export const SPEECH_STARTERS = ['dont_move', 'stop', 'sleep', 'run_away'] as const;
-export const SPEECH_ORDER = [...SPEECH_STARTERS, 'silence', 'launch', 'come_here', 'blast_away', 'crush'] as const;
+export const SPEECH_BOSS_WORDS = [...SPEECH_STARTERS, 'silence', 'launch', 'come_here', 'blast_away', 'crush'] as const;
+export const SPEECH_ORDER = [...SPEECH_BOSS_WORDS, 'break', 'return', 'scatter'] as const;
 export type SpeechCommand = typeof SPEECH_ORDER[number];
-export type SpeechMotion = Exclude<SpeechCommand, 'silence'>;
-export type SpeechSlam = Extract<SpeechCommand, 'blast_away' | 'crush'>;
+export type SpeechBossCommand = typeof SPEECH_BOSS_WORDS[number];
+export type SpeechMotion = Exclude<SpeechBossCommand, 'silence'>;
+export type SpeechSlam = Extract<SpeechMotion, 'blast_away' | 'crush'>;
 export type SpeechBindingCommand = Exclude<SpeechMotion, 'blast_away'>;
-export type SpeechCategory = 'control' | 'motion' | 'damage';
-export const SPEECH_CATEGORIES = { control: 'Kontrol', motion: 'Gerak', damage: 'Damage' } as const satisfies Record<SpeechCategory, string>;
+export type SpeechProjectileCommand = 'return' | 'scatter';
+export type SpeechCategory = 'control' | 'motion' | 'damage' | 'utility';
+export const SPEECH_CATEGORIES = { control: 'Kontrol', motion: 'Gerak', damage: 'Damage', utility: 'Utilitas' } as const satisfies Record<SpeechCategory, string>;
+
+export function isProjectileWord(word: SpeechCommand): word is SpeechProjectileCommand { return word === 'return' || word === 'scatter'; }
+export function isBossWord(word: SpeechCommand): word is SpeechBossCommand { return word !== 'break' && !isProjectileWord(word); }
 
 export const CURSED_SPEECH = {
   windup: .19,
@@ -67,6 +73,12 @@ export const SPEECH_COMMANDS = {
     category: 'damage', mana: 34, cooldown: 5.6, state: 'TERHEMPAS', description: `${CURSED_SPEECH.blastDamage} damage saat gelombang kena, lalu hempaskan Boss jauh dengan laju supersonik. Medan bisa menghentikannya dengan benturan berat.` },
   crush: { label: 'CRUSH', japanese: '潰れろ', reading: 'Tsuburero', rune: '潰', color: '#efa1fb',
     category: 'damage', mana: 36, cooldown: 6, state: 'TERTEKAN', description: `Hunjamkan Boss; impact frame muncul saat ia menghantam permukaan. Tekanan dalam zona ${CURSED_SPEECH.crushRadius} m memberi ${CURSED_SPEECH.crushDamage} damage tiap ${String(CURSED_SPEECH.crushInterval).replace('.', ',')} detik, maksimal ${String(CURSED_SPEECH.crushTime).replace('.', ',')} detik atau sampai keluar zona.` },
+  break: { label: 'BREAK', japanese: '砕けろ', reading: 'Kudakero', rune: '砕', color: '#ffba72',
+    category: 'utility', mana: 19, cooldown: 3.3, state: 'PECAH', description: 'Pecahkan objek destructible yang terkena gelombang. Medan utuh bisa menghalangi; Boss tidak terkena efek langsung.' },
+  return: { label: 'RETURN', japanese: '戻れ', reading: 'Modore', rune: '戻', color: '#75f5e6',
+    category: 'utility', mana: 26, cooldown: 4.4, state: 'BERBALIK', description: 'Balikkan arah semua proyektil yang terkena gelombang, termasuk tembakanmu sendiri. Laju, pemilik, dan sifat aslinya tetap sama.' },
+  scatter: { label: 'SCATTER', japanese: '散れ', reading: 'Chire', rune: '散', color: '#fa92cf',
+    category: 'utility', mana: 24, cooldown: 4.1, state: 'MENYEBAR', description: 'Belokkan semua proyektil yang terkena gelombang ke arah berbeda. Proyektil asli tetap melaju tanpa dihancurkan, digandakan, atau diambil alih.' },
 } as const satisfies Record<SpeechCommand, {
   label: string; japanese: string; reading: string; rune: string; color: string;
   category: SpeechCategory; mana: number; cooldown: number; state: string; description: string;
@@ -84,6 +96,7 @@ export interface SpeechStatus {
   bindingLeft: number;
   silenceLeft: number;
   hint: 'miss' | 'cover' | 'denied' | null;
+  contactCount: number;
   caption: SpeechCaption | null;
 }
 

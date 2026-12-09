@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { FUGA_ARROW_SPEED, steerFugaVelocity } from '../combat/FugaFlight';
+import { FUGA_ARROW_SPEED, FUGA_WALL_REACH, steerFugaVelocity } from '../combat/FugaFlight';
 import type { FlightTarget } from '../combat/HomingFlight';
+import { speechSteeringTime, traceSpeechFlight, type SpeechProjectile, type SpeechTurnProbe } from '../combat/SpeechProjectile';
 
-interface FugaArrow {
+type ArrowTrace = (pos: THREE.Vector3, prevPos: THREE.Vector3, dustStacks: number, start: number, end: number) => boolean;
+
+interface FugaArrow extends SpeechProjectile {
   group: THREE.Group;
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
   age: number;
   maxAge: number;
   dustStacks: number;
@@ -14,7 +15,7 @@ interface FugaArrow {
   fletchMats: THREE.Material[];
   emberTimer: number;
   homingTarget?: () => FlightTarget | null;
-  onTickFlight: (pos: THREE.Vector3, prevPos: THREE.Vector3, dustStacks: number) => boolean;
+  onTickFlight: ArrowTrace;
 }
 
 interface FugaPillar {
@@ -805,7 +806,7 @@ export class FugaVFX {
     direction: THREE.Vector3;
     dustStacks: number;
     homingTarget?: () => FlightTarget | null;
-    onTickFlight: (pos: THREE.Vector3, prevPos: THREE.Vector3, dustStacks: number) => boolean;
+    onTickFlight: ArrowTrace;
   }): void {
     const group = new THREE.Group();
     group.position.copy(opts.origin);
@@ -1235,7 +1236,7 @@ export class FugaVFX {
     });
   }
 
-  public update(dt: number): void {
+  public update(dt: number, speechTurn?: SpeechTurnProbe): void {
     // 1. Update Flying Divine Flame Arrows
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const a = this.arrows[i];
@@ -1243,11 +1244,18 @@ export class FugaVFX {
       a.sheathMat.uniforms.uTime.value += dt;
 
       const target = a.homingTarget?.();
-      if (target) steerFugaVelocity(a.vel, a.pos, target, dt);
+      const steerDt = speechSteeringTime(a, dt);
+      if (target && steerDt > 0) steerFugaVelocity(a.vel, a.pos, target, steerDt);
 
-      const prevPos = a.pos.clone();
-      a.pos.addScaledVector(a.vel, dt);
-      const hit = a.onTickFlight(a.pos, prevPos, a.dustStacks);
+      const end = a.pos.clone().addScaledVector(a.vel, dt);
+      const trace = (to: THREE.Vector3, start: number, stop: number): true | null => {
+        if (a.onTickFlight(to, a.pos, a.dustStacks, start, stop)) return true;
+        a.pos.copy(to);
+        return null;
+      };
+      const hit = speechTurn
+        ? traceSpeechFlight(a, end, FUGA_WALL_REACH, dt, 0, speechTurn, trace)
+        : trace(end, 0, 1);
       if (hit || a.age >= a.maxAge) {
         this.scene.remove(a.group);
         a.sheathMat.dispose();

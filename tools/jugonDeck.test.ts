@@ -105,3 +105,18 @@ test('new catalogue words replace one slot without modifying the other preset or
   assert.deepEqual(restored.getActivePreset().slots, ['stop', 'crush', 'silence', 'run_away']);
   assert.equal(jugonRepeat(restored.getActivePreset()), 'silence');
 });
+
+test('the three utility words are configurable and persist in both Jugon presets', () => {
+  const memory = storage();
+  const deck = new JugonDeck(memory);
+  const words = ['break', 'return', 'scatter'] as const;
+  words.forEach((word, i) => deck.assign('J1', i as 0 | 1 | 2, word));
+  deck.assign('J2', 0, 'scatter');
+  deck.activate('J1');
+  deck.rememberCast('return');
+  const restored = new JugonDeck(memory);
+  assert.deepEqual(restored.getActivePreset().slots, [...words, 'run_away']);
+  assert.equal(jugonRepeat(restored.getActivePreset()), 'return');
+  restored.swap();
+  assert.equal(jugonRepeat(restored.getActivePreset()), 'scatter');
+});

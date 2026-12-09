@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Vector3 } from 'three';
 import { CursedSpeech, speechArrival, type SpeechRay, type SpeechTarget, type SpeechWave } from '../src/combat/CursedSpeech.ts';
 import { SpeechBinding, type SpeechCollision } from '../src/combat/SpeechBinding.ts';
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, SPEECH_STARTERS, speechWordActive, type SpeechCommand } from '../src/spells/CursedSpeechConfig.ts';
+import { CURSED_SPEECH as S, SPEECH_BOSS_WORDS, SPEECH_COMMANDS, SPEECH_ORDER, SPEECH_STARTERS, isBossWord, speechWordActive, type SpeechCommand } from '../src/spells/CursedSpeechConfig.ts';
 
 const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
 const near = (a: number, b: number, tol = 1e-5) => assert.ok(Math.abs(a - b) < tol, `${a} ≠ ${b}`);
@@ -28,10 +28,12 @@ function cast(command: SpeechCommand): CursedSpeech {
   return s;
 }
 
-test('nine Japanese titah share a Signature without changing the four original words', () => {
+test('twelve Japanese titah share a Signature without changing the four original words', () => {
   assert.deepEqual(SPEECH_STARTERS.map(id => SPEECH_COMMANDS[id].japanese), ['動くな', '止まれ', '眠れ', '逃げろ']);
-  assert.deepEqual(SPEECH_ORDER.slice(4).map(id => SPEECH_COMMANDS[id].label), ['SILENCE', 'LAUNCH', 'COME HERE', 'BLAST AWAY', 'CRUSH']);
-  assert.equal(new Set(SPEECH_ORDER.map(id => SPEECH_COMMANDS[id].rune)).size, 9);
+  assert.deepEqual(SPEECH_BOSS_WORDS.slice(4).map(id => SPEECH_COMMANDS[id].label), ['SILENCE', 'LAUNCH', 'COME HERE', 'BLAST AWAY', 'CRUSH']);
+  assert.deepEqual(SPEECH_ORDER.filter(word => !isBossWord(word)).map(id => [SPEECH_COMMANDS[id].category, SPEECH_COMMANDS[id].japanese]),
+    [['utility', '砕けろ'], ['utility', '戻れ'], ['utility', '散れ']]);
+  assert.equal(new Set(SPEECH_ORDER.map(id => SPEECH_COMMANDS[id].rune)).size, 12);
   assert.ok(S.dontMoveRange > S.stopRange && S.stopRange > S.range);
 });
 
@@ -208,12 +210,12 @@ test('Run Away has a frame-rate independent distance and obeys an early solid co
   assert.equal(vel.length(), 0);
 });
 
-test('all nine titah can travel independently; Silence and one motion order hold only their own cooldowns', () => {
+test('all twelve titah can travel independently; Silence and one motion order hold only their own cooldowns', () => {
   const s = new CursedSpeech();
   for (const word of SPEECH_ORDER) assert.ok(s.tryCast(word, aimAt()), word);
-  assert.equal(s.waves.length, 9);
-  assert.deepEqual(step(s, .65, pose(71)).filter(e => e.hit).map(e => e.wave.command), SPEECH_ORDER);
-  assert.equal(s.status('silence', true, 'launch', 71, 0, 5).caption?.command, 'crush');
+  assert.equal(s.waves.length, SPEECH_ORDER.length);
+  assert.deepEqual(step(s, .65, pose(71)).filter(e => e.hit).map(e => e.wave.command), SPEECH_BOSS_WORDS);
+  assert.equal(s.status('silence', true, 'launch', 71, 0, 5).caption?.command, 'scatter');
   step(s, .9, pose(71));
   assert.equal(s.waves.length, 0);
   s.tick(.4, .4, 'launch', 1, true);
@@ -226,7 +228,7 @@ test('all nine titah can travel independently; Silence and one motion order hold
 });
 
 test('each added word uses the same 190m forward flight, can miss and respects intervening terrain', () => {
-  for (const word of SPEECH_ORDER.slice(4)) {
+  for (const word of SPEECH_BOSS_WORDS.slice(4)) {
     const s = cast(word);
     assert.ok(step(s, .82, pose(186)).some(e => e.hit && e.wave.command === word), word);
     const blocked = cast(word);

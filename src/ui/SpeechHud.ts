@@ -60,7 +60,8 @@ export class SpeechHud {
       const selectedCooldown = state.cooldowns[state.selected];
       const makingWord = state.casting.includes(state.selected);
       const selectedBound = state.binding === state.selected || (state.selected === 'silence' && state.silenceLeft > 0);
-      const text = state.hint ? HINTS[state.hint] : makingWord && !selectedBound ? 'RESONANSI' :
+      const text = state.contactCount ? `${SPEECH_COMMANDS[state.selected].state} ×${state.contactCount}` :
+        state.hint ? HINTS[state.hint] : makingWord && !selectedBound ? 'RESONANSI' :
         state.binding === 'sleep' ? `TIDUR · ${state.bindingLeft.toFixed(1)}s` :
         state.binding === 'stop' ? `BEKU · ${Math.round(state.distance)} / ${S.stopRange} m` :
         state.binding === 'dont_move' ? `TERKUNCI · ${Math.round(state.distance)} / ${S.dontMoveRange} m` :

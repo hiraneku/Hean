@@ -1,8 +1,16 @@
-import { Vector3 } from 'three';
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCaption, type SpeechCommand, type SpeechMotion, type SpeechStatus } from '../spells/CursedSpeechConfig.ts';
+import { Quaternion, Vector3 } from 'three';
+import {
+  CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, isBossWord, isProjectileWord,
+  type SpeechBossCommand, type SpeechCaption, type SpeechCommand, type SpeechMotion, type SpeechProjectileCommand, type SpeechStatus,
+} from '../spells/CursedSpeechConfig.ts';
+import type { BoxObstacle } from '../types/game';
+import type { SpeechProjectile, SpeechTurnProbe } from './SpeechProjectile';
 
 const EPS = 1e-6;
-export interface SpeechSurface { distance: number; point: Vector3; normal: Vector3 }
+const TURN_HOLD = .24;
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const Z = new Vector3(0, 0, 1);
+export interface SpeechSurface { distance: number; point: Vector3; normal: Vector3; obstacle?: BoxObstacle }
 export type SpeechRay = (origin: Vector3, direction: Vector3, distance: number) => SpeechSurface | null;
 
 export interface SpeechWave {
@@ -61,11 +69,78 @@ export function speechArrival(wave: SpeechWave, before: number, after: number, t
   return hi;
 }
 
+interface BreakContact extends SpeechSurface { obstacle: BoxObstacle; depth: number }
 interface WaveStep {
   wave: SpeechWave;
   released: boolean;
-  hit: { point: Vector3; fraction: number } | null;
+  hit: { command: SpeechBossCommand; point: Vector3; fraction: number } | null;
   wall: SpeechSurface | null;
+  breaks: BreakContact[];
+}
+interface RedirectStep { wave: SpeechWave; command: SpeechProjectileCommand; before: number }
+interface RedirectState { shots: WeakSet<SpeechProjectile>; nextRay: number; lastCue: number; basis: Quaternion }
+export interface SpeechRedirect {
+  command: SpeechProjectileCommand;
+  point: Vector3;
+  incoming: Vector3;
+  outgoing: Vector3;
+  radius: number;
+  cue: boolean;
+}
+
+const frontGone = (wave: SpeechWave): number => (wave.reach + S.packet) / S.speed;
+
+/** Find exposed surface points, not an inflated sphere around the scenery.
+ * Snapshot the occluders on release: shattering one pillar cannot make the
+ * same word tunnel through it and shatter the one hiding directly behind it. */
+function breakContacts(wave: SpeechWave, terrain: readonly BoxObstacle[], raycast: SpeechRay): BreakContact[] {
+  const contacts: BreakContact[] = [];
+  const offset = new Vector3(), sample = new Vector3();
+  for (const obstacle of terrain) {
+    if (!obstacle.breakable || obstacle.intact === false || !obstacle.mesh.visible) continue;
+    const { box, center } = obstacle;
+    const radius = box.getSize(offset).length() * .5;
+    if (speechArrival(wave, 0, frontGone(wave), { from: center, to: center, radius }) === null) continue;
+    let best: BreakContact | undefined;
+    const aimAt = (point: Vector3): void => {
+      offset.subVectors(point, wave.origin);
+      const length = offset.length();
+      if (length <= EPS) return;
+      const hit = raycast(wave.origin, offset.divideScalar(length), length + .02);
+      if (hit?.obstacle !== obstacle) return;
+      const depth = offset.subVectors(hit.point, wave.origin).dot(wave.direction);
+      if (depth < -EPS || depth > wave.reach + EPS || (best && depth >= best.depth)) return;
+      offset.addScaledVector(wave.direction, -depth);
+      if (offset.length() <= S.baseRadius + Math.max(0, depth) * S.spread + EPS) {
+        best = { ...hit, obstacle, depth: Math.max(0, depth) };
+      }
+    };
+    // Direct aim can strike anywhere on a very tall or thin obstacle. The
+    // clamped axis and surface samples cover grazing and partially hidden faces.
+    if (wave.surface?.obstacle === obstacle) best = { ...wave.surface, obstacle, depth: wave.reach };
+    const depth = center.clone().sub(wave.origin).dot(wave.direction);
+    aimAt(box.clampPoint(sample.copy(wave.origin).addScaledVector(wave.direction, depth), sample));
+    for (const x of [box.min.x, center.x, box.max.x]) {
+      for (const y of [box.min.y, center.y, box.max.y]) {
+        for (const z of [box.min.z, center.z, box.max.z]) aimAt(sample.set(x, y, z));
+      }
+    }
+    if (best) contacts.push(best);
+  }
+  return contacts.sort((a, b) => a.depth - b.depth);
+}
+
+function scatterHeading(state: RedirectState, incoming: Vector3): Vector3 {
+  const direction = new Vector3();
+  do {
+    const i = state.nextRay++;
+    const azimuth = i * GOLDEN_ANGLE;
+    const angle = .93 + Math.sin(azimuth * .618) * .23;
+    const radial = Math.sin(angle);
+    direction.set(Math.cos(azimuth) * radial, Math.sin(azimuth) * radial, Math.cos(angle)).applyQuaternion(state.basis);
+    // Even a shot already headed outward gets a genuine change of course.
+  } while (direction.dot(incoming) > .96);
+  return direction;
 }
 
 /** A word owns its flight and cooldown across every loadout and preset.
@@ -73,13 +148,21 @@ interface WaveStep {
 export class CursedSpeech {
   private readonly flights: SpeechWave[] = [];
   private readonly cooldowns = Object.fromEntries(SPEECH_ORDER.map(command => [command, 0])) as Record<SpeechCommand, number>;
+  private readonly terrain = new WeakMap<SpeechWave, BreakContact[]>();
+  private readonly redirected = new WeakMap<SpeechWave, RedirectState>();
+  private readonly counts = new WeakMap<SpeechWave, number>();
+  private readonly redirectSteps: RedirectStep[] = [];
   private serial = 0;
   private caption: SpeechCaption | null = null;
   private captionLeft = 0;
-  private hint: { command: SpeechCommand; reason: NonNullable<SpeechStatus['hint']> } | null = null;
-  private hintLeft = 0;
+  private feedback: { command: SpeechCommand } & ({ reason: NonNullable<SpeechStatus['hint']> } | { count: number }) | null = null;
+  private feedbackLeft = 0;
 
   public get waves(): readonly SpeechWave[] { return this.flights; }
+
+  public hasProjectileFront(dt: number): boolean {
+    return this.flights.some(w => isProjectileWord(w.command) && w.age + dt >= 0 && w.age < frontGone(w));
+  }
 
   public canCast(command: SpeechCommand): boolean { return this.cooldowns[command] <= EPS; }
 
@@ -88,7 +171,7 @@ export class CursedSpeech {
     this.flights.push({ command, age: -S.windup, origin: aim.origin.clone(), direction: aim.dir.clone(),
       reach: S.range, surface: null, touched: false, occluded: false });
     this.cooldowns[command] = SPEECH_COMMANDS[command].cooldown;
-    if (this.hint?.command === command) this.hint = null;
+    if (this.feedback?.command === command) this.feedback = null;
     return true;
   }
 
@@ -100,20 +183,24 @@ export class CursedSpeech {
     }
     this.captionLeft = Math.max(0, this.captionLeft - realDt);
     if (this.captionLeft === 0) this.caption = null;
-    this.hintLeft = Math.max(0, this.hintLeft - realDt);
-    if (this.hintLeft === 0) this.hint = null;
+    this.feedbackLeft = Math.max(0, this.feedbackLeft - realDt);
+    if (this.feedbackLeft === 0) this.feedback = null;
   }
 
-  public stepWaves(dt: number, getAim: () => SpeechAim, target: SpeechTarget, raycast: SpeechRay): WaveStep[] {
+  public stepWaves(
+    dt: number, getAim: (command: SpeechCommand) => SpeechAim, target: SpeechTarget,
+    raycast: SpeechRay, terrain: readonly BoxObstacle[] = [],
+  ): WaveStep[] {
     const events: WaveStep[] = [];
-    let aim: SpeechAim | undefined;
+    this.redirectSteps.length = 0;
+    let bossAim: SpeechAim | undefined, utilityAim: SpeechAim | undefined;
     for (let i = 0; i < this.flights.length;) {
       const wave = this.flights[i];
       const before = wave.age;
       wave.age += dt;
       const released = before < 0 && wave.age >= 0;
       if (before < 0) {
-        aim ??= getAim();
+        const aim = isBossWord(wave.command) ? (bossAim ??= getAim(wave.command)) : (utilityAim ??= getAim(wave.command));
         wave.origin.copy(aim.origin);
         wave.direction.copy(aim.dir);
         if (!released) { i++; continue; }
@@ -121,11 +208,24 @@ export class CursedSpeech {
         wave.reach = wave.surface?.distance ?? S.range;
         this.caption = { id: ++this.serial, command: wave.command };
         this.captionLeft = S.caption;
+        if (wave.command === 'break') this.terrain.set(wave, breakContacts(wave, terrain, raycast));
       }
 
       const wall = wave.surface && before * S.speed < wave.reach && wave.age * S.speed >= wave.reach ? wave.surface : null;
       let hit: WaveStep['hit'] = null;
-      if (!wave.touched) {
+      const breaks: BreakContact[] = [];
+      const gone = frontGone(wave);
+      if (wave.command === 'break') {
+        const pending = this.terrain.get(wave)!;
+        while (pending.length && pending[0].depth <= wave.age * S.speed + EPS) {
+          const contact = pending.shift()!;
+          if (contact.obstacle.intact === false || !contact.obstacle.mesh.visible) continue;
+          breaks.push(contact);
+          wave.touched = true;
+        }
+      } else if (isProjectileWord(wave.command)) {
+        if (before < gone) this.redirectSteps.push({ wave, command: wave.command, before });
+      } else if (!wave.touched) {
         const fraction = speechArrival(wave, before, wave.age, target);
         if (fraction !== null) {
           const point = target.from.clone().lerp(target.to, fraction);
@@ -135,13 +235,12 @@ export class CursedSpeech {
           if (check > EPS && raycast(wave.origin, ray.divideScalar(distance), check)) wave.occluded = true;
           else {
             wave.touched = true;
-            hit = { point, fraction };
+            hit = { command: wave.command, point, fraction };
           }
         }
       }
-      if (released || hit || wall) events.push({ wave, released, hit, wall });
-      const gone = (wave.reach + S.packet) / S.speed;
-      if (!wave.touched && before < gone && wave.age >= gone) this.report(wave.command, wave.surface || wave.occluded ? 'cover' : 'miss');
+      if (released || hit || wall || breaks.length) events.push({ wave, released, hit, wall, breaks });
+      if (!isProjectileWord(wave.command) && !wave.touched && before < gone && wave.age >= gone) this.reportMiss(wave);
       if (wave.age >= gone + S.echo) this.flights.splice(i, 1);
       else i++;
     }
@@ -151,9 +250,72 @@ export class CursedSpeech {
     return events;
   }
 
+  public projectileProbe(raycast: SpeechRay, onTurn?: (event: SpeechRedirect) => void): SpeechTurnProbe | undefined {
+    if (!this.redirectSteps.length) return undefined;
+    return (shot, to, radius, start) => {
+      if (shot.vel.lengthSq() <= EPS || start >= 1) return null;
+      let first: { step: RedirectStep; fraction: number; point: Vector3 } | undefined;
+      for (const step of this.redirectSteps) {
+        const { wave, before } = step;
+        if (this.redirected.get(wave)?.shots.has(shot)) continue;
+        const age = before + (wave.age - before) * start;
+        const fraction = speechArrival(wave, age, wave.age, { from: shot.pos, to, radius });
+        if (fraction === null || (first && fraction >= first.fraction)) continue;
+        const point = shot.pos.clone().lerp(to, fraction);
+        const ray = point.clone().sub(wave.origin), distance = ray.length();
+        if (distance > EPS && raycast(wave.origin, ray.divideScalar(distance), distance)) {
+          wave.occluded = true;
+          continue;
+        }
+        first = { step, fraction, point };
+      }
+      if (!first) return null;
+      const { step: { wave, command }, fraction, point } = first;
+      return { fraction, apply: () => {
+        let state = this.redirected.get(wave);
+        if (!state) {
+          state = { shots: new WeakSet(), nextRay: 0, lastCue: -Infinity,
+            basis: new Quaternion().setFromUnitVectors(Z, wave.direction) };
+          this.redirected.set(wave, state);
+        }
+        if (state.shots.has(shot)) return;
+        state.shots.add(shot);
+        const incoming = shot.vel.clone().normalize();
+        if (command === 'return') shot.vel.negate();
+        else shot.vel.copy(scatterHeading(state, incoming).setLength(shot.vel.length()));
+        shot.speechTurnLeft = TURN_HOLD;
+        wave.touched = true;
+        this.recordContacts(wave, 1);
+        // Limit concurrent audio tails for dense barrages, not actual contacts.
+        const cue = wave.age - state.lastCue >= .10;
+        if (cue) state.lastCue = wave.age;
+        onTurn?.({ command, point, incoming, outgoing: shot.vel.clone().normalize(), radius, cue });
+      } };
+    };
+  }
+
+  /** After bolts and flame arrows have resolved, including the last beat of a pulse. */
+  public finishProjectileStep(): void {
+    for (const { wave } of this.redirectSteps) {
+      if (wave.age >= frontGone(wave) && !wave.touched) this.reportMiss(wave);
+    }
+    this.redirectSteps.length = 0;
+  }
+
+  private reportMiss(wave: SpeechWave): void {
+    this.report(wave.command, wave.surface || wave.occluded ? 'cover' : 'miss');
+  }
+
   public report(command: SpeechCommand, reason: NonNullable<SpeechStatus['hint']>): void {
-    this.hint = { command, reason };
-    this.hintLeft = 1.42;
+    this.feedback = { command, reason };
+    this.feedbackLeft = 1.42;
+  }
+
+  public recordContacts(wave: SpeechWave, added: number): void {
+    const count = (this.counts.get(wave) ?? 0) + added;
+    this.counts.set(wave, count);
+    this.feedback = { command: wave.command, count };
+    this.feedbackLeft = 1.42;
   }
 
   public cancelWindups(): void {
@@ -164,8 +326,9 @@ export class CursedSpeech {
 
   public clearCast(): void {
     this.flights.length = 0;
-    this.caption = this.hint = null;
-    this.captionLeft = this.hintLeft = 0;
+    this.redirectSteps.length = 0;
+    this.caption = this.feedback = null;
+    this.captionLeft = this.feedbackLeft = 0;
   }
 
   public reset(): void {
@@ -174,8 +337,10 @@ export class CursedSpeech {
   }
 
   public status(selected: SpeechCommand, hasMana: boolean, binding: SpeechMotion | null, distance: number, bindingLeft: number, silenceLeft = 0): SpeechStatus {
+    const feedback = this.feedback?.command === selected ? this.feedback : null;
     return { selected, casting: this.flights.map(wave => wave.command), binding,
       cooldowns: { ...this.cooldowns }, hasMana, distance, bindingLeft, silenceLeft, caption: this.caption,
-      hint: this.hint?.command === selected ? this.hint.reason : null };
+      hint: feedback && 'reason' in feedback ? feedback.reason : null,
+      contactCount: feedback && 'count' in feedback ? feedback.count : 0 };
   }
 }
