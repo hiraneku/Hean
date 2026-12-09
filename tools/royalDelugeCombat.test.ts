@@ -1071,7 +1071,7 @@ test('Jugon Stop parks hostile flight and clash state, including the early playe
   q.disposeBossShaderClocks();
 });
 
-test('Jugon Sleep cuts pending attacks and ignores even lethal or displacement-heavy hits until wake', () => {
+test('Jugon Sleep cuts pending attacks, ignores light hits and falls until natural wake', () => {
   const { boss, bossStep, projectiles: q, player, forward, shoot, freezes, frames, shakes, sounds } = fixture();
   const slot = boss.skySlots[0];
   slot.active = true;
@@ -1085,17 +1085,13 @@ test('Jugon Sleep cuts pending attacks and ignores even lethal or displacement-h
   slot.active = true;
   slot.age = slot.telegraphDur;
   const hp = boss.hp;
-  assert.equal(boss.takeDismantleHit(hp + 1, forward), false);
-  assert.equal(boss.takeBlackFlashHit(hp + 1, forward), false);
-  assert.equal(boss.takeCleaveHit(hp + 1, forward, true, true).hit, false);
-  assert.equal(boss.takeWorldCuttingSlashHit(hp + 1, forward, true).hit, false);
-  assert.equal(boss.takeFugaHit(hp + 1, forward), false);
-  assert.equal(boss.takeEaHit(boss.pos, forward, true), false);
-  assert.equal(boss.takeDelugeSwordAirHit(boss.pos), false);
+  assert.equal(boss.takeCleaveHit(15, forward, false, false).hit, false);
+  assert.equal(boss.takeFugaHit(hp + 1, forward, true), false, 'even a large burn tick is not an impact');
+  assert.equal(boss.takeEaHit(boss.pos, forward, false), false, 'sustained Ea pulse is not a fresh impact');
   assert.equal(boss.canEnkiduBind(), false);
   shoot('axe');
   for (let i = 0; i < 149; i++) bossStep(.04, true);
-  assert.ok(boss.ignoresSpeechHits && boss.speechBinding?.landed);
+  assert.ok(boss.speechBinding?.command === 'sleep' && boss.speechBinding.landed);
   assert.equal(boss.pos.y, boss.radius);
   assert.equal(boss.vel.lengthSq(), 0);
   assert.equal(boss.hp, hp);
@@ -1107,6 +1103,62 @@ test('Jugon Sleep cuts pending attacks and ignores even lethal or displacement-h
   assert.equal(boss.speechBinding, null);
   assert.ok(boss.takeDismantleHit(24, forward));
   assert.equal(boss.hp, hp - 24);
+});
+
+test('Nemure breaks on the very same hard hit, without swallowing its damage or knockback', () => {
+  const { boss, bossStep, player, forward } = fixture();
+  assert.ok(boss.trySpeechBind('sleep', player, forward));
+  for (let i = 0; i < 77; i++) bossStep(.04, true);
+  assert.ok(boss.speechBinding?.landed);
+  const hp = boss.hp;
+  assert.ok(boss.takeDismantleHit(180, forward));
+  assert.equal(boss.speechBinding, null);
+  assert.equal(boss.hp, hp - 180);
+  assert.ok(boss.launchTimer > 0 && boss.pendingLaunchVel, 'the waking blow still launches');
+  assert.ok(boss.trySpeechBind('sleep', player, forward));
+  assert.ok(boss.takeEaHit(boss.pos, forward, true));
+  assert.ok(!boss.speechBinding && boss.isEaPinned());
+  assert.equal(boss.hp, hp - 180 - EA.damagePerPulse);
+});
+
+test('a fresh beam hit wakes Nemure but a beam that is only ticking does not', () => {
+  const { boss, bossStep, projectiles, player, forward, frames } = fixture();
+  const beam = () => projectiles.spawnBeam({ team: 'player', origin: player, direction: forward,
+    maxLength: 150, duration: .6, radius: 3, damagePerSecond: 75,
+    knockbackForce: 120, massive: true, colorCore: 0xeaffff, colorOuter: 0x3399ff });
+  const lingering = beam(); lingering.hasTriggeredImpact = true;
+  assert.ok(boss.trySpeechBind('sleep', player, forward));
+  const hp = boss.hp;
+  bossStep(.016, true);
+  assert.ok(boss.speechBinding && boss.hp === hp);
+  assert.deepEqual(frames, []);
+  const fresh = beam();
+  bossStep(.016, true);
+  assert.equal(boss.speechBinding, null);
+  assert.equal(boss.hp, hp - 12);
+  assert.ok(fresh.hasTriggeredImpact);
+  assert.deepEqual(frames, ['halftone']);
+});
+
+test('a new Jugon command replaces the previous word and thaws Stop without removing its shots', () => {
+  const { boss, projectiles: q, player, forward, advance } = fixture();
+  const bolt = q.spawnBolt({ team: 'boss', origin: player.clone().setX(11), direction: forward, speed: 20 });
+  assert.ok(boss.trySpeechBind('stop', player, forward));
+  advance(3);
+  assert.equal(bolt.age, 0);
+  assert.ok(!boss.trySpeechBind('stop', player, forward));
+  assert.ok(boss.trySpeechBind('sleep', player, forward));
+  assert.equal(q.areBossProjectilesFrozen, false);
+  advance(1);
+  assert.ok(q.bolts.includes(bolt) && bolt.age > 0);
+  assert.ok(boss.trySpeechBind('run_away', player, forward));
+  assert.equal(boss.speechBinding?.command, 'run_away');
+  const before = boss.pos.clone();
+  boss.stepSpeechBinding(.2, .2);
+  assert.ok(boss.pos.distanceTo(before) > 1 && boss.pos.y === before.y);
+  assert.ok(boss.trySpeechBind('dont_move', player, forward));
+  assert.equal(boss.vel.lengthSq(), 0);
+  assert.equal(boss.hp, boss.maxHp);
 });
 
 test('Jugon Don’t Move gives way to confirmed impacts without replacing Ea or Enkidu', () => {

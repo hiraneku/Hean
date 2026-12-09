@@ -28,9 +28,9 @@ import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
 import { EnkiduVFX } from '../vfx/EnkiduVFX';
 import { Enkidu } from '../combat/Enkidu';
-import { CursedSpeech, type SpeechRay } from '../combat/CursedSpeech';
+import { CursedSpeech, type SpeechAim, type SpeechRay } from '../combat/CursedSpeech';
 import { CursedSpeechVFX } from '../vfx/CursedSpeechVFX';
-import { CURSED_SPEECH as VOICE, SPEECH_COMMANDS } from '../spells/CursedSpeechConfig';
+import { SPEECH_COMMANDS, type SpeechCommand } from '../spells/CursedSpeechConfig';
 import { Ea, eaBossPulse, type EaBearing, type EaBeamFrame } from '../combat/Ea';
 import { clipEaPath, eaContactBearing, lockEaPath, type EaPath } from '../combat/EaSweep';
 import { EA, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaPatternHalfSpan, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
@@ -1425,8 +1425,8 @@ export class GameEngine {
         const hpRatio = this.boss.hp / Math.max(1, this.boss.maxHp);
 
         if (hpRatio <= 0.18) {
-          // CANON MALEVOLENT EXECUTION: Boss below 18% HP inside the Domain is utterly dismembered!
-          if (this.boss.takeCleaveHit(this.boss.hp + 999, slashDir, true, true).hit) {
+          // The execution is still a periodic Shrine slash, not a new heavy impact that wakes Nemure.
+          if (this.boss.takeCleaveHit(this.boss.hp + 999, slashDir, true, true, 'direct').hit) {
             this.shrineVfx.pulseSlashHeartbeat(this.boss.pos);
             this.cleaveVfx.spawnMalevolentSlashBurst(this.boss.pos.clone(), 42.0, true, 14);
             this.cleaveVfx.spawnCubeShatter(this.boss.pos.clone(), new THREE.Vector3(0, 1, 0), true, 32);
@@ -1548,11 +1548,11 @@ export class GameEngine {
 
   private speechEquipped(): boolean { return this.grimoire.getActiveSlotSpellId('signature') === 'cursed_speech'; }
 
-  private canAffordSpeech(): boolean {
-    return this.sandbox.infiniteMana || this.player.mana >= SPEECH_COMMANDS[this.speech.selected].mana;
+  private canAffordSpeech(command: SpeechCommand = this.speech.selected): boolean {
+    return this.sandbox.infiniteMana || this.player.mana >= SPEECH_COMMANDS[command].mana;
   }
 
-  private speechAim(): { origin: THREE.Vector3; dir: THREE.Vector3 } {
+  private speechAim(): SpeechAim {
     const dir = this.player.getCameraForward();
     const eye = this.player.pos.clone().add(new THREE.Vector3(0, .68, 0));
     // Don't start on the far side of cover if casting point-blank into a wall.
@@ -1568,48 +1568,49 @@ export class GameEngine {
 
   private handleSpeechInput(): void {
     if (!this.speechEquipped()) return;
-    const pressed = this.input.speechCommandPressed();
-    if (pressed) this.speech.selected = pressed;
-    if (!pressed && !this.input.wasSalvoPressed()) return;
-    const allowed = !this.boss.isDefeated() && !this.boss.speechBinding && this.player.hp > 0 &&
-      !this.player.isLaunched() && !this.projectiles.isBeamClashActive();
-    if (!allowed || this.speech.wave || !this.canAffordSpeech()) return;
-    const { origin, dir } = this.speechAim();
-    if (this.speech.tryCast(allowed, true, origin, dir)) {
-      if (!this.sandbox.infiniteMana) this.player.mana -= SPEECH_COMMANDS[this.speech.selected].mana;
-      this.audio.playCursedSpeech('breath', this.speech.selected, 0);
+    const pressed = this.input.speechCommandsPressed();
+    const commands = pressed.size ? pressed : this.input.wasSalvoPressed() ? [this.speech.selected] : [];
+    const allowed = !this.boss.isDefeated() && this.player.hp > 0 && !this.player.isLaunched() && !this.projectiles.isBeamClashActive();
+    let aim: SpeechAim | undefined;
+    for (const command of commands) {
+      this.speech.selected = command;
+      if (!allowed || !this.speech.canCast(command) || !this.canAffordSpeech(command)) continue;
+      aim ??= this.speechAim();
+      if (!this.speech.tryCast(command, aim)) continue;
+      if (!this.sandbox.infiniteMana) this.player.mana -= SPEECH_COMMANDS[command].mana;
+      this.audio.playCursedSpeech('breath', command, 0);
     }
   }
 
   private stepSpeech(dt: number): void {
-    const wave = this.speech.wave;
-    if (!wave) return;
+    if (!this.speech.waves.length) return;
     if (!this.speechEquipped() || this.player.isLaunched() || this.player.hp <= 0 || this.projectiles.isBeamClashActive()) {
-      this.speech.cancelWindup();
+      this.speech.cancelWindups();
     }
-    if (!this.speech.wave || this.player.hp <= 0 || this.boss.isDefeated()) return;
-    const { origin, dir } = wave.age < 0 ? this.speechAim() : { origin: wave.origin, dir: wave.direction };
-    const event = this.speech.stepWave(dt, origin, dir, {
+    if (!this.speech.waves.length || this.player.hp <= 0 || this.boss.isDefeated()) return;
+    const events = this.speech.stepWaves(dt, () => this.speechAim(), {
       from: this.bossFlight.pos, to: this.boss.pos, radius: this.boss.radius,
     }, this.speechRay);
-    if (event.released) {
-      this.audio.playCursedSpeech('word', wave.command, 0);
-      this.addCameraShake(.82, 'impact');
-      this.blinkFovPunch = Math.max(this.blinkFovPunch, 3.3 * this.effectFovScale);
-    }
-    if (event.hit) {
-      if (this.boss.trySpeechBind(wave.command, this.player.pos, wave.direction)) {
-        this.speechVfx.echo(event.hit, wave.direction, wave.command, 8.4, .54);
-        const [pan, level] = this.speechAudibility(event.hit);
-        this.audio.playCursedSpeech('bind', wave.command, pan, level);
-        this.addCameraShake(.68 * level, 'impact');
-      } else this.speech.report('denied');
-    }
-    if (event.wall) {
-      const { point, normal, distance } = event.wall;
-      this.speechVfx.echo(point, normal, wave.command, Math.min(11.2, 2.8 + distance * .10), .38);
-      const [pan, level] = this.speechAudibility(point);
-      this.audio.playCursedSpeech('surface', wave.command, pan, level * .77);
+    for (const { wave, released, hit, wall } of events) {
+      if (released) {
+        this.audio.playCursedSpeech('word', wave.command, 0);
+        this.addCameraShake(.82, 'impact');
+        this.blinkFovPunch = Math.max(this.blinkFovPunch, 3.3 * this.effectFovScale);
+      }
+      if (hit) {
+        if (this.boss.trySpeechBind(wave.command, this.player.pos, wave.direction)) {
+          this.speechVfx.echo(hit.point, wave.direction, wave.command, 8.4, .54);
+          const [pan, level] = this.speechAudibility(hit.point);
+          this.audio.playCursedSpeech('bind', wave.command, pan, level);
+          this.addCameraShake(.68 * level, 'impact');
+        } else this.speech.report(wave.command, 'denied');
+      }
+      if (wall) {
+        const { point, normal, distance } = wall;
+        this.speechVfx.echo(point, normal, wave.command, Math.min(11.2, 2.8 + distance * .10), .38);
+        const [pan, level] = this.speechAudibility(point);
+        this.audio.playCursedSpeech('surface', wave.command, pan, level * .77);
+      }
     }
   }
 
@@ -1701,7 +1702,7 @@ export class GameEngine {
   private resolveEaBeam(beam: EaBeamFrame, dt: number, inDuel: boolean): void {
     const { volume } = beam;
     const { path } = volume;
-    if (inDuel && !this.boss.ignoresSpeechHits) {
+    if (inDuel) {
       while (!this.boss.isDefeated()) {
         const pulse = eaBossPulse(beam, dt, this.bossFlight.pos, this.boss.pos, this.boss.radius);
         if (!pulse) break;
@@ -1879,8 +1880,8 @@ export class GameEngine {
       this.player.setFirstPersonVisualMode(fpVisualNow);
       if (this.matchStatus === 'playing') {
         this.duelTime += rawDt;
-        this.speech.tick(simDt, speechDt, this.boss.speechBinding !== null, this.player.getSpellCooldownRate());
-        if (!this.speechEquipped()) this.speech.cancelWindup();
+        this.speech.tick(simDt, speechDt, this.boss.speechBinding?.command ?? null, this.player.getSpellCooldownRate());
+        if (!this.speechEquipped()) this.speech.cancelWindups();
         const word = this.boss.speechBinding;
         const wasLanded = word?.landed;
         if (simDt <= 0) this.boss.stepSpeechBinding(0, speechDt);
@@ -1894,10 +1895,9 @@ export class GameEngine {
           this.stepMalevolentShrine(simDt);
           const eaFrame = this.ea.frame;
           const autoLook = eaFrame?.phase !== 'beam' || eaFrame.bossLocked;
-          const wave = this.speech.wave;
-          // On the arrival frame, Stop owns hostile threat resolution, along
-          // with the beam clash/flight updates further down this loop.
-          const waitForWord = wave?.command === 'stop' && !wave.touched && wave.age + simDt >= 0;
+          // On the arrival frame, Stop owns hostile threat resolution, even
+          // if some other word has been cast more recently.
+          const waitForWord = this.speech.waves.some(w => w.command === 'stop' && !w.touched && w.age + simDt >= 0);
           this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox, autoLook, waitForWord);
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox, speechDt);
@@ -1980,7 +1980,7 @@ export class GameEngine {
             floor.y -= this.boss.radius * .88;
             this.speechVfx.echo(floor, new THREE.Vector3(0, 1, 0), 'sleep', 5.2, .53);
           }
-          if (!this.boss.speechBinding && (word.command !== 'sleep' || word.age >= VOICE.sleepTime - 1e-6)) {
+          if (!this.boss.speechBinding) {
             this.speechVfx.echo(this.boss.pos, new THREE.Vector3(0, 1, 0), word.command, 5.4, .44);
             this.audio.playCursedSpeech('wake', word.command, ...this.speechAudibility(this.boss.pos));
           }
@@ -2036,7 +2036,7 @@ export class GameEngine {
       this.enkiduVfx.update(simDt, this.enkidu.frame, this.effectFlashScale);
       this.updateCamera(rawDt, true);
       const eaFrame = this.ea.frame;
-      const speechLens = this.speechVfx.update(simDt, this.speech.wave, this.boss.speechBinding, this.boss.pos,
+      const speechLens = this.speechVfx.update(simDt, this.speech.waves, this.boss.speechBinding, this.boss.pos,
         this.boss.vel.length(), this.projectiles, this.effectFlashScale, fpVisualNow);
       this.post.setSpeechLens(speechLens, this.camera);
       const eaGrade = eaShot(eaFrame).grade;

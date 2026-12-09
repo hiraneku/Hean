@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, type SpeechCaption, type SpeechCommand, type SpeechStatus } from '../spells/CursedSpeechConfig.ts';
+import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCaption, type SpeechCommand, type SpeechStatus } from '../spells/CursedSpeechConfig.ts';
 
 const EPS = 1e-6;
 export interface SpeechSurface { distance: number; point: Vector3; normal: Vector3 }
@@ -13,7 +13,9 @@ export interface SpeechWave {
   reach: number;
   surface: SpeechSurface | null;
   touched: boolean;
+  occluded: boolean;
 }
+export interface SpeechAim { origin: Vector3; dir: Vector3 }
 export interface SpeechTarget { from: Vector3; to: Vector3; radius: number }
 
 /** Intersect the moving target with the *passing* slab of a tapered pulse.
@@ -59,103 +61,122 @@ export function speechArrival(wave: SpeechWave, before: number, after: number, t
   return hi;
 }
 
-interface WaveStep { released: boolean; hit: Vector3 | null; wall: SpeechSurface | null }
+interface WaveStep {
+  wave: SpeechWave;
+  released: boolean;
+  hit: { point: Vector3; fraction: number } | null;
+  wall: SpeechSurface | null;
+}
 
-/** One voice and cooldown for both decks. A cast snapshots its command; the
- * command strip is free to prepare the next word without changing this one. */
+/** Each word has one flight and its own cooldown; both Grimoire decks share
+ * these four clocks. A released word keeps its bearing and command. */
 export class CursedSpeech {
   public selected: SpeechCommand = 'dont_move';
-  public wave: SpeechWave | null = null;
+  private readonly flights: SpeechWave[] = [];
+  private readonly cooldowns: Record<SpeechCommand, number> = { dont_move: 0, stop: 0, sleep: 0, run_away: 0 };
   private serial = 0;
   private caption: SpeechCaption | null = null;
   private captionLeft = 0;
-  private cooldown = 0;
-  private hint: SpeechStatus['hint'] = null;
+  private hint: { command: SpeechCommand; reason: NonNullable<SpeechStatus['hint']> } | null = null;
   private hintLeft = 0;
-  private occluded = false;
 
-  public tryCast(allowed: boolean, hasMana: boolean, origin: Vector3, direction: Vector3): boolean {
-    if (!allowed || !hasMana || this.wave || this.cooldown > EPS) return false;
-    const command = this.selected, spec = SPEECH_COMMANDS[command];
-    this.wave = { command, age: -S.windup, origin: origin.clone(), direction: direction.clone(),
-      reach: S.range, surface: null, touched: false };
-    this.cooldown = spec.cooldown;
-    this.hint = null;
-    this.hintLeft = 0;
-    this.occluded = false;
+  public get waves(): readonly SpeechWave[] { return this.flights; }
+
+  public canCast(command: SpeechCommand): boolean { return this.cooldowns[command] <= EPS; }
+
+  public tryCast(command: SpeechCommand, aim: SpeechAim): boolean {
+    if (!this.canCast(command)) return false;
+    this.flights.push({ command, age: -S.windup, origin: aim.origin.clone(), direction: aim.dir.clone(),
+      reach: S.range, surface: null, touched: false, occluded: false });
+    this.cooldowns[command] = SPEECH_COMMANDS[command].cooldown;
+    if (this.hint?.command === command) this.hint = null;
     return true;
   }
 
-  public tick(dt: number, realDt: number, bound: boolean, cooldownRate: number): void {
-    if (!bound && !this.wave) {
-      this.cooldown = Math.max(0, this.cooldown - dt * cooldownRate);
-    }
-    this.captionLeft -= realDt;
-    if (this.captionLeft <= 0) this.caption = null;
-    this.hintLeft -= realDt;
-    if (this.hintLeft <= 0) this.hint = null;
-  }
-
-  public stepWave(dt: number, origin: Vector3, direction: Vector3, target: SpeechTarget, raycast: SpeechRay): WaveStep {
-    const wave = this.wave;
-    const result: WaveStep = { released: false, hit: null, wall: null };
-    if (!wave) return result;
-    const before = wave.age;
-    wave.age += dt;
-    if (before < 0) {
-      wave.origin.copy(origin);
-      wave.direction.copy(direction);
-      if (wave.age < 0) return result;
-      wave.surface = raycast(wave.origin, wave.direction, S.range);
-      wave.reach = wave.surface?.distance ?? S.range;
-      this.caption = { id: ++this.serial, command: wave.command };
-      this.captionLeft = S.caption;
-      result.released = true;
-    }
-    if (wave.surface && before * S.speed < wave.reach && wave.age * S.speed >= wave.reach) result.wall = wave.surface;
-    if (!wave.touched) {
-      const t = speechArrival(wave, before, wave.age, target);
-      if (t !== null) {
-        const point = target.from.clone().lerp(target.to, t);
-        const ray = point.clone().sub(wave.origin), distance = ray.length();
-        const check = distance - target.radius * .75;
-        // The mantle can extend beside the centre ray, but not hit a Boss
-        // through solid cover (including before/after passing sliced rocks).
-        if (check > EPS && raycast(wave.origin, ray.divideScalar(distance), check)) this.occluded = true;
-        else {
-          wave.touched = true;
-          result.hit = point;
-        }
+  public tick(dt: number, realDt: number, binding: SpeechCommand | null, cooldownRate: number): void {
+    for (const command of SPEECH_ORDER) {
+      if (!this.canCast(command) && command !== binding && !this.flights.some(wave => wave.command === command)) {
+        this.cooldowns[command] = Math.max(0, this.cooldowns[command] - dt * cooldownRate);
       }
     }
-    const gone = (wave.reach + S.packet) / S.speed;
-    if (!wave.touched && before < gone && wave.age >= gone) this.report(wave.surface || this.occluded ? 'cover' : 'miss');
-    if (wave.age >= gone + S.echo) this.wave = null;
-    return result;
+    this.captionLeft = Math.max(0, this.captionLeft - realDt);
+    if (this.captionLeft === 0) this.caption = null;
+    this.hintLeft = Math.max(0, this.hintLeft - realDt);
+    if (this.hintLeft === 0) this.hint = null;
   }
 
-  public report(hint: NonNullable<SpeechStatus['hint']>): void {
-    this.hint = hint;
+  public stepWaves(dt: number, getAim: () => SpeechAim, target: SpeechTarget, raycast: SpeechRay): WaveStep[] {
+    const events: WaveStep[] = [];
+    let aim: SpeechAim | undefined;
+    for (let i = 0; i < this.flights.length;) {
+      const wave = this.flights[i];
+      const before = wave.age;
+      wave.age += dt;
+      const released = before < 0 && wave.age >= 0;
+      if (before < 0) {
+        aim ??= getAim();
+        wave.origin.copy(aim.origin);
+        wave.direction.copy(aim.dir);
+        if (!released) { i++; continue; }
+        wave.surface = raycast(wave.origin, wave.direction, S.range);
+        wave.reach = wave.surface?.distance ?? S.range;
+        this.caption = { id: ++this.serial, command: wave.command };
+        this.captionLeft = S.caption;
+      }
+
+      const wall = wave.surface && before * S.speed < wave.reach && wave.age * S.speed >= wave.reach ? wave.surface : null;
+      let hit: WaveStep['hit'] = null;
+      if (!wave.touched) {
+        const fraction = speechArrival(wave, before, wave.age, target);
+        if (fraction !== null) {
+          const point = target.from.clone().lerp(target.to, fraction);
+          const ray = point.clone().sub(wave.origin), distance = ray.length();
+          const check = distance - target.radius * .75;
+          // The radial mantle can extend beside the centre ray, not through cover.
+          if (check > EPS && raycast(wave.origin, ray.divideScalar(distance), check)) wave.occluded = true;
+          else {
+            wave.touched = true;
+            hit = { point, fraction };
+          }
+        }
+      }
+      if (released || hit || wall) events.push({ wave, released, hit, wall });
+      const gone = (wave.reach + S.packet) / S.speed;
+      if (!wave.touched && before < gone && wave.age >= gone) this.report(wave.command, wave.surface || wave.occluded ? 'cover' : 'miss');
+      if (wave.age >= gone + S.echo) this.flights.splice(i, 1);
+      else i++;
+    }
+    // Two waves may connect during one simulation tick. Resolve the swept
+    // contacts in arrival order; exact ties keep the player's cast order.
+    if (events.length > 1) events.sort((a, b) => (a.hit?.fraction ?? -1) - (b.hit?.fraction ?? -1));
+    return events;
+  }
+
+  public report(command: SpeechCommand, reason: NonNullable<SpeechStatus['hint']>): void {
+    this.hint = { command, reason };
     this.hintLeft = 1.42;
   }
 
-  public cancelWindup(): void {
-    if (this.wave && this.wave.age < 0) this.wave = null;
+  public cancelWindups(): void {
+    for (let i = this.flights.length - 1; i >= 0; i--) {
+      if (this.flights[i].age < 0) this.flights.splice(i, 1);
+    }
   }
 
   public clearCast(): void {
-    this.wave = this.caption = this.hint = null;
+    this.flights.length = 0;
+    this.caption = this.hint = null;
     this.captionLeft = this.hintLeft = 0;
   }
 
   public reset(): void {
     this.clearCast();
-    this.cooldown = 0;
-    this.occluded = false;
+    for (const command of SPEECH_ORDER) this.cooldowns[command] = 0;
   }
 
   public status(hasMana: boolean, binding: SpeechCommand | null, distance: number, sleepLeft: number): SpeechStatus {
-    return { selected: this.selected, casting: this.wave?.command ?? null, binding, cooldown: this.cooldown,
-      hasMana, distance, sleepLeft, hint: this.hint, caption: this.caption };
+    return { selected: this.selected, casting: this.flights.map(wave => wave.command), binding,
+      cooldowns: { ...this.cooldowns }, hasMana, distance, sleepLeft, caption: this.caption,
+      hint: this.hint?.command === this.selected ? this.hint.reason : null };
   }
 }

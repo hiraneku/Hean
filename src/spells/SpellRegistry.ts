@@ -327,7 +327,8 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
           return `${c.japanese} · ${c.label}: ${c.description} (${c.mana} mana · ${c.cooldown}s CD)`;
         }),
         `Jangkauan ${speech.range} m. Medan bisa menutup gelombang; reticle bebas atau CAM LOCK sama-sama bisa dipakai.`,
-        'Cooldown dibagi antar deck dan berjalan setelah gelombang dan efeknya berakhir. Ganti deck tidak menghapus titah yang sudah dilepas.',
+        'Setiap titah punya cooldown sendiri, dibagi antar deck. Titah lain bisa dilepas saat yang sebelumnya masih aktif. Titah terakhir yang mengenai Boss mengganti ikatan Jugon lama.',
+        'Cooldown tiap titah mulai setelah gelombang dan efeknya berakhir. Ganti deck tidak menghapus gelombang yang sudah dilepas.',
       ],
       proTip: 'STOP membuat tembakan musuh tidak aktif, bukan menghapusnya. Keluar dari jalur proyektil sebelum menjauh dari Boss agar tidak tersambar saat proyektil kembali bergerak.',
     },

@@ -88,3 +88,22 @@ test('menu, reset and blur cannot leak a stale Heavy edge into play', () => with
   assert.equal(input.wasHeavyPressed(), false);
   assert.equal(input.isBeamChargeHeld(), false);
 }));
+
+
+test('distinct keyboard and touch Jugon commands are queued together without repeat or stale edges', () => withInput((input, win) => {
+  key(win, 'keydown', 'Digit4'); key(win, 'keyup', 'Digit4');
+  input.triggerVirtualSpeech('stop');
+  assert.equal(input.speechCommandsPressed().size, 0);
+  input.startSession(true);
+  key(win, 'keydown', 'Digit6'); key(win, 'keyup', 'Digit6');
+  input.triggerVirtualSpeech('run_away');
+  key(win, 'keydown', 'Digit5');
+  input.triggerVirtualSpeech('sleep');
+  assert.deepEqual([...input.speechCommandsPressed()], ['sleep', 'run_away', 'stop']);
+  input.endFrame();
+  key(win, 'keydown', 'Digit5', true);
+  assert.equal(input.speechCommandsPressed().size, 0);
+  input.triggerVirtualSpeech('dont_move');
+  input.pauseSession();
+  assert.equal(input.speechCommandsPressed().size, 0);
+}));

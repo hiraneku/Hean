@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { SpeechWave } from '../combat/CursedSpeech';
 import type { SpeechBinding } from '../combat/SpeechBinding';
 import type { ProjectileSystem } from '../combat/ProjectileSystem';
-import { CURSED_SPEECH as S, SPEECH_COMMANDS, type SpeechCommand } from '../spells/CursedSpeechConfig';
+import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand } from '../spells/CursedSpeechConfig';
 import type { GraphicsQuality } from '../types/game';
 
 const TAU = 2 * Math.PI;
@@ -52,6 +52,13 @@ const FRAG = /* glsl */ `
 `;
 
 type Disc = THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+interface WaveFx {
+  group: THREE.Group;
+  discs: Disc[];
+  threads: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  positions: THREE.BufferAttribute;
+  colors: THREE.BufferAttribute;
+}
 interface Echo {
   group: THREE.Group;
   discs: Disc[];
@@ -68,13 +75,10 @@ export class CursedSpeechVFX {
   private readonly waveRoot = new THREE.Group();
   private readonly bound = new THREE.Group();
   private readonly discGeo = new THREE.PlaneGeometry(2, 2, 112, 18);
-  private readonly discs: Disc[] = [];
+  private readonly fronts = new Map<SpeechCommand, WaveFx>();
   private readonly braces: Disc[] = [];
   private readonly echoes: Echo[] = [];
   private readonly mouthMark: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
-  private readonly threads: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
-  private readonly threadPositions = new THREE.BufferAttribute(new Float32Array(96 * 6), 3).setUsage(THREE.DynamicDrawUsage);
-  private readonly threadColors = new THREE.BufferAttribute(new Float32Array(96 * 6), 3).setUsage(THREE.DynamicDrawUsage);
   private readonly frozenMarks: THREE.InstancedMesh<THREE.OctahedronGeometry, THREE.MeshBasicMaterial>;
   private readonly marker = new THREE.Object3D();
   private readonly lensPoint = new THREE.Vector3();
@@ -87,7 +91,7 @@ export class CursedSpeechVFX {
     this.root.name = 'Cursed Speech · sound pressure';
     scene.add(this.root);
     this.root.add(this.mouth, this.waveRoot, this.bound);
-    this.discs = ECHO_LAGS.map(() => this.disc(this.waveRoot));
+    for (const command of SPEECH_ORDER) this.fronts.set(command, this.createFront());
     this.braces = Array.from({ length: 4 }, () => this.disc(this.bound));
     for (let i = 0; i < 3; i++) {
       const group = new THREE.Group();
@@ -115,18 +119,27 @@ export class CursedSpeechVFX {
     this.mouth.add(this.mouthMark);
     this.disc(this.mouth);
 
-    const geo = new THREE.BufferGeometry().setAttribute('position', this.threadPositions).setAttribute('color', this.threadColors);
-    this.threads = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true,
-      opacity: .86, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.threads.frustumCulled = false;
-    this.waveRoot.add(this.threads);
-
     this.frozenMarks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0),
       new THREE.MeshBasicMaterial({ color: 0xaad9ff, wireframe: true, transparent: true, opacity: .56, depthWrite: false }), 132);
     this.frozenMarks.frustumCulled = false;
     this.frozenMarks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.root.add(this.frozenMarks);
     this.reset();
+  }
+
+  private createFront(): WaveFx {
+    const group = new THREE.Group();
+    group.visible = false;
+    this.waveRoot.add(group);
+    const discs = ECHO_LAGS.map(() => this.disc(group));
+    const positions = new THREE.BufferAttribute(new Float32Array(96 * 6), 3).setUsage(THREE.DynamicDrawUsage);
+    const colors = new THREE.BufferAttribute(new Float32Array(96 * 6), 3).setUsage(THREE.DynamicDrawUsage);
+    const geo = new THREE.BufferGeometry().setAttribute('position', positions).setAttribute('color', colors);
+    const threads = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true,
+      opacity: .86, depthWrite: false, blending: THREE.AdditiveBlending }));
+    threads.frustumCulled = false;
+    group.add(threads);
+    return { group, discs, threads, positions, colors };
   }
 
   private disc(parent: THREE.Group): Disc {
@@ -164,14 +177,25 @@ export class CursedSpeechVFX {
     e.command = command;
   }
 
-  public update(dt: number, wave: SpeechWave | null, binding: SpeechBinding | null, bossPos: THREE.Vector3, bossSpeed: number,
+  public update(dt: number, waves: readonly SpeechWave[], binding: SpeechBinding | null, bossPos: THREE.Vector3, bossSpeed: number,
     projectiles: ProjectileSystem, intensity: number, firstPerson: boolean): SpeechLensSample | null {
     this.root.visible = true;
     this.lens.power = 0;
-    this.mouth.visible = !!wave && wave.age < 0;
-    this.waveRoot.visible = !!wave && wave.age >= 0;
-    if (wave && wave.age < 0) this.drawMouth(wave, firstPerson, intensity);
-    else if (wave) this.drawWave(wave, intensity);
+    let breath: SpeechWave | null = null, travelling = 0;
+    for (const wave of waves) {
+      if (wave.age < 0) breath = wave;
+      else travelling++;
+    }
+    this.mouth.visible = breath !== null;
+    if (breath) this.drawMouth(breath, firstPerson, intensity);
+    this.waveRoot.visible = travelling > 0;
+    for (const { group } of this.fronts.values()) group.visible = false;
+    // Keep each pressure front readable without quadrupling the translucent
+    // screen coverage or thread budget when the player chains all four.
+    const budget = Math.min(1, 2 / Math.max(1, travelling));
+    for (const wave of waves) {
+      if (wave.age >= 0) this.drawWave(wave, this.fronts.get(wave.command)!, intensity, budget);
+    }
     this.bound.visible = binding !== null;
     if (binding) this.drawBinding(binding, bossPos, bossSpeed);
     this.drawFrozen(projectiles);
@@ -193,6 +217,7 @@ export class CursedSpeechVFX {
   }
 
   private setLens(at: THREE.Vector3, radius: number, power: number, command: SpeechCommand): void {
+    if (power < this.lens.power) return;
     this.lensPoint.copy(at);
     this.lens.radius = radius;
     this.lens.power = power;
@@ -213,16 +238,18 @@ export class CursedSpeechVFX {
     this.setLens(wave.origin, 2.7 - t * 1.43, intensity * t * .23, wave.command);
   }
 
-  private drawWave(wave: SpeechWave, intensity: number): void {
+  private drawWave(wave: SpeechWave, frontFx: WaveFx, intensity: number, budget: number): void {
     const z = wave.age * S.speed;
     const at = Math.min(z, wave.reach);
-    const visibleLayers = this.detail > .8 ? 6 : this.detail > .5 ? 5 : 4;
+    const { group, discs, positions, colors, threads } = frontFx;
+    const visibleLayers = Math.floor((this.detail > .8 ? 6 : this.detail > .5 ? 5 : 4) * budget);
     const wallReach = wave.surface ? Math.max(0, wave.reach - .16) : wave.reach;
-    this.waveRoot.position.copy(wave.origin);
-    this.waveRoot.quaternion.setFromUnitVectors(Z, wave.direction);
+    group.visible = true;
+    group.position.copy(wave.origin);
+    group.quaternion.setFromUnitVectors(Z, wave.direction);
     const powered = .78 + .22 * Math.min(intensity, 1.5);
-    for (let i = 0; i < this.discs.length; i++) {
-      const d = this.discs[i], front = z - ECHO_LAGS[i];
+    for (let i = 0; i < discs.length; i++) {
+      const d = discs[i], front = z - ECHO_LAGS[i];
       if (front < 0 || i >= visibleLayers) { d.visible = false; continue; }
       const depth = Math.min(front, wallReach);
       const radius = S.baseRadius + depth * S.spread;
@@ -238,7 +265,7 @@ export class CursedSpeechVFX {
     const lensDepth = Math.min(Math.max(z, 2.5), wave.reach);
     this.tmp.copy(wave.origin).addScaledVector(wave.direction, lensDepth);
     this.setLens(this.tmp, S.baseRadius + lensDepth * S.spread, (1 - gone) ** 1.6 * intensity * (1 - .30 * clamp01(at / S.range)), wave.command);
-    const count = Math.round(94 * this.detail);
+    const count = Math.round(94 * this.detail * budget);
     const tint = COLORS[wave.command];
     let drawn = 0;
     for (let i = 0; i < count; i++) {
@@ -250,14 +277,14 @@ export class CursedSpeechVFX {
       const c = Math.cos(angle), s = Math.sin(angle);
       const len = 1.1 + r * (.021 + .14 * random(i + 6.8));
       const energy = (.33 + .66 * random(i + 3.9)) * (1 - gone);
-      this.threadPositions.setXYZ(drawn * 2, c * r, s * r, Math.min(wallReach, h + len));
-      this.threadPositions.setXYZ(drawn * 2 + 1, c * (r - len * .19), s * (r - len * .19), Math.max(0, h - len));
-      this.threadColors.setXYZ(drawn * 2, tint.r * energy, tint.g * energy, tint.b * energy);
-      this.threadColors.setXYZ(drawn * 2 + 1, tint.r * energy * .065, tint.g * energy * .065, tint.b * energy * .065);
+      positions.setXYZ(drawn * 2, c * r, s * r, Math.min(wallReach, h + len));
+      positions.setXYZ(drawn * 2 + 1, c * (r - len * .19), s * (r - len * .19), Math.max(0, h - len));
+      colors.setXYZ(drawn * 2, tint.r * energy, tint.g * energy, tint.b * energy);
+      colors.setXYZ(drawn * 2 + 1, tint.r * energy * .065, tint.g * energy * .065, tint.b * energy * .065);
       drawn++;
     }
-    this.threads.geometry.setDrawRange(0, drawn * 2);
-    this.threadPositions.needsUpdate = this.threadColors.needsUpdate = true;
+    threads.geometry.setDrawRange(0, drawn * 2);
+    positions.needsUpdate = colors.needsUpdate = true;
   }
 
   private drawBinding(binding: SpeechBinding, pos: THREE.Vector3, speed: number): void {
@@ -331,7 +358,7 @@ export class CursedSpeechVFX {
     this.root.traverse(o => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) (o.material as THREE.Material).dispose(); });
     this.discGeo.dispose();
     this.mouthMark.geometry.dispose();
-    this.threads.geometry.dispose();
+    for (const { threads } of this.fronts.values()) threads.geometry.dispose();
     this.frozenMarks.geometry.dispose();
     this.frozenMarks.dispose();
   }

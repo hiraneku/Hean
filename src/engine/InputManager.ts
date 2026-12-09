@@ -33,7 +33,7 @@ export class InputManager {
   private virtualDashQueued = false;
   private virtualJumpQueued = false;
   private virtualSalvoQueued = false;
-  private virtualSpeechQueued: SpeechCommand | null = null;
+  private readonly speechPressed = new Set<SpeechCommand>();
   private virtualBlinkQueued = false;
   private virtualDeckSwapQueued = false;
   private virtualClashTapQueued = false;
@@ -145,7 +145,7 @@ export class InputManager {
     this.virtualDashQueued = false;
     this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;
-    this.virtualSpeechQueued = null;
+    this.speechPressed.clear();
     this.virtualBlinkQueued = false;
     this.virtualDeckSwapQueued = false;
     this.virtualClashTapQueued = false;
@@ -182,13 +182,10 @@ export class InputManager {
   }
 
   public triggerVirtualSpeech(command: SpeechCommand): void {
-    if (this.isPlayActive) this.virtualSpeechQueued = command;
+    if (this.isPlayActive) this.speechPressed.add(command);
   }
 
-  public speechCommandPressed(): SpeechCommand | null {
-    if (this.virtualSpeechQueued) return this.virtualSpeechQueued;
-    return SPEECH_ORDER.find(command => this.justPressedKeys.has(`Digit${SPEECH_COMMANDS[command].key}`)) ?? null;
-  }
+  public speechCommandsPressed(): ReadonlySet<SpeechCommand> { return this.speechPressed; }
 
   public triggerVirtualBlink(): void {
     if (!this.isPlayActive) return;
@@ -367,7 +364,7 @@ export class InputManager {
     this.virtualDashQueued = false;
     this.virtualJumpQueued = false;
     this.virtualSalvoQueued = false;
-    this.virtualSpeechQueued = null;
+    this.speechPressed.clear();
     this.virtualBlinkQueued = false;
     this.virtualDeckSwapQueued = false;
     this.virtualClashTapQueued = false;
@@ -385,7 +382,11 @@ export class InputManager {
     }
     if (!this.keys.has(e.code)) {
       this.justPressedKeys.add(e.code);
-      if (this.isPlayActive && !e.repeat && (e.code === 'KeyF' || e.code === 'KeyQ')) this.heavyPressed = true;
+      if (this.isPlayActive && !e.repeat) {
+        if (e.code === 'KeyF' || e.code === 'KeyQ') this.heavyPressed = true;
+        const command = SPEECH_ORDER.find(id => e.code === `Digit${SPEECH_COMMANDS[id].key}`);
+        if (command) this.speechPressed.add(command);
+      }
     }
     this.keys.add(e.code);
   };

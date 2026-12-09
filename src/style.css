@@ -2464,7 +2464,7 @@ body,
 .speech-command:active { transform: scale(.96); }
 .speech-rune { font: 600 23px/.96 'Resonance Kana', serif; color: var(--word-color); }
 .speech-command-label { font: 800 9px/1.1 system-ui, sans-serif; letter-spacing: .04em; white-space: nowrap; }
-.speech-key, .speech-cost {
+.speech-key, .speech-cost, .speech-card-cd {
   position: absolute;
   top: 5px;
   font: 750 9px/1 system-ui, sans-serif;
@@ -2472,6 +2472,10 @@ body,
 }
 .speech-key { left: 5px; padding: 2px 3px; border: 1px solid #e8d2ff38; border-radius: 3px; }
 .speech-cost { right: 5px; display: flex; align-items: center; gap: 3px; }
+.speech-card-cd { right: 5px; display: none; color: var(--word-color); font-variant-numeric: tabular-nums; }
+.speech-command.cooling .speech-cost { display: none; }
+.speech-command.cooling .speech-card-cd { display: block; }
+.speech-command.cooling .speech-rune { opacity: .61; }
 .speech-cost i { display: inline-block; width: 4px; height: 4px; background: var(--word-color); transform: rotate(45deg); }
 .speech-command.low-mana .speech-cost { color: #ff99ab; }
 .speech-command.low-mana .speech-rune { opacity: .62; }
@@ -2578,7 +2582,7 @@ body,
   #hud:has(.touch-ui:not(.hidden)) .speech-command { min-height: 45px; padding-bottom: 3px; }
   #hud:has(.touch-ui:not(.hidden)) .speech-commands { gap: 3px; }
   #hud:has(.touch-ui:not(.hidden)) .speech-command-label { font-size: 7.5px; letter-spacing: 0; }
-  #hud:has(.touch-ui:not(.hidden)) .speech-cost { right: 3px; top: 3px; font-size: 7px; gap: 1px; }
+  #hud:has(.touch-ui:not(.hidden)) :is(.speech-cost, .speech-card-cd) { right: 3px; top: 3px; font-size: 7px; gap: 1px; }
   #hud:has(.touch-ui:not(.hidden)) .speech-cost i { width: 2px; height: 2px; }
   #hud:has(.touch-ui:not(.hidden)) .speech-rune { font-size: 19px; }
   .speech-caption { top: max(59px, calc(env(safe-area-inset-top) + 52px)); }

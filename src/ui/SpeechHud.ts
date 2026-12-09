@@ -8,12 +8,12 @@ export class SpeechHud {
   private readonly caption = document.getElementById('speech-caption')!;
   private readonly word = document.getElementById('speech-caption-word')!;
   private readonly reading = document.getElementById('speech-caption-reading')!;
-  private readonly buttons: HTMLButtonElement[];
+  private readonly cards: { button: HTMLButtonElement; badge: HTMLElement }[];
   private captionId = 0;
 
   constructor(cast: (command: SpeechCommand) => void) {
     const row = document.getElementById('speech-commands')!;
-    this.buttons = SPEECH_ORDER.map(command => {
+    this.cards = SPEECH_ORDER.map(command => {
       const spec = SPEECH_COMMANDS[command];
       const button = document.createElement('button');
       button.type = 'button';
@@ -26,9 +26,13 @@ export class SpeechHud {
       button.innerHTML = `<span class="speech-key" aria-hidden="true">${spec.key}</span>` +
         `<span class="speech-rune" lang="ja" aria-hidden="true">${spec.rune}</span>` +
         `<span class="speech-command-label">${spec.label}</span><span class="speech-cost" aria-hidden="true">${spec.mana}<i></i></span>`;
+      const badge = document.createElement('span');
+      badge.className = 'speech-card-cd';
+      badge.setAttribute('aria-hidden', 'true');
+      button.append(badge);
       button.addEventListener('click', () => cast(command));
       row.append(button);
-      return button;
+      return { button, badge };
     });
   }
 
@@ -36,20 +40,32 @@ export class SpeechHud {
     this.palette.classList.toggle('hidden', !showPalette);
     if (showPalette) {
       const bound = state.binding ? SPEECH_COMMANDS[state.binding] : null;
-      const text = state.binding === 'sleep' ? `TIDUR · ${state.sleepLeft.toFixed(1)}s` :
+      const selectedCooldown = state.cooldowns[state.selected];
+      const makingWord = state.casting.includes(state.selected);
+      const text = state.hint ? HINTS[state.hint] : makingWord && state.binding !== state.selected ? 'RESONANSI' :
+        state.binding === 'sleep' ? `TIDUR · ${state.sleepLeft.toFixed(1)}s` :
         state.binding === 'stop' ? `BEKU · ${Math.round(state.distance)} / ${S.stopRange} m` :
         state.binding === 'dont_move' ? `TERKUNCI · ${Math.round(state.distance)} / ${S.dontMoveRange} m` :
-        bound ? 'TERUSIR' : state.hint ? HINTS[state.hint] : state.casting ? 'RESONANSI' :
-        state.cooldown > .01 ? `PULIH · ${state.cooldown.toFixed(1)}s` : !state.hasMana ? 'MANA KURANG' : `SIAP · ${S.range} m`;
+        bound ? 'TERUSIR' :
+        selectedCooldown > .01 ? `PULIH · ${selectedCooldown.toFixed(1)}s` : !state.hasMana ? 'MANA KURANG' : `SIAP · ${S.range} m`;
       if (this.readout.textContent !== text) this.readout.textContent = text;
-      const mode = bound ? 'bound' : state.casting ? 'cast' : state.cooldown > .01 || !state.hasMana ? 'wait' : 'ready';
+      const mode = bound ? 'bound' : makingWord ? 'cast' : selectedCooldown > .01 || !state.hasMana ? 'wait' : 'ready';
       if (this.palette.dataset.mode !== mode) this.palette.dataset.mode = mode;
       for (const [i, command] of SPEECH_ORDER.entries()) {
-        const button = this.buttons[i];
+        const { button, badge } = this.cards[i];
+        const spec = SPEECH_COMMANDS[command];
         const selected = String(state.selected === command);
+        const voiced = command === state.binding || state.casting.includes(command);
+        const remaining = state.cooldowns[command];
+        const cooldown = !voiced && remaining > .01 ? Math.ceil(remaining) : 0;
+        const label = `${spec.label}, ${spec.mana} mana${voiced ? ', aktif' : cooldown ? `, pulih ${cooldown} detik` : ''}`;
         if (button.getAttribute('aria-pressed') !== selected) button.setAttribute('aria-pressed', selected);
-        button.classList.toggle('voiced', command === state.binding || command === state.casting);
-        button.classList.toggle('low-mana', mana < SPEECH_COMMANDS[command].mana);
+        if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
+        button.classList.toggle('voiced', voiced);
+        button.classList.toggle('cooling', cooldown > 0);
+        button.classList.toggle('low-mana', mana < spec.mana);
+        const value = cooldown ? `${cooldown}s` : '';
+        if (badge.textContent !== value) badge.textContent = value;
       }
     }
     const caption = inDuel ? state.caption : null;

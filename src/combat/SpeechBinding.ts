@@ -27,7 +27,7 @@ export class SpeechBinding {
   }
 
   public get sleepLeft(): number { return this.command === 'sleep' ? Math.max(0, S.sleepTime - this.age) : 0; }
-  public get rejectsImpact(): boolean { return this.command !== 'dont_move'; }
+  public get rejectsImpact(): boolean { return this.command === 'stop' || this.command === 'run_away'; }
 
   public outOfRange(distanceSq: number): boolean {
     if (this.command === 'dont_move') return distanceSq >= S.dontMoveRange ** 2;

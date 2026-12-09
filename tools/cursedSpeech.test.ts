@@ -15,35 +15,57 @@ const wall: SpeechRay = (origin, dir, distance) => {
   return hit > 0 && hit <= distance ? { distance: hit, point: origin.clone().addScaledVector(dir, hit), normal: v(0, 0, -1) } : null;
 };
 const wave = (command: SpeechCommand = 'dont_move', reach: number = S.range): SpeechWave => ({
-  command, origin: v(), direction, age: 0, reach, surface: null, touched: false,
+  command, origin: v(), direction, age: 0, reach, surface: null, touched: false, occluded: false,
 });
+
+const aimAt = (origin = v(), dir = direction) => ({ origin, dir });
+const step = (s: CursedSpeech, dt: number, target: SpeechTarget, raycast = open, aim = aimAt()) =>
+  s.stepWaves(dt, () => aim, target, raycast);
 
 function cast(command: SpeechCommand): CursedSpeech {
   const s = new CursedSpeech();
   s.selected = command;
-  assert.equal(s.tryCast(true, true, v(), direction), true);
+  assert.equal(s.tryCast(command, aimAt()), true);
   return s;
 }
 
-test('four Japanese commands share one cast, and the declared binding rules differ', () => {
+test('four Japanese commands share one Signature and have distinct binding rules', () => {
   assert.deepEqual(SPEECH_ORDER.map(id => SPEECH_COMMANDS[id].japanese), ['動くな', '止まれ', '眠れ', '逃げろ']);
   assert.deepEqual(SPEECH_ORDER.map(id => SPEECH_COMMANDS[id].key), [4, 5, 6, 7]);
   assert.ok(S.dontMoveRange > S.stopRange && S.stopRange > S.range);
 });
 
-test('the word snapshots selection, origin and bearing only when leaving the caster', () => {
+test('each word snapshots selection and its own bearing only when leaving the caster', () => {
   const s = cast('stop');
   s.selected = 'run_away';
-  assert.equal(s.stepWave(.11, v(0, 3, 0), v(1, 0, 0), pose(110), open).released, false);
+  assert.deepEqual(step(s, .11, pose(110), open, aimAt(v(0, 3, 0), v(1, 0, 0))), []);
   assert.equal(s.status(true, null, 110, 0).caption, null);
   const aim = v(0, 0, -1);
-  const release = s.stepWave(.09, v(0, 5, 22), aim, pose(-67, 0, 5), open);
+  const [release] = step(s, .09, pose(-67, 0, 5), open, aimAt(v(0, 5, 22), aim));
   assert.ok(release.released && !release.hit);
   assert.equal(s.status(true, null, 110, 0).caption?.command, 'stop');
-  assert.equal(s.wave?.command, 'stop');
-  const first = s.stepWave(.32, v(82, 0, 100), v(0, 1, 0), pose(-67, 0, 5), open);
-  assert.ok(first.hit?.equals(v(0, 5, -67)));
-  assert.equal(s.stepWave(.02, v(), direction, pose(-67, 0, 5), open).hit, null);
+  assert.ok(s.tryCast('run_away', aimAt()), 'the second word can start while the first is travelling');
+  const [second, first] = step(s, .32, pose(-67, 0, 5), open, aimAt(v(82, 0, 100), v(0, 1, 0)));
+  assert.ok(second.released && second.wave.command === 'run_away' && !second.hit);
+  assert.ok(first.wave.command === 'stop' && first.hit?.point.equals(v(0, 5, -67)));
+  assert.equal(s.status(true, null, 110, 0).caption?.command, 'run_away');
+  assert.deepEqual(s.waves.map(w => w.direction.toArray()), [[0, 0, -1], [0, 1, 0]]);
+  assert.deepEqual(step(s, .02, pose(-67, 0, 5)), []);
+});
+
+test('words can overlap in windup and resolve multiple hits this frame in contact order', () => {
+  const s = cast('dont_move');
+  assert.ok(s.tryCast('sleep', aimAt()), 'windup does not lock other titah');
+  assert.ok(!s.tryCast('sleep', aimAt()), 'same word cannot double-cast');
+  assert.deepEqual(s.waves.map(w => w.command), ['dont_move', 'sleep']);
+  s.reset();
+  assert.ok(s.tryCast('dont_move', aimAt()));
+  step(s, .29, pose(100));
+  assert.ok(s.tryCast('stop', aimAt(v(0, 0, 95))));
+  step(s, .19, pose(100), open, aimAt(v(0, 0, 95)));
+  const hits = step(s, .05, pose(100));
+  assert.deepEqual(hits.map(e => e.wave.command), ['stop', 'dont_move']);
+  assert.ok(hits[0].hit && hits[1].hit && hits[0].hit.fraction < hits[1].hit.fraction);
 });
 
 test('a moving sphere can cross the radial mantle between ticks, not behind the spent pulse', () => {
@@ -54,7 +76,8 @@ test('a moving sphere can cross the radial mantle between ticks, not behind the 
   assert.equal(speechArrival(w, .36, .41, across), null);
   assert.equal(speechArrival(w, -.2, -.1, pose(0)), null);
   assert.equal(speechArrival(w, 0, .55, pose(60, 35)), null);
-  assert.equal(speechArrival(w, 0, 1, pose(180)), null);
+  assert.ok(speechArrival(w, 0, .7, pose(185)) !== null, 'connects beyond the old 164 m');
+  assert.equal(speechArrival(w, 0, 1, pose(S.range + 4)), null);
   assert.equal(speechArrival(w, 0, .8, pose(-10)), null);
   const stationary = speechArrival(w, 0, .5, pose(110));
   assert.ok(stationary !== null);
@@ -63,42 +86,55 @@ test('a moving sphere can cross the radial mantle between ticks, not behind the 
 
 test('cover clips the front; an off-axis victim also needs a clear path from the caster', () => {
   const s = cast('stop');
-  const hit = s.stepWave(.53, v(), direction, pose(33), wall);
-  assert.equal(hit.hit, null);
-  assert.ok(hit.wall && hit.wall.distance === 19);
+  const [contact] = step(s, .53, pose(33), wall);
+  assert.equal(contact.hit, null);
+  assert.ok(contact.wall && contact.wall.distance === 19);
   assert.equal(s.status(true, null, 33, 0).hint, 'cover');
   const sideWall: SpeechRay = (o, d, max) => d.x > .02 ? wall(o, d, max) : null;
   const side = cast('sleep');
-  assert.equal(side.stepWave(.37, v(), direction, pose(40, 9), sideWall).hit, null);
-  assert.equal(side.wave?.reach, S.range);
-  side.stepWave(.55, v(), direction, pose(42, 9), sideWall);
+  assert.equal(step(side, .37, pose(40, 9), sideWall)[0].hit, null);
+  assert.equal(side.waves[0].reach, S.range);
+  step(side, .55, pose(42, 9), sideWall);
   assert.equal(side.status(true, null, 42, 0).hint, 'cover');
-  const visible = cast('sleep').stepWave(.51, v(), direction, pose(40, 9), open);
+  const [visible] = step(cast('sleep'), .51, pose(40, 9));
   assert.ok(visible.hit);
 });
 
-test('misses and cancels use the shared cooldown, and captions are independent of the binding duration', () => {
+test('only that word’s cooldown waits for its own pulse and binding to finish', () => {
   const s = cast('run_away');
+  assert.ok(s.tryCast('sleep', aimAt()));
+  const status = () => s.status(true, 'sleep', 251, 2);
+  s.tick(1, 0, null, 2);
+  assert.equal(status().cooldowns.run_away, SPEECH_COMMANDS.run_away.cooldown);
+  assert.equal(status().cooldowns.sleep, SPEECH_COMMANDS.sleep.cooldown);
+  step(s, 1.3, pose(251));
   s.selected = 'sleep';
-  assert.equal(s.tryCast(true, true, v(), direction), false);
-  s.stepWave(1.2, v(), direction, pose(251), open);
-  const status = () => s.status(true, null, 251, 0);
   assert.equal(status().hint, 'miss');
-  assert.equal(status().caption?.command, 'run_away');
-  s.tick(2, 2, true, 2);
+  assert.equal(status().caption?.command, 'sleep');
+  s.tick(.5, 2, 'sleep', 2);
   assert.equal(status().caption, null);
-  assert.equal(status().cooldown, SPEECH_COMMANDS.run_away.cooldown);
-  s.tick(2, 0, false, 2);
-  assert.equal(status().cooldown, 0);
-  assert.equal(s.tryCast(true, false, v(), direction), false);
-  assert.equal(s.tryCast(false, true, v(), direction), false);
-  assert.equal(s.tryCast(true, true, v(), direction), true);
-  s.cancelWindup();
-  assert.equal(s.wave, null);
-  assert.equal(status().cooldown, SPEECH_COMMANDS.sleep.cooldown);
+  near(status().cooldowns.run_away, SPEECH_COMMANDS.run_away.cooldown - 1);
+  assert.equal(status().cooldowns.sleep, SPEECH_COMMANDS.sleep.cooldown);
+  assert.ok(!s.tryCast('run_away', aimAt()));
+  assert.ok(s.canCast('stop') && s.canCast('dont_move'));
+  s.tick(2, 0, 'sleep', 2);
+  assert.ok(s.tryCast('run_away', aimAt()));
+  assert.ok(!s.tryCast('sleep', aimAt()));
+  s.tick(.5, 0, 'run_away', 1);
+  near(status().cooldowns.sleep, SPEECH_COMMANDS.sleep.cooldown - .5);
+});
+
+test('cancelling windups keeps released words and charges only their respective cooldowns', () => {
+  const s = cast('stop');
+  step(s, .22, pose(130));
+  assert.ok(s.tryCast('sleep', aimAt()));
+  s.cancelWindups();
+  assert.deepEqual(s.waves.map(w => w.command), ['stop']);
+  assert.equal(s.status(true, null, 130, 0).cooldowns.sleep, SPEECH_COMMANDS.sleep.cooldown);
+  assert.ok(step(s, .4, pose(130)).some(e => e.hit));
   s.reset();
-  assert.equal(status().selected, 'sleep');
-  assert.equal(status().cooldown, 0);
+  assert.equal(s.selected, 'stop');
+  assert.ok(SPEECH_ORDER.every(id => s.canCast(id)));
 });
 
 test('Don’t Move and Stop have no hidden stun timer, and break at separate distances', () => {
@@ -131,7 +167,7 @@ test('Sleep falls, rests exactly on support and wakes on the six-second duel clo
   const pos = v(12, 82, 13), vel = v(31, 0, 61);
   const sleep = new SpeechBinding('sleep', v(), pos, direction);
   for (let i = 0; i < 119; i++) assert.equal(sleep.step(1 / 125, pos, vel, 3.2, floor(18), .05), false);
-  assert.ok(sleep.landed && sleep.rejectsImpact);
+  assert.ok(sleep.landed && !sleep.rejectsImpact);
   near(pos.y, 21.2);
   near(sleep.sleepLeft, .05);
   assert.deepEqual([pos.x, pos.z, vel.length()], [12, 13, 0]);

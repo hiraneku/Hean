@@ -44,16 +44,16 @@ Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript +
 ## Mencoba Cursed Speech · Jugon
 
 1. Pasang **Cursed Speech · Jugon** di **Grimoire → Signature**. Keempat pilihan langsung tersedia di bawah tengah saat duel; tidak ada kartu atau slot tambahan.
-2. Bidik Boss dan tekan **4–7** atau ketuk kartu perintah. **E / 3** atau tombol **JUGON** mengulangi pilihan terakhir. Gelombang merambat hingga **164 m**, dapat meleset, dan tidak menembus medan.
+2. Bidik Boss dan tekan **4–7** atau ketuk kartu perintah. **E / 3** atau tombol **JUGON** mengulangi pilihan terakhir. Gelombang merambat hingga **190 m**, dapat meleset, dan tidak menembus medan.
 
 | Tombol | Titah | Efek saat gelombang mengenai Boss | Mana / cooldown |
 | --- | --- | --- | --- |
 | **4** | **Don’t Move** · 動くな (*Ugoku na*) | Boss terkunci sampai benturan langsung mengenainya atau kamu menjauh **254 m**. Proyektil yang sudah dilepas tetap berjalan. | 17 / 2,8 dtk |
-| **5** | **Stop** · 止まれ (*Tomare*) | Boss dan semua proyektilnya, termasuk beam, berhenti. Proyektil tidak membahayakan selama beku; mereka melanjutkan lintasan ketika kamu menjauh **176 m**. Hit tidak membatalkan Stop. | 28 / 4,6 dtk |
-| **6** | **Sleep** · 眠れ (*Nemure*) | Boss jatuh bila sedang terbang. Selama **6 detik** ia tidak menyerang, tidak menerima damage, dan tidak bereaksi terhadap hit. Proyektil lama tidak ikut tertidur. | 31 / 4,1 dtk |
+| **5** | **Stop** · 止まれ (*Tomare*) | Boss dan semua proyektilnya, termasuk beam, berhenti. Proyektil tidak membahayakan selama beku; mereka melanjutkan lintasan ketika kamu menjauh **208 m**. Hit tidak membatalkan Stop. | 28 / 4,6 dtk |
+| **6** | **Sleep** · 眠れ (*Nemure*) | Boss jatuh bila sedang terbang. Tidur hingga **6 detik** dan mengabaikan hit ringan. Hit berat seperti Dismantle atau impact awal beam langsung membangunkannya dan tetap memberi damage normal. Proyektil lama tidak ikut tertidur. | 31 / 4,1 dtk |
 | **7** | **Run Away** · 逃げろ (*Nigero*) | Boss terhempas menjauh hingga **124 m**, atau berhenti lebih awal saat terhalang. Ini gerak paksa tanpa damage, knockback, atau ledakan benturan. | 21 / 3,2 dtk |
 
-Cooldown dibagi antar deck dan mulai setelah gelombang dan efek aktif berakhir. Pergantian deck tidak menghapus kata yang sudah dilepas. Enkidu atau Ea yang sudah mengikat Boss tidak ditimpa Jugon.
+Tiap titah punya cooldown sendiri, mulai setelah gelombang dan efek **titah itu** selesai. Titah lain tetap bisa diucapkan, bahkan ketika gelombang pertama masih melaju. Titah baru yang mengenai Boss menggantikan efek Jugon lama dan mencairkan proyektil jika menggantikan Stop. Cooldown tiap titah tetap dibagi antar deck. Pergantian deck tidak menghapus kata yang sudah dilepas. Enkidu atau Ea yang sudah mengikat Boss tidak ditimpa Jugon.
 
 ## Kontrol (Mobile HP & PC)
 

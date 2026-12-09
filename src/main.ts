@@ -362,9 +362,10 @@ function updateHud(state: HudState): void {
     tbtnSalvoLabel.textContent = 'SEALED';
   } else if (isSpeechSig) {
     const sig = state.speech;
-    const voiced = Boolean(sig.binding || sig.casting);
-    const cooling = !voiced && (sig.cooldown > .01 || !sig.hasMana);
-    gdockStatSalvo.textContent = voiced ? 'VOX' : sig.cooldown > .01 ? `${Math.ceil(sig.cooldown)}s` : sig.hasMana ? 'RDY' : 'MP';
+    const voiced = sig.binding === sig.selected || sig.casting.includes(sig.selected);
+    const cooldown = sig.cooldowns[sig.selected];
+    const cooling = !voiced && (cooldown > .01 || !sig.hasMana);
+    gdockStatSalvo.textContent = voiced ? 'VOX' : cooldown > .01 ? `${Math.ceil(cooldown)}s` : sig.hasMana ? 'RDY' : 'MP';
     gdockStatSalvo.className = voiced ? 'gdock-badge active-hot' : cooling ? 'gdock-badge on-cd' : 'gdock-badge';
     tbtnSalvo.classList.toggle('active-salvo', voiced);
     tbtnSalvo.classList.toggle('cooldown', cooling);
