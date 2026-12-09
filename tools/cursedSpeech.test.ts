@@ -28,12 +28,18 @@ function cast(command: SpeechCommand): CursedSpeech {
   return s;
 }
 
-test('twelve Japanese titah share a Signature without changing the four original words', () => {
+test('sixteen Japanese titah share a Signature without changing the four original words', () => {
   assert.deepEqual(SPEECH_STARTERS.map(id => SPEECH_COMMANDS[id].japanese), ['動くな', '止まれ', '眠れ', '逃げろ']);
-  assert.deepEqual(SPEECH_BOSS_WORDS.slice(4).map(id => SPEECH_COMMANDS[id].label), ['SILENCE', 'LAUNCH', 'COME HERE', 'BLAST AWAY', 'CRUSH']);
-  assert.deepEqual(SPEECH_ORDER.filter(word => !isBossWord(word)).map(id => [SPEECH_COMMANDS[id].category, SPEECH_COMMANDS[id].japanese]),
-    [['utility', '砕けろ'], ['utility', '戻れ'], ['utility', '散れ']]);
-  assert.equal(new Set(SPEECH_ORDER.map(id => SPEECH_COMMANDS[id].rune)).size, 12);
+  assert.deepEqual(
+    SPEECH_BOSS_WORDS.slice(4).map(id => SPEECH_COMMANDS[id].label),
+    ['SILENCE', 'WEAKEN', 'LAUNCH', 'COME HERE', 'BLAST AWAY', 'CRUSH', 'DIE', 'ERASE'],
+  );
+  assert.deepEqual(
+    SPEECH_ORDER.filter(word => !isBossWord(word)).map(id => [SPEECH_COMMANDS[id].category, SPEECH_COMMANDS[id].japanese]),
+    [['utility', '砕けろ'], ['utility', '戻れ'], ['utility', '散れ'], ['utility', '時よ止まれ']],
+  );
+  assert.equal(SPEECH_ORDER.length, 16);
+  assert.equal(new Set(SPEECH_ORDER.map(id => SPEECH_COMMANDS[id].rune)).size, 16);
   assert.ok(S.dontMoveRange > S.stopRange && S.stopRange > S.range);
 });
 
@@ -210,19 +216,20 @@ test('Run Away has a frame-rate independent distance and obeys an early solid co
   assert.equal(vel.length(), 0);
 });
 
-test('all twelve titah can travel independently; Silence and one motion order hold only their own cooldowns', () => {
+test('all sixteen titah can travel independently; Silence, Weaken, Freeze Time, and one motion order hold only their own cooldowns', () => {
   const s = new CursedSpeech();
   for (const word of SPEECH_ORDER) assert.ok(s.tryCast(word, aimAt()), word);
   assert.equal(s.waves.length, SPEECH_ORDER.length);
   assert.deepEqual(step(s, .65, pose(71)).filter(e => e.hit).map(e => e.wave.command), SPEECH_BOSS_WORDS);
-  assert.equal(s.status('silence', true, 'launch', 71, 0, 5).caption?.command, 'scatter');
+  assert.equal(s.status('silence', true, 'launch', 71, 0, 5, 8).caption?.command, 'freeze_time');
+  assert.ok(s.freezeZone && s.freezeZone.remaining === S.freezeTime);
   step(s, .9, pose(71));
   assert.equal(s.waves.length, 0);
-  s.tick(.4, .4, 'launch', 1, true);
-  const frame = s.status('blast_away', true, 'launch', 71, 0, 5);
+  s.tick(.4, .4, 'launch', 1, true, true);
+  const frame = s.status('blast_away', true, 'launch', 71, 0, 5, 8);
   for (const word of SPEECH_ORDER) {
-    const active = word === 'silence' || word === 'launch';
-    assert.equal(speechWordActive(frame, word), active);
+    const active = word === 'silence' || word === 'weaken' || word === 'launch' || word === 'freeze_time';
+    assert.equal(speechWordActive(frame, word), active, word);
     near(frame.cooldowns[word], SPEECH_COMMANDS[word].cooldown - (active ? 0 : .4));
   }
 });
@@ -353,3 +360,27 @@ test('Crush is fixed to the contact column and stops damage at the rim', () => {
   assert.ok(crush.age < .8);
   assert.equal(crush.damageTicks, 1);
 });
+
+test('Freeze Time anchors on Boss contact or open focal distance, lasts 7 seconds, and releases cooldown on expiry', () => {
+  const onBoss = cast('freeze_time');
+  const bossEvents = step(onBoss, .45, pose(64, 3, 12));
+  assert.equal(bossEvents.length, 1);
+  assert.ok(bossEvents[0].freezeStarted);
+  near(onBoss.freezeZone!.center.z, 64, 1e-4);
+  near(onBoss.freezeZone!.radius, S.freezeRadius);
+  near(onBoss.freezeZone!.remaining, S.freezeTime);
+
+  const openSpace = cast('freeze_time');
+  const openEvents = step(openSpace, .45, { from: v(0, 0, -500), to: v(0, 0, -500), radius: 0 });
+  assert.ok(openEvents.some(e => e.freezeStarted));
+  near(openSpace.freezeZone!.center.z, S.freezeAnchorDistance, 1e-4);
+  step(openSpace, .9, { from: v(0, 0, -500), to: v(0, 0, -500), radius: 0 });
+  assert.equal(openSpace.tick(3.5, 3.5, null, 1), false);
+  near(openSpace.freezeZone!.remaining, 3.5);
+  near(openSpace.status('freeze_time', true, null, 40, 0).cooldowns.freeze_time, SPEECH_COMMANDS.freeze_time.cooldown);
+  assert.equal(openSpace.tick(3.55, 3.55, null, 1), true, 'returns true on the exact tick stasis ends');
+  assert.equal(openSpace.freezeZone, null);
+  openSpace.tick(1.0, 1.0, null, 1);
+  near(openSpace.status('freeze_time', true, null, 40, 0).cooldowns.freeze_time, SPEECH_COMMANDS.freeze_time.cooldown - 1.0);
+});
+

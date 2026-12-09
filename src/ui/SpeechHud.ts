@@ -1,7 +1,12 @@
 import { CURSED_SPEECH as S, SPEECH_COMMANDS, speechWordActive, type SpeechStatus } from '../spells/CursedSpeechConfig';
 import { JUGON_PRESET_KEY, JUGON_SLOTS, JUGON_SLOT_KEYS, otherJugonPreset, type JugonPreset, type JugonSlot } from '../spells/JugonDeck';
 
-const HINTS = { miss: 'TIDAK MENGENAI', cover: 'TERHALANG MEDAN', denied: 'BOSS SUDAH TERIKAT' } as const;
+const HINTS = {
+  miss: 'TIDAK MENGENAI',
+  cover: 'TERHALANG MEDAN',
+  denied: 'BOSS SUDAH TERIKAT',
+  resisted: 'DITAHAN ENERGI KUTUKAN',
+} as const;
 
 interface SpeechCard {
   button: HTMLButtonElement;
@@ -59,18 +64,25 @@ export class SpeechHud {
       }
       const selectedCooldown = state.cooldowns[state.selected];
       const makingWord = state.casting.includes(state.selected);
-      const selectedBound = state.binding === state.selected || (state.selected === 'silence' && state.silenceLeft > 0);
+      const selectedBound =
+        state.binding === state.selected ||
+        (state.selected === 'silence' && state.silenceLeft > 0) ||
+        (state.selected === 'weaken' && state.weakenLeft > 0) ||
+        (state.selected === 'freeze_time' && state.freezeLeft > 0);
       const text = state.contactCount ? `${SPEECH_COMMANDS[state.selected].state} ×${state.contactCount}` :
         state.hint ? HINTS[state.hint] : makingWord && !selectedBound ? 'RESONANSI' :
+        state.freezeLeft > 0 ? `WAKTU BEKU · ${state.freezeLeft.toFixed(1)}s` :
         state.binding === 'sleep' ? `TIDUR · ${state.bindingLeft.toFixed(1)}s` :
         state.binding === 'stop' ? `BEKU · ${Math.round(state.distance)} / ${S.stopRange} m` :
         state.binding === 'dont_move' ? `TERKUNCI · ${Math.round(state.distance)} / ${S.dontMoveRange} m` :
         state.binding === 'crush' ? `TERTEKAN · ${state.bindingLeft.toFixed(1)}s` :
         state.binding ? SPEECH_COMMANDS[state.binding].state :
         state.silenceLeft > 0 ? `BUNGKAM · ${state.silenceLeft.toFixed(1)}s` :
+        state.weakenLeft > 0 ? `MELEMAH -50% · ${state.weakenLeft.toFixed(1)}s` :
         selectedCooldown > .01 ? `PULIH · ${selectedCooldown.toFixed(1)}s` : !state.hasMana ? 'MANA KURANG' : `SIAP · ${S.range} m`;
       if (this.readout.textContent !== text) this.readout.textContent = text;
-      const mode = state.binding || state.silenceLeft > 0 ? 'bound' : makingWord ? 'cast' : selectedCooldown > .01 || !state.hasMana ? 'wait' : 'ready';
+      const mode = state.binding || state.silenceLeft > 0 || state.weakenLeft > 0 || state.freezeLeft > 0
+        ? 'bound' : makingWord ? 'cast' : selectedCooldown > .01 || !state.hasMana ? 'wait' : 'ready';
       if (this.palette.dataset.mode !== mode) this.palette.dataset.mode = mode;
       for (const slot of JUGON_SLOTS) {
         const command = preset.slots[slot], card = this.cards[slot], { button, badge } = card;

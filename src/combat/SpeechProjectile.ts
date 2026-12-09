@@ -7,6 +7,8 @@ export interface SpeechProjectile {
   speechTurnLeft?: number;
   /** Invoked when Return redirects this projectile onto the caster's enemy. */
   onSpeechReturn?(aimDirection: Vector3): void;
+  /** Invoked when Erase deletes this projectile and its existence from the arena. */
+  onSpeechErase?(): void;
 }
 
 export interface SpeechTurn {

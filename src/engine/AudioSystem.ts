@@ -8,12 +8,12 @@ import type { SpeechCommand } from '../spells/CursedSpeechConfig';
 type GateAudioTrack = 'armory' | 'deluge';
 type EaCue = 'summon' | 'hover' | 'unseal' | 'recall' | 'forge' | 'charge' | 'spark' | 'star' | 'focus' | 'release' | 'dissolve' | 'rubble';
 type EaLoop = 'lattice' | 'forge' | 'rotor' | 'beam';
-type SpeechCue = 'breath' | 'word' | 'bind' | 'surface' | 'wake' | 'pulse' | 'land' | 'slam' | 'fracture' | 'redirect';
+type SpeechCue = 'breath' | 'word' | 'bind' | 'surface' | 'wake' | 'pulse' | 'land' | 'slam' | 'fracture' | 'redirect' | 'erase' | 'resist' | 'chronos_thaw';
 const SPEECH_PITCH: Record<SpeechCommand, readonly [number, number, number]> = {
   dont_move: [142, 166, 109], stop: [151, 116, 104], sleep: [128, 112, 95], run_away: [177, 142, 165],
-  silence: [162, 102, 81], launch: [117, 171, 238], come_here: [183, 131, 114],
-  blast_away: [132, 168, 101], crush: [148, 111, 77],
-  break: [171, 111, 87], return: [121, 188, 142], scatter: [178, 218, 258],
+  silence: [162, 102, 81], weaken: [156, 124, 88], launch: [117, 171, 238], come_here: [183, 131, 114],
+  blast_away: [132, 168, 101], crush: [148, 111, 77], die: [112, 74, 49], erase: [192, 138, 64],
+  break: [171, 111, 87], return: [121, 188, 142], scatter: [178, 218, 258], freeze_time: [164, 206, 148],
 };
 
 export class AudioSystem {
@@ -427,11 +427,44 @@ export class AudioSystem {
           tone(842, 131, .29, .37, .048);
           breath(1150, 172, .35, .44, .032);
           return;
+        case 'weaken':
+          tone(392, 118, .36, .34, 0, 'triangle');
+          tone(216, 74, .28, .42, .045);
+          breath(1840, 290, .30, .28, .016);
+          return;
+        case 'die':
+          tone(98, 26, .82, .78);
+          tone(196, 41, .48, .54, .014, 'sawtooth');
+          tone(880, 110, .32, .38, .022, 'triangle');
+          breath(4850, 180, .72, .44, .006);
+          return;
+        case 'erase':
+          breath(260, 4200, .48, .24, .18);
+          tone(640, 48, .52, .36, .04, 'sine');
+          tone(142, 32, .44, .42, .08, 'triangle');
+          return;
+        case 'freeze_time':
+          tone(1320, 660, .34, .18, 0, 'triangle');
+          tone(880, 440, .28, .22, .055, 'sine');
+          tone(196, 38, .66, .62, .03);
+          breath(3600, 190, .54, .35, .008);
+          return;
       }
       const stop = command === 'stop', sleep = command === 'sleep';
       tone(stop ? 234 : sleep ? 420 : 187, stop ? 59 : 75, .38, sleep ? .48 : .29);
       tone(stop ? 1410 : sleep ? 712 : 926, sleep ? 517 : 616, .125, sleep ? .41 : .23, .033, 'triangle');
       breath(stop ? 3130 : 1380, 207, .38, .32, .009);
+    } else if (cue === 'erase') {
+      breath(310, 4600, .44, .22, .16);
+      tone(520, 44, .46, .34, .03, 'sine');
+    } else if (cue === 'resist') {
+      tone(510, 168, .44, .24, 0, 'sawtooth');
+      tone(138, 52, .52, .36, .02, 'triangle');
+      breath(2950, 410, .42, .26, .008);
+    } else if (cue === 'chronos_thaw') {
+      tone(440, 1320, .36, .28, 0, 'triangle');
+      tone(660, 1760, .26, .32, .045, 'sine');
+      breath(420, 3200, .38, .28, .04);
     } else if (cue === 'fracture') {
       // Splinter first, then the weight and grain of the collapsing pillar.
       breath(4920, 730, .64, .20, .006);

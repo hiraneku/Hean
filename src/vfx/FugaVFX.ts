@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isInsideFreezeZone, type FreezeTimeZone } from '../combat/CursedSpeech';
 import { FUGA_ARROW_SPEED, FUGA_WALL_REACH, steerFugaVelocity } from '../combat/FugaFlight';
 import type { FlightTarget } from '../combat/HomingFlight';
 import { speechSteeringTime, traceSpeechFlight, type SpeechProjectile, type SpeechTurnProbe } from '../combat/SpeechProjectile';
@@ -14,6 +15,7 @@ interface FugaArrow extends SpeechProjectile {
   cones: THREE.Mesh[];
   fletchMats: THREE.Material[];
   emberTimer: number;
+  erased?: boolean;
   homingTarget?: () => FlightTarget | null;
   onTickFlight: ArrowTrace;
 }
@@ -931,6 +933,9 @@ export class FugaVFX {
       arrow.maxAge = Math.max(arrow.maxAge, arrow.age + 6);
       if (opts.returnTarget) arrow.homingTarget = opts.returnTarget;
     };
+    arrow.onSpeechErase = () => {
+      arrow.erased = true;
+    };
     this.arrows.push(arrow);
   }
 
@@ -1242,10 +1247,31 @@ export class FugaVFX {
     });
   }
 
-  public update(dt: number, speechTurn?: SpeechTurnProbe): void {
+  public update(dt: number, speechTurn?: SpeechTurnProbe, freezeZone?: FreezeTimeZone | null): void {
     // 1. Update Flying Divine Flame Arrows
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const a = this.arrows[i];
+      if (isInsideFreezeZone(freezeZone, a.pos, FUGA_WALL_REACH)) {
+        if (speechTurn) {
+          let start = 0;
+          while (start < 1) {
+            const turn = speechTurn(a, a.pos, FUGA_WALL_REACH, start);
+            if (!turn) break;
+            turn.apply();
+            start += (1 - start) * turn.fraction;
+          }
+          if (a.erased) {
+            this.scene.remove(a.group);
+            a.sheathMat.dispose();
+            for (const c of a.cones) (c.material as THREE.Material).dispose();
+            for (const m of a.fletchMats) m.dispose();
+            this.arrows.splice(i, 1);
+          } else if (a.vel.lengthSq() > 1e-6) {
+            a.group.quaternion.setFromUnitVectors(this.tmpZ, a.vel.clone().normalize());
+          }
+        }
+        continue;
+      }
       a.age += dt;
       a.sheathMat.uniforms.uTime.value += dt;
 
@@ -1255,14 +1281,14 @@ export class FugaVFX {
 
       const end = a.pos.clone().addScaledVector(a.vel, dt);
       const trace = (to: THREE.Vector3, start: number, stop: number): true | null => {
-        if (a.onTickFlight(to, a.pos, a.dustStacks, start, stop)) return true;
+        if (a.erased || a.onTickFlight(to, a.pos, a.dustStacks, start, stop)) return true;
         a.pos.copy(to);
         return null;
       };
       const hit = speechTurn
         ? traceSpeechFlight(a, end, FUGA_WALL_REACH, dt, 0, speechTurn, trace)
         : trace(end, 0, 1);
-      if (hit || a.age >= a.maxAge) {
+      if (a.erased || hit || a.age >= a.maxAge) {
         this.scene.remove(a.group);
         a.sheathMat.dispose();
         for (const c of a.cones) (c.material as THREE.Material).dispose();

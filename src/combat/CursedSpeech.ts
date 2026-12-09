@@ -28,6 +28,17 @@ export interface SpeechWave {
   touched: boolean;
   occluded: boolean;
 }
+export interface FreezeTimeZone {
+  readonly center: Vector3;
+  readonly radius: number;
+  remaining: number;
+  readonly duration: number;
+}
+export function isInsideFreezeZone(zone: FreezeTimeZone | null | undefined, point: Vector3, pad = 0): boolean {
+  if (!zone || zone.remaining <= EPS) return false;
+  const r = zone.radius + pad;
+  return point.distanceToSquared(zone.center) <= r * r;
+}
 export interface SpeechAim { origin: Vector3; dir: Vector3 }
 export interface SpeechTarget { from: Vector3; to: Vector3; radius: number; vel?: Vector3 }
 
@@ -81,11 +92,13 @@ interface WaveStep {
   hit: { command: SpeechBossCommand; point: Vector3; fraction: number } | null;
   wall: SpeechSurface | null;
   breaks: BreakContact[];
+  freezeStarted: FreezeTimeZone | null;
 }
-interface RedirectStep { wave: SpeechWave; command: SpeechProjectileCommand; before: number }
+type ProjectileSweepCommand = SpeechProjectileCommand | 'erase';
+interface RedirectStep { wave: SpeechWave; command: ProjectileSweepCommand; before: number }
 interface RedirectState { shots: WeakSet<SpeechProjectile>; nextRay: number; lastCue: number; basis: Quaternion }
 export interface SpeechRedirect {
-  command: SpeechProjectileCommand;
+  command: ProjectileSweepCommand;
   point: Vector3;
   incoming: Vector3;
   outgoing: Vector3;
@@ -188,9 +201,11 @@ export class CursedSpeech {
   private readonly cooldowns = Object.fromEntries(SPEECH_ORDER.map(command => [command, 0])) as Record<SpeechCommand, number>;
   private readonly terrain = new WeakMap<SpeechWave, BreakContact[]>();
   private readonly redirected = new WeakMap<SpeechWave, RedirectState>();
+  private readonly bossHitWaves = new WeakSet<SpeechWave>();
   private readonly counts = new WeakMap<SpeechWave, number>();
   private readonly redirectSteps: RedirectStep[] = [];
   private returnTarget: SpeechTarget | null = null;
+  private activeFreeze: FreezeTimeZone | null = null;
   private serial = 0;
   private caption: SpeechCaption | null = null;
   private captionLeft = 0;
@@ -198,9 +213,15 @@ export class CursedSpeech {
   private feedbackLeft = 0;
 
   public get waves(): readonly SpeechWave[] { return this.flights; }
+  public get freezeZone(): FreezeTimeZone | null { return this.activeFreeze; }
+
+  public deployFreezeZone(center: Vector3): FreezeTimeZone {
+    this.activeFreeze = { center: center.clone(), radius: S.freezeRadius, remaining: S.freezeTime, duration: S.freezeTime };
+    return this.activeFreeze;
+  }
 
   public hasProjectileFront(dt: number): boolean {
-    return this.flights.some(w => isProjectileWord(w.command) && w.age + dt >= 0 && w.age < frontGone(w));
+    return this.flights.some(w => (isProjectileWord(w.command) || w.command === 'erase') && w.age + dt >= 0 && w.age < frontGone(w));
   }
 
   public canCast(command: SpeechCommand): boolean { return this.cooldowns[command] <= EPS; }
@@ -214,9 +235,23 @@ export class CursedSpeech {
     return true;
   }
 
-  public tick(dt: number, realDt: number, binding: SpeechMotion | null, cooldownRate: number, silenced = false): void {
+  public tick(dt: number, realDt: number, binding: SpeechMotion | null, cooldownRate: number, silenced = false, weakened = false): boolean {
+    const freezeActive = this.activeFreeze !== null;
+    let freezeEnded = false;
+    if (this.activeFreeze) {
+      const span = dt > 0 ? dt : realDt;
+      this.activeFreeze.remaining = Math.max(0, this.activeFreeze.remaining - span);
+      if (this.activeFreeze.remaining <= EPS) {
+        this.activeFreeze = null;
+        freezeEnded = true;
+      }
+    }
     for (const command of SPEECH_ORDER) {
-      if (!this.canCast(command) && command !== binding && !(command === 'silence' && silenced) && !this.flights.some(wave => wave.command === command)) {
+      const held = command === binding
+        || (command === 'silence' && silenced)
+        || (command === 'weaken' && weakened)
+        || (command === 'freeze_time' && freezeActive);
+      if (!this.canCast(command) && !held && !this.flights.some(wave => wave.command === command)) {
         this.cooldowns[command] = Math.max(0, this.cooldowns[command] - dt * cooldownRate);
       }
     }
@@ -224,6 +259,7 @@ export class CursedSpeech {
     if (this.captionLeft === 0) this.caption = null;
     this.feedbackLeft = Math.max(0, this.feedbackLeft - realDt);
     if (this.feedbackLeft === 0) this.feedback = null;
+    return freezeEnded;
   }
 
   public stepWaves(
@@ -248,14 +284,19 @@ export class CursedSpeech {
         wave.reach = wave.surface?.distance ?? S.range;
         this.caption = { id: ++this.serial, command: wave.command };
         this.captionLeft = S.caption;
-        if (wave.command === 'break') this.terrain.set(wave, breakContacts(wave, terrain, raycast));
+        if (wave.command === 'break' || wave.command === 'erase') {
+          this.terrain.set(wave, breakContacts(wave, terrain, raycast));
+        }
       }
 
       const wall = wave.surface && before * S.speed < wave.reach && wave.age * S.speed >= wave.reach ? wave.surface : null;
       let hit: WaveStep['hit'] = null;
+      let freezeStarted: FreezeTimeZone | null = null;
       const breaks: BreakContact[] = [];
       const gone = frontGone(wave);
-      if (wave.command === 'break') {
+      const sweepsProjectiles = isProjectileWord(wave.command) || wave.command === 'erase';
+
+      if (wave.command === 'break' || wave.command === 'erase') {
         const pending = this.terrain.get(wave)!;
         while (pending.length && pending[0].depth <= wave.age * S.speed + EPS) {
           const contact = pending.shift()!;
@@ -263,9 +304,34 @@ export class CursedSpeech {
           breaks.push(contact);
           wave.touched = true;
         }
-      } else if (isProjectileWord(wave.command)) {
-        if (before < gone) this.redirectSteps.push({ wave, command: wave.command, before });
-      } else if (!wave.touched) {
+      }
+      if (sweepsProjectiles && before < gone) {
+        this.redirectSteps.push({ wave, command: wave.command as ProjectileSweepCommand, before });
+      }
+      if (wave.command === 'freeze_time' && !wave.touched) {
+        let anchor: Vector3 | null = null;
+        if (target.radius > 0) {
+          const fraction = speechArrival(wave, before, wave.age, target);
+          if (fraction !== null) {
+            const point = target.from.clone().lerp(target.to, fraction);
+            const ray = point.clone().sub(wave.origin), distance = ray.length();
+            const check = distance - target.radius * .75;
+            if (check <= EPS || !raycast(wave.origin, ray.divideScalar(distance), check)) anchor = point;
+          }
+        }
+        if (!anchor) {
+          const focalDepth = Math.min(wave.reach, S.freezeAnchorDistance);
+          if (before * S.speed < focalDepth && wave.age * S.speed >= focalDepth) {
+            anchor = wave.surface && wave.reach <= S.freezeAnchorDistance
+              ? wave.surface.point.clone()
+              : wave.origin.clone().addScaledVector(wave.direction, focalDepth);
+          }
+        }
+        if (anchor) {
+          wave.touched = true;
+          freezeStarted = this.deployFreezeZone(anchor);
+        }
+      } else if (isBossWord(wave.command) && !this.bossHitWaves.has(wave) && (wave.command === 'erase' || !wave.touched)) {
         const fraction = speechArrival(wave, before, wave.age, target);
         if (fraction !== null) {
           const point = target.from.clone().lerp(target.to, fraction);
@@ -274,12 +340,15 @@ export class CursedSpeech {
           // The radial mantle can extend beside the centre ray, not through cover.
           if (check > EPS && raycast(wave.origin, ray.divideScalar(distance), check)) wave.occluded = true;
           else {
+            this.bossHitWaves.add(wave);
             wave.touched = true;
             hit = { command: wave.command, point, fraction };
           }
         }
       }
-      if (released || hit || wall || breaks.length) events.push({ wave, released, hit, wall, breaks });
+      if (released || hit || wall || breaks.length || freezeStarted) {
+        events.push({ wave, released, hit, wall, breaks, freezeStarted });
+      }
       if (!isProjectileWord(wave.command) && !wave.touched && before < gone && wave.age >= gone) this.reportMiss(wave);
       if (wave.age >= gone + S.echo) this.flights.splice(i, 1);
       else i++;
@@ -293,9 +362,11 @@ export class CursedSpeech {
   public projectileProbe(raycast: SpeechRay, onTurn?: (event: SpeechRedirect) => void): SpeechTurnProbe | undefined {
     if (!this.redirectSteps.length) return undefined;
     return (shot, to, radius, start) => {
-      if (shot.vel.lengthSq() <= EPS || start >= 1) return null;
+      if (start >= 1) return null;
+      const stationary = shot.vel.lengthSq() <= EPS;
       let first: { step: RedirectStep; fraction: number; point: Vector3 } | undefined;
       for (const step of this.redirectSteps) {
+        if (stationary && step.command !== 'erase') continue;
         const { wave, before } = step;
         if (this.redirected.get(wave)?.shots.has(shot)) continue;
         const age = before + (wave.age - before) * start;
@@ -320,8 +391,19 @@ export class CursedSpeech {
         }
         if (state.shots.has(shot)) return;
         state.shots.add(shot);
-        const incoming = shot.vel.clone().normalize();
+        const incoming = shot.vel.lengthSq() > EPS ? shot.vel.clone().normalize() : wave.direction.clone();
         const speed = shot.vel.length();
+        if (command === 'erase') {
+          shot.vel.set(0, 0, 0);
+          shot.speechTurnLeft = 0;
+          shot.onSpeechErase?.();
+          wave.touched = true;
+          this.recordContacts(wave, 1);
+          const cue = wave.age - state.lastCue >= .10;
+          if (cue) state.lastCue = wave.age;
+          onTurn?.({ command, point, incoming, outgoing: wave.direction.clone(), radius, cue });
+          return;
+        }
         if (command === 'return') {
           const stepTime = start + (1 - start) * fraction;
           const aimDir = returnHeading(point, speed, stepTime, incoming.clone().negate(), this.returnTarget);
@@ -376,6 +458,7 @@ export class CursedSpeech {
     this.flights.length = 0;
     this.redirectSteps.length = 0;
     this.returnTarget = null;
+    this.activeFreeze = null;
     this.caption = this.feedback = null;
     this.captionLeft = this.feedbackLeft = 0;
   }
@@ -385,11 +468,30 @@ export class CursedSpeech {
     for (const command of SPEECH_ORDER) this.cooldowns[command] = 0;
   }
 
-  public status(selected: SpeechCommand, hasMana: boolean, binding: SpeechMotion | null, distance: number, bindingLeft: number, silenceLeft = 0): SpeechStatus {
+  public status(
+    selected: SpeechCommand,
+    hasMana: boolean,
+    binding: SpeechMotion | null,
+    distance: number,
+    bindingLeft: number,
+    silenceLeft = 0,
+    weakenLeft = 0,
+  ): SpeechStatus {
     const feedback = this.feedback?.command === selected ? this.feedback : null;
-    return { selected, casting: this.flights.map(wave => wave.command), binding,
-      cooldowns: { ...this.cooldowns }, hasMana, distance, bindingLeft, silenceLeft, caption: this.caption,
+    return {
+      selected,
+      casting: this.flights.map(wave => wave.command),
+      binding,
+      cooldowns: { ...this.cooldowns },
+      hasMana,
+      distance,
+      bindingLeft,
+      silenceLeft,
+      weakenLeft,
+      freezeLeft: this.activeFreeze?.remaining ?? 0,
+      caption: this.caption,
       hint: feedback && 'reason' in feedback ? feedback.reason : null,
-      contactCount: feedback && 'count' in feedback ? feedback.count : 0 };
+      contactCount: feedback && 'count' in feedback ? feedback.count : 0,
+    };
   }
 }

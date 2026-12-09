@@ -27,6 +27,7 @@ import { correctHomingApproach, steerSoftHoming } from './HomingFlight';
 import type { FlightTarget } from './HomingFlight';
 import { playerBoltContactRadius } from './FlightContact';
 import { eaSphereContact, type EaVolume } from './EaSweep';
+import { isInsideFreezeZone, type FreezeTimeZone } from './CursedSpeech';
 import { speechSteeringTime, traceSpeechFlight, type SpeechProjectile, type SpeechTurnProbe } from './SpeechProjectile';
 
 export type { RoyalWeaponVariant };
@@ -134,6 +135,9 @@ export interface MagicBolt extends SpeechProjectile {
   piercesDefense: boolean;
   heavyOrb: boolean;
   speechReturned?: boolean;
+  erased?: boolean;
+  rawBossDamage?: number;
+  weakenScaled?: boolean;
   explosiveScale: number;
   mesh: THREE.Group;
   trail: RibbonTrail | RoyalArtifactTrail | null;
@@ -185,6 +189,7 @@ export interface MagicBeam {
   shieldBlockAge: number;
   shieldImpactTick: number;
   inClash: boolean;
+  weakenScaled?: boolean;
 }
 
 export interface BeamClashStepResult {
@@ -221,6 +226,8 @@ export interface BoltSpawnOptions {
   trailWidth?: number;
   colorCore?: number;
   colorGlow?: number;
+  rawBossDamage?: number;
+  weakenScaled?: boolean;
 }
 
 export interface BeamSpawnOptions {
@@ -235,6 +242,7 @@ export interface BeamSpawnOptions {
   massive?: boolean;
   colorCore?: number;
   colorOuter?: number;
+  weakenScaled?: boolean;
 }
 
 export interface BeamHitCallback {
@@ -522,6 +530,7 @@ export class ProjectileSystem {
   private nextId = 1;
   private globalTime = 0;
   private bossProjectilesFrozen = false;
+  private timeFreezeZone: FreezeTimeZone | null = null;
   private bossProjectileTime = 0;
 
   // Shared Geometries
@@ -1345,6 +1354,8 @@ export class ProjectileSystem {
       disperseBaseScale: group.scale.clone(),
       piercesDefense: !!opts.piercesDefense || heavyOrb,
       heavyOrb,
+      rawBossDamage: opts.rawBossDamage,
+      weakenScaled: opts.weakenScaled,
       explosiveScale: opts.explosiveScale ?? (heavyOrb ? 13.0 : 1.9),
       mesh: group,
       trail,
@@ -1353,11 +1364,17 @@ export class ProjectileSystem {
       if (bolt.team === 'boss') {
         bolt.team = 'player';
         bolt.speechReturned = true;
+        if (bolt.rawBossDamage !== undefined) bolt.damage = bolt.rawBossDamage;
+        bolt.weakenScaled = false;
       }
       bolt.curveStrength = 0;
       bolt.maxAge = Math.max(bolt.maxAge, bolt.age + 5);
       if (bolt.style === 'royal_weapon') bolt.royalTracking = 'tracking';
       else bolt.homingStrength = Math.max(bolt.homingStrength, 4.8);
+    };
+    bolt.onSpeechErase = () => {
+      bolt.active = false;
+      bolt.erased = true;
     };
 
     const deluge = !!bolt.royalDeluge;
@@ -1500,6 +1517,7 @@ export class ProjectileSystem {
       shieldBlockAge: 0,
       shieldImpactTick: 0.08,
       inClash: false,
+      weakenScaled: opts.weakenScaled,
     };
 
     this.beams.push(beam);
@@ -1554,6 +1572,83 @@ export class ProjectileSystem {
   }
 
   public get areBossProjectilesFrozen(): boolean { return this.bossProjectilesFrozen; }
+  public get activeTimeFreezeZone(): FreezeTimeZone | null { return this.timeFreezeZone; }
+
+  public setTimeFreezeZone(zone: FreezeTimeZone | null): void {
+    this.timeFreezeZone = zone;
+    if (zone && this.clashActive && isInsideFreezeZone(zone, this.clashPoint, 4)) {
+      if (this.clashPlayerBeam) this.clashPlayerBeam.inClash = false;
+      if (this.clashBossBeam) this.clashBossBeam.inClash = false;
+      this.clashPlayerBeam = this.clashBossBeam = null;
+      this.clashActive = false;
+      this.clashGroup.visible = false;
+    }
+  }
+
+  public isBoltTimeFrozen(b: MagicBolt): boolean {
+    return !b.dispersed && isInsideFreezeZone(this.timeFreezeZone, b.pos, b.radius);
+  }
+
+  public isBeamTimeFrozen(bm: MagicBeam): boolean {
+    const zone = this.timeFreezeZone;
+    if (!zone || zone.remaining <= 1e-6) return false;
+    const toCenter = zone.center.clone().sub(bm.origin);
+    const proj = THREE.MathUtils.clamp(toCenter.dot(bm.dir), 0, bm.length);
+    const closest = bm.origin.clone().addScaledVector(bm.dir, proj);
+    return closest.distanceToSquared(zone.center) <= (zone.radius + bm.radius) ** 2;
+  }
+
+  private removeBeamAt(index: number): void {
+    const bm = this.beams[index];
+    if (!bm) return;
+    if (bm === this.clashPlayerBeam || bm === this.clashBossBeam) {
+      if (this.clashPlayerBeam) this.clashPlayerBeam.inClash = false;
+      if (this.clashBossBeam) this.clashBossBeam.inClash = false;
+      this.clashPlayerBeam = this.clashBossBeam = null;
+      this.clashActive = false;
+      this.clashGroup.visible = false;
+    }
+    this.scene.remove(bm.group);
+    bm.coreMat.dispose();
+    bm.outerMat.dispose();
+    bm.flareMat.dispose();
+    bm.muzzleMat.dispose();
+    this.beams.splice(index, 1);
+  }
+
+  /** Completely purges all bolts and beams of a team from existence in the arena. */
+  public purgeTeam(team: Team): number {
+    let purged = 0;
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      if (this.bolts[i].team === team) {
+        this.removeBoltAt(i, false);
+        purged++;
+      }
+    }
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      if (this.beams[i].team === team) {
+        this.removeBeamAt(i);
+        purged++;
+      }
+    }
+    return purged;
+  }
+
+  /** Erases active beams whose shaft intersects an Erase wave cone. */
+  public eraseBeamsInCone(origin: THREE.Vector3, dir: THREE.Vector3, reach: number, baseRadius: number, spread: number): number {
+    let erased = 0;
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const bm = this.beams[i];
+      if (!bm.active) continue;
+      const { dist, mid } = this.closestBetweenSegments(origin, origin.clone().addScaledVector(dir, reach), bm.origin, bm.endPoint);
+      const depth = mid.clone().sub(origin).dot(dir);
+      if (depth >= -bm.radius && depth <= reach + bm.radius && dist <= baseRadius + Math.max(0, depth) * spread + bm.radius) {
+        this.removeBeamAt(i);
+        erased++;
+      }
+    }
+    return erased;
+  }
 
   public setBossProjectilesFrozen(frozen: boolean): void {
     this.bossProjectilesFrozen = frozen;
@@ -1828,9 +1923,12 @@ export class ProjectileSystem {
       }
 
       let frozenTurnStart = 0;
-      if (b.team === 'boss' && this.bossProjectilesFrozen) {
-        // Scatter bends suspended Boss shots in place until Stop thaws.
-        // Return converts the shot against the Boss, launching it immediately.
+      const bossStopped = b.team === 'boss' && this.bossProjectilesFrozen;
+      const zoneFrozen = !b.stagedReveal && this.isBoltTimeFrozen(b);
+      if (bossStopped || zoneFrozen) {
+        // Scatter bends suspended shots in place; Erase deletes them outright.
+        // Return converts a Stop-frozen Boss shot immediately, while Freeze Time
+        // holds all converted/poised shots suspended until the 7s stasis ends!
         if (speech && !b.dispersed && !b.stagedReveal && b.age < b.maxAge) {
           let start = 0, turned = false;
           while (start < 1) {
@@ -1840,12 +1938,16 @@ export class ProjectileSystem {
             turned = true;
             start += (1 - start) * turn.fraction;
           }
+          if (b.erased || !b.active) {
+            this.removeBoltAt(i, false);
+            continue;
+          }
           if (turned && b.style !== 'pink_orb' && !b.heavyOrb) {
             b.mesh.lookAt(b.pos.clone().add(b.vel));
           }
-          if ((b.team as Team) !== 'boss') frozenTurnStart = start;
+          if (!zoneFrozen && (b.team as Team) !== 'boss') frozenTurnStart = start;
         }
-        if ((b.team as Team) === 'boss') continue;
+        if (zoneFrozen || (b.team as Team) === 'boss') continue;
       }
 
       // Smooth progressive impact squash-and-melt dispersion on shield contact!
@@ -1929,8 +2031,12 @@ export class ProjectileSystem {
       const start = 1 - flightDt / Math.max(dt, 1e-6);
       const contact = speech && start < 1
         ? traceSpeechFlight(b, nextPos, b.radius, dt, start, speech.probe,
-          (to, fromTime, toTime) => this.traceBoltSegment(b, to, fromTime, toTime, frame))
+          (to, fromTime, toTime) => b.erased || !b.active ? 'spend' : this.traceBoltSegment(b, to, fromTime, toTime, frame))
         : this.traceBoltSegment(b, nextPos, start, 1, frame);
+      if (b.erased || !b.active) {
+        this.removeBoltAt(i, false);
+        continue;
+      }
       if (contact) {
         if (contact === 'spend') this.removeBoltAt(i);
         continue;
@@ -1980,7 +2086,7 @@ export class ProjectileSystem {
 
     for (let i = this.beams.length - 1; i >= 0; i--) {
       const bm = this.beams[i];
-      if (bm.team === 'boss' && this.bossProjectilesFrozen) continue;
+      if ((bm.team === 'boss' && this.bossProjectilesFrozen) || this.isBeamTimeFrozen(bm)) continue;
       if (!bm.inClash) {
         bm.age += dt;
         if (bm.age >= bm.maxAge) {
@@ -2284,6 +2390,7 @@ export class ProjectileSystem {
 
   public reset(): void {
     this.setBossProjectilesFrozen(false);
+    this.setTimeFreezeZone(null);
     this.bossProjectileTime = this.globalTime;
     this.delugeStrikes.clear();
     this.audio.resetDelugeContactAudio();

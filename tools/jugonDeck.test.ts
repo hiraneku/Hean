@@ -120,3 +120,16 @@ test('the three utility words are configurable and persist in both Jugon presets
   restored.swap();
   assert.equal(jugonRepeat(restored.getActivePreset()), 'scatter');
 });
+
+test('Weaken, Die, Erase, and Freeze Time are configurable and persist cleanly across Jugon presets', () => {
+  const memory = storage();
+  const deck = new JugonDeck(memory);
+  const words = ['weaken', 'die', 'erase', 'freeze_time'] as const;
+  words.forEach((word, i) => deck.assign('J2', i as 0 | 1 | 2 | 3, word));
+  deck.activate('J2');
+  deck.rememberCast('freeze_time');
+  const restored = new JugonDeck(memory);
+  assert.deepEqual(restored.getActivePreset().slots, [...words]);
+  assert.equal(jugonRepeat(restored.getActivePreset()), 'freeze_time');
+});
+

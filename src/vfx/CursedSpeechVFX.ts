@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { SpeechRedirect, SpeechWave } from '../combat/CursedSpeech';
+import type { FreezeTimeZone, SpeechRedirect, SpeechWave } from '../combat/CursedSpeech';
 import type { SpeechBinding } from '../combat/SpeechBinding';
 import type { ProjectileSystem } from '../combat/ProjectileSystem';
 import { CURSED_SPEECH as S, SPEECH_COMMANDS, SPEECH_ORDER, type SpeechCommand, type SpeechMotion, type SpeechSlam } from '../spells/CursedSpeechConfig';
@@ -17,13 +17,17 @@ const ECHO_LAGS = [0, 4, 9.5, 16.5, 25.5, 37];
 const FRONT_PROFILE: Partial<Record<SpeechCommand, { edge: number; curl: number; lag: number }>> = {
   stop: { edge: .41, curl: .84, lag: 1 },
   silence: { edge: .92, curl: .26, lag: .82 },
+  weaken: { edge: .64, curl: -.52, lag: .95 },
   launch: { edge: .31, curl: 1.03, lag: 1.13 },
   come_here: { edge: .45, curl: -.69, lag: 1.22 },
   blast_away: { edge: .82, curl: 1.35, lag: .75 },
   crush: { edge: .69, curl: -.88, lag: .9 },
+  die: { edge: .96, curl: 1.42, lag: .72 },
+  erase: { edge: .88, curl: -1.48, lag: .84 },
   break: { edge: 1, curl: -.48, lag: .86 },
   return: { edge: .31, curl: -1.31, lag: 1.16 },
   scatter: { edge: .79, curl: .72, lag: .91 },
+  freeze_time: { edge: .58, curl: .62, lag: 1.08 },
 };
 const COLORS = Object.fromEntries(Object.entries(SPEECH_COMMANDS).map(([id, c]) => [id, new THREE.Color(c.color)])) as Record<SpeechCommand, THREE.Color>;
 
@@ -90,6 +94,8 @@ interface SpeechFxTarget {
   binding: SpeechBinding | null;
   motion: SpeechMotion | null;
   silenceLeft: number;
+  weakenLeft: number;
+  freezeZone: FreezeTimeZone | null;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
 }
@@ -103,6 +109,14 @@ export class CursedSpeechVFX {
   private readonly muteSeal = new THREE.Group();
   private readonly muteStroke: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly muteHalo: Disc;
+  private readonly weakenSeal = new THREE.Group();
+  private readonly weakenStroke: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private readonly weakenHalo: Disc;
+  private readonly chronosGroup = new THREE.Group();
+  private readonly chronosDome: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private readonly chronosDial: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private readonly chronosHand: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private readonly chronosMinuteHand: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly crushRim: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly discGeo = new THREE.PlaneGeometry(2, 2, 112, 18);
   private readonly fronts = new Map<SpeechCommand, WaveFx>();
@@ -130,7 +144,7 @@ export class CursedSpeechVFX {
   constructor(private readonly scene: THREE.Scene) {
     this.root.name = 'Cursed Speech · sound pressure';
     scene.add(this.root);
-    this.root.add(this.mouth, this.waveRoot, this.bound, this.muteSeal);
+    this.root.add(this.mouth, this.waveRoot, this.bound, this.muteSeal, this.weakenSeal, this.chronosGroup);
     for (const command of SPEECH_ORDER) this.fronts.set(command, this.createFront());
     this.braces = Array.from({ length: 4 }, () => this.disc(this.bound));
     this.wake = this.createWake();
@@ -181,6 +195,66 @@ export class CursedSpeechVFX {
     this.muteHalo = this.disc(this.muteSeal);
     this.muteHalo.position.z = -.04;
     this.muteHalo.scale.set(1.78, 1.15, 1);
+
+    // Fractured blade + downward sap chevrons for Weaken (-50% enemy power).
+    const weakPts: number[] = [];
+    for (let i = 0; i < 32; i++) {
+      if (i % 8 === 0) continue;
+      const a = TAU * i / 32, b = TAU * (i + 1) / 32;
+      weakPts.push(1.55 * Math.cos(a), 1.55 * Math.sin(a), 0, 1.55 * Math.cos(b), 1.55 * Math.sin(b), 0);
+    }
+    // Downward double-chevron sap mark
+    weakPts.push(-.72, .52, .02, 0, -.18, .02, 0, -.18, .02, .72, .52, .02);
+    weakPts.push(-.52, .04, .02, 0, -.64, .02, 0, -.64, .02, .52, .04, .02);
+    this.weakenStroke = new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(weakPts, 3)),
+      new THREE.LineBasicMaterial({ color: COLORS.weaken, transparent: true, opacity: .9, depthWrite: false }),
+    );
+    this.weakenSeal.add(this.weakenStroke);
+    this.weakenHalo = this.disc(this.weakenSeal);
+    this.weakenHalo.position.z = -.04;
+    this.weakenHalo.scale.set(1.62, 1.62, 1);
+
+    // Celestial Clockwork Stasis Dome & 60-tick Chronos Dial for Freeze Time (7.0s).
+    this.chronosDome = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 28, 18),
+      new THREE.MeshBasicMaterial({
+        color: COLORS.freeze_time,
+        wireframe: true,
+        transparent: true,
+        opacity: .22,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    this.chronosDome.frustumCulled = false;
+
+    const dialPts: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      const a = TAU * i / 60, b = TAU * (i + 1) / 60;
+      dialPts.push(Math.cos(a), 0, Math.sin(a), Math.cos(b), 0, Math.sin(b));
+      dialPts.push(.84 * Math.cos(a), 0, .84 * Math.sin(a), .84 * Math.cos(b), 0, .84 * Math.sin(b));
+      const inner = i % 5 === 0 ? .76 : .91;
+      dialPts.push(inner * Math.cos(a), 0, inner * Math.sin(a), .99 * Math.cos(a), 0, .99 * Math.sin(a));
+    }
+    this.chronosDial = new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(dialPts, 3)),
+      new THREE.LineBasicMaterial({ color: COLORS.freeze_time, transparent: true, opacity: .82, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    this.chronosDial.frustumCulled = false;
+
+    const handPts = [0, 0, -.14, 0, 0, .74, -.045, 0, .60, 0, 0, .74, .045, 0, .60, 0, 0, .74];
+    this.chronosHand = new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(handPts, 3)),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .94, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    const minPts = [0, 0, -.09, 0, 0, .48, -.035, 0, .38, 0, 0, .48, .035, 0, .38, 0, 0, .48];
+    this.chronosMinuteHand = new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(minPts, 3)),
+      new THREE.LineBasicMaterial({ color: COLORS.freeze_time, transparent: true, opacity: .88, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    this.chronosGroup.add(this.chronosDome, this.chronosDial, this.chronosHand, this.chronosMinuteHand);
+    this.chronosGroup.visible = false;
 
     // Horizontal projection of the anchored Crush column. Teeth point in
     // towards the source of the pressure; the outer strokes mark the real rim.
@@ -406,7 +480,7 @@ export class CursedSpeechVFX {
     for (const wave of waves) {
       if (wave.age >= 0) this.drawWave(wave, this.fronts.get(wave.command)!, intensity, budget);
     }
-    const { binding, motion, silenceLeft, pos, vel } = target;
+    const { binding, motion, silenceLeft, weakenLeft, freezeZone, pos, vel } = target;
     const blast = motion === 'blast_away' && vel.lengthSq() > 40;
     this.bound.visible = binding !== null || blast;
     this.blastAge = motion === 'blast_away' ? this.blastAge + dt : 0;
@@ -414,6 +488,8 @@ export class CursedSpeechVFX {
     else if (blast) this.drawBlast(pos, vel);
     this.drawWake(motion, pos, vel);
     this.drawMute(silenceLeft, pos, viewer);
+    this.drawWeaken(weakenLeft, silenceLeft, pos, viewer);
+    this.drawChronos(freezeZone, intensity);
     this.crushRim.visible = binding?.command === 'crush';
     if (binding?.command === 'crush') {
       this.crushRim.position.set(binding.anchor.x, Math.max(.14, pos.y - 3.02), binding.anchor.z);
@@ -594,6 +670,48 @@ export class CursedSpeechVFX {
     this.paint(this.muteHalo, 'silence', age, 2.3, .47, .18, .96);
   }
 
+  private drawWeaken(left: number, silenceLeft: number, pos: THREE.Vector3, viewer: THREE.Vector3): void {
+    this.weakenSeal.visible = left > 0;
+    if (!this.weakenSeal.visible) return;
+    const age = S.weakenTime - left;
+    const heightOffset = silenceLeft > 0 ? 7.65 : 5.25;
+    this.weakenSeal.position.copy(pos).addScaledVector(UP, heightOffset + .15 * Math.cos(age * 2.9));
+    this.weakenSeal.lookAt(viewer);
+    this.weakenSeal.scale.setScalar(1.14 + .26 * Math.exp(-age * 6.8));
+    this.weakenStroke.material.opacity = .76 + .18 * Math.sin(age * 5.2);
+    this.paint(this.weakenHalo, 'weaken', age, 3.7, .45, -.36, .74);
+  }
+
+  private drawChronos(zone: FreezeTimeZone | null, intensity: number): void {
+    this.chronosGroup.visible = !!zone && zone.remaining > 0;
+    if (!zone || zone.remaining <= 0) return;
+    const elapsed = zone.duration - zone.remaining;
+    const progress = clamp01(elapsed / zone.duration);
+    const fadeIn = clamp01(elapsed / .22);
+    const fadeOut = clamp01(zone.remaining / .35);
+    const alpha = fadeIn * fadeOut * (.72 + .28 * Math.min(intensity, 1.3));
+
+    this.chronosDome.position.copy(zone.center);
+    this.chronosDome.scale.setScalar(zone.radius * (.94 + .06 * fadeIn));
+    this.chronosDome.rotation.y = elapsed * .08;
+    this.chronosDome.material.opacity = .18 * alpha;
+
+    const dialY = Math.max(.22, zone.center.y > 14 ? .28 : zone.center.y + .18);
+    this.chronosDial.position.set(zone.center.x, dialY, zone.center.z);
+    this.chronosDial.scale.setScalar(zone.radius);
+    this.chronosDial.material.opacity = .76 * alpha;
+
+    this.chronosHand.position.copy(this.chronosDial.position).addScaledVector(UP, .06);
+    this.chronosHand.scale.setScalar(zone.radius);
+    this.chronosHand.rotation.set(0, -TAU * progress, 0);
+    this.chronosHand.material.opacity = .92 * alpha;
+
+    this.chronosMinuteHand.position.copy(this.chronosDial.position).addScaledVector(UP, .04);
+    this.chronosMinuteHand.scale.setScalar(zone.radius);
+    this.chronosMinuteHand.rotation.set(0, -TAU * progress * 7, 0);
+    this.chronosMinuteHand.material.opacity = .84 * alpha;
+  }
+
   private drawBlast(pos: THREE.Vector3, vel: THREE.Vector3): void {
     const speed = vel.length(), axis = this.tmp.copy(vel).normalize();
     this.bound.position.copy(pos);
@@ -628,28 +746,39 @@ export class CursedSpeechVFX {
   }
 
   private drawFrozen(projectiles: ProjectileSystem): void {
-    this.frozenMarks.visible = projectiles.areBossProjectilesFrozen;
+    const bossFrozen = projectiles.areBossProjectilesFrozen;
+    const zoneActive = !!projectiles.activeTimeFreezeZone && projectiles.activeTimeFreezeZone.remaining > 0;
+    this.frozenMarks.visible = bossFrozen || zoneActive;
     if (!this.frozenMarks.visible) return;
     let n = 0;
     const cap = Math.floor(132 * (.44 + this.detail * .56));
     const mark = (pos: THREE.Vector3, dir: THREE.Vector3, r: number): void => {
       if (n >= cap) return;
       this.marker.position.copy(pos);
-      this.marker.quaternion.setFromUnitVectors(UP, dir);
+      this.marker.quaternion.setFromUnitVectors(UP, dir.lengthSq() > 1e-6 ? dir : Z);
       this.marker.scale.set(r, r * 1.35, r);
       this.marker.updateMatrix();
       this.frozenMarks.setMatrixAt(n++, this.marker.matrix);
     };
     for (const b of projectiles.bolts) {
-      if (b.active && b.team === 'boss' && !b.dispersed) mark(b.pos, this.tmp.copy(b.vel).normalize(), b.radius * 2.06 + .43);
+      if (!b.active || b.dispersed) continue;
+      if ((bossFrozen && b.team === 'boss') || projectiles.isBoltTimeFrozen(b)) {
+        mark(b.pos, this.tmp.copy(b.vel).normalize(), b.radius * 2.06 + .43);
+      }
     }
     for (const b of projectiles.beams) {
-      if (!b.active || b.team !== 'boss') continue;
-      mark(b.origin, b.dir, b.radius * 1.91);
-      mark(b.endPoint, b.dir, b.radius * 1.63);
+      if (!b.active) continue;
+      if ((bossFrozen && b.team === 'boss') || projectiles.isBeamTimeFrozen(b)) {
+        mark(b.origin, b.dir, b.radius * 1.91);
+        mark(b.endPoint, b.dir, b.radius * 1.63);
+      }
     }
     this.frozenMarks.count = n;
     this.frozenMarks.instanceMatrix.needsUpdate = true;
+  }
+
+  public eraseImplosion(point: THREE.Vector3, dir: THREE.Vector3, radius: number): void {
+    this.emitEcho(point, dir, 'erase', radius, .58, false);
   }
 
   public hide(): void { this.root.visible = false; }
@@ -658,6 +787,8 @@ export class CursedSpeechVFX {
     this.hide();
     for (const e of this.echoes) e.age = e.life;
     this.frozenMarks.count = 0;
+    this.chronosGroup.visible = false;
+    this.weakenSeal.visible = false;
     this.turnMarks.fill(undefined);
     this.turnCursor = 0;
     this.turnStroke.visible = false;
@@ -671,6 +802,11 @@ export class CursedSpeechVFX {
     this.wake.geometry.dispose();
     this.mouthMark.geometry.dispose();
     this.muteStroke.geometry.dispose();
+    this.weakenStroke.geometry.dispose();
+    this.chronosDome.geometry.dispose();
+    this.chronosDial.geometry.dispose();
+    this.chronosHand.geometry.dispose();
+    this.chronosMinuteHand.geometry.dispose();
     this.crushRim.geometry.dispose();
     this.turnStroke.geometry.dispose();
     for (const { threads } of this.fronts.values()) threads.geometry.dispose();

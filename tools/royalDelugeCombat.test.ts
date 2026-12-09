@@ -27,8 +27,8 @@ const vite = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true, include: [] },
 });
-const [{ BossAI }, { ProjectileSystem }, { HexShieldSystem }, { ArenaWorld }, { AudioSystem }, { MonolithSlicer }, { PlayerController }, { GameEngine }, { FugaVFX }] = await Promise.all(
-  ['combat/BossAI', 'combat/ProjectileSystem', 'vfx/HexShieldSystem', 'world/ArenaWorld', 'engine/AudioSystem', 'world/MonolithSlicer', 'combat/PlayerController', 'engine/GameEngine', 'vfx/FugaVFX']
+const [{ BossAI }, { ProjectileSystem }, { HexShieldSystem }, { ArenaWorld }, { DestructionSystem }, { AudioSystem }, { MonolithSlicer }, { PlayerController }, { GameEngine }, { FugaVFX }] = await Promise.all(
+  ['combat/BossAI', 'combat/ProjectileSystem', 'vfx/HexShieldSystem', 'world/ArenaWorld', 'world/DestructionSystem', 'engine/AudioSystem', 'world/MonolithSlicer', 'combat/PlayerController', 'engine/GameEngine', 'vfx/FugaVFX']
     .map(path => vite.ssrLoadModule(`/src/${path}.ts`)),
 ).finally(() => vite.close());
 
@@ -1898,3 +1898,215 @@ test('the real Fuga arrow turns onto the off-axis Boss on Return and keeps its d
   assert.ok(traced[0][1] > traced[0][0] && traced[1][1] < traced[1][0]);
   vfx.reset();
 });
+
+test('Weaken halves Boss attack damage across bolts, beams, and Beam Clash for 10 seconds, while Return restores 100% damage against the Boss', () => {
+  const f = fixture(), { boss, projectiles: q, player, forward } = f;
+  assert.equal(boss.trySpeechBind('weaken', player, forward), true);
+  assert.equal(boss.trySpeechBind('weaken', player, forward), false, 'cannot re-apply while already weakened');
+  assert.equal(boss.isWeakened, true);
+  assert.equal(boss.speechWeakenLeft, CURSED_SPEECH.weakenTime);
+  assert.equal(boss.attackDamageMultiplier, 0.5);
+
+  // 1) Boss-spawned bolts & beams scale by 50% without double-scaling on PlayerController
+  const spawnedBolt = (boss as unknown as { spawnBossBolt: (o: BoltSpawnOptions) => MagicBolt }).spawnBossBolt({
+    team: 'boss', style: 'fireball', origin: player.clone().addScaledVector(forward, 10),
+    direction: forward.clone().negate(), speed: 220, damage: 40, radius: 1, knockbackForce: 100,
+  });
+  assert.equal(spawnedBolt.damage, 20);
+  assert.equal(spawnedBolt.rawBossDamage, 40);
+  assert.equal(spawnedBolt.weakenScaled, true);
+
+  // 2) Pre-existing unscaled Boss bolt & Beam Clash loss ALSO deal 50% damage to Player!
+  const unscaledBolt = q.spawnBolt({
+    team: 'boss', style: 'fireball', origin: player.clone().add(new THREE.Vector3(0, 0, -2)),
+    direction: forward.clone().negate(), speed: 120, damage: 30, radius: 1, knockbackForce: 100,
+  });
+  const p = Object.assign(Object.create(PlayerController.prototype), {
+    pos: player.clone(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, radius: 2, hp: 500, maxHp: 500, mana: 100, maxMana: 100,
+    hurtInvuln: 0, launchTimer: 0, launchElapsed: 0, launchHeavy: false, launchOriginPos: new THREE.Vector3(),
+    slamCooldown: 0, wasWallSlammed: false, isChargingBeam: false, beamCharge: 0, pendingLaunchVel: null,
+    tumbleSpin: new THREE.Vector3(), ragdollBlend: 0, ragdollQuat: new THREE.Quaternion(), ragdollAngVel: new THREE.Vector3(),
+    inShrineDomain: false, chainsawTimer: 0, energyStripFlash: 0,
+    bossAttackDamageMult: boss.attackDamageMultiplier, projectiles: q, hexShields: f.hex, explosions: { spawn() {} },
+    sonicBooms: { spawnClashStarburst() {} }, audio: f.audio,
+    hooks: { onImpactFrame() {}, onHitstop() {}, onCameraShake() {}, onChroma() {}, onFlash() {} },
+    isDomainAmpActive: () => false,
+  });
+  const sandbox = { autoDefense: false, godMode: false } as SandboxConfig;
+  p.resolveBossBoltSweep(spawnedBolt, player.clone(), sandbox, Infinity);
+  assert.equal(p.hp, 480, 'Boss-spawned weakened bolt deals exact 50% (20 instead of 40), never 25%');
+  p.hurtInvuln = 0;
+  p.resolveBossBoltSweep(unscaledBolt, player.clone(), sandbox, Infinity);
+  assert.equal(p.hp, 465, 'pre-existing unscaled bolt ALSO deals exact 50% (15 instead of 30)');
+  p.hurtInvuln = 0;
+  p.onBeamClashOutcome('boss_win', player.clone(), boss.pos, sandbox);
+  assert.equal(p.hp, 453, 'Beam Clash loss deals exact 50% (12 instead of 24)');
+
+  // 3) Returning a weakened Boss bolt via Return restores 100% rawBossDamage against the Boss!
+  const returnedBolt = (boss as unknown as { spawnBossBolt: (o: BoltSpawnOptions) => MagicBolt }).spawnBossBolt({
+    team: 'boss', style: 'fireball', origin: player.clone().addScaledVector(forward, 14),
+    direction: forward.clone().negate(), speed: 280, damage: 46, radius: 1, knockbackForce: 140,
+  });
+  assert.equal(returnedBolt.damage, 23);
+  const { step, pulse } = speechFlight(f, 'return');
+  pulse(CURSED_SPEECH.windup + .02);
+  const bossHpBefore = boss.hp;
+  for (let i = 0; i < 8 && q.bolts.includes(returnedBolt); i++) step(.04);
+  assert.equal(boss.hp, bossHpBefore - 46, 'Return restores full 46 original damage to the Boss');
+
+  // 4) Expires cleanly after 10 seconds independently of Silence/Stop
+  boss.stepSpeechWeaken(9.5);
+  assert.equal(boss.isWeakened, true);
+  boss.stepSpeechWeaken(0.6);
+  assert.equal(boss.isWeakened, false);
+  assert.equal(boss.attackDamageMultiplier, 1);
+});
+
+test('Die shatters orbiting Funnels, is resisted with internal rupture at high Cursed Energy, and executes instantly when Cursed Energy falters', () => {
+  const f = fixture(), { boss, player, forward } = f;
+  // Move an active funnel into the speech cone in front of the Boss
+  const funnels = (boss as unknown as { funnels: Array<{ active: boolean; mesh: THREE.Mesh }> }).funnels;
+  funnels[0].mesh.position.copy(player).addScaledVector(forward, 22);
+  assert.equal(funnels[0].active, true);
+  assert.equal(boss.destroyOrbitingFunnelsInCone(player, forward, 190, CURSED_SPEECH.baseRadius, CURSED_SPEECH.spread), 1);
+  assert.equal(funnels[0].active, false, 'low-cursed-energy Funnel is shattered immediately');
+
+  // At full HP (high Cursed Energy), Boss resists instant death but suffers internal rupture!
+  const startHp = boss.hp;
+  assert.equal(boss.trySpeechBind('die', player, forward), true);
+  assert.equal(boss.lastSpeechOutcome, 'resisted');
+  assert.equal(boss.hp, startHp - CURSED_SPEECH.dieResistDamage);
+  assert.ok(!boss.isDefeated());
+
+  // Destabilizing Boss with Weaken + Silence + Stop expands execution threshold up to 30%+ Max HP!
+  boss.hp = Math.floor(boss.maxHp * 0.27); // > 18% base threshold, <= 28%..32% destabilized threshold!
+  assert.equal(boss.trySpeechBind('weaken', player, forward), true);
+  assert.equal(boss.trySpeechBind('silence', player, forward), true);
+  assert.equal(boss.trySpeechBind('stop', player, forward), true);
+  assert.equal(boss.trySpeechBind('die', player, forward), true);
+  assert.equal(boss.lastSpeechOutcome, 'applied');
+  assert.equal(boss.hp, 0);
+  assert.equal(boss.isDefeated(), true);
+});
+
+test('Erase truly deletes obstacles, projectiles, beams, and the Boss from the arena scene graph without defeat rubble, and restores cleanly on reset', () => {
+  const f = fixture(), { scene, world, boss, projectiles: q, player, forward, craters, breaks } = f;
+  const slicer = new MonolithSlicer(scene, f.destruction as never, f.audio);
+  const pillar = pickCover(f, 0, 18, new THREE.Vector3(3.2, 12, 3.2), true);
+  scene.add(pillar.mesh);
+  const bedrock = pickCover(f, -6, 20, new THREE.Vector3(3, 12, 3), false);
+  scene.add(bedrock.mesh);
+  bedrock.eaBedrock = true;
+
+  // Spawn active Boss bolt & Boss beam in the arena
+  const bossBolt = q.spawnBolt({
+    team: 'boss', style: 'fireball', origin: player.clone().addScaledVector(forward, 15),
+    direction: forward.clone().negate(), speed: 120, damage: 22, radius: 1,
+  });
+  q.spawnBeam({
+    team: 'boss', origin: boss.pos.clone(), direction: forward.clone().negate(),
+    maxLength: 80, radius: 1.5, duration: 1.0, damagePerSecond: 30,
+  });
+  assert.ok(scene.children.includes(boss.group));
+  assert.ok(world.obstacles.includes(pillar) && scene.children.includes(pillar.mesh));
+
+  // Erase obstacle via MonolithSlicer & sweep projectile + Boss via CursedSpeech/GameEngine!
+  slicer.eraseFromArena(pillar, world.obstacles);
+  assert.equal(world.obstacles.includes(pillar), false, 'pillar removed from arena obstacles');
+  assert.equal(pillar.mesh.parent, null, 'pillar mesh detached from Scene, not merely hidden');
+  assert.equal(world.obstacles.includes(bedrock), true, 'bedrock boundary remains intact');
+
+  const { step, pulse } = speechFlight(f, 'erase');
+  pulse(CURSED_SPEECH.windup + .03);
+  step(.04);
+  assert.equal(q.bolts.includes(bossBolt), false, 'caught bolt erased cleanly');
+
+  craters.length = breaks.length = 0;
+  assert.equal(boss.trySpeechBind('erase', player, forward), true);
+  assert.equal(boss.isErased, true);
+  assert.equal(boss.hp, 0);
+  assert.equal(boss.group.parent, null, 'Boss group truly detached from Scene');
+  assert.equal(boss.mainSigil.mesh.parent, null, 'Boss sigil detached from Scene');
+  assert.equal(q.bolts.length, 0);
+  assert.equal(q.beams.length, 0);
+  assert.deepEqual(craters, [], 'Erase leaves zero defeat craters');
+
+  // Reset restores Boss & erased arena obstacles back into the Scene!
+  boss.reset();
+  slicer.reset(world.obstacles);
+  assert.equal(boss.isErased, false);
+  assert.equal(boss.hp, boss.maxHp);
+  assert.equal(boss.group.parent, scene);
+  assert.equal(world.obstacles.includes(pillar), true);
+  assert.equal(pillar.mesh.parent, scene);
+});
+
+test('Freeze Time halts Boss, projectiles, beams, and physical rubble inside the 46m zone for 7s while Player acts freely and stacks kinetic impulse', () => {
+  const f = fixture(), { scene, world, boss, projectiles: q, player, forward } = f;
+  q.resolvePlayerContact = undefined;
+  player.set(0, 6, 0);
+  boss.pos.set(0, 8, -40);
+  boss.group.position.copy(boss.pos);
+  const speech = new CursedSpeech();
+  const zone = speech.deployFreezeZone(boss.pos.clone());
+  boss.setTimeFreezeZone(zone);
+  q.setTimeFreezeZone(zone);
+
+  // Projectile inside the 46m Chronos Zone vs projectile outside the zone
+  const insideBolt = q.spawnBolt({
+    team: 'boss', style: 'fireball', origin: boss.pos.clone().add(new THREE.Vector3(4, 0, 5)),
+    direction: forward.clone().negate(), speed: 150, damage: 20, radius: 1,
+  });
+  const outsideBolt = q.spawnBolt({
+    team: 'boss', style: 'fireball', origin: boss.pos.clone().add(new THREE.Vector3(90, 0, 0)),
+    direction: forward.clone().negate(), speed: 150, damage: 20, radius: 1,
+  });
+  const insideStart = insideBolt.pos.clone();
+  const outsideStart = outsideBolt.pos.clone();
+
+  // Physical debris inside vs outside FreezeTimeZone
+  const canvas = { width: 0, height: 0, getContext: () => ({ clearRect() {}, beginPath() {}, arc() {}, fill() {}, createRadialGradient: () => ({ addColorStop() {} }) }) };
+  const docDesc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => canvas } });
+  let realDestruction: InstanceType<typeof DestructionSystem>;
+  try { realDestruction = new DestructionSystem(scene); }
+  finally {
+    if (docDesc) Object.defineProperty(globalThis, 'document', docDesc);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+  realDestruction.setTimeFreezeZone(zone);
+  realDestruction.shatterPillar(boss.pos.clone(), new THREE.Vector3(3, 8, 3));
+  const chunks = (realDestruction as unknown as { flyingChunks: Array<{ active: boolean; pos: THREE.Vector3 }> }).flyingChunks;
+  const activeChunk = chunks.find(c => c.active)!;
+  const chunkStart = activeChunk.pos.clone();
+
+  const bossStart = boss.pos.clone();
+  boss.update(0.5, player, player, new THREE.Vector3(), { bossActive: true, bossDifficulty: 'normal' } as SandboxConfig, 0.5);
+  q.update(0.5, player, player, null);
+  realDestruction.update(0.5, player);
+
+  assert.deepEqual(boss.pos.toArray(), bossStart.toArray(), 'Boss frozen inside 46m Chronos Zone');
+  assert.deepEqual(insideBolt.pos.toArray(), insideStart.toArray(), 'Projectile inside zone stays motionless');
+  assert.notDeepEqual(outsideBolt.pos.toArray(), outsideStart.toArray(), 'Projectile outside zone keeps flying');
+  assert.deepEqual(activeChunk.pos.toArray(), chunkStart.toArray(), 'Physical rubble inside zone stays suspended in mid-air');
+
+  // Player hits the frozen Boss -> HP drops immediately while knockback stacks into temporalStoredImpulse!
+  const hpBefore = boss.hp;
+  assert.equal(boss.takeBlackFlashHit(120, new THREE.Vector3(1, 0, -1).normalize()), true);
+  assert.equal(boss.hp, hpBefore - 120);
+  assert.deepEqual(boss.pos.toArray(), bossStart.toArray(), 'Boss stays frozen in place during the 7s stasis');
+
+  // Advance full 7.0s -> Chronos Zone expires and stored kinetic impulse launches the Boss!
+  assert.equal(speech.tick(7.05, 7.05, null, 1), true);
+  assert.equal(speech.freezeZone, null);
+  boss.setTimeFreezeZone(null);
+  q.setTimeFreezeZone(null);
+  realDestruction.setTimeFreezeZone(null);
+  assert.ok(boss.vel.length() > 120, 'accumulated kinetic momentum erupts on Toki Ugoku thaw');
+  q.update(0.1, player, player, null);
+  realDestruction.update(0.1, player);
+  assert.notDeepEqual(insideBolt.pos.toArray(), insideStart.toArray(), 'suspended projectile resumes flight after 7s');
+  assert.notDeepEqual(activeChunk.pos.toArray(), chunkStart.toArray(), 'suspended rubble resumes falling after 7s');
+  void world;
+});
+

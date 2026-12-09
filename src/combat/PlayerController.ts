@@ -283,6 +283,7 @@ export class PlayerController {
   }
 
   // Arcane Blink hold state
+  public bossAttackDamageMult = 1.0;
   private isHoldingBlink = false;
   private blinkHoldTime = 0;
   private blinkAimSoundPlayed = false;
@@ -575,6 +576,7 @@ export class PlayerController {
     this.pitch = 0.12;
     this.hp = this.maxHp;
     this.mana = this.maxMana;
+    this.bossAttackDamageMult = 1.0;
     this.movementMode = 'ground';
     this.isGrounded = true;
     this.isSprinting = false;
@@ -787,7 +789,7 @@ export class PlayerController {
     if (!canAutoDefend) return;
 
     for (const bm of this.projectiles.beams) {
-      if (!bm.active || bm.team !== 'boss' || bm.blockedByShield || bm.inClash) continue;
+      if (!bm.active || bm.team !== 'boss' || bm.blockedByShield || bm.inClash || this.projectiles.isBeamTimeFrozen(bm)) continue;
       const hit = this.hexShields.planDefenseForBeam(
         this.pos,
         bm.origin,
@@ -3424,7 +3426,7 @@ export class PlayerController {
     if (!useLiveBoltTrace) {
       for (let i = this.projectiles.bolts.length - 1; i >= 0; i--) {
         const b = this.projectiles.bolts[i];
-        if (!b.active || b.team !== 'boss' || b.dispersed || b.stagedReveal) continue;
+        if (!b.active || b.team !== 'boss' || b.dispersed || b.stagedReveal || this.projectiles.isBoltTimeFrozen(b)) continue;
         const nextPos = b.pos.clone().addScaledVector(b.vel, dt);
         const contact = this.resolveBossBoltSweep(b, nextPos, sandbox);
         if (contact && contact.kind !== 'shield') this.projectiles.removeBoltAt(i);
@@ -3433,7 +3435,7 @@ export class PlayerController {
 
     // B) Check Boss Beams — DOMAIN AMPLIFICATION NULLIFY & PROACTIVE HEX SHIELD BLOCKING
     for (const bm of this.projectiles.beams) {
-      if (!bm.active || bm.team !== 'boss' || bm.inClash) continue;
+      if (!bm.active || bm.team !== 'boss' || bm.inClash || this.projectiles.isBeamTimeFrozen(bm)) continue;
 
       // 0. DOMAIN AMPLIFICATION (領域展延): Swallows even Phase-3 Massive Cataclysm Beams & triggers BLACK FLASH!
       if (domainAmpActive) {
@@ -3472,7 +3474,8 @@ export class PlayerController {
         this.projectiles.truncateBeamAtShield(bm, shieldHit.distance, shieldHit.point);
 
         if (!sandbox.infiniteMana) {
-          this.mana = Math.max(0, this.mana - (bm.massive ? 44 : 24) * dt);
+          const drainScale = bm.weakenScaled ? 0.5 : this.bossAttackDamageMult;
+          this.mana = Math.max(0, this.mana - (bm.massive ? 44 : 24) * drainScale * dt);
         }
 
         if (this.beamShieldTick <= 0) {
@@ -3530,7 +3533,8 @@ export class PlayerController {
         }
         const launchVel = bm.dir.clone().multiplyScalar(bm.knockbackForce);
         launchVel.y = Math.min(launchVel.y + 2, -16);
-        this.launchPlayer(bm.damagePerSecond * 0.42, launchVel, bm.massive ? 1.55 : 1.15, true, sandbox, true);
+        const effDps = bm.weakenScaled ? bm.damagePerSecond : bm.damagePerSecond * this.bossAttackDamageMult;
+        this.launchPlayer(effDps * 0.42, launchVel, bm.massive ? 1.55 : 1.15, true, sandbox, true);
       }
     }
   }
@@ -3540,7 +3544,7 @@ export class PlayerController {
   }
 
   public resolveBossBoltSweep(b: MagicBolt, end: THREE.Vector3, sandbox: SandboxConfig, wallDistance = Infinity): BoltSweepContact | null {
-    if (wallDistance <= 0) return null;
+    if (wallDistance <= 0 || this.projectiles.isBoltTimeFrozen(b)) return null;
     const domainAmpActive = this.isDomainAmpActive();
     const chainsawActive = this.chainsawTimer > 0;
     const canAutoDefend = !domainAmpActive && !chainsawActive && this.canAutoDefendThreat(sandbox);
@@ -3597,6 +3601,7 @@ export class PlayerController {
 
     if (distance < this.radius + b.radius + (b.heavyOrb ? 2.4 : 0.45)) {
       const hitDir = b.vel.clone().normalize();
+      const boltDmg = b.weakenScaled ? b.damage : b.damage * this.bossAttackDamageMult;
       if (b.heavyOrb) {
         // Iconic reference2.mp4 @ 10.01s -> 11.63s sequence!
         // Shatter shield -> Colossal Cel Explosion -> True Freeze Hit-Pause + 4-Stage Impact Frame -> Instant 200 m/s Snap-Launch!
@@ -3617,7 +3622,7 @@ export class PlayerController {
 
         const launchVel = hitDir.clone().multiplyScalar(b.knockbackForce);
         launchVel.y = Math.min(launchVel.y, -38);
-        this.launchPlayer(b.damage, launchVel, 1.55, true, sandbox, true);
+        this.launchPlayer(boltDmg, launchVel, 1.55, true, sandbox, true);
       } else {
         // Regular bolt direct hit -> crisp brief hit-pause + snap knockback!
         this.explosions.spawn(point, 3.6, 0.48);
@@ -3626,7 +3631,7 @@ export class PlayerController {
         this.hooks.onHitstop(0.105);
         const launchVel = hitDir.clone().multiplyScalar(Math.max(125, b.knockbackForce));
         launchVel.y += 10;
-        this.launchPlayer(b.damage, launchVel, 0.95, false, sandbox, true);
+        this.launchPlayer(boltDmg, launchVel, 0.95, false, sandbox, true);
       }
       return { kind: 'body', point };
     }
@@ -3696,10 +3701,17 @@ export class PlayerController {
   /**
    * Section 2.1: Checks if any hostile Boss bolt or beam is critically close on the frame DASH is pressed.
    */
+  public applySpeechBacklash(amount: number, sandbox: SandboxConfig): void {
+    if (!sandbox.godMode && this.hp > 1) {
+      this.hp = Math.max(1, this.hp - amount);
+    }
+    this.energyStripFlash = Math.max(this.energyStripFlash, 0.85);
+  }
+
   private checkPerfectDodgeThreat(): boolean {
     if (this.projectiles.areBossProjectilesFrozen) return false;
     for (const b of this.projectiles.bolts) {
-      if (!b.active || b.team !== 'boss' || b.dispersed) continue;
+      if (!b.active || b.team !== 'boss' || b.dispersed || this.projectiles.isBoltTimeFrozen(b)) continue;
       const threshold = b.heavyOrb ? 20.0 : 12.0;
       const dist = b.pos.distanceTo(this.pos);
       if (dist <= threshold) {
@@ -3708,7 +3720,7 @@ export class PlayerController {
     }
 
     for (const bm of this.projectiles.beams) {
-      if (!bm.active || bm.team !== 'boss' || bm.inClash) continue;
+      if (!bm.active || bm.team !== 'boss' || bm.inClash || this.projectiles.isBeamTimeFrozen(bm)) continue;
       const toP = this.pos.clone().sub(bm.origin);
       const proj = THREE.MathUtils.clamp(toP.dot(bm.dir), 0, bm.length);
       const closest = bm.origin.clone().addScaledVector(bm.dir, proj);
@@ -3752,7 +3764,7 @@ export class PlayerController {
       this.hooks.onHitstop(0.145);
       const launchVel = awayFromBoss.multiplyScalar(175);
       launchVel.y = Math.min(launchVel.y, -18);
-      this.launchPlayer(24, launchVel, 1.45, true, sandbox, true);
+      this.launchPlayer(24 * this.bossAttackDamageMult, launchVel, 1.45, true, sandbox, true);
     } else {
       // Neutral mid-air draw: dramatic recoil pushback without heavy damage
       this.explosions.spawn(clashPoint, 10.5, 0.92, 'energy_clash');

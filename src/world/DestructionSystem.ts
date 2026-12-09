@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isInsideFreezeZone, type FreezeTimeZone } from '../combat/CursedSpeech.ts';
 import type { BoxObstacle } from '../types/game';
 
 interface FlyingChunk {
@@ -226,6 +227,7 @@ export class DestructionSystem {
   private groundRings: GroundDustRing[] = [];
   private scorchDecals: ScorchDecal[] = [];
   private qualityScale = 1.0;
+  private timeFreezeZone: FreezeTimeZone | null = null;
 
   private staticSlabs: StaticSlab[] = [];
   private flyingChunks: FlyingChunk[] = [];
@@ -1034,12 +1036,16 @@ export class DestructionSystem {
     }
   }
 
+  public setTimeFreezeZone(zone: FreezeTimeZone | null): void {
+    this.timeFreezeZone = zone;
+  }
+
   public update(dt: number, eye: THREE.Vector3): void {
     // 1. Static crater / trench boulders
     let staticDirty = false;
     for (let i = this.staticSlabs.length - 1; i >= 0; i--) {
       const s = this.staticSlabs[i];
-      s.age += dt;
+      if (!isInsideFreezeZone(this.timeFreezeZone, s.pos)) s.age += dt;
       if (s.age >= s.maxAge) {
         this.staticSlabs.splice(i, 1);
         staticDirty = true;
@@ -1070,25 +1076,27 @@ export class DestructionSystem {
       const c = this.flyingChunks[i];
       if (!c.active) continue;
 
-      c.age += dt;
-      if (c.age >= c.maxAge) {
-        c.active = false;
-        continue;
-      }
+      if (!isInsideFreezeZone(this.timeFreezeZone, c.pos)) {
+        c.age += dt;
+        if (c.age >= c.maxAge) {
+          c.active = false;
+          continue;
+        }
 
-      c.vel.y -= 34 * dt;
-      c.pos.addScaledVector(c.vel, dt);
-      if (c.pos.y < c.scale.y * 0.45) {
-        c.pos.y = c.scale.y * 0.45;
-        c.vel.y = Math.abs(c.vel.y) * 0.28;
-        c.vel.x *= 0.68;
-        c.vel.z *= 0.68;
-        c.angVel.multiplyScalar(0.68);
-      }
+        c.vel.y -= 34 * dt;
+        c.pos.addScaledVector(c.vel, dt);
+        if (c.pos.y < c.scale.y * 0.45) {
+          c.pos.y = c.scale.y * 0.45;
+          c.vel.y = Math.abs(c.vel.y) * 0.28;
+          c.vel.x *= 0.68;
+          c.vel.z *= 0.68;
+          c.angVel.multiplyScalar(0.68);
+        }
 
-      c.rot.x += c.angVel.x * dt;
-      c.rot.y += c.angVel.y * dt;
-      c.rot.z += c.angVel.z * dt;
+        c.rot.x += c.angVel.x * dt;
+        c.rot.y += c.angVel.y * dt;
+        c.rot.z += c.angVel.z * dt;
+      }
 
       const fade = c.age > c.maxAge - 0.55 ? Math.max(0, (c.maxAge - c.age) / 0.55) : 1;
       this.dummy.position.copy(c.pos);
@@ -1108,41 +1116,43 @@ export class DestructionSystem {
       const b = this.edgeBlocks[i];
       if (!b.active) continue;
 
-      b.age += dt;
-      if (b.age >= b.maxAge) {
-        b.active = false;
-        continue;
-      }
-
-      const prevVy = b.vel.y;
-      b.vel.y -= 42 * dt;
-      b.pos.addScaledVector(b.vel, dt);
-
-      const floorY = b.scale.y * 0.74;
-      if (b.pos.y < floorY) {
-        b.pos.y = floorY;
-        if (prevVy < -14) {
-          this.spawnDust(
-            new THREE.Vector3(b.pos.x, 0.7, b.pos.z),
-            new THREE.Vector3((Math.random() - 0.5) * 5, 2.2, (Math.random() - 0.5) * 5),
-            1.8,
-            5.8,
-            0.95,
-            0.46,
-            true,
-            0xc8c3bb
-          );
+      if (!isInsideFreezeZone(this.timeFreezeZone, b.pos)) {
+        b.age += dt;
+        if (b.age >= b.maxAge) {
+          b.active = false;
+          continue;
         }
-        b.vel.y = Math.abs(b.vel.y) * 0.22;
-        if (b.vel.y < 1.8) b.vel.y = 0;
-        b.vel.x *= 0.58;
-        b.vel.z *= 0.58;
-        b.angVel.multiplyScalar(0.55);
-      }
 
-      b.rot.x += b.angVel.x * dt;
-      b.rot.y += b.angVel.y * dt;
-      b.rot.z += b.angVel.z * dt;
+        const prevVy = b.vel.y;
+        b.vel.y -= 42 * dt;
+        b.pos.addScaledVector(b.vel, dt);
+
+        const floorY = b.scale.y * 0.74;
+        if (b.pos.y < floorY) {
+          b.pos.y = floorY;
+          if (prevVy < -14) {
+            this.spawnDust(
+              new THREE.Vector3(b.pos.x, 0.7, b.pos.z),
+              new THREE.Vector3((Math.random() - 0.5) * 5, 2.2, (Math.random() - 0.5) * 5),
+              1.8,
+              5.8,
+              0.95,
+              0.46,
+              true,
+              0xc8c3bb
+            );
+          }
+          b.vel.y = Math.abs(b.vel.y) * 0.22;
+          if (b.vel.y < 1.8) b.vel.y = 0;
+          b.vel.x *= 0.58;
+          b.vel.z *= 0.58;
+          b.angVel.multiplyScalar(0.55);
+        }
+
+        b.rot.x += b.angVel.x * dt;
+        b.rot.y += b.angVel.y * dt;
+        b.rot.z += b.angVel.z * dt;
+      }
 
       const fade = b.age > b.maxAge - 0.8 ? Math.max(0, (b.maxAge - b.age) / 0.8) : 1;
       this.dummy.position.copy(b.pos);
@@ -1230,6 +1240,7 @@ export class DestructionSystem {
   }
 
   public reset(): void {
+    this.timeFreezeZone = null;
     for (const r of this.groundRings) {
       this.scene.remove(r.mesh);
       r.mat.dispose();

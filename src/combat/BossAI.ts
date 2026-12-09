@@ -5,7 +5,7 @@ import type { DestructionSystem } from '../world/DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
-import type { MagicBolt, ProjectileSystem, BoltSweepContact } from './ProjectileSystem';
+import type { BeamSpawnOptions, BoltSpawnOptions, BoltSweepContact, MagicBeam, MagicBolt, ProjectileSystem } from './ProjectileSystem';
 import { GATE_OF_BABYLON, gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
 import { DELUGE_FINALE, DELUGE_PRESSURE, DELUGE_RELICS, delugeRelicVariant } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import type { DelugeRelic } from '../spells/gateOfBabylon/RoyalDelugePlan';
@@ -18,6 +18,7 @@ import { DelugeBossReaction } from '../vfx/DelugeBossReaction';
 import type { EnkiduTarget } from './Enkidu';
 import { EA } from '../spells/EaConfig';
 import { CURSED_SPEECH as S, SPEECH_COMMANDS, type SpeechBossCommand, type SpeechMotion, type SpeechSlam } from '../spells/CursedSpeechConfig';
+import { isInsideFreezeZone, type FreezeTimeZone } from './CursedSpeech';
 import { SpeechBinding, type CrushSurfaceContact, type SpeechCollision } from './SpeechBinding';
 
 type BossHitImpact = 'tick' | 'direct' | 'heavy';
@@ -156,17 +157,28 @@ export class BossAI implements EnkiduTarget {
 
   public speechBinding: SpeechBinding | null = null;
   public speechSilenceLeft = 0;
+  public speechWeakenLeft = 0;
+  public lastSpeechOutcome: 'applied' | 'resisted' | null = null;
   private speechBlastLaunch = false;
+  private erasedFromArena = false;
+  private timeFreezeZone: FreezeTimeZone | null = null;
+  private wasTimeFrozen = false;
+  private readonly temporalStoredImpulse = new THREE.Vector3();
   private readonly speechPrevious = new THREE.Vector3();
   private readonly collideSpeech: SpeechCollision = (pos, vel, radius, normal) =>
     this.world.resolveSphereCollision(pos, vel, radius, normal);
 
-  private get restrained(): boolean { return this.enkiduBound || this.eaPinned || this.speechBinding !== null; }
+  private get restrained(): boolean { return this.enkiduBound || this.eaPinned || this.speechBinding !== null || this.isTimeFrozen; }
   public get speechMotion(): SpeechMotion | null {
     return this.speechBinding?.command ?? (this.speechBlastLaunch && this.launchTimer > 0 ? 'blast_away' : null);
   }
 
   private get isSilenced(): boolean { return this.speechSilenceLeft > 0; }
+  public get isWeakened(): boolean { return this.speechWeakenLeft > 0; }
+  public get isErased(): boolean { return this.erasedFromArena; }
+  public get isTimeFrozen(): boolean { return !this.erasedFromArena && isInsideFreezeZone(this.timeFreezeZone, this.pos, this.radius); }
+  public get attackDamageMultiplier(): number { return this.isWeakened ? S.weakenAttackMult : 1; }
+  public get clashPushMultiplier(): number { return this.isWeakened ? S.weakenClashMult : 1; }
   private get isSleeping(): boolean { return this.speechBinding?.command === 'sleep'; }
   private get rejectsSpeechImpact(): boolean { return this.speechBinding?.rejectsImpact ?? false; }
 
@@ -195,6 +207,7 @@ export class BossAI implements EnkiduTarget {
   private telegraphMat: THREE.LineBasicMaterial;
   private funnels: FunnelOrb[] = [];
 
+  private scene: THREE.Scene;
   private world: ArenaWorld;
   private destruction: DestructionSystem;
   private audio: AudioSystem;
@@ -223,6 +236,7 @@ export class BossAI implements EnkiduTarget {
     projectiles: ProjectileSystem,
     hooks: BossCombatHooks
   ) {
+    this.scene = scene;
     this.world = world;
     this.destruction = destruction;
     this.audio = audio;
@@ -491,6 +505,22 @@ export class BossAI implements EnkiduTarget {
   }
 
   public reset(): void {
+    if (this.erasedFromArena) {
+      this.erasedFromArena = false;
+      if (!this.group.parent) this.scene.add(this.group);
+      if (!this.mainSigil.mesh.parent) this.scene.add(this.mainSigil.mesh);
+      if (!this.outerSigil.mesh.parent) this.scene.add(this.outerSigil.mesh);
+      if (!this.telegraphLine.parent) this.scene.add(this.telegraphLine);
+      for (const f of this.funnels) {
+        if (!f.mesh.parent) this.scene.add(f.mesh);
+        if (!f.sigil.mesh.parent) this.scene.add(f.sigil.mesh);
+        if (!f.tether.parent) this.scene.add(f.tether);
+      }
+    }
+    this.timeFreezeZone = null;
+    this.wasTimeFrozen = false;
+    this.temporalStoredImpulse.set(0, 0, 0);
+    this.lastSpeechOutcome = null;
     this.clearSpeechEffects();
     this.enkiduBound = false;
     this.enkiduSeal = 0;
@@ -604,6 +634,7 @@ export class BossAI implements EnkiduTarget {
 
   public trySpeechBind(command: SpeechBossCommand, source: THREE.Vector3, direction: THREE.Vector3): boolean {
     if (this.enkiduBound || this.eaPinned || this.hp <= 0 || this.speechMotion === command) return false;
+    this.lastSpeechOutcome = 'applied';
     if (command === 'silence') {
       if (this.isSilenced) return false;
       this.speechSilenceLeft = S.silenceTime;
@@ -614,6 +645,22 @@ export class BossAI implements EnkiduTarget {
       if (!this.speechMotion) this.stateLabel = 'JUGON · BUNGKAM';
       this.syncCombatSigil();
       this.syncCombatSigilWindow();
+      return true;
+    }
+    if (command === 'weaken') {
+      if (this.isWeakened) return false;
+      this.speechWeakenLeft = S.weakenTime;
+      if (!this.speechMotion && !this.isSilenced) this.stateLabel = 'JUGON · MELEMAH';
+      this.syncCombatSigil();
+      this.syncCombatSigilWindow();
+      return true;
+    }
+    if (command === 'die') {
+      this.lastSpeechOutcome = this.resolveSpeechDie(direction) ? 'applied' : 'resisted';
+      return true;
+    }
+    if (command === 'erase') {
+      this.eraseFromExistence();
       return true;
     }
     if (command === 'blast_away') {
@@ -667,7 +714,7 @@ export class BossAI implements EnkiduTarget {
     this.smoothTarget.copy(this.pos);
     this.repositionTimer = Math.min(this.repositionTimer, .38);
     this.shieldCooldown = Math.max(this.shieldCooldown, .18);
-    this.stateLabel = this.isSilenced ? 'JUGON · BUNGKAM' : 'ARCANE SOVEREIGN';
+    this.stateLabel = this.isSilenced ? 'JUGON · BUNGKAM' : this.isWeakened ? 'JUGON · MELEMAH' : 'ARCANE SOVEREIGN';
     this.syncCombatSigil();
     this.syncCombatSigilWindow();
   }
@@ -675,6 +722,7 @@ export class BossAI implements EnkiduTarget {
   public clearSpeechEffects(): void {
     this.releaseSpeech();
     this.stepSpeechSilence(this.speechSilenceLeft);
+    this.stepSpeechWeaken(this.speechWeakenLeft);
     if (this.speechBlastLaunch) {
       this.speechBlastLaunch = false;
       this.launchTimer = 0;
@@ -689,10 +737,190 @@ export class BossAI implements EnkiduTarget {
     this.speechSilenceLeft = Math.max(0, this.speechSilenceLeft - realDt);
     if (this.speechSilenceLeft <= 1e-6) {
       this.speechSilenceLeft = 0;
-      if (this.stateLabel === 'JUGON · BUNGKAM') this.stateLabel = 'ARCANE SOVEREIGN';
+      if (this.stateLabel === 'JUGON · BUNGKAM') {
+        this.stateLabel = this.isWeakened ? 'JUGON · MELEMAH' : 'ARCANE SOVEREIGN';
+      }
       this.syncCombatSigil();
       this.syncCombatSigilWindow();
     }
+  }
+
+  public stepSpeechWeaken(realDt: number): void {
+    if (!this.isWeakened) return;
+    this.speechWeakenLeft = Math.max(0, this.speechWeakenLeft - realDt);
+    if (this.speechWeakenLeft <= 1e-6) {
+      this.speechWeakenLeft = 0;
+      if (this.stateLabel === 'JUGON · MELEMAH') {
+        this.stateLabel = this.isSilenced ? 'JUGON · BUNGKAM' : 'ARCANE SOVEREIGN';
+      }
+      this.syncCombatSigil();
+      this.syncCombatSigilWindow();
+    }
+  }
+
+  public setTimeFreezeZone(zone: FreezeTimeZone | null): void {
+    this.timeFreezeZone = zone;
+    const frozenNow = this.isTimeFrozen;
+    if (frozenNow && !this.wasTimeFrozen) {
+      this.stateLabel = 'JUGON · WAKTU TERHENTI';
+    } else if (!frozenNow && this.wasTimeFrozen && this.hp > 0 && !this.erasedFromArena) {
+      if (this.temporalStoredImpulse.lengthSq() > 1) {
+        const releaseVel = this.temporalStoredImpulse.clone();
+        this.temporalStoredImpulse.set(0, 0, 0);
+        this.explosions.spawn(this.pos, 14.5, 0.78, 'energy_clash');
+        this.hooks.onImpactFrame('halftone', 0.13, this.pos);
+        this.hooks.onHitstop(0.1);
+        this.hooks.onCameraShake(1.35);
+        this.hooks.onEpicNotice('TOKI UGOKU · IMPULS WAKTU MELEDAK', 'cyan');
+        this.launchBoss(releaseVel, 1.35, false);
+      } else if (this.stateLabel === 'JUGON · WAKTU TERHENTI') {
+        this.stateLabel = this.isSilenced ? 'JUGON · BUNGKAM' : this.isWeakened ? 'JUGON · MELEMAH' : 'ARCANE SOVEREIGN';
+      }
+    }
+    this.wasTimeFrozen = frozenNow;
+  }
+
+  private storeTemporalHitImpulse(impulse: THREE.Vector3): void {
+    this.temporalStoredImpulse.add(impulse);
+    if (this.temporalStoredImpulse.lengthSq() > 280 * 280) {
+      this.temporalStoredImpulse.setLength(280);
+    }
+  }
+
+  /** Instantly shatters low-cursed-energy orbiting Funnels caught in Die (`Shine`) or Erase (`Kiero`). */
+  public destroyOrbitingFunnelsInCone(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    reach: number,
+    baseRadius: number,
+    spread: number,
+    silent = false,
+  ): number {
+    let destroyed = 0;
+    for (const f of this.funnels) {
+      if (!f.active) continue;
+      const rel = f.mesh.position.clone().sub(origin);
+      const depth = rel.dot(dir);
+      if (depth < -2.4 || depth > reach + 2.4) continue;
+      const radialSq = Math.max(0, rel.lengthSq() - depth * depth);
+      const coneRad = baseRadius + Math.max(0, depth) * spread + 2.4;
+      if (radialSq > coneRad * coneRad) continue;
+      f.active = false;
+      f.mesh.visible = false;
+      f.sigil.mesh.visible = false;
+      f.tether.visible = false;
+      if (!silent) this.explosions.spawn(f.mesh.position, 4.2, 0.42, 'energy_clash');
+      destroyed++;
+    }
+    return destroyed;
+  }
+
+  /** Evaluates Die (`Shine`) against the Boss's cursed-energy reserves. Returns true on instant execution. */
+  private resolveSpeechDie(direction: THREE.Vector3): boolean {
+    let threshold: number = S.dieBaseThreshold;
+    if (this.isWeakened) threshold += S.dieDebuffBonus;
+    if (this.isSilenced) threshold += S.dieDebuffBonus;
+    if (this.speechBinding !== null || this.isTimeFrozen || this.launchTimer > 0 || this.delugeFlinch > 0) {
+      threshold += S.dieBoundBonus;
+    }
+    threshold = Math.min(S.dieMaxThreshold, threshold);
+
+    this.hexShields.quenchTeam('boss');
+    this.interruptAttack(true);
+
+    if (this.hp <= this.maxHp * threshold) {
+      this.stateLabel = 'JUGON · MATI';
+      for (const f of this.funnels) {
+        f.active = false;
+        f.mesh.visible = false;
+        f.sigil.mesh.visible = false;
+        f.tether.visible = false;
+      }
+      this.explosions.spawn(this.pos, 22.0, 1.25, 'energy_clash');
+      this.hooks.onImpactFrame('silhouette', 0.22, this.pos);
+      this.hooks.onHitstop(S.dieHitstop);
+      this.hooks.onEpicNotice('JUGON · SHINE — INSTANT DEATH', 'crimson');
+      this.applyDamage(this.hp, true);
+      if (this.hp <= 0) this.hideDefeatedVisuals();
+      return true;
+    }
+
+    // High Cursed Energy Resistance: survives instant death, but suffers internal rupture!
+    const rupture = S.dieResistDamage + (this.hp <= this.maxHp * 0.5 ? S.dieLowHpBonusDamage : 0);
+    this.applyDamage(rupture, true);
+    if (this.hp <= 0) {
+      this.hideDefeatedVisuals();
+      return true;
+    }
+    this.staggerMeter += 34;
+    this.delugeFlinch = Math.max(this.delugeFlinch, 0.45);
+    const shove = direction.clone().normalize().multiplyScalar(62);
+    if (this.isTimeFrozen) this.storeTemporalHitImpulse(shove);
+    else if (!this.restrained) this.vel.add(shove);
+    this.explosions.spawn(this.pos, 11.5, 0.64, 'energy_clash');
+    this.stateLabel = 'JUGON · DITAHAN ENERGI KUTUKAN';
+    this.hooks.onHitstop(0.09);
+    this.hooks.onCameraShake(0.85);
+    return false;
+  }
+
+  /**
+   * Truly deletes the Boss and every trace of its existence from the arena scene graph —
+   * NOT merely hiding (`visible = false`) or teleporting it away, and leaving zero defeat debris!
+   */
+  public eraseFromExistence(): void {
+    if (this.erasedFromArena) return;
+    this.erasedFromArena = true;
+    this.hp = 0;
+    this.vel.set(0, 0, 0);
+    this.temporalStoredImpulse.set(0, 0, 0);
+    this.clearSpeechEffects();
+    this.releaseEaPin();
+    this.releaseEnkidu();
+    this.clearSpecialVfx();
+    this.hexShields.quenchTeam('boss');
+    this.projectiles.purgeTeam('boss');
+    this.trail.clear();
+    this.stateLabel = 'JUGON · TERHAPUS DARI EKSISTENSI';
+
+    this.group.removeFromParent();
+    this.mainSigil.mesh.removeFromParent();
+    this.outerSigil.mesh.removeFromParent();
+    this.telegraphLine.removeFromParent();
+    for (const f of this.funnels) {
+      f.active = false;
+      f.mesh.removeFromParent();
+      f.sigil.mesh.removeFromParent();
+      f.tether.removeFromParent();
+    }
+
+    this.audio.playImpactFrameSnap();
+    this.hooks.onImpactFrame('silhouette', 0.2, this.pos);
+    this.hooks.onHitstop(S.eraseHitstop);
+    this.hooks.onCameraShake(1.4);
+    this.hooks.onFlash(0.55);
+    this.hooks.onEpicNotice('JUGON · KIERO — EKSISTENSI DIHAPUS', 'violet');
+  }
+
+  private spawnBossBolt(opts: BoltSpawnOptions): MagicBolt {
+    const rawDmg = opts.damage ?? 12;
+    const mult = this.attackDamageMultiplier;
+    return this.projectiles.spawnBolt({
+      ...opts,
+      damage: rawDmg * mult,
+      rawBossDamage: rawDmg,
+      weakenScaled: mult < 0.999,
+    });
+  }
+
+  private spawnBossBeam(opts: BeamSpawnOptions): MagicBeam {
+    const rawDps = opts.damagePerSecond ?? (opts.massive ? 56 : 34);
+    const mult = this.attackDamageMultiplier;
+    return this.projectiles.spawnBeam({
+      ...opts,
+      damagePerSecond: rawDps * mult,
+      weakenScaled: mult < 0.999,
+    });
   }
 
   public checkSpeechDistance(playerPos: THREE.Vector3): void {
@@ -960,7 +1188,18 @@ export class BossAI implements EnkiduTarget {
     this.delugeStaggerRecovery = Math.max(0, this.delugeStaggerRecovery - dt);
 
     this.stepSpeechSilence(realDt);
+    this.stepSpeechWeaken(realDt);
     this.checkSpeechDistance(playerPos);
+
+    if (this.isTimeFrozen) {
+      this.beamDamageTick = Math.max(0, this.beamDamageTick - dt);
+      this.processIncomingBeams(playerPos);
+      if (this.hp <= 0) return;
+      this.stateLabel = 'JUGON · WAKTU TERHENTI';
+      this.group.position.copy(this.pos);
+      this.bodyMat.emissive.setHex(this.hurtFlash > 0 ? 0xffbb77 : 0x1b4b63);
+      return;
+    }
 
     // Moving bolts resolve against the actual post-steering segment later in the sim step.
     this.processIncomingBeams(playerPos);
@@ -1120,7 +1359,10 @@ export class BossAI implements EnkiduTarget {
       this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
 
       if (this.isSilenced) this.stateLabel = 'JUGON · BUNGKAM';
-      else this.updateAttacks(dt * diffTempo, playerPos, playerVel);
+      else {
+        this.updateAttacks(dt * diffTempo, playerPos, playerVel);
+        if (this.isWeakened && this.attackMode === 'idle') this.stateLabel = 'JUGON · MELEMAH';
+      }
       this.updateFunnels(dt * diffTempo, playerPos, playerVel);
     } else {
       this.telegraphLine.visible = false;
@@ -1151,7 +1393,7 @@ export class BossAI implements EnkiduTarget {
       this.speechBinding?.command === 'crush' ? 0x55195b : this.speechBinding?.command === 'launch' ? 0x5a3515 :
         this.speechBinding?.command === 'come_here' ? 0x163c55 : this.speechBinding ? (this.isSleeping ? 0x172344 : 0x492473) :
         this.hurtFlash > 0 ? 0xffbb77 : this.eaPinned ? 0x90152d : this.enkiduBound ? 0x665025 : this.isSilenced ? 0x153d35 :
-        this.phase === 3 ? 0x5c1808 : this.phase === 2 ? 0x421d09 : 0x2a1408
+        this.isWeakened ? 0x2d4a1e : this.phase === 3 ? 0x5c1808 : this.phase === 2 ? 0x421d09 : 0x2a1408
     );
 
     // Stage 9 (B1): Animate Phase II & III Monolith Visual Evolution!
@@ -1369,7 +1611,7 @@ export class BossAI implements EnkiduTarget {
         // FIRE ALL 6 CRISSCROSSING BEAMS SIMULTANEOUSLY!
         for (const node of this.cageNodes) {
           node.line.visible = false;
-          this.projectiles.spawnBeam({
+          this.spawnBossBeam({
             team: 'boss',
             origin: node.origin.clone(),
             direction: node.dir.clone(),
@@ -1479,7 +1721,7 @@ export class BossAI implements EnkiduTarget {
         );
         const dir = predicted.add(aimOffset).sub(origin).normalize();
 
-        this.projectiles.spawnBolt({
+        this.spawnBossBolt({
           team: 'boss',
           style: 'fireball',
           origin,
@@ -1523,7 +1765,7 @@ export class BossAI implements EnkiduTarget {
         const launchDir = forward.clone().multiplyScalar(0.42).addScaledVector(sideVec, 0.9).normalize();
         const origin = this.pos.clone().addScaledVector(sideVec, 4.8);
 
-        this.projectiles.spawnBolt({
+        this.spawnBossBolt({
           team: 'boss',
           style: 'curved_arc',
           origin,
@@ -1569,7 +1811,7 @@ export class BossAI implements EnkiduTarget {
 
           if (f.kind === 'blue_beam') {
             // Iconic Blazing White-Core Electric Cyan-Blue Beam from orbiting Blue Magic Circle!
-            this.projectiles.spawnBeam({
+            this.spawnBossBeam({
               team: 'boss',
               origin: f.mesh.position.clone(),
               direction: dir,
@@ -1584,7 +1826,7 @@ export class BossAI implements EnkiduTarget {
             });
           } else {
             // Sparkling Double-Ringed Pink-Violet Energy Orb!
-            this.projectiles.spawnBolt({
+            this.spawnBossBolt({
               team: 'boss',
               style: 'pink_orb',
               origin: f.mesh.position.clone(),
@@ -1647,7 +1889,7 @@ export class BossAI implements EnkiduTarget {
       if (this.attackTimer <= 0) {
         const dir = this.beamAimPoint.clone().sub(sigilCenter).normalize();
         if (isOrb) {
-          this.projectiles.spawnBolt({
+          this.spawnBossBolt({
             team: 'boss',
             style: 'cataclysm_orb',
             origin: sigilCenter,
@@ -1663,7 +1905,7 @@ export class BossAI implements EnkiduTarget {
           });
           this.audio.playBeamFire(true);
         } else {
-          this.projectiles.spawnBeam({
+          this.spawnBossBeam({
             team: 'boss',
             origin: sigilCenter,
             direction: dir,
@@ -1967,7 +2209,7 @@ export class BossAI implements EnkiduTarget {
           s.fired = true;
           // Burst flare right at the overhead portal mouth + launch blazing obsidian-magma sky_meteor!
           this.explosions.spawn(s.spawnPos, s.isGrand ? 7.8 : 4.6, 0.36, 'energy_clash');
-          this.projectiles.spawnBolt({
+          this.spawnBossBolt({
             team: 'boss',
             style: 'sky_meteor',
             origin: s.spawnPos.clone(),
@@ -2081,7 +2323,7 @@ export class BossAI implements EnkiduTarget {
       if (f.kind === 'blue_beam' && f.beamCooldown <= 0 && this.attackMode !== 'funnel_beam_salvo') {
         const predicted = playerPos.clone().addScaledVector(playerVel, 0.2);
         const dir = predicted.sub(f.mesh.position).normalize();
-        this.projectiles.spawnBeam({
+        this.spawnBossBeam({
           team: 'boss',
           origin: f.mesh.position.clone(),
           direction: dir,
@@ -2103,7 +2345,7 @@ export class BossAI implements EnkiduTarget {
           .sub(f.mesh.position)
           .normalize();
 
-        this.projectiles.spawnBolt({
+        this.spawnBossBolt({
           team: 'boss',
           style: f.kind === 'pink_orb' ? 'pink_orb' : 'arcane_lance',
           origin: f.mesh.position.clone(),
@@ -2145,7 +2387,10 @@ export class BossAI implements EnkiduTarget {
       const shield = this.hexShields.interceptBolt(bolt.pos, end, bolt.radius, 'boss', hitKind, shieldDistance);
       if (shield) {
         const relic = bolt.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(bolt.weaponVariant)] : null;
-        const shattered = !!relic && this.hexShields.stressBarrierAt(shield.barrierIndex, relic.guard / DELUGE_PRESSURE.guardCapacity);
+        const guardStress = this.isWeakened ? S.weakenGuardStress : 1;
+        const shattered = relic
+          ? this.hexShields.stressBarrierAt(shield.barrierIndex, (relic.guard / DELUGE_PRESSURE.guardCapacity) * guardStress)
+          : (this.isWeakened && this.hexShields.stressBarrierAt(shield.barrierIndex, 0.36));
         // The bolt that breaks the panel still spends itself on the panel.
         this.projectiles.absorbBoltOnShield(bolt, shield.point, shield.normal, shattered);
         if (!relic) this.audio.playHexDeflect(false);
@@ -2207,6 +2452,7 @@ export class BossAI implements EnkiduTarget {
       // threshold hit produces an impact capable of severing a chain.
       this.staggerMeter += 16;
       if (!this.restrained) this.vel.addScaledVector(hitDir, 24);
+      else if (this.isTimeFrozen) this.storeTemporalHitImpulse(hitDir.clone().multiplyScalar(24));
       if (this.hp > 0 && !this.eaPinned && this.staggerMeter >= 52 && this.launchTimer <= 0) {
         this.staggerMeter = 0;
         this.hooks.onImpactFrame('silhouette', 0.145, hitPoint);
@@ -2230,6 +2476,8 @@ export class BossAI implements EnkiduTarget {
     this.staggerMeter += spec.staggerWeight;
     if (!this.restrained || this.speechBinding?.command === 'crush') {
       this.vel.addScaledVector(hitDir, this.launchTimer > 0 ? bolt.knockbackForce * .30 : bolt.knockbackForce);
+    } else if (this.isTimeFrozen) {
+      this.storeTemporalHitImpulse(hitDir.clone().multiplyScalar(bolt.knockbackForce));
     }
     this.projectiles.spawnRoyalImpact(hitPoint, hitDir.clone().negate(), spec.impactScale, variant);
     this.audio.playGateOfBabylonImpact(variant);
@@ -2304,13 +2552,18 @@ export class BossAI implements EnkiduTarget {
   private syncCombatSigilWindow(): void {
     // Keep the body and the surrounding chain links readable under the
     // additive seal; retain the perimeter runes and rank colors.
-    const view = Math.max(this.delugeReaction.coreVisibility, .93 * this.enkiduSeal, this.eaPinned ? .96 : 0, this.speechBinding || this.isSilenced ? .91 : 0);
+    const view = Math.max(
+      this.delugeReaction.coreVisibility,
+      .93 * this.enkiduSeal,
+      this.eaPinned ? .96 : 0,
+      this.speechBinding || this.isSilenced || this.isWeakened || this.isTimeFrozen ? .91 : 0,
+    );
     this.mainSigil.setCoreWindow(5.15, view);
     this.outerSigil.setCoreWindow(5.15, view);
   }
 
   private syncCombatSigil(): void {
-    const speechShade = this.isSleeping ? .94 : this.isSilenced ? .87 : this.speechBinding ? .74 : 0;
+    const speechShade = this.isSleeping ? .94 : this.isSilenced ? .87 : this.speechBinding ? .74 : this.isWeakened ? .52 : 0;
     const light = 1 - Math.max(speechShade, .72 * this.enkiduSeal, this.eaPinned ? .82 : 0, THREE.MathUtils.smoothstep(this.delugeSigilCut, 0, .21));
     this.mainSigil.setOpacity(light);
     const outer = this.phase === 3 ? .92 : this.phase === 2 ? .58 : .28;
@@ -2355,6 +2608,10 @@ export class BossAI implements EnkiduTarget {
     point?: THREE.Vector3
   ): void {
     if (this.eaPinned || this.rejectsSpeechImpact) return;
+    if (this.isTimeFrozen) {
+      this.storeTemporalHitImpulse(launchVelocity);
+      return;
+    }
     if (this.speechBinding?.command === 'crush') {
       // Pressure still wins vertically. A real sideways impact can drive
       // the Boss across the anchored zone's rim, ending both force and DOT.

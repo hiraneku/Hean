@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isInsideFreezeZone, type FreezeTimeZone } from '../combat/CursedSpeech';
 import type { BoxObstacle } from '../types/game';
 import type { DestructionSystem } from './DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
@@ -212,6 +213,8 @@ export class MonolithSlicer {
   private chunks: SlicedBuildingChunk[] = [];
   private activeGlowObstacles: BoxObstacle[] = [];
   private readonly pulverizedMonoliths = new Set<BoxObstacle>();
+  private readonly erasedObstacles: Array<{ obstacle: BoxObstacle; parent: THREE.Object3D | null }> = [];
+  private timeFreezeZone: FreezeTimeZone | null = null;
   private readonly maxDynamicChunks = 140;
 
   constructor(scene: THREE.Scene, destruction: DestructionSystem, audio: AudioSystem) {
@@ -494,6 +497,10 @@ export class MonolithSlicer {
     }
   }
 
+  public setTimeFreezeZone(zone: FreezeTimeZone | null): void {
+    this.timeFreezeZone = zone;
+  }
+
   public update(dt: number): void {
     // 1. Cool molten cut glow on standing lower halves
     for (let i = this.activeGlowObstacles.length - 1; i >= 0; i--) {
@@ -502,6 +509,7 @@ export class MonolithSlicer {
         this.activeGlowObstacles.splice(i, 1);
         continue;
       }
+      if (isInsideFreezeZone(this.timeFreezeZone, obs.center)) continue;
       obs.cutGlowAge = (obs.cutGlowAge ?? 0) + dt;
       this.updateMoltenMaterial(obs.cutGlowMat, obs.cutGlowAge);
       if (obs.cutGlowAge >= 7.2) {
@@ -514,6 +522,9 @@ export class MonolithSlicer {
       const c = this.chunks[i];
       if (!c.active) {
         this.chunks.splice(i, 1);
+        continue;
+      }
+      if (isInsideFreezeZone(this.timeFreezeZone, c.mesh.position, c.obs.size.length() * 0.25)) {
         continue;
       }
 
@@ -603,9 +614,39 @@ export class MonolithSlicer {
   }
 
   /**
+   * Completely erases an obstacle and its existence from the arena (detaches from scene & removes collider).
+   */
+  public eraseFromArena(obstacle: BoxObstacle, obstacles: BoxObstacle[]): void {
+    if (obstacle.intact === false && !obstacles.includes(obstacle)) return;
+    obstacle.intact = false;
+    const glow = this.activeGlowObstacles.indexOf(obstacle);
+    if (glow >= 0) this.activeGlowObstacles.splice(glow, 1);
+    const chunkIndex = this.chunks.findIndex(chunk => chunk.obs === obstacle);
+    if (chunkIndex >= 0 || obstacle.isSlicedChunk) {
+      if (chunkIndex >= 0) {
+        this.disposeChunk(this.chunks[chunkIndex], obstacles);
+        this.chunks.splice(chunkIndex, 1);
+      } else {
+        obstacle.mesh.parent?.remove(obstacle.mesh);
+        obstacle.mesh.geometry.dispose();
+        if (obstacle.cutGlowMat) obstacle.cutGlowMat.dispose();
+        const idx = obstacles.indexOf(obstacle);
+        if (idx >= 0) obstacles.splice(idx, 1);
+      }
+      return;
+    }
+    const parent = obstacle.mesh.parent ?? this.scene;
+    obstacle.mesh.removeFromParent();
+    const obsIdx = obstacles.indexOf(obstacle);
+    if (obsIdx >= 0) obstacles.splice(obsIdx, 1);
+    this.erasedObstacles.push({ obstacle, parent });
+  }
+
+  /**
    * Restores every monolith back to its original pristine un-sliced geometry and removes all dynamic chunks!
    */
   public reset(obstacles: BoxObstacle[]): void {
+    this.timeFreezeZone = null;
     for (let i = 0; i < this.chunks.length; i++) {
       this.disposeChunk(this.chunks[i], obstacles);
     }
@@ -616,6 +657,14 @@ export class MonolithSlicer {
       obs.mesh.visible = true;
     }
     this.pulverizedMonoliths.clear();
+    for (const { obstacle, parent } of this.erasedObstacles) {
+      obstacle.intact = true;
+      obstacle.mesh.visible = true;
+      if (obstacle.maxHp !== undefined) obstacle.hp = obstacle.maxHp;
+      if (parent && !obstacle.mesh.parent) parent.add(obstacle.mesh);
+      if (!obstacles.includes(obstacle)) obstacles.push(obstacle);
+    }
+    this.erasedObstacles.length = 0;
 
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const obs = obstacles[i];

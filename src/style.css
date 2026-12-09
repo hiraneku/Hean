@@ -2432,7 +2432,7 @@ body,
   src: url('./assets/fonts/ResonanceKana.woff2') format('woff2');
   font-weight: 600;
   font-display: swap;
-  unicode-range: U+3044,U+304C,U+304D,U+304F,U+3051,U+3052,U+306A,U+3079,U+307E,U+308C,U+308D,U+4E0A,U+52D5,U+5439,U+546A,U+623B,U+6563,U+6765,U+6B62,U+6F70,U+7720,U+7815,U+821E,U+8A00,U+9003,U+98DB,U+9ED9;
+  unicode-range: U+3044,U+3048,U+304C,U+304D,U+304F,U+3051,U+3052,U+306A,U+306D,U+3079,U+307E,U+3088,U+308C,U+308D,U+4E0A,U+52D5,U+5439,U+546A,U+623B,U+6563,U+6642,U+6765,U+6B62,U+6B7B,U+6D88,U+6F70,U+7720,U+7815,U+821E,U+8870,U+8A00,U+9003,U+98DB,U+9ED9;
 }
 
 .speech-palette,
@@ -2550,7 +2550,7 @@ body,
   color: #fff8ff;
   background: radial-gradient(circle at 42% 32%, #8462b0, #251632 78%);
 }
-.tbtn-salvo.speech-mode #tbtn-salvo-hint { letter-spacing: 0; white-space: nowrap; }
+.tbtn-salvo.speech-mode #tbtn-salvo-hint { letter-spacing: 0; white-space: normal; max-width: 50px; text-align: center; line-height: 1.05; font-size: 7.4px; }
 .tbtn-salvo.speech-mode.cooldown { opacity: .66; }
 
 .speech-caption {
@@ -2637,6 +2637,9 @@ body,
   #hud:has(.speech-palette:not(.hidden)) .joy-base { bottom: calc(env(safe-area-inset-bottom) + 132px); }
   #hud:has(.speech-palette:not(.hidden)) .touch-actions { bottom: calc(env(safe-area-inset-bottom) + 132px); }
 }
+@media (max-width: 365px) {
+  .speech-command-label { font-size: 7.8px; letter-spacing: .01em; }
+}
 @media (max-width: 640px) and (orientation: portrait) {
   .speech-caption { top: calc(max(10px, env(safe-area-inset-top)) + 122px); }
 }
@@ -2646,7 +2649,7 @@ body,
   #hud:has(.touch-ui:not(.hidden)) .speech-preset-name { display: none; }
   #hud:has(.touch-ui:not(.hidden)) .speech-palette-info { display: grid; }
   #hud:has(.touch-ui:not(.hidden)) .speech-commands { gap: 3px; }
-  #hud:has(.touch-ui:not(.hidden)) .speech-command-label { font-size: 7.5px; line-height: 1; letter-spacing: 0; }
+  #hud:has(.touch-ui:not(.hidden)) .speech-command-label { font-size: 6.8px; line-height: 1; letter-spacing: -.01em; }
   #hud:has(.touch-ui:not(.hidden)) :is(.speech-cost, .speech-card-cd) { right: 3px; top: 3px; font-size: 7px; gap: 1px; }
   #hud:has(.touch-ui:not(.hidden)) .speech-cost i { width: 2px; height: 2px; }
   #hud:has(.touch-ui:not(.hidden)) .speech-rune { font-size: 19px; }
