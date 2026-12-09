@@ -2131,35 +2131,77 @@ export class BossAI implements EnkiduTarget {
     startCenter: THREE.Vector3,
     endCenter = this.pos,
   ): BoltSweepContact | null {
-    if (this.hp <= 0 || (this.isSleeping && !bolt.heavyOrb) || wallDistance <= 0) return null;
+    if (this.hp <= 0 || (this.isSleeping && !bolt.heavyOrb && !bolt.speechReturned) || wallDistance <= 0) return null;
     const { bodyFraction, shieldDistance } = sweptContactWindow(
       bolt.pos, end, startCenter, endCenter, playerBoltContactRadius(this.radius, bolt.radius), wallDistance
     );
-    if (!this.isSilenced && !this.restrained && !Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.delugeFlinch <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
-      const color = bolt.style === 'royal_weapon' ? 0xffd066 : 0x76e8ff;
-      this.hexShields.planDefenseForThreat(this.pos, bolt.id, bolt.pos, bolt.vel, 'boss', color);
-    }
-    // No panel behind a wall or the would-be body contact can consume a hit.
-    const shield = this.hexShields.interceptBolt(bolt.pos, end, bolt.radius, 'boss', 'bolt', shieldDistance);
-    if (shield) {
-      const relic = bolt.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(bolt.weaponVariant)] : null;
-      const shattered = !!relic && this.hexShields.stressBarrierAt(shield.barrierIndex, relic.guard / DELUGE_PRESSURE.guardCapacity);
-      // The bolt that breaks the panel still spends itself on the panel.
-      this.projectiles.absorbBoltOnShield(bolt, shield.point, shield.normal, shattered);
-      if (!relic) this.audio.playHexDeflect(false);
-      this.shieldCooldown = Math.max(this.shieldCooldown, shattered ? DELUGE_PRESSURE.guardBreakRecovery : .72);
-      if (shattered) {
-        this.hooks.onCameraShake(.30);
-        this.hooks.onEpicNotice('ROYAL DELUGE · HEX BREAK', 'gold');
+    if (!bolt.piercesDefense) {
+      if (!this.isSilenced && !this.restrained && !Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.delugeFlinch <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
+        const color = bolt.style === 'royal_weapon' ? 0xffd066 : 0x76e8ff;
+        this.hexShields.planDefenseForThreat(this.pos, bolt.id, bolt.pos, bolt.vel, 'boss', color);
       }
-      return { kind: 'shield', point: shield.point };
+      // No panel behind a wall or the would-be body contact can consume a hit.
+      const hitKind = bolt.style === 'curved_arc' ? 'heavy' : 'bolt';
+      const shield = this.hexShields.interceptBolt(bolt.pos, end, bolt.radius, 'boss', hitKind, shieldDistance);
+      if (shield) {
+        const relic = bolt.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(bolt.weaponVariant)] : null;
+        const shattered = !!relic && this.hexShields.stressBarrierAt(shield.barrierIndex, relic.guard / DELUGE_PRESSURE.guardCapacity);
+        // The bolt that breaks the panel still spends itself on the panel.
+        this.projectiles.absorbBoltOnShield(bolt, shield.point, shield.normal, shattered);
+        if (!relic) this.audio.playHexDeflect(false);
+        this.shieldCooldown = Math.max(this.shieldCooldown, shattered ? DELUGE_PRESSURE.guardBreakRecovery : .72);
+        if (shattered) {
+          this.hooks.onCameraShake(.30);
+          this.hooks.onEpicNotice('ROYAL DELUGE · HEX BREAK', 'gold');
+        }
+        return { kind: 'shield', point: shield.point };
+      }
     }
     if (bodyFraction === null) return null;
 
     const hitPoint = bolt.pos.clone().lerp(end, bodyFraction);
     const hitDir = bolt.vel.clone().normalize();
-    if (this.suppressSpeechHit(bolt.damage, bolt.heavyOrb ? 'heavy' : 'direct')) return { kind: 'body', point: hitPoint };
+    if (this.suppressSpeechHit(bolt.damage, bolt.heavyOrb || bolt.speechReturned ? 'heavy' : 'direct')) return { kind: 'body', point: hitPoint };
     if (bolt.style !== 'royal_weapon') {
+      if (bolt.heavyOrb) {
+        this.applyDamage(bolt.damage, true);
+        this.staggerMeter = 0;
+        const n = hitDir.clone().negate();
+        this.hexShields.spawnCluster(this.pos.clone().addScaledVector(n, 3.6), n, {
+          team: 'boss',
+          scale: 4.2,
+          duration: 0.45,
+          shatter: true,
+          sparkCount: 24,
+        });
+        this.audio.playShieldBreak();
+        this.explosions.spawn(this.pos, Math.max(13.5, bolt.explosiveScale), 1.05);
+        this.audio.playExplosion(2.0);
+        this.hooks.onImpactFrame('halftone', 0.17, this.pos);
+        this.hooks.onHitstop(0.145);
+        this.hooks.onCameraShake(1.65);
+        const launchVel = hitDir.clone().multiplyScalar(bolt.knockbackForce);
+        launchVel.y = Math.min(launchVel.y, -38);
+        this.launchBoss(launchVel, 1.55, true, hitPoint);
+        return { kind: 'body', point: hitPoint };
+      }
+      if (bolt.speechReturned) {
+        this.applyDamage(bolt.damage, true);
+        this.explosions.spawn(hitPoint, Math.max(3.6, bolt.explosiveScale), 0.48);
+        this.audio.playExplosion(0.95);
+        if (this.hp > 0 && !this.eaPinned && this.launchTimer <= 0) {
+          this.staggerMeter = 0;
+          this.hooks.onImpactFrame('silhouette', 0.125, hitPoint);
+          this.hooks.onHitstop(0.105);
+          this.hooks.onCameraShake(0.65);
+          const launchVel = hitDir.clone().multiplyScalar(Math.max(125, bolt.knockbackForce));
+          launchVel.y += 10;
+          this.launchBoss(launchVel, 0.95, true, hitPoint);
+        } else if (!this.restrained) {
+          (this.pendingLaunchVel ?? this.vel).addScaledVector(hitDir, bolt.knockbackForce * 0.35);
+        }
+        return { kind: 'body', point: hitPoint };
+      }
       this.applyDamage(bolt.damage, false);
       // Taps can build the existing stagger meter, but only the final
       // threshold hit produces an impact capable of severing a chain.

@@ -940,7 +940,13 @@ export class DestructionSystem {
 
   /** Break the silhouette up into spinning rock and soot carried downstream.
    * The same capped debris pools are used even if a cast grazes several towers. */
-  public spawnEaPulverization(obstacle: BoxObstacle, contact: THREE.Vector3, dir: THREE.Vector3): void {
+  public spawnEaPulverization(
+    obstacle: BoxObstacle,
+    contact: THREE.Vector3,
+    dir: THREE.Vector3,
+    blastDustColor = 0x702036,
+    accentDustColor = 0x513340,
+  ): void {
     const { box, center, size, mesh } = obstacle;
     const extent = largestAxis(size);
     const count = Math.round(THREE.MathUtils.clamp(extent * .52, 14, 52) * this.qualityScale);
@@ -963,10 +969,10 @@ export class DestructionSystem {
       if (i % 2 === 0) {
         const cloud = THREE.MathUtils.clamp(extent * .17, 4, 26);
         this.spawnDust(p, v.multiplyScalar(.43), cloud * .30, cloud * 1.42, 1.15 + Math.random() * .8,
-          .65, false, i % 4 === 0 ? 0x513340 : 0x736570);
+          .65, false, i % 4 === 0 ? accentDustColor : 0x736570);
       }
     }
-    this.spawnDust(contact, v.copy(dir).multiplyScalar(27), 2.8, 14, 1.1, .8, false, 0x702036);
+    this.spawnDust(contact, v.copy(dir).multiplyScalar(27), 2.8, 14, 1.1, .8, false, blastDustColor);
   }
 
   public spawnDust(

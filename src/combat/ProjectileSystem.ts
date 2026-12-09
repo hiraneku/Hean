@@ -133,6 +133,7 @@ export interface MagicBolt extends SpeechProjectile {
   disperseBaseScale: THREE.Vector3;
   piercesDefense: boolean;
   heavyOrb: boolean;
+  speechReturned?: boolean;
   explosiveScale: number;
   mesh: THREE.Group;
   trail: RibbonTrail | RoyalArtifactTrail | null;
@@ -1348,6 +1349,16 @@ export class ProjectileSystem {
       mesh: group,
       trail,
     };
+    bolt.onSpeechReturn = () => {
+      if (bolt.team === 'boss') {
+        bolt.team = 'player';
+        bolt.speechReturned = true;
+      }
+      bolt.curveStrength = 0;
+      bolt.maxAge = Math.max(bolt.maxAge, bolt.age + 5);
+      if (bolt.style === 'royal_weapon') bolt.royalTracking = 'tracking';
+      else bolt.homingStrength = Math.max(bolt.homingStrength, 4.8);
+    };
 
     const deluge = !!bolt.royalDeluge;
     const bankCount = deluge ? this.delugeBoltCount : this.bolts.length - this.delugeBoltCount;
@@ -1816,9 +1827,10 @@ export class ProjectileSystem {
         continue;
       }
 
+      let frozenTurnStart = 0;
       if (b.team === 'boss' && this.bossProjectilesFrozen) {
-        // Let the pressure reach a suspended shot without spending flight
-        // time or thawing it. The trajectory takes effect when Stop ends.
+        // Scatter bends suspended Boss shots in place until Stop thaws.
+        // Return converts the shot against the Boss, launching it immediately.
         if (speech && !b.dispersed && !b.stagedReveal && b.age < b.maxAge) {
           let start = 0, turned = false;
           while (start < 1) {
@@ -1831,8 +1843,9 @@ export class ProjectileSystem {
           if (turned && b.style !== 'pink_orb' && !b.heavyOrb) {
             b.mesh.lookAt(b.pos.clone().add(b.vel));
           }
+          if ((b.team as Team) !== 'boss') frozenTurnStart = start;
         }
-        continue;
+        if ((b.team as Team) === 'boss') continue;
       }
 
       // Smooth progressive impact squash-and-melt dispersion on shield contact!
@@ -1859,7 +1872,7 @@ export class ProjectileSystem {
         continue;
       }
 
-      const flightDt = b.stagedReveal ? this.updateRoyalWeaponReveal(b, b.stagedReveal, dt) : dt;
+      const flightDt = b.stagedReveal ? this.updateRoyalWeaponReveal(b, b.stagedReveal, dt) : dt * (1 - frozenTurnStart);
       if (b.stagedReveal) continue;
       b.age += flightDt;
       const model = b.royalModel;

@@ -806,6 +806,7 @@ export class FugaVFX {
     direction: THREE.Vector3;
     dustStacks: number;
     homingTarget?: () => FlightTarget | null;
+    returnTarget?: () => FlightTarget | null;
     onTickFlight: ArrowTrace;
   }): void {
     const group = new THREE.Group();
@@ -912,7 +913,7 @@ export class FugaVFX {
     this.scene.add(group);
 
     // Keep the flame arrow alive across the arena, unless its traced path hits first.
-    this.arrows.push({
+    const arrow: FugaArrow = {
       group,
       pos: opts.origin.clone(),
       vel: dir.multiplyScalar(FUGA_ARROW_SPEED),
@@ -925,7 +926,12 @@ export class FugaVFX {
       emberTimer: 0,
       homingTarget: opts.homingTarget,
       onTickFlight: opts.onTickFlight,
-    });
+    };
+    arrow.onSpeechReturn = () => {
+      arrow.maxAge = Math.max(arrow.maxAge, arrow.age + 6);
+      if (opts.returnTarget) arrow.homingTarget = opts.returnTarget;
+    };
+    this.arrows.push(arrow);
   }
 
   /**

@@ -5,6 +5,8 @@ export interface SpeechProjectile {
   readonly vel: Vector3;
   /** Flight time, not wall time: a halted shot keeps its new heading on thaw. */
   speechTurnLeft?: number;
+  /** Invoked when Return redirects this projectile onto the caster's enemy. */
+  onSpeechReturn?(aimDirection: Vector3): void;
 }
 
 export interface SpeechTurn {

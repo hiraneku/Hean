@@ -28,7 +28,7 @@ import { CursedAirStepVFX } from '../vfx/CursedAirStepVFX';
 import { MalevolentShrineVFX } from '../vfx/MalevolentShrineVFX';
 import { EnkiduVFX } from '../vfx/EnkiduVFX';
 import { Enkidu } from '../combat/Enkidu';
-import { CursedSpeech, type SpeechAim, type SpeechRay, type SpeechRedirect } from '../combat/CursedSpeech';
+import { CursedSpeech, canSpeechBreak, type SpeechAim, type SpeechRay, type SpeechRedirect } from '../combat/CursedSpeech';
 import type { SpeechTurnProbe } from '../combat/SpeechProjectile';
 import { CursedSpeechVFX } from '../vfx/CursedSpeechVFX';
 import { SPEECH_COMMANDS, isBossWord, type SpeechCommand, type SpeechSlam } from '../spells/CursedSpeechConfig';
@@ -933,11 +933,13 @@ export class GameEngine {
 
     const target = this.projectiles.bossTarget?.();
     const guided = target && targetInSight(this.camera, target.pos, target.radius, this.world);
+    const targetGetter = () => (this.projectiles.bossTarget?.() ? this.bossFlight : null);
     this.fugaVfx.launchArrow({
       origin: payload.origin,
       direction: payload.direction,
       dustStacks,
-      homingTarget: guided ? () => (this.projectiles.bossTarget?.() ? this.bossFlight : null) : undefined,
+      homingTarget: guided ? targetGetter : undefined,
+      returnTarget: targetGetter,
       onTickFlight: (pos, prevPos, stacks, start, stop) => {
         const segment = pos.clone().sub(prevPos);
         const length = segment.length();
@@ -1605,7 +1607,7 @@ export class GameEngine {
     }
     if (!this.speech.waves.length || this.player.hp <= 0 || this.boss.isDefeated()) return;
     const events = this.speech.stepWaves(dt, command => this.speechAim(command), {
-      from: this.bossFlight.pos, to: this.boss.pos, radius: this.boss.radius,
+      from: this.bossFlight.pos, to: this.boss.pos, radius: this.boss.radius, vel: this.bossFlight.vel,
     }, this.speechRay, this.world.obstacles);
     for (const { wave, released, hit, wall, breaks } of events) {
       if (released) {
@@ -1636,9 +1638,23 @@ export class GameEngine {
       }
       let broken = 0;
       for (const { obstacle, point, normal } of breaks) {
-        if (!this.world.shatterBreakable(obstacle)) continue;
-        this.destruction.shatterPillar(obstacle.center, obstacle.size);
-        this.speechVfx.fracture(point, normal, Math.min(17, 6.6 + obstacle.size.x * 1.5));
+        if (!canSpeechBreak(obstacle)) continue;
+        if (obstacle.breakable) {
+          if (!this.world.shatterBreakable(obstacle)) continue;
+          this.destruction.shatterPillar(obstacle.center, obstacle.size);
+        } else {
+          this.destruction.spawnEaPulverization?.(obstacle, point, wave.direction, 0xd8b48a, 0x8c7b6b);
+          if (obstacle.box.min.y <= 1.5) {
+            this.destruction.spawnCrater?.(
+              new THREE.Vector3(obstacle.center.x, 0.2, obstacle.center.z),
+              SPEECH_UP,
+              Math.min(26, Math.max(9.5, Math.min(obstacle.size.x, obstacle.size.z) * 0.65)),
+            );
+          }
+          if (this.monolithSlicer) this.monolithSlicer.pulverize(obstacle, this.world.obstacles);
+          else { obstacle.intact = false; obstacle.mesh.visible = false; }
+        }
+        this.speechVfx.fracture(point, normal, Math.min(22, 6.6 + Math.min(obstacle.size.x, obstacle.size.z) * 0.85));
         if (broken++ === 0) {
           const [pan, level] = this.speechAudibility(point);
           this.audio.playCursedSpeech('fracture', 'break', pan, level);

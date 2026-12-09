@@ -1559,43 +1559,64 @@ test('a genuine sideways hit can drive a crushed Boss out of its fixed column an
   assert.equal(boss.hp, boss.maxHp - CURSED_SPEECH.crushDamage - 180);
 });
 
-function pickCover(f: ReturnType<typeof fixture>, x: number, depth: number, size: THREE.Vector3, breakable: boolean, dy = 0) {
+function pickCover(f: ReturnType<typeof fixture>, x: number, depth: number, size: THREE.Vector3, breakable: boolean, dy = 0, eaBedrock = false) {
   const center = f.player.clone().addScaledVector(f.forward, depth).add(new THREE.Vector3(x, dy, 0));
-  const cover: BoxObstacle = { center, size, breakable, intact: true, hp: 120, maxHp: 120,
-    mesh: new THREE.Mesh(), box: new THREE.Box3().setFromCenterAndSize(center, size) };
+  const geo = new THREE.BoxGeometry(size.x, size.y, size.z);
+  geo.computeBoundingBox();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+  mesh.position.copy(center);
+  mesh.updateMatrixWorld(true);
+  const cover: BoxObstacle = { center, size, breakable, eaBedrock, intact: true, hp: 120, maxHp: 120,
+    mesh, box: new THREE.Box3().setFromCenterAndSize(center, size) };
   f.world.obstacles.push(cover);
   return cover;
 }
 
 function speechFlight(f: ReturnType<typeof fixture>, command: SpeechProjectileCommand) {
   const speech = new CursedSpeech(), events: SpeechRedirect[] = [];
-  const aim = { origin: f.player, dir: f.forward }, target = { from: f.boss.pos, to: f.boss.pos, radius: 3.2 };
+  const aim = { origin: f.player, dir: f.forward };
   const ray = (o: THREE.Vector3, d: THREE.Vector3, l: number) => f.world.raycast(o, d, l);
   assert.ok(speech.tryCast(command, aim));
   const pulse = (dt: number) => {
+    const target = { from: f.boss.pos, to: f.boss.pos, radius: 3.2, vel: f.boss.vel };
     const waves = speech.stepWaves(dt, () => aim, target, ray, f.world.obstacles);
     assert.ok(waves.every(e => !e.hit), 'projectile words do not contact the Boss binding');
     return speech.projectileProbe(ray, e => events.push(e));
   };
   const step = (dt: number, resolveBossContact?: PlayerSweepResolver) => {
     const probe = pulse(dt);
-    f.projectiles.update(dt, f.player, f.player, null, undefined, undefined, undefined, probe && { probe, resolveBossContact });
+    const bossTarget = f.boss.hp > 0 ? { pos: f.boss.pos, vel: f.boss.vel, radius: f.boss.radius } : null;
+    f.projectiles.update(dt, f.player, f.player, bossTarget, undefined, undefined, undefined, probe && { probe, resolveBossContact });
     speech.finishProjectileStep();
   };
   return { speech, step, pulse, events, aim };
 }
 
-test('Break shatters exposed destructibles on arrival, not adjacent or hidden scenery and never the Boss', () => {
-  const f = fixture(), { boss, player, world, projectiles, forward, audio } = f;
+test('Break shatters exposed pillars, solid monolith rocks, and sliced slabs on arrival, while bedrock and cover hold', () => {
+  const f = fixture(), { scene, boss, player, world, projectiles, forward, audio } = f;
   const size = (w: number, h: number, d: number) => new THREE.Vector3(w, h, d);
+  // Real Dismantle-sliced rock slab (upper detached chunk + standing lower half): slice first in isolation so both halves exist!
+  const slicedBase = pickCover(f, 4.5, 32, size(3.6, 22, 3.6), false);
+  scene.add(slicedBase.mesh);
+  const slicer = new MonolithSlicer(scene, {
+    spawnFlyingChunk() {}, spawnDust() {}, spawnCrater() {}, spawnSkimDebris() {}, spawnMonolithEdgeCollapse() {}, shatterPillar() {},
+  }, audio);
+  const cut = slicer.sliceObstaclesAlongBlade(world.obstacles, player.clone().add(new THREE.Vector3(4.5, 2, 0)),
+    forward, new THREE.Vector3(0, 1, 0), 80, 10, 4);
+  assert.equal(cut.slicedCount, 1);
+  const slicedChunk = world.obstacles.find((o: BoxObstacle) => o.isSlicedChunk)!;
+  assert.ok(slicedChunk);
+
   const main = pickCover(f, 0, 42, size(5, 34, 2), true, 12);
-  const flank = pickCover(f, 10, 36, size(6, 28, 2), true);
+  // Solid non-pillar arena monolith rock (breakable: false, eaBedrock: false): must also shatter!
+  const monolithRock = pickCover(f, 10.5, 36, size(5, 28, 4), false);
+
   const adjacent = pickCover(f, 0, 44.2, size(5, 27, 2), true);
-  const wall = pickCover(f, -6, 25, size(8, 35, .28), false);
-  const sheltered = pickCover(f, -9.5, 35, size(5, 18, 2), true);
-  const high = pickCover(f, 7, 30, size(4, 5, 2), true, 32);
-  const outOfRange = pickCover(f, 0, 191.5, size(2, 30, .3), true);
-  const speech = new CursedSpeech(), fractures: THREE.Vector3[] = [], cues: string[] = [];
+  const bedrockWall = pickCover(f, -6, 25, size(8, 35, .28), false, 0, true);
+  const sheltered = pickCover(f, -9.5, 35, size(5, 18, 2), false);
+  const high = pickCover(f, 7, 30, size(4, 5, 2), false, 32);
+  const outOfRange = pickCover(f, 0, 191.5, size(2, 30, .3), false);
+  const speech = new CursedSpeech(), fractures: THREE.Vector3[] = [], pulverized: BoxObstacle[] = [], cues: string[] = [];
   audio.playCursedSpeech = (cue, word) => cues.push(`${cue}:${word}`);
   // Expose the Boss within the wave, to ensure no damage or binding call leaks.
   boss.pos.copy(player).addScaledVector(forward, 12);
@@ -1607,9 +1628,14 @@ test('Break shatters exposed destructibles on arrival, not adjacent or hidden sc
   };
   const engine = Object.assign(Object.create(GameEngine.prototype), {
     world, boss, projectiles, speech, audio, player: p, bossFlight: { pos: boss.pos.clone() }, camera: { position: player },
+    monolithSlicer: slicer,
     post: { addImpactDust() {} }, addCameraShake() {}, sandbox: { targetLock: true },
     grimoire: { getActiveSlotSpellId: () => 'cursed_speech' },
-    destruction: { shatterPillar: (center: THREE.Vector3) => f.breaks.push(center) },
+    destruction: {
+      shatterPillar: (center: THREE.Vector3) => f.breaks.push(center),
+      spawnEaPulverization: (obs: BoxObstacle) => pulverized.push(obs),
+      spawnCrater() {},
+    },
     speechVfx: { echo() {}, fracture: (point: THREE.Vector3) => fractures.push(point.clone()) },
     speechRay: world.raycast.bind(world),
   });
@@ -1621,46 +1647,55 @@ test('Break shatters exposed destructibles on arrival, not adjacent or hidden sc
   engine.stepSpeech(.08);
   assert.deepEqual(fractures, []);
   engine.stepSpeech(.10);
-  assert.deepEqual(f.breaks, [flank.center, main.center]);
-  assert.ok(Math.abs(fractures[0].z + 35) < 1e-6 && Math.abs(fractures[1].z + 41) < 1e-6);
-  assert.equal(speech.status('break', true, boss.speechMotion, 12, 0).contactCount, 2);
-  for (const p of [main, flank]) assert.deepEqual([p.hp, p.intact, p.mesh.visible], [0, false, false]);
-  for (const p of [adjacent, wall, sheltered, high, outOfRange]) assert.deepEqual([p.hp, p.intact, p.mesh.visible], [120, true, true]);
+  assert.deepEqual(f.breaks, [main.center]);
+  assert.ok(pulverized.includes(monolithRock) && pulverized.includes(slicedBase) && pulverized.includes(slicedChunk));
+  assert.equal(speech.status('break', true, boss.speechMotion, 12, 0).contactCount, 4);
+  for (const r of [main, monolithRock, slicedBase, slicedChunk]) assert.deepEqual([r.intact, r.mesh.visible], [false, false]);
+  assert.ok(!world.obstacles.includes(slicedChunk), 'dynamic sliced chunk is disposed and removed from obstacles');
+  for (const r of [adjacent, bedrockWall, sheltered, high, outOfRange]) assert.deepEqual([r.intact, r.mesh.visible], [true, true]);
   assert.equal(world.raycast(player, forward, 100)?.obstacle, adjacent, 'cover collider disappears along with its mesh');
   engine.stepSpeech(1);
-  assert.equal(f.breaks.length, 2);
+  assert.equal(f.breaks.length, 1);
   assert.deepEqual(cues, ['word:break', 'fracture:break']);
   assert.deepEqual([boss.speechBinding, boss.hp], [binding, hp]);
+  slicer.reset(world.obstacles);
   world.resetBreakables();
-  assert.deepEqual([main.hp, main.intact, main.mesh.visible], [120, true, true]);
+  for (const r of [main, monolithRock, slicedBase]) assert.deepEqual([r.intact, r.mesh.visible], [true, true]);
   assert.equal(world.raycast(player, forward, 100)?.obstacle, main);
 });
 
-test('Break cannot shatter a breakable around 190 m away just because its bounding sphere reaches the pulse', () => {
+test('Break cannot shatter a rock around 190 m away just because its bounding sphere reaches the pulse', () => {
   const f = fixture();
-  const far = pickCover(f, 0, CURSED_SPEECH.range + 1, new THREE.Vector3(4, 30, .3), true);
+  const far = pickCover(f, 0, CURSED_SPEECH.range + 1, new THREE.Vector3(4, 30, .3), false);
   const speech = new CursedSpeech(), aim = { origin: f.player, dir: f.forward };
   assert.ok(speech.tryCast('break', aim));
   const events = speech.stepWaves(1.1, () => aim, { from: f.boss.pos, to: f.boss.pos, radius: f.boss.radius },
     f.world.raycast.bind(f.world), f.world.obstacles);
   assert.deepEqual(events.flatMap(e => e.breaks), []);
   assert.equal(speech.status('break', true, null, 0, 0).hint, 'miss');
-  assert.equal(f.world.shatterBreakable({ ...far, breakable: false }), false);
 });
 
-test('Return intercepts the swept incoming leg before the player, then moves only the remaining time in reverse', () => {
+test('Return redirects any caught projectile onto the off-axis Boss and delivers its full damage and impact', () => {
   const f = fixture();
-  const { projectiles: q, player, forward } = f;
+  const { projectiles: q, player, forward, boss, freezes, frames } = f;
+  // Place the Boss high and off to the right — NOT opposite the incoming falling shot!
+  boss.pos.copy(player).add(new THREE.Vector3(18, 12, -52));
+  boss.group.position.copy(boss.pos);
+  // Put a Boss Hex Shield panel in front of the Boss to prove piercesDefense still pierces!
+  f.hex.spawnCluster(boss.pos.clone().add(new THREE.Vector3(-3, -2, 7)), new THREE.Vector3(0, 0, 1), { team: 'boss', scale: 12, duration: 5 });
+
   const { step, pulse, events, speech } = speechFlight(f, 'return');
-  // Run the windup and first part of the wave; lay a fast hostile shot in the next beat.
   const age = .024, dt = .04;
   pulse(CURSED_SPEECH.windup + age);
   speech.finishProjectileStep();
   const depth = 16.8, radius = 1.2, speed = 418;
-  const shot = q.spawnBolt({ team: 'boss', style: 'cataclysm_orb', origin: player.clone().addScaledVector(forward, depth),
-    direction: forward.clone().negate(), radius, speed, damage: 93, maxAge: 4, heavyOrb: true, piercesDefense: true,
-    knockbackForce: 177, explosiveScale: 4, withTrail: true });
-  const old = { ...shot }, incoming = shot.vel.clone(), mesh = shot.mesh;
+  // Falling/diagonal meteor coming from upper-left (-6, +8) rather than from Boss's (+18, +12, -52).
+  const incomingDir = new THREE.Vector3(6, -8, 16.8).normalize();
+  const shot = q.spawnBolt({ team: 'boss', style: 'cataclysm_orb',
+    origin: player.clone().add(new THREE.Vector3(-6, 8, -depth)),
+    direction: incomingDir, radius, speed, damage: 93, maxAge: 4, heavyOrb: true, piercesDefense: true,
+    knockbackForce: 195, explosiveScale: 13, withTrail: true });
+  const old = { ...shot }, mesh = shot.mesh;
   const p = Object.assign(Object.create(PlayerController.prototype), {
     pos: player.clone(), radius: 2, hp: 500, mana: 100, launchTimer: 0, chainsawTimer: 0, projectiles: q,
     isDomainAmpActive: () => false,
@@ -1668,25 +1703,45 @@ test('Return intercepts the swept incoming leg before the player, then moves onl
   const sandbox = { autoDefense: false } as SandboxConfig;
   step(dt, (bolt, end, wall) => p.resolveBossBoltSweep(bolt, end, sandbox, wall));
   assert.equal(p.hp, 500);
-  const hitTime = (depth - radius - age * CURSED_SPEECH.speed) / (speed + CURSED_SPEECH.speed);
   assert.equal(events.length, 1);
-  assert.ok(Math.abs(events[0].point.z + depth - speed * hitTime) < 1e-5);
-  assert.ok(Math.abs(shot.pos.z + depth - speed * (2 * hitTime - dt)) < 1e-5);
-  assert.deepEqual(shot.vel.toArray(), incoming.negate().toArray());
-  assert.deepEqual(q.bolts, [shot]);
+  const expectedDir = boss.pos.clone().sub(events[0].point).normalize();
+  assert.ok(events[0].outgoing.dot(expectedDir) > .99999, 'aims directly at the off-axis Boss, not -incoming');
+  assert.ok(events[0].outgoing.dot(incomingDir.clone().negate()) < .92, 'genuinely distinct from 180° reverse');
+  assert.equal(shot.team, 'player');
+  assert.equal(shot.speechReturned, true);
   assert.equal(shot.mesh, mesh);
-  for (const key of ['id', 'team', 'damage', 'maxAge', 'style', 'piercesDefense', 'radius', 'heavyOrb', 'knockbackForce', 'explosiveScale', 'trail', 'dispersed'] as const) {
+  for (const key of ['id', 'damage', 'style', 'piercesDefense', 'radius', 'heavyOrb', 'knockbackForce', 'explosiveScale', 'trail', 'dispersed'] as const) {
     assert.equal(shot[key], old[key], key);
   }
-  assert.ok(Math.abs(shot.age - dt) < 1e-7);
-  for (let i = 0; i < 3; i++) step(dt);
-  assert.equal(events.length, 1, 'the reversed shot cannot be caught a second time by this word');
-  assert.equal(shot.vel.length(), speed);
+  assert.ok(Math.abs(shot.vel.length() - speed) < 1e-5);
+  // Advance until the returned Cataclysm Orb pierces Boss Hex Shield and slams into the Boss!
+  const hpBefore = boss.hp;
+  for (let i = 0; i < 6 && q.bolts.includes(shot); i++) step(.04);
+  assert.ok(!q.bolts.includes(shot));
+  assert.equal(boss.hp, hpBefore - 93, 'deals exact original Boss projectile damage');
+  assert.ok(frames.includes('halftone') && freezes.includes(.145), 'delivers full heavy impact frame + hitstop');
+  boss.releaseQueuedLaunch();
+  assert.ok(boss.vel.length() >= 195 && boss.vel.y <= -38, 'delivers full heavy knockback launch to Boss');
+
+  // Also verify a regular non-heavy Boss bolt returned to Boss deals its exact damage + silhouette impact + launch!
+  boss.launchTimer = 0; boss.vel.set(0, 0, 0); frames.length = freezes.length = 0;
+  f.hex.reset();
+  const { step: step2, pulse: pulse2 } = speechFlight(f, 'return');
+  pulse2(CURSED_SPEECH.windup + .02);
+  const lance = q.spawnBolt({ team: 'boss', style: 'fireball',
+    origin: player.clone().addScaledVector(forward, 12), direction: forward.clone().negate(),
+    speed: 260, radius: .85, damage: 19, knockbackForce: 138, explosiveScale: 2.1 });
+  const hp2 = boss.hp;
+  for (let i = 0; i < 10 && q.bolts.includes(lance); i++) step2(.04);
+  assert.equal(boss.hp, hp2 - 19);
+  assert.ok(frames.includes('silhouette') && freezes.includes(.105));
+  boss.releaseQueuedLaunch();
+  assert.ok(boss.vel.length() >= 138, 'regular returned Boss bolt launches Boss with full knockbackForce');
 });
 
 test('a physical collision on the incoming segment consumes a shot before Return can bend it', () => {
   const f = fixture(), { player, forward, projectiles: q } = f;
-  const { pulse, step, speech, events } = speechFlight(f, 'return');
+  const { pulse, events, speech } = speechFlight(f, 'return');
   pulse(CURSED_SPEECH.windup + .06);
   speech.finishProjectileStep();
   // A thin side wall is on the incoming leg, not in the line of sight to the projected bend.
@@ -1753,29 +1808,45 @@ test('Scatter turns every exposed shot in a dense mixed barrage once, without ch
   assert.equal(speech.status('scatter', true, null, 40, 0).contactCount, barrage.length);
 });
 
-test('Stop can hold a returned shot in place; its steering and lifetime are still present after thaw', () => {
+test('Stop holds a scattered Boss shot until thaw, while Return immediately launches a frozen Boss shot into the Boss', () => {
   const f = fixture(), { projectiles: q, player, forward, boss } = f;
-  const { step, events } = speechFlight(f, 'return');
+  const { step: stepScatter, events: scatterEvents } = speechFlight(f, 'scatter');
   const origin = player.clone().setZ(-32), speed = 133;
   const b = q.spawnBolt({ team: 'boss', origin, direction: forward.clone().negate().setX(.12), radius: .8, speed,
     damage: 27, maxAge: 6, knockbackForce: 10, homingStrength: 3.4, curveStrength: .52, curveAxis: new THREE.Vector3(0, 1, 0) });
   const incoming = b.vel.clone(), curve = b.curveAxis.clone();
   assert.ok(boss.trySpeechBind('stop', player, forward));
-  for (let i = 0; i < 25; i++) step(.02);
-  assert.deepEqual([events.length, b.age, b.speechTurnLeft, b.team], [1, 0, .24, 'boss']);
-  assert.ok(b.pos.equals(origin) && b.vel.equals(incoming.clone().negate()) && q.areBossProjectilesFrozen);
-  assert.ok(b.mesh.getWorldDirection(new THREE.Vector3()).dot(b.vel.clone().normalize()) > .99999);
+  for (let i = 0; i < 25; i++) stepScatter(.02);
+  assert.deepEqual([scatterEvents.length, b.age, b.speechTurnLeft, b.team], [1, 0, .24, 'boss']);
+  const scatteredVel = b.vel.clone();
+  assert.ok(b.pos.equals(origin) && !scatteredVel.equals(incoming) && q.areBossProjectilesFrozen);
+  assert.ok(b.mesh.getWorldDirection(new THREE.Vector3()).dot(scatteredVel.clone().normalize()) > .99999);
   boss.checkSpeechDistance(player.clone().setZ(300));
   assert.ok(!q.areBossProjectilesFrozen);
-  step(.04);
+  stepScatter(.04);
   assert.ok(Math.abs(b.pos.distanceTo(origin) - speed * .04) < 1e-6);
-  assert.ok(b.vel.equals(incoming.clone().negate()));
-  for (let i = 0; i < 8; i++) step(.04);
-  assert.ok(!b.vel.equals(incoming.clone().negate()), 'steering resumes after the initial change of direction');
+  assert.ok(b.vel.equals(scatteredVel));
+  for (let i = 0; i < 8; i++) stepScatter(.04);
+  assert.ok(!b.vel.equals(scatteredVel), 'steering resumes after the initial change of direction');
   assert.deepEqual([b.homingStrength, b.curveStrength, b.maxAge, b.damage, b.curveAxis.toArray()], [3.4, .52, 6, 27, curve.toArray()]);
+
+  // In an isolated Stop scenario, verify Return immediately converts & launches a frozen Boss shot into the Boss!
+  const f2 = fixture();
+  assert.ok(f2.boss.trySpeechBind('stop', f2.player, f2.forward));
+  assert.ok(f2.projectiles.areBossProjectilesFrozen);
+  const frozenReturned = f2.projectiles.spawnBolt({ team: 'boss', origin: f2.player.clone().setZ(-26), direction: f2.forward.clone().negate(),
+    radius: .8, speed: 240, damage: 31, maxAge: 6, knockbackForce: 120 });
+  const hpBefore = f2.boss.hp;
+  const { step: stepReturn, events: returnEvents } = speechFlight(f2, 'return');
+  const bossSweep: PlayerSweepResolver = (bolt, end, wallDist, s, e) => f2.boss.resolvePlayerBoltSweep(bolt, end, wallDist, s, e);
+  for (let i = 0; i < 20; i++) stepReturn(.02, bossSweep);
+  assert.equal(returnEvents.length, 1);
+  assert.ok(!f2.projectiles.bolts.includes(frozenReturned), 'frozen shot converted by Return flew straight into the Boss');
+  assert.equal(f2.boss.hp, hpBefore - 31);
+  assert.ok(f2.projectiles.areBossProjectilesFrozen, 'Stop itself remains active on the Boss');
 });
 
-test('a redirected shot sweeps shield and body on its post-bend leg within the same frame without changing teams', () => {
+test('a redirected shot sweeps shield and body on its post-bend leg within the same frame', () => {
   const f = fixture(), { projectiles: q, player, forward, boss } = f;
   boss.pos.copy(player).addScaledVector(forward, 22);
   boss.group.position.copy(boss.pos);
@@ -1783,43 +1854,31 @@ test('a redirected shot sweeps shield and body on its post-bend leg within the s
   const { pulse, step, speech, events } = speechFlight(f, 'return');
   pulse(CURSED_SPEECH.windup + .03);
   speech.finishProjectileStep();
-  // Player bolt headed back toward the caster is flipped forward by Return and hits Boss's Hex Shield in the same beat.
-  const shielded = q.spawnBolt({ team: 'player', style: 'royal_weapon', weaponVariant: 'sword',
+  // Hostile Boss bolt is converted by Return toward the Boss and hits Boss's Hex Shield in the same beat.
+  const shielded = q.spawnBolt({ team: 'boss', style: 'arcane_lance',
     origin: player.clone().addScaledVector(forward, 11), direction: forward.clone().negate(),
     speed: 360, radius: .8, damage: 34, knockbackForce: 40 });
-  // Boss bolt headed forward away from the caster is flipped back by Return and hits the Player in the same beat.
-  const p = Object.assign(Object.create(PlayerController.prototype), {
-    pos: player.clone().addScaledVector(forward, 6), radius: 1.8, hp: 500, mana: 100, launchTimer: 0, chainsawTimer: 0,
-    projectiles: q, hexShields: f.hex, audio: f.audio, explosions: { spawn() {} },
-    hooks: { onImpactFrame() {}, onHitstop() {}, onCameraShake() {} },
-    isDomainAmpActive: () => false, launchPlayer(damage: number) { this.hp -= damage; },
-  });
-  const bodyHit = q.spawnBolt({ team: 'boss', style: 'arcane_lance',
-    origin: player.clone().addScaledVector(forward, 9.8), direction: forward.clone(),
-    speed: 220, radius: .8, damage: 25, knockbackForce: 20 });
-  const sandbox = { autoDefense: false, godMode: false } as SandboxConfig;
-  step(.04, (bolt, end, wall) => p.resolveBossBoltSweep(bolt, end, sandbox, wall));
-  assert.equal(events.length, 2);
+  step(.04);
+  assert.equal(events.length, 1);
   assert.equal(shielded.team, 'player');
   assert.equal(shielded.dispersed, true, 'post-bend leg intercepts Boss Hex Shield in the same simulation step');
   assert.equal(boss.hp, boss.maxHp);
-  assert.equal(bodyHit.team, 'boss');
-  assert.ok(!q.bolts.includes(bodyHit) && p.hp === 475, 'post-bend leg sweeps Player body in the same simulation step');
 });
 
-test('the real Fuga arrow turns in place on flight contact and keeps its damage payload and callback', () => {
-  const f = fixture(), { scene, player, forward } = f;
+test('the real Fuga arrow turns onto the off-axis Boss on Return and keeps its damage payload and callback', () => {
+  const f = fixture(), { scene, player, forward, boss } = f;
+  boss.pos.copy(player).add(new THREE.Vector3(14, 6, -44));
   const { pulse, speech, events } = speechFlight(f, 'return');
   pulse(CURSED_SPEECH.windup + .022);
   speech.finishProjectileStep();
   const vfx = new FugaVFX(scene, true);
   const traced: [number, number, number, number, number][] = [];
   const origin = player.clone().addScaledVector(forward, 19);
-  const target = { pos: player, vel: new THREE.Vector3(), radius: 3.2 };
-  vfx.launchArrow({ origin, direction: forward.clone().negate(), dustStacks: 5, homingTarget: () => target,
+  const bossTarget = { pos: boss.pos, vel: new THREE.Vector3(), radius: 3.2 };
+  vfx.launchArrow({ origin, direction: forward.clone().negate(), dustStacks: 5, returnTarget: () => bossTarget,
     onTickFlight: (to, from, stacks, start, stop) => {
       traced.push([from.z, to.z, stacks, start, stop]);
-      return resolveFugaImpact(from, to, target, player, null) !== null;
+      return resolveFugaImpact(from, to, bossTarget, boss.pos, null) !== null;
     },
   });
   const [arrow] = vfx.arrows;
@@ -1827,8 +1886,10 @@ test('the real Fuga arrow turns in place on flight contact and keeps its damage 
   speech.finishProjectileStep();
   assert.equal(events.length, 1);
   assert.deepEqual(vfx.arrows, [arrow]);
-  assert.ok(arrow.vel.equals(forward.clone().multiplyScalar(FUGA_ARROW_SPEED)));
-  assert.deepEqual([arrow.dustStacks, arrow.age, arrow.maxAge], [5, .04, 9]);
+  const expectedDir = boss.pos.clone().sub(events[0].point).normalize();
+  assert.ok(arrow.vel.clone().normalize().dot(expectedDir) > .99999);
+  assert.deepEqual([arrow.dustStacks, arrow.age], [5, .04]);
+  assert.ok(arrow.maxAge >= 9);
   assert.equal(traced.length, 2);
   assert.deepEqual(traced.map(t => t[2]), [5, 5]);
   assert.equal(traced[0][1], traced[1][0]);

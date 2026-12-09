@@ -66,11 +66,11 @@ Titah lainnya bisa dipasang ke **slot mana saja**. Susunan bawaan dan simpanan J
 
 | Titah Utilitas | Efek saat gelombang mengenai sasaran | Mana / cooldown |
 | --- | --- | --- |
-| **Break** · 砕けろ (*Kudakero*) | Runtuhkan setiap objek **destructible** yang terkena pada permukaan terbuka, tanpa efek langsung pada Boss. Objek di balik cover tetap utuh. | 19 / 3,3 dtk |
-| **Return** · 戻れ (*Modore*) | Balikkan vektor gerak **180°** pada semua proyektil yang tersapu, termasuk milikmu sendiri. Bukan perebutan proyektil atau perubahan target/damage. | 26 / 4,4 dtk |
+| **Break** · 砕けろ (*Kudakero*) | Hancurkan setiap pilar, bebatuan monolit arena, dan potongan batu yang tersapu pada permukaan terbuka (kecuali dinding gunung batas luar), tanpa efek langsung pada Boss. Objek di balik cover utuh tetap terlindungi pada cast yang sama. | 19 / 3,3 dtk |
+| **Return** · 戻れ (*Modore*) | Kembalikan proyektil lepas apa pun yang tersapu gelombang **langsung ke arah Boss**, mengalihkan proyektil musuh untuk menghantam Boss dengan laju, **damage**, dan **efek benturan (impact/knockback/pierce)** yang sama seperti aslinya. | 26 / 4,4 dtk |
 | **Scatter** · 散れ (*Chire*) | Sebar semua proyektil yang tersapu ke berbagai arah. Proyektil, laju, dan tim asal dipertahankan; tidak ada duplikasi atau penghancuran oleh titah. | 24 / 4,1 dtk |
 
-Return dan Scatter berlaku untuk **proyektil lepas**, termasuk relic dan panah Fuga. Beam yang tertambat, senjata yang masih ditarik dari portal, dan pedang penutup Royal Deluge yang jatuh lewat animasi serangan bukan proyektil lepas. Kemudi homing melanjutkan perilaku aslinya setelah jeda arah yang singkat. Jika Stop masih aktif, arah baru tersimpan dan proyektil Boss tetap diam sampai Stop berakhir. Ketiga titah utilitas mengikuti bidikan saat dilepas tanpa menarik gelombang ke Boss.
+Return dan Scatter berlaku untuk **proyektil lepas**, termasuk relic dan panah Fuga. Beam yang tertambat, senjata yang masih ditarik dari portal, dan pedang penutup Royal Deluge yang jatuh lewat animasi serangan bukan proyektil lepas. Jika Stop masih aktif, **Return** langsung melesatkan proyektil Boss yang tersapu kembali ke Boss, sedangkan **Scatter** menyimpan arah sebaran baru dan menahan proyektil Boss sampai Stop berakhir. Ketiga titah utilitas mengikuti bidikan saat dilepas tanpa menarik gelombang ke Boss.
 
 Cooldown tiap titah mulai setelah gelombang dan efek **titah itu** selesai, dan tetap sama lintas preset serta Deck A/B. Titah lain tetap bisa dirapal saat yang sebelumnya aktif. Titah fisik terakhir yang mengenai Boss mengganti kendali gerak lama; **Silence berjalan terpisah** dan tidak membatalkan ikatan fisik. Mengganti preset tidak memutus persiapan, gelombang, atau efek. Enkidu atau Ea yang sudah mengikat Boss tetap mendapat prioritas.
 

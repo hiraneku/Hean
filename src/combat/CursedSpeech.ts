@@ -4,6 +4,7 @@ import {
   type SpeechBossCommand, type SpeechCaption, type SpeechCommand, type SpeechMotion, type SpeechProjectileCommand, type SpeechStatus,
 } from '../spells/CursedSpeechConfig.ts';
 import type { BoxObstacle } from '../types/game';
+import { interceptTime } from './HomingFlight.ts';
 import type { SpeechProjectile, SpeechTurnProbe } from './SpeechProjectile';
 
 const EPS = 1e-6;
@@ -12,6 +13,10 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const Z = new Vector3(0, 0, 1);
 export interface SpeechSurface { distance: number; point: Vector3; normal: Vector3; obstacle?: BoxObstacle }
 export type SpeechRay = (origin: Vector3, direction: Vector3, distance: number) => SpeechSurface | null;
+
+export function canSpeechBreak(obstacle: BoxObstacle): boolean {
+  return !obstacle.eaBedrock && obstacle.intact !== false && obstacle.mesh.visible;
+}
 
 export interface SpeechWave {
   command: SpeechCommand;
@@ -24,7 +29,7 @@ export interface SpeechWave {
   occluded: boolean;
 }
 export interface SpeechAim { origin: Vector3; dir: Vector3 }
-export interface SpeechTarget { from: Vector3; to: Vector3; radius: number }
+export interface SpeechTarget { from: Vector3; to: Vector3; radius: number; vel?: Vector3 }
 
 /** Intersect the moving target with the *passing* slab of a tapered pulse.
  * Four linear bounds bracket axial contact, then the convex radial distance
@@ -90,44 +95,77 @@ export interface SpeechRedirect {
 
 const frontGone = (wave: SpeechWave): number => (wave.reach + S.packet) / S.speed;
 
-/** Find exposed surface points, not an inflated sphere around the scenery.
- * Snapshot the occluders on release: shattering one pillar cannot make the
+/** Find exposed surface points across pillars, solid monoliths, and sliced slabs.
+ * Snapshot the occluders on release: shattering one rock cannot make the
  * same word tunnel through it and shatter the one hiding directly behind it. */
 function breakContacts(wave: SpeechWave, terrain: readonly BoxObstacle[], raycast: SpeechRay): BreakContact[] {
-  const contacts: BreakContact[] = [];
-  const offset = new Vector3(), sample = new Vector3();
+  const byObstacle = new Map<BoxObstacle, BreakContact>();
+  const offset = new Vector3(), sample = new Vector3(), rayDir = new Vector3();
+  const gone = frontGone(wave);
+  const recordHit = (hit: SpeechSurface | null): void => {
+    const obstacle = hit?.obstacle;
+    if (!hit || !obstacle || !canSpeechBreak(obstacle)) return;
+    const depth = offset.subVectors(hit.point, wave.origin).dot(wave.direction);
+    const prev = byObstacle.get(obstacle);
+    if (depth < -EPS || depth > wave.reach + EPS || (prev && depth >= prev.depth)) return;
+    offset.addScaledVector(wave.direction, -depth);
+    if (offset.length() <= S.baseRadius + Math.max(0, depth) * S.spread + EPS) {
+      byObstacle.set(obstacle, { ...hit, obstacle, depth: Math.max(0, depth) });
+    }
+  };
+  const aimAt = (obstacle: BoxObstacle, point: Vector3): void => {
+    offset.subVectors(point, wave.origin);
+    const length = offset.length();
+    if (length <= EPS) return;
+    const hit = raycast(wave.origin, offset.divideScalar(length), length + .04);
+    if (hit?.obstacle === obstacle) recordHit(hit);
+  };
+
+  recordHit(wave.surface);
+  const basis = new Quaternion().setFromUnitVectors(Z, wave.direction);
+  const maxRay = Math.min(S.range, wave.reach + 1) / Math.sqrt(1 + S.spread * S.spread) * (1 + S.spread * S.spread);
+  for (const [ring, count] of [[.36, 8], [.70, 12], [1.0, 16]] as const) {
+    const radial = S.spread * ring;
+    for (let i = 0; i < count; i++) {
+      const phi = (i + ring) * (Math.PI * 2 / count);
+      rayDir.set(Math.cos(phi) * radial, Math.sin(phi) * radial, 1).normalize().applyQuaternion(basis);
+      recordHit(raycast(wave.origin, rayDir, maxRay));
+    }
+  }
+
   for (const obstacle of terrain) {
-    if (!obstacle.breakable || obstacle.intact === false || !obstacle.mesh.visible) continue;
+    if (!canSpeechBreak(obstacle)) continue;
     const { box, center } = obstacle;
     const radius = box.getSize(offset).length() * .5;
-    if (speechArrival(wave, 0, frontGone(wave), { from: center, to: center, radius }) === null) continue;
-    let best: BreakContact | undefined;
-    const aimAt = (point: Vector3): void => {
-      offset.subVectors(point, wave.origin);
-      const length = offset.length();
-      if (length <= EPS) return;
-      const hit = raycast(wave.origin, offset.divideScalar(length), length + .02);
-      if (hit?.obstacle !== obstacle) return;
-      const depth = offset.subVectors(hit.point, wave.origin).dot(wave.direction);
-      if (depth < -EPS || depth > wave.reach + EPS || (best && depth >= best.depth)) return;
-      offset.addScaledVector(wave.direction, -depth);
-      if (offset.length() <= S.baseRadius + Math.max(0, depth) * S.spread + EPS) {
-        best = { ...hit, obstacle, depth: Math.max(0, depth) };
-      }
-    };
-    // Direct aim can strike anywhere on a very tall or thin obstacle. The
-    // clamped axis and surface samples cover grazing and partially hidden faces.
-    if (wave.surface?.obstacle === obstacle) best = { ...wave.surface, obstacle, depth: wave.reach };
-    const depth = center.clone().sub(wave.origin).dot(wave.direction);
-    aimAt(box.clampPoint(sample.copy(wave.origin).addScaledVector(wave.direction, depth), sample));
-    for (const x of [box.min.x, center.x, box.max.x]) {
-      for (const y of [box.min.y, center.y, box.max.y]) {
-        for (const z of [box.min.z, center.z, box.max.z]) aimAt(sample.set(x, y, z));
+    if (speechArrival(wave, 0, gone, { from: center, to: center, radius }) === null) continue;
+    const midDepth = center.clone().sub(wave.origin).dot(wave.direction);
+    let nearDepth = midDepth;
+    for (const x of [box.min.x, box.max.x]) {
+      for (const y of [box.min.y, box.max.y]) {
+        for (const z of [box.min.z, box.max.z]) {
+          nearDepth = Math.min(nearDepth, sample.set(x, y, z).sub(wave.origin).dot(wave.direction));
+        }
       }
     }
-    if (best) contacts.push(best);
+    aimAt(obstacle, box.clampPoint(sample.copy(wave.origin).addScaledVector(wave.direction, Math.max(0, nearDepth)), sample));
+    aimAt(obstacle, box.clampPoint(sample.copy(wave.origin).addScaledVector(wave.direction, Math.max(0, midDepth)), sample));
+    for (const x of [box.min.x, center.x, box.max.x]) {
+      for (const y of [box.min.y, center.y, box.max.y]) {
+        for (const z of [box.min.z, center.z, box.max.z]) aimAt(obstacle, sample.set(x, y, z));
+      }
+    }
   }
-  return contacts.sort((a, b) => a.depth - b.depth);
+  return Array.from(byObstacle.values()).sort((a, b) => a.depth - b.depth);
+}
+
+function returnHeading(point: Vector3, speed: number, stepTime: number, fallback: Vector3, target: SpeechTarget | null): Vector3 {
+  if (!target) return fallback.clone();
+  const rel = target.from.clone().lerp(target.to, stepTime).sub(point);
+  if (target.vel && target.vel.lengthSq() > EPS) {
+    const lead = Math.min(.45, interceptTime(rel, target.vel, speed) * .72);
+    rel.addScaledVector(target.vel, lead);
+  }
+  return rel.lengthSq() > EPS ? rel.normalize() : fallback.clone();
 }
 
 function scatterHeading(state: RedirectState, incoming: Vector3): Vector3 {
@@ -152,6 +190,7 @@ export class CursedSpeech {
   private readonly redirected = new WeakMap<SpeechWave, RedirectState>();
   private readonly counts = new WeakMap<SpeechWave, number>();
   private readonly redirectSteps: RedirectStep[] = [];
+  private returnTarget: SpeechTarget | null = null;
   private serial = 0;
   private caption: SpeechCaption | null = null;
   private captionLeft = 0;
@@ -193,6 +232,7 @@ export class CursedSpeech {
   ): WaveStep[] {
     const events: WaveStep[] = [];
     this.redirectSteps.length = 0;
+    this.returnTarget = { from: target.from.clone(), to: target.to.clone(), radius: target.radius, vel: target.vel?.clone() };
     let bossAim: SpeechAim | undefined, utilityAim: SpeechAim | undefined;
     for (let i = 0; i < this.flights.length;) {
       const wave = this.flights[i];
@@ -281,9 +321,17 @@ export class CursedSpeech {
         if (state.shots.has(shot)) return;
         state.shots.add(shot);
         const incoming = shot.vel.clone().normalize();
-        if (command === 'return') shot.vel.negate();
-        else shot.vel.copy(scatterHeading(state, incoming).setLength(shot.vel.length()));
-        shot.speechTurnLeft = TURN_HOLD;
+        const speed = shot.vel.length();
+        if (command === 'return') {
+          const stepTime = start + (1 - start) * fraction;
+          const aimDir = returnHeading(point, speed, stepTime, incoming.clone().negate(), this.returnTarget);
+          shot.vel.copy(aimDir).multiplyScalar(speed);
+          shot.speechTurnLeft = 0;
+          shot.onSpeechReturn?.(aimDir);
+        } else {
+          shot.vel.copy(scatterHeading(state, incoming).setLength(speed));
+          shot.speechTurnLeft = TURN_HOLD;
+        }
         wave.touched = true;
         this.recordContacts(wave, 1);
         // Limit concurrent audio tails for dense barrages, not actual contacts.
@@ -327,6 +375,7 @@ export class CursedSpeech {
   public clearCast(): void {
     this.flights.length = 0;
     this.redirectSteps.length = 0;
+    this.returnTarget = null;
     this.caption = this.feedback = null;
     this.captionLeft = this.feedbackLeft = 0;
   }

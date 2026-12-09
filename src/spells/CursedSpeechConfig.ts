@@ -74,9 +74,9 @@ export const SPEECH_COMMANDS = {
   crush: { label: 'CRUSH', japanese: '潰れろ', reading: 'Tsuburero', rune: '潰', color: '#efa1fb',
     category: 'damage', mana: 36, cooldown: 6, state: 'TERTEKAN', description: `Hunjamkan Boss; impact frame muncul saat ia menghantam permukaan. Tekanan dalam zona ${CURSED_SPEECH.crushRadius} m memberi ${CURSED_SPEECH.crushDamage} damage tiap ${String(CURSED_SPEECH.crushInterval).replace('.', ',')} detik, maksimal ${String(CURSED_SPEECH.crushTime).replace('.', ',')} detik atau sampai keluar zona.` },
   break: { label: 'BREAK', japanese: '砕けろ', reading: 'Kudakero', rune: '砕', color: '#ffba72',
-    category: 'utility', mana: 19, cooldown: 3.3, state: 'PECAH', description: 'Pecahkan objek destructible yang terkena gelombang. Medan utuh bisa menghalangi; Boss tidak terkena efek langsung.' },
+    category: 'utility', mana: 19, cooldown: 3.3, state: 'PECAH', description: 'Hancurkan pilar, bebatuan monolit, dan potongan batu yang tersapu gelombang. Medan utuh di depannya tetap menghalangi; Boss tidak terkena efek langsung.' },
   return: { label: 'RETURN', japanese: '戻れ', reading: 'Modore', rune: '戻', color: '#75f5e6',
-    category: 'utility', mana: 26, cooldown: 4.4, state: 'BERBALIK', description: 'Balikkan arah semua proyektil yang terkena gelombang, termasuk tembakanmu sendiri. Laju, pemilik, dan sifat aslinya tetap sama.' },
+    category: 'utility', mana: 26, cooldown: 4.4, state: 'BERBALIK', description: 'Kembalikan proyektil apa pun yang tersapu gelombang langsung ke arah Boss dengan laju, damage, dan efek benturan penuhnya.' },
   scatter: { label: 'SCATTER', japanese: '散れ', reading: 'Chire', rune: '散', color: '#fa92cf',
     category: 'utility', mana: 24, cooldown: 4.1, state: 'MENYEBAR', description: 'Belokkan semua proyektil yang terkena gelombang ke arah berbeda. Proyektil asli tetap melaju tanpa dihancurkan, digandakan, atau diambil alih.' },
 } as const satisfies Record<SpeechCommand, {

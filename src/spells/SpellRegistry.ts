@@ -317,7 +317,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'speech',
     stats: { power: 52, speed: 83, control: 100, impact: 82 },
     summary:
-      `Pilih empat dari ${SPEECH_ORDER.length} titah untuk tiap preset di Deck Jugon. Kendalikan Boss, pecahkan objek destructible, atau belokkan proyektil dengan gelombang suara.`,
+      `Pilih empat dari ${SPEECH_ORDER.length} titah untuk tiap preset di Deck Jugon. Kendalikan Boss, hancurkan bebatuan arena, kembalikan serangan ke Boss, atau sebarkan proyektil dengan gelombang suara.`,
     guide: {
       pc: 'Tekan 4–7 untuk mengucapkan titah dari slot, atau J untuk ganti preset. E / 3 mengulang titah terakhir di preset aktif (atau slot pertama jika belum ada).',
       mobile: 'Ketuk kartu untuk mengucapkan titah, J1 / J2 untuk ganti preset, dan JUGON untuk mengulang titah terakhir dari preset aktif.',
@@ -327,11 +327,11 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
           return `${c.japanese} · ${c.label}: ${c.description} (${c.mana} mana · ${c.cooldown}s CD)`;
         }),
         `Jangkauan ${speech.range} m. Medan bisa menutup gelombang. Titah Utilitas mengikuti bidikanmu, tanpa bantuan bidik ke Boss.`,
-        'Return dan Scatter membelokkan proyektil lepas, bukan beam tertambat atau relic yang masih di portal. Homing pulih setelah belokan awal; Stop tetap menahan proyektil Boss yang beku.',
+        'Return mengarahkan proyektil lepas apa pun langsung ke Boss beserta damage dan efek benturan aslinya (termasuk melepaskan tembakan Boss yang sedang dibekukan Stop). Scatter tetap mempertahankan pemilik proyektil dan menahan tembakan beku sampai Stop berakhir.',
         'Cooldown mengikuti titah lintas preset dan Deck A/B. Titah gerak terakhir yang mengenai Boss mengganti kendali gerak lama, tetapi Silence bekerja secara terpisah selama tujuh detik penuh.',
         'Cooldown mulai setelah gelombang dan efek titah itu berakhir. Ganti preset tidak memutus gelombang atau ikatan, dan arah gelombang mengikuti bidikan saat titah dilepas.',
       ],
-      proTip: 'Bidik jalur tembakan sebelum mencapai tubuhmu. Return mengirimnya kembali sepanjang arah datang; Scatter membuka ruang di tengah rentetan tanpa mengambil alih tembakannya.',
+      proTip: 'Bidik jalur tembakan sebelum mencapai tubuhmu: Return membalikkan serangan musuh (termasuk Cataclysm Orb & Meteor) langsung ke Boss dengan impact penuh, sementara Break meratakan pilar maupun bebatuan monolit penghalang.',
     },
   },
 
