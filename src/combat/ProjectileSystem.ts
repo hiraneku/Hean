@@ -2410,28 +2410,30 @@ export class ProjectileSystem {
         label,
         pos: b.pos.clone(),
         radius: Math.max(0.85, b.radius),
+        team: b.team,
+        vel: b.vel.clone(),
+        isFinisher: b.team === 'player' && (b.heavyOrb || b.damage >= 26),
         applySwap: (newPos, _oldPartnerPos, partnerKind) => {
           b.pos.copy(newPos);
           b.royalExit = undefined;
           b.mesh.position.copy(b.pos);
           b.trail?.clear();
           b.trail?.addPoint(b.pos);
-          const speed = Math.max(40, b.speed || b.vel.length());
-          if (partnerKind === 'boss') {
-            if (b.team === 'boss') {
-              b.team = 'player';
-              b.speechReturned = true;
-              if (b.rawBossDamage !== undefined) b.damage = b.rawBossDamage;
-              b.weakenScaled = false;
-            }
+          const speed = Math.max(48, b.speed || b.vel.length());
+          if (partnerKind === 'boss' && b.team === 'boss') {
+            b.team = 'player';
+            b.speechReturned = true;
+            if (b.rawBossDamage !== undefined) b.damage = b.rawBossDamage;
+            b.weakenScaled = false;
+          }
+          // 530,000 IQ Ballistic Vector Snap: any Player shot (or converted Boss shot) snaps onto Boss's core!
+          if (b.team === 'player') {
             const toBoss = getBossPos().clone().sub(b.pos);
             if (toBoss.lengthSq() > 0.25) {
               b.vel.copy(toBoss.normalize().multiplyScalar(speed));
             }
-          } else if (b.team === 'player' && partnerKind !== 'player') {
-            const toBoss = getBossPos().clone().sub(b.pos);
-            if (toBoss.lengthSq() > 0.25) {
-              b.vel.copy(toBoss.normalize().multiplyScalar(speed));
+            if (b.style !== 'royal_weapon') {
+              b.homingStrength = Math.max(b.homingStrength, 4.2);
             }
           }
           if (!b.heavyOrb && b.vel.lengthSq() > 0.01) {
@@ -2441,6 +2443,23 @@ export class ProjectileSystem {
       });
     }
     return out;
+  }
+
+  /**
+   * Instant-Transposition Beam Carry-Over: when the Player claps mid-beam,
+   * any active non-clashing Player MagicBeam teleports & re-orients with the Player!
+   */
+  public relocateActivePlayerBeams(newOrigin: THREE.Vector3, newDir: THREE.Vector3): number {
+    let moved = 0;
+    const normDir = newDir.clone().normalize();
+    for (const bm of this.beams) {
+      if (!bm.active || bm.team !== 'player' || bm.inClash) continue;
+      bm.origin.copy(newOrigin);
+      bm.dir.copy(normDir);
+      bm.endPoint.copy(newOrigin).addScaledVector(normDir, bm.length);
+      moved++;
+    }
+    return moved;
   }
 
   /**

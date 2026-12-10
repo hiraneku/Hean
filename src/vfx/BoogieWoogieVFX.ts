@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BoogiePreviewState, CursedPebble, ImbuedObstacleEntry } from '../combat/BoogieWoogie.ts';
+import type { BoogieIntentPreview, BoogiePreviewState, CursedPebble, ImbuedObstacleEntry } from '../combat/BoogieWoogie.ts';
 import type { BoxObstacle } from '../types/game.ts';
 
 interface SwapAfterimageNode {
@@ -48,6 +48,14 @@ export class BoogieWoogieVFX {
   private readonly tetherLine: THREE.Line;
   private readonly tetherGeo: THREE.BufferGeometry;
   private readonly tetherMat: THREE.LineBasicMaterial;
+
+  // Live Pre-Clap Intent Indicator (Upgrade #5: clean cobalt/gold pre-lock diamond before pressing CLAP)
+  private readonly intentGroup = new THREE.Group();
+  private readonly intentDiamondOuter: THREE.Mesh;
+  private readonly intentDiamondInner: THREE.Mesh;
+  private readonly intentOuterMat: THREE.MeshBasicMaterial;
+  private readonly intentLine: THREE.Line;
+  private readonly intentLineGeo: THREE.BufferGeometry;
 
   // Shared Geometries
   private readonly shellGeo = new THREE.OctahedronGeometry(1.15, 1);
@@ -246,6 +254,40 @@ export class BoogieWoogieVFX {
       this.tetherLine
     );
     this.root.add(this.reticleGroup);
+
+    // Build Live Pre-Clap Intent Indicator
+    this.intentGroup.visible = false;
+    this.intentOuterMat = new THREE.MeshBasicMaterial({
+      color: 0x5eb2ff,
+      transparent: true,
+      opacity: 0.62,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const intentInnerMat = new THREE.MeshBasicMaterial({
+      color: 0xeaf6ff,
+      transparent: true,
+      opacity: 0.52,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.intentDiamondOuter = new THREE.Mesh(this.diamondGeo, this.intentOuterMat);
+    this.intentDiamondInner = new THREE.Mesh(this.ringGeo, intentInnerMat);
+    this.intentLineGeo = new THREE.BufferGeometry();
+    this.intentLineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    const intentLineMat = new THREE.LineBasicMaterial({
+      color: 0x8ad8ff,
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.intentLine = new THREE.Line(this.intentLineGeo, intentLineMat);
+    this.intentLine.frustumCulled = false;
+    this.intentGroup.add(this.intentDiamondOuter, this.intentDiamondInner, this.intentLine);
+    this.root.add(this.intentGroup);
   }
 
   private acquireNode(): SwapAfterimageNode {
@@ -297,7 +339,8 @@ export class BoogieWoogieVFX {
     cameraPos: THREE.Vector3,
     pebbles: readonly CursedPebble[],
     imbued: ReadonlyMap<BoxObstacle, ImbuedObstacleEntry>,
-    preview: Readonly<BoogiePreviewState>
+    preview: Readonly<BoogiePreviewState>,
+    intent?: Readonly<BoogieIntentPreview>
   ): void {
     this.elapsed += dt;
 
@@ -371,7 +414,37 @@ export class BoogieWoogieVFX {
       this.imbuedRings[j].visible = false;
     }
 
-    // 5. Sync Tactical Pair Hold Reticle
+    // 5. Sync Live Pre-Clap Intent Indicator (hidden while Tactical Pair Hold is active)
+    if (!preview.active && intent?.active && intent.primaryPos) {
+      this.intentGroup.visible = true;
+      const isSmartHighIQ = intent.mode === 'counter' || intent.mode === 'delivery' || intent.mode === 'trap';
+      this.intentOuterMat.color.setHex(isSmartHighIQ ? 0xffe47a : 0x5eb2ff);
+      this.intentOuterMat.opacity = isSmartHighIQ ? 0.86 : 0.56;
+      const iScale = Math.max(1.35, intent.primaryRadius * 1.18) * (1 + Math.sin(this.elapsed * 12) * 0.06);
+
+      this.intentDiamondOuter.position.copy(intent.primaryPos);
+      this.intentDiamondOuter.lookAt(cameraPos);
+      this.intentDiamondOuter.rotation.z = this.elapsed * (isSmartHighIQ ? 5.2 : 2.6);
+      this.intentDiamondOuter.scale.setScalar(iScale);
+
+      this.intentDiamondInner.position.copy(intent.primaryPos);
+      this.intentDiamondInner.lookAt(cameraPos);
+      this.intentDiamondInner.scale.setScalar(iScale * 0.68);
+
+      if (intent.secondaryPos) {
+        this.intentLine.visible = true;
+        const attr = this.intentLineGeo.getAttribute('position') as THREE.BufferAttribute;
+        attr.setXYZ(0, intent.primaryPos.x, intent.primaryPos.y, intent.primaryPos.z);
+        attr.setXYZ(1, intent.secondaryPos.x, intent.secondaryPos.y, intent.secondaryPos.z);
+        attr.needsUpdate = true;
+      } else {
+        this.intentLine.visible = false;
+      }
+    } else {
+      this.intentGroup.visible = false;
+    }
+
+    // 6. Sync Tactical Pair Hold Reticle
     if (!preview.active || !preview.anchorPos) {
       this.reticleGroup.visible = false;
       return;
@@ -417,6 +490,7 @@ export class BoogieWoogieVFX {
 
   public reset(): void {
     this.reticleGroup.visible = false;
+    this.intentGroup.visible = false;
     for (const n of this.nodes) {
       n.active = false;
       n.group.visible = false;

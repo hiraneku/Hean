@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { isInsideFreezeZone, type FreezeTimeZone } from '../combat/CursedSpeech';
-import type { BoogieTargetCandidate } from '../spells/BoogieWoogieConfig.ts';
+import { BOOGIE_WOOGIE, type BoogieTargetCandidate } from '../spells/BoogieWoogieConfig.ts';
 import type { BoxObstacle } from '../types/game';
 import type { DestructionSystem } from './DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
@@ -16,6 +16,7 @@ interface SlicedBuildingChunk {
   age: number;
   hasLanded: boolean;
   settled: boolean;
+  boogieCrushArmed?: boolean;
   active: boolean;
 }
 
@@ -568,6 +569,7 @@ export class MonolithSlicer {
         }
 
         c.vel.y = Math.abs(c.vel.y) * 0.14;
+        c.boogieCrushArmed = false;
         if (c.vel.y < 1.8) c.vel.y = 0;
         c.vel.x *= Math.exp(-5.4 * dt);
         c.vel.z *= Math.exp(-5.4 * dt);
@@ -716,15 +718,43 @@ export class MonolithSlicer {
           c.mesh.position.copy(c.obs.center);
           c.mesh.updateMatrixWorld(true);
           c.obs.box.setFromCenterAndSize(c.obs.center, c.obs.size);
-          if (safeY > c.obs.size.y * 0.5 + 1.0) {
+          if (safeY > c.obs.size.y * 0.5 + 1.5) {
             c.settled = false;
             c.hasLanded = false;
-            c.pauseTimer = 0.08;
-            c.vel.set(0, -4, 0);
+            c.pauseTimer = 0.02;
+            c.vel.set(0, -BOOGIE_WOOGIE.guillotineSlamSpeed, 0);
+            c.boogieCrushArmed = true;
           }
         },
       });
     }
     return out;
+  }
+
+  /**
+   * 530,000 IQ Monolith Guillotine Crush:
+   * When a severed monolith slab is Boogie-swapped above the Boss's head,
+   * its cursed downward drop crushes the Boss on contact for massive physical damage & stagger!
+   */
+  public sweepBossGuillotineCrush(
+    bossPos: THREE.Vector3,
+    bossRadius: number
+  ): { point: THREE.Vector3; damage: number } | null {
+    for (let i = 0; i < this.chunks.length; i++) {
+      const c = this.chunks[i];
+      if (!c.active || !c.boogieCrushArmed || c.settled || c.obs.intact === false) continue;
+      if (c.vel.y > -2) continue;
+      const expanded = c.obs.box.clone().expandByScalar(bossRadius + 1.15);
+      if (expanded.containsPoint(bossPos)) {
+        c.boogieCrushArmed = false;
+        const massBonus = THREE.MathUtils.clamp(c.obs.size.length() * 0.55, 0, 22);
+        const damage = Math.round(BOOGIE_WOOGIE.guillotineBaseDamage + massBonus);
+        const hitPt = bossPos.clone().lerp(c.obs.center, 0.45);
+        this.destruction.spawnDust(hitPt, new THREE.Vector3(0, 6, 0), 2.5, 9.5, 0.65, 0.55);
+        this.audio.playBuildingCollapse(0.92);
+        return { point: hitPt, damage };
+      }
+    }
+    return null;
   }
 }

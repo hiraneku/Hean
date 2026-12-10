@@ -1496,16 +1496,17 @@ export class FugaVFX {
         label: 'FUGA ARROW',
         pos: a.pos.clone(),
         radius: 2.2,
-        applySwap: (newPos, _oldPartnerPos, partnerKind) => {
+        team: 'player',
+        vel: a.vel.clone(),
+        isFinisher: true,
+        applySwap: (newPos) => {
           a.pos.copy(newPos);
           a.group.position.copy(a.pos);
-          if (partnerKind === 'boss' || partnerKind === 'funnel') {
-            const toBoss = getBossPos().clone().sub(a.pos);
-            if (toBoss.lengthSq() > 0.25) {
-              const spd = Math.max(FUGA_ARROW_SPEED, a.vel.length());
-              a.vel.copy(toBoss.normalize().multiplyScalar(spd));
-              a.group.lookAt(a.pos.clone().add(a.vel));
-            }
+          const toBoss = getBossPos().clone().sub(a.pos);
+          if (toBoss.lengthSq() > 0.25) {
+            const spd = Math.max(FUGA_ARROW_SPEED, a.vel.length());
+            a.vel.copy(toBoss.normalize().multiplyScalar(spd));
+            a.group.lookAt(a.pos.clone().add(a.vel));
           }
         },
       });

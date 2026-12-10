@@ -498,24 +498,41 @@ function updateHud(state: HudState): void {
       tbtnBlinkLabel.textContent = `${pctStep}%`;
     }
   } else if (isBoogieUtil) {
-    if (state.boogie.aiming) {
-      const pairLbl = state.boogie.feintReady ? 'FEINT' : 'PAIR!';
+    const bState = state.boogie;
+    const smartIntentHot =
+      bState.intentMode === 'counter' ||
+      bState.intentMode === 'delivery' ||
+      bState.intentMode === 'trap' ||
+      (bState.intentMode === 'feint' && bState.mindgamePrimed);
+    if (bState.aiming) {
+      const pairLbl = bState.feintReady ? (bState.mindgamePrimed ? '530K!' : 'FEINT') : 'PAIR!';
       gdockStatBlink.textContent = pairLbl;
       gdockStatBlink.className = 'gdock-badge active-hot';
       tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = state.boogie.feintReady ? 'FEINT!' : 'SWAP!';
-    } else if (state.boogie.blindspotActive) {
-      gdockStatBlink.textContent = `BLIND ${state.boogie.charges}`;
+      tbtnBlinkLabel.textContent = bState.feintReady ? 'FEINT!' : 'SWAP!';
+    } else if (bState.charges > 0 && smartIntentHot) {
+      const smartTag =
+        bState.intentMode === 'counter' ? `⚡${bState.charges}` :
+        bState.intentMode === 'delivery' ? `DLVR ${bState.charges}` :
+        bState.intentMode === 'trap' ? `TRAP ${bState.charges}` :
+        `IQ! ${bState.charges}`;
+      gdockStatBlink.textContent = smartTag;
       gdockStatBlink.className = 'gdock-badge active-hot';
       tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = `CLAP ${state.boogie.charges}`;
-    } else if (state.boogie.charges > 0) {
-      gdockStatBlink.textContent = `${state.boogie.charges}/${state.boogie.maxCharges}`;
-      gdockStatBlink.className = 'gdock-badge';
+      tbtnBlinkLabel.textContent = `CLAP ${bState.charges}`;
+    } else if (bState.blindspotActive) {
+      gdockStatBlink.textContent = `BLIND ${bState.charges}`;
+      gdockStatBlink.className = 'gdock-badge active-hot';
       tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = `CLAP ${state.boogie.charges}`;
+      tbtnBlinkLabel.textContent = `CLAP ${bState.charges}`;
+    } else if (bState.charges > 0) {
+      const rhythmSuffix = bState.rhythmStacks > 0 ? `·×${bState.rhythmStacks}` : '';
+      gdockStatBlink.textContent = `${bState.charges}/${bState.maxCharges}${rhythmSuffix}`;
+      gdockStatBlink.className = bState.rhythmStacks >= 2 ? 'gdock-badge active-hot' : 'gdock-badge';
+      tbtnBlink.classList.remove('cooldown');
+      tbtnBlinkLabel.textContent = `CLAP ${bState.charges}`;
     } else {
-      const pctClap = Math.round((1 - state.boogie.cooldownRatio) * 100);
+      const pctClap = Math.round((1 - bState.cooldownRatio) * 100);
       gdockStatBlink.textContent = `${pctClap}%`;
       gdockStatBlink.className = 'gdock-badge on-cd';
       tbtnBlink.classList.add('cooldown');

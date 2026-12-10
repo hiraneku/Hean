@@ -527,18 +527,18 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       impact: 88,
     },
     summary:
-      'Teknik tepukan tangan instan ala Aoi Todo. Tukar posisimu seketika dengan Boss, proyektil sihir, Funnel, panah Fuga, maupun batu berenergi kutukan — atau tahan sebentar untuk menukar posisi DUA objek lain dan lakukan Feint Clap untuk mengecoh Hex Shield Boss!',
+      'Teknik tepukan tangan "530.000 IQ" ala Aoi Todo dengan 7 Charge! Menukar posisi secara instan sekaligus membaca konteks duel otomatis (Auto-Counter Rescue, Delivery Clap untuk jurus yang meleset, Trap Zone Pull, pantulan Cursed Pebble ke punggung Boss, Guillotine Batu Runtuh, hingga Mindgame Break lewat Feint Clap!).',
     guide: {
-      pc: 'TAP X (atau 2 / B) saat membidik target untuk tukar instan (atau arahkan ke ruang kosong untuk Feint Clap + lempar Batu Kutukan!). TAHAN singkat (0.16s) untuk Slow-Mo Tactical Pair (kunci Target A → bidik Target B → lepas!).',
-      mobile: 'TAP CLAP untuk bertukar tempat dengan target (atau tap ke langit kosong untuk Feint Clap + lempar Batu Kutukan). TAHAN CLAP sebentar untuk menukar dua objek berbeda!',
+      pc: 'TAP X (atau 2 / B) untuk Smart Clap instan (otomatis memilih Counter / Delivery / Trap / Swap — atau arahkan ke ruang kosong untuk Feint Clap + Cursed Pebble pantul!). TAHAN singkat (0.16s) untuk Slow-Mo Tactical Pair.',
+      mobile: 'TAP CLAP (7 Charge!) untuk Smart Transposition atau Feint + Pebble pantul ke punggung Boss. TAHAN CLAP sebentar untuk menukar posisi dua objek berbeda!',
       mechanics: [
-        `INSTANT TRANSPOSITION (${boogie.maxCharges} CHARGES): Menukar koordinat 3D secara mutlak tanpa jeda terbang — bisa menukar Pemain ↔ Boss, Proyektil (Cataclysm Orb, Zoltraak, Fuga), Orbiting Funnel, potongan batu monolit, maupun pilar yang dialiri energi kutukan!`,
-        'COUNTER SELF-HIT & BLINDSPOT STRIKE (+25% DMG): Bertukar tempat dengan Boss tepat sebelum serangannya mengenaimu membuat Boss memakan proyektilnya sendiri, membingungkan arah hadap Boss selama 0,78 dtk, dan memberi +25% bonus damage pada serangan berikutnya!',
-        'TACTICAL PAIR (HOLD) & FEINT CLAP (0 MANA): Tahan tombol untuk menukar posisi Boss dengan proyektil/batu tanpa kamu ikut berpindah! Tepukan tanpa target valid memicu Feint Clap gratis yang mengecoh Boss hingga membalikkan Hex Shield ke punggungnya sendiri sekaligus melempar Cursed Pebble sebagai pijakan tukar berikutnya.',
-        `PERFECT CLAP DODGE: Bertukar tepat sebelum serangan Boss menghantammu mengembalikan 1 Charge CLAP seketika, memulihkan +${boogie.perfectDodgeManaBonus} Mana, dan mengaktifkan Overcharge!`,
+        `7 CHARGES + POLYRHYTHM (連拍): Punya ${boogie.maxCharges} Charge cepat (${boogie.rechargeDuration}s/charge)! Menukar variasi entitas berbeda secara beruntun membangun Polyrhythm hingga 4 lapis (+60% kecepatan recharge & memperpanjang disorientasi Boss)!`,
+        '530,000 IQ SMART TAP (AUTO-COUNTER, DELIVERY & TRAP): Otomatis menyelamatkanmu lewat Counter Swap saat serangan Boss hampir kena, mengantar panah Fuga / Heavy Orb yang meleset langsung ke leher Boss, serta menarik Boss yang kabur kembali ke dalam Malevolent Shrine / Freeze Time!',
+        'CONDITIONING & MINDGAME BREAK (1.45× CRIT): Setelah mengondisikan Boss dengan 2+ pertukaran langsung, picu FEINT CLAP (0 Mana, 0 Charge) untuk menghancurkan seluruh Hex Shield Boss seketika, memberi Flinch berat, dan membuka 1.45× Super Blindspot Crit!',
+        'SMART FLANK PEBBLE & MONOLITH GUILLOTINE: Lemparan Cursed Pebble yang memantul di lantai/pilar otomatis melengkung ke titik buta belakang Boss, dan potongan monolit yang ditukar ke atas kepala Boss menghantam turun sebagai Guillotine Crush!',
       ],
       proTip:
-        'Saat Boss menembakkan Cataclysm Orb raksasa, tunggu hingga bola mendekat lalu TAP CLAP ke arah Boss — kamu muncul di punggung Boss sementara Boss langsung dihantam Cataclysm Orb miliknya sendiri!',
+        'Kondisikan Boss dengan 2× TAP CLAP beruntun, lalu arahkan sedikit ke samping untuk FEINT CLAP — seluruh Hex Shield Boss langsung pecah oleh 530,000 IQ Mindgame Break, siap disambut Fuga / Cleave 1.45× Crit!',
     },
   },
 

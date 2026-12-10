@@ -168,6 +168,9 @@ export class BossAI implements EnkiduTarget {
   private boogieDisorientTimer = 0;
   private boogieFeintTimer = 0;
   private boogieBlindspotReady = false;
+  private boogieMindgameCritReady = false;
+  private boogiePendingDisorientBonus = 0;
+  private boogiePendingAdaptedPenalty = 0;
   private readonly boogieMisleadDir = new THREE.Vector3(0, 0, 1);
   private readonly speechPrevious = new THREE.Vector3();
   private readonly collideSpeech: SpeechCollision = (pos, vel, radius, normal) =>
@@ -528,6 +531,9 @@ export class BossAI implements EnkiduTarget {
     this.boogieDisorientTimer = 0;
     this.boogieFeintTimer = 0;
     this.boogieBlindspotReady = false;
+    this.boogieMindgameCritReady = false;
+    this.boogiePendingDisorientBonus = 0;
+    this.boogiePendingAdaptedPenalty = 0;
     for (const f of this.funnels) f.boogieDetachedTimer = 0;
     this.clearSpeechEffects();
     this.enkiduBound = false;
@@ -641,7 +647,14 @@ export class BossAI implements EnkiduTarget {
   }
 
   public get isBoogieBlindspotActive(): boolean {
-    return this.boogieBlindspotReady && this.boogieDisorientTimer > 0 && this.hp > 0;
+    return (this.boogieBlindspotReady || this.boogieMindgameCritReady) && this.boogieDisorientTimer > 0 && this.hp > 0;
+  }
+
+  public adjustBoogieDisorient(extraDisorient: number, adaptedPenalty: number): void {
+    if (this.boogieDisorientTimer <= 0) return;
+    const adjusted = Math.max(0.36, BW.disorientDuration + extraDisorient - adaptedPenalty);
+    this.boogieDisorientTimer = adjusted;
+    this.shieldCooldown = Math.max(this.shieldCooldown, adjusted);
   }
 
   /**
@@ -672,41 +685,77 @@ export class BossAI implements EnkiduTarget {
     if (this.attackMode === 'beam_charge') {
       this.interruptAttack(true);
     }
-    this.boogieDisorientTimer = BW.disorientDuration;
+    const dur = Math.max(0.36, BW.disorientDuration + this.boogiePendingDisorientBonus - this.boogiePendingAdaptedPenalty);
+    this.boogiePendingDisorientBonus = 0;
+    this.boogiePendingAdaptedPenalty = 0;
+    this.boogieDisorientTimer = dur;
     this.boogieBlindspotReady = true;
-    this.shieldCooldown = Math.max(this.shieldCooldown, BW.disorientDuration);
+    this.shieldCooldown = Math.max(this.shieldCooldown, dur);
     if (!this.restrained && !this.isTimeFrozen) {
       this.stateLabel = '不義遊戯 · DISORIENTED!';
     }
   }
 
   /**
-   * Todo's iconic Feint Clap: clapping WITHOUT swapping tricks the Boss into whipping 180° around
-   * and deploying its Hex Shield behind itself, leaving its chest completely unguarded!
+   * Todo's iconic Feint Clap (`0` Mana, `0` Charges):
+   * - Standard Feint: tricks Boss into whipping 180° around and deploying its Hex Shield behind itself!
+   * - `mindgameBreak` (530,000 IQ Conditioning Payoff): shatters ALL Boss Hex Shields completely,
+   *   interrupts Boss's attack, inflicts heavy flinch + stagger, and arms a 1.45× Super Blindspot Crit!
    */
-  public applyBoogieFeint(playerPos: THREE.Vector3): boolean {
+  public applyBoogieFeint(playerPos: THREE.Vector3, mindgameBreak = false): boolean {
     if (this.hp <= 0 || this.restrained || this.isTimeFrozen) return false;
-    if (this.pos.distanceToSquared(playerPos) > 175 * 175) return false;
+    if (this.pos.distanceToSquared(playerPos) > 185 * 185) return false;
 
     const awayFromPlayer = this.pos.clone().sub(playerPos);
     awayFromPlayer.y *= 0.25;
     if (awayFromPlayer.lengthSq() < 1e-4) awayFromPlayer.set(0, 0, -1);
     awayFromPlayer.normalize();
     this.boogieMisleadDir.copy(awayFromPlayer);
+
+    this.hexShields.quenchTeam('boss');
+    this.lookMatrix.lookAt(this.pos.clone().addScaledVector(awayFromPlayer, 28), this.pos, this.upVec);
+    this.group.quaternion.setFromRotationMatrix(this.lookMatrix);
+
+    if (mindgameBreak) {
+      this.interruptAttack(true);
+      this.boogieDisorientTimer = BW.mindgameBreakDisorient;
+      this.boogieFeintTimer = BW.mindgameBreakDisorient;
+      this.boogieMindgameCritReady = true;
+      this.boogieBlindspotReady = true;
+      this.delugeFlinch = Math.max(this.delugeFlinch, 0.85);
+      this.staggerMeter += BW.mindgameBreakStagger;
+      this.shieldCooldown = Math.max(this.shieldCooldown, BW.mindgameBreakDisorient + 0.65);
+      this.explosions.spawn(this.pos.clone().addScaledVector(awayFromPlayer, 2.2), 7.5, 0.75, 'energy_clash');
+      this.stateLabel = '530,000 IQ · MINDGAME BREAK!';
+      return true;
+    }
+
     this.boogieFeintTimer = BW.feintBaitDuration;
     this.shieldCooldown = Math.max(this.shieldCooldown, BW.feintBaitDuration + 0.35);
-
-    // Quench front Hex Shields and deploy a baited Hex Shield on the Boss's OWN BACK!
-    this.hexShields.quenchTeam('boss');
     this.hexShields.spawnCluster(
       this.pos.clone().addScaledVector(awayFromPlayer, 3.8),
       awayFromPlayer,
       { team: 'boss', scale: 3.4, duration: BW.feintBaitDuration }
     );
-    this.lookMatrix.lookAt(this.pos.clone().addScaledVector(awayFromPlayer, 28), this.pos, this.upVec);
-    this.group.quaternion.setFromRotationMatrix(this.lookMatrix);
     this.stateLabel = 'TERKECOH · FEINT CLAP!';
     return true;
+  }
+
+  /**
+   * 530,000 IQ Monolith Guillotine Impact:
+   * Triggered when a severed monolith slab is Boogie-swapped above the Boss and crushes down onto it!
+   */
+  public applyBoogieGuillotine(damage: number, hitPoint: THREE.Vector3): void {
+    if (this.hp <= 0 || this.isErased) return;
+    this.interruptAttack(true);
+    this.vel.y = Math.min(this.vel.y, -26);
+    this.staggerMeter += BW.guillotineStagger;
+    this.delugeFlinch = Math.max(this.delugeFlinch, 0.55);
+    this.explosions.spawn(hitPoint, 9.5, 0.9, 'energy_clash');
+    this.applyDamage(damage, true);
+    if (this.hp > 0 && !this.restrained) {
+      this.stateLabel = '不義遊戯 · GUILLOTINE CRUSH!';
+    }
   }
 
   /** Exposes active Phase II/III orbiting Funnels as swappable Cursed-Energy constructs. */
@@ -1265,7 +1314,10 @@ export class BossAI implements EnkiduTarget {
     this.stepSpeechWeaken(realDt);
     this.boogieDisorientTimer = Math.max(0, this.boogieDisorientTimer - dt);
     this.boogieFeintTimer = Math.max(0, this.boogieFeintTimer - dt);
-    if (this.boogieDisorientTimer <= 0) this.boogieBlindspotReady = false;
+    if (this.boogieDisorientTimer <= 0) {
+      this.boogieBlindspotReady = false;
+      this.boogieMindgameCritReady = false;
+    }
     this.checkSpeechDistance(playerPos);
 
     if (this.isTimeFrozen) {
@@ -2768,7 +2820,13 @@ export class BossAI implements EnkiduTarget {
   }
 
   private applyDamage(amount: number, heavy: boolean, reaction: 'standard' | 'deluge' | 'quiet' = 'standard'): void {
-    if (this.boogieBlindspotReady && this.boogieDisorientTimer > 0 && amount > 0 && amount < this.hp) {
+    if (this.boogieMindgameCritReady && this.boogieDisorientTimer > 0 && amount > 0 && amount < this.hp) {
+      amount = Math.round(amount * BW.mindgameDamageMult);
+      this.staggerMeter += BW.mindgameHitStagger;
+      this.boogieMindgameCritReady = false;
+      this.boogieBlindspotReady = false;
+      this.hooks.onEpicNotice('530,000 IQ · CRITICAL BLINDSPOT!', 'gold');
+    } else if (this.boogieBlindspotReady && this.boogieDisorientTimer > 0 && amount > 0 && amount < this.hp) {
       amount = Math.round(amount * BW.blindspotDamageMult);
       this.staggerMeter += BW.blindspotBonusStagger;
       this.boogieBlindspotReady = false;

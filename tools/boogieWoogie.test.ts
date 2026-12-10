@@ -130,7 +130,7 @@ function createCombatFixture() {
   return { scene, world, hex, projectiles, boss, slicer, fugaVfx, notices, sandbox };
 }
 
-test('Boogie Woogie registers in Slot IV (utility) with custom sigil SVG and per-deck 4-charge recharge', () => {
+test('Boogie Woogie registers in Slot IV (utility) with custom sigil SVG and per-deck 7-charge recharge', () => {
   const meta = SPELL_CATALOG.boogie_woogie;
   assert.equal(meta.slot, 'utility');
   assert.equal(meta.shortLabel, 'CLAP');
@@ -139,8 +139,9 @@ test('Boogie Woogie registers in Slot IV (utility) with custom sigil SVG and per
   assert.match(svg, /<svg/);
 
   const bw = new BoogieWoogie();
-  assert.equal(bw.status('A', false).charges, BOOGIE_WOOGIE.maxCharges);
-  assert.equal(bw.status('B', false).charges, BOOGIE_WOOGIE.maxCharges);
+  assert.equal(BOOGIE_WOOGIE.maxCharges, 7, 'Boogie Woogie carries 7 charges per deck');
+  assert.equal(bw.status('A', false).charges, 7);
+  assert.equal(bw.status('B', false).charges, 7);
 
   const playerPos = new THREE.Vector3(0, 12, 40);
   const bossPos = new THREE.Vector3(0, 12, 0);
@@ -651,7 +652,511 @@ test('Grimoire Slot IV equip, PlayerController camera orient-assist, and BoogieW
       isFeintPreview: false,
     }
   );
-  vfx.update(0.35, new THREE.Vector3(0, 14, 55), bw.pebbles, bw.imbuedList, bw.previewState);
+  vfx.update(0.35, new THREE.Vector3(0, 14, 55), bw.pebbles, bw.imbuedList, bw.previewState, bw.intentState);
   vfx.reset();
 });
+
+test('530,000 IQ Heuristics: Auto-Counter Rescue, Missed-Fuga Delivery Clap, and Trap Zone Pull', () => {
+  const { boss, fugaVfx } = createCombatFixture();
+  const bw = new BoogieWoogie();
+  const playerPos = new THREE.Vector3(0, 20, 50);
+  boss.pos.set(0, 20, 0);
+
+  const playerCand: BoogieTargetCandidate = {
+    id: 'player',
+    kind: 'player',
+    label: 'PEMAIN',
+    pos: playerPos,
+    radius: 1.1,
+    applySwap: (next) => playerPos.copy(next),
+  };
+
+  // 1. AUTO-COUNTER RESCUE: Even with a Cursed Pebble dead-center on the crosshair,
+  // when `threatNear: true`, TAP automatically rescues Player by swapping Player <-> Boss!
+  const distractingPebblePos = new THREE.Vector3(0, 20, 35);
+  const makeCandsWithDistractor = (): BoogieTargetCandidate[] => [
+    {
+      id: 'boss',
+      kind: 'boss',
+      label: 'ARCHMAGE',
+      pos: boss.pos.clone(),
+      radius: boss.radius,
+      applySwap: (next, old) => boss.applyBoogieSwap(next, old),
+    },
+    {
+      id: 'pebble_distract',
+      kind: 'pebble',
+      label: 'CURSED PEBBLE',
+      pos: distractingPebblePos.clone(),
+      radius: 0.7,
+      applySwap: (next) => distractingPebblePos.copy(next),
+    },
+  ];
+
+  bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: true,
+    held: true,
+    rawDt: 0.016,
+    simDt: 0.016,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(0, 0, -1),
+    playerCandidate: playerCand,
+    candidates: makeCandsWithDistractor(),
+    blindspotActive: false,
+    threatNear: true,
+    raycast: () => null,
+  });
+  assert.equal(bw.status('A', false).intentMode, 'counter', 'Pre-Clap Intent signals COUNTER mode');
+  const rescueOut = bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: false,
+    held: false,
+    rawDt: 0.02,
+    simDt: 0.02,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(0, 0, -1),
+    playerCandidate: playerCand,
+    candidates: makeCandsWithDistractor(),
+    blindspotActive: false,
+    threatNear: true,
+    raycast: () => null,
+  });
+  assert.equal(rescueOut?.kind, 'swap');
+  if (rescueOut?.kind === 'swap') {
+    assert.equal(rescueOut.smartReason, 'counter_rescue');
+    assert.equal(rescueOut.entityB.kind, 'boss', 'Swapped with Boss instead of distracting pebble!');
+  }
+
+  // 2. MISSED-ULT DELIVERY CLAP: Launch a Fuga arrow that flies wide/past Boss (+X, -Z),
+  // with a relay Cursed Pebble hovering behind Boss (0, 20, -8). TAP automatically swaps Fuga <-> Relay!
+  playerPos.set(0, 20, 50);
+  boss.pos.set(0, 20, 0);
+  const behindBossRelay = new THREE.Vector3(0, 20, -8);
+  fugaVfx.launchArrow({
+    origin: new THREE.Vector3(22, 20, -12), // Already flew past Boss!
+    direction: new THREE.Vector3(0.4, 0, -0.9165).normalize(),
+    dustStacks: 3,
+    onTickFlight: () => null,
+  });
+
+  const makeDeliveryCands = (): BoogieTargetCandidate[] => [
+    {
+      id: 'boss',
+      kind: 'boss',
+      label: 'ARCHMAGE',
+      pos: boss.pos.clone(),
+      radius: boss.radius,
+      applySwap: (next, old) => boss.applyBoogieSwap(next, old),
+    },
+    {
+      id: 'relay_pebble',
+      kind: 'pebble',
+      label: 'CURSED PEBBLE',
+      pos: behindBossRelay.clone(),
+      radius: 0.7,
+      applySwap: (next) => behindBossRelay.copy(next),
+    },
+    ...fugaVfx.collectBoogieArrows(() => boss.pos),
+  ];
+
+  //Wait past chainLockTimer (0.12s)
+  bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: false,
+    held: false,
+    rawDt: 0.15,
+    simDt: 0.15,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(0, 0, -1),
+    playerCandidate: playerCand,
+    candidates: makeDeliveryCands(),
+    blindspotActive: false,
+    raycast: () => null,
+  });
+  assert.equal(bw.status('A', false).intentMode, 'delivery', 'Pre-Clap Intent detects missed Fuga Delivery!');
+
+  bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: true,
+    held: true,
+    rawDt: 0.016,
+    simDt: 0.016,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(0, 0, -1),
+    playerCandidate: playerCand,
+    candidates: makeDeliveryCands(),
+    blindspotActive: false,
+    raycast: () => null,
+  });
+  const deliveryOut = bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: false,
+    held: false,
+    rawDt: 0.02,
+    simDt: 0.02,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(0, 0, -1),
+    playerCandidate: playerCand,
+    candidates: makeDeliveryCands(),
+    blindspotActive: false,
+    raycast: () => null,
+  });
+  assert.equal(deliveryOut?.kind, 'swap');
+  if (deliveryOut?.kind === 'swap') {
+    assert.equal(deliveryOut.smartReason, 'finisher_delivery');
+  }
+  const redirectedFuga = fugaVfx.collectBoogieArrows(() => boss.pos)[0];
+  assert.ok(redirectedFuga.pos.distanceTo(new THREE.Vector3(0, 20, -8)) < 0.05, 'Missed Fuga teleported right behind Boss!');
+  const fugaDir = redirectedFuga.vel!.clone().normalize();
+  assert.ok(fugaDir.dot(new THREE.Vector3(0, 0, 1)) > 0.99, 'Fuga arrow snapped 180 deg straight into Boss spine!');
+
+  // 3. CROSS-SPELL TRAP ZONE PULL: Boss is outside Chronos Freeze Zone (at z=0) while a rock sits inside Zone (at z=-60).
+  fugaVfx.reset();
+  const trapZone = { center: new THREE.Vector3(0, 20, -60), radius: 36, label: 'CHRONOS' };
+  const insideZoneRock = new THREE.Vector3(4, 20, -58);
+  const makeTrapCands = (): BoogieTargetCandidate[] => [
+    {
+      id: 'boss',
+      kind: 'boss',
+      label: 'ARCHMAGE',
+      pos: boss.pos.clone(),
+      radius: boss.radius,
+      applySwap: (next, old) => boss.applyBoogieSwap(next, old),
+    },
+    {
+      id: 'zone_rock',
+      kind: 'rubble',
+      label: 'CURSED ROCK',
+      pos: insideZoneRock.clone(),
+      radius: 1.8,
+      applySwap: (next) => insideZoneRock.copy(next),
+    },
+  ];
+
+  bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: false,
+    held: false,
+    rawDt: 0.15,
+    simDt: 0.15,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(0, 0, -1),
+    playerCandidate: playerCand,
+    candidates: makeTrapCands(),
+    blindspotActive: false,
+    trapZones: [trapZone],
+    raycast: () => null,
+  });
+  assert.equal(bw.status('A', false).intentMode, 'trap');
+
+  bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: true,
+    held: true,
+    rawDt: 0.016,
+    simDt: 0.016,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(0, 0, -1),
+    playerCandidate: playerCand,
+    candidates: makeTrapCands(),
+    blindspotActive: false,
+    trapZones: [trapZone],
+    raycast: () => null,
+  });
+  const trapOut = bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: false,
+    held: false,
+    rawDt: 0.02,
+    simDt: 0.02,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(0, 0, -1),
+    playerCandidate: playerCand,
+    candidates: makeTrapCands(),
+    blindspotActive: false,
+    trapZones: [trapZone],
+    raycast: () => null,
+  });
+  assert.equal(trapOut?.kind, 'swap');
+  if (trapOut?.kind === 'swap') {
+    assert.equal(trapOut.smartReason, 'trap_zone');
+  }
+  assert.ok(boss.pos.distanceTo(trapZone.center) < trapZone.radius, 'Boss was yanked straight inside the Trap Zone!');
+});
+
+test('530,000 IQ Conditioning Mindgame Break (1.45x Crit), Polyrhythm, Smart Flank Ricochet, Guillotine Crush & Beam Teleport', () => {
+  const { boss, hex, projectiles, slicer, world, notices } = createCombatFixture();
+  const bw = new BoogieWoogie();
+  const playerPos = new THREE.Vector3(0, 20, 45);
+  boss.pos.set(0, 20, 0);
+
+  const playerCand: BoogieTargetCandidate = {
+    id: 'player',
+    kind: 'player',
+    label: 'PEMAIN',
+    pos: playerPos,
+    radius: 1.1,
+    applySwap: (next) => playerPos.copy(next),
+  };
+  const makeBossCand = (): BoogieTargetCandidate[] => [
+    {
+      id: 'boss',
+      kind: 'boss',
+      label: 'ARCHMAGE',
+      pos: boss.pos.clone(),
+      radius: boss.radius,
+      applySwap: (next, old) => boss.applyBoogieSwap(next, old),
+    },
+  ];
+
+  // 1. Condition the Boss with 2 direct Player <-> Boss swaps -> primes 530,000 IQ Mindgame Break!
+  for (let n = 0; n < 2; n++) {
+    // Advance past chainLockTimer between taps
+    bw.step({
+      deckId: 'A',
+      equipped: true,
+      canAct: true,
+      hasMana: true,
+      pressed: false,
+      held: false,
+      rawDt: 0.14,
+      simDt: 0.14,
+      cooldownRate: 1,
+      eyePos: playerPos.clone(),
+      aimDir: new THREE.Vector3(0, 0, -1),
+      playerCandidate: playerCand,
+      candidates: makeBossCand(),
+      blindspotActive: false,
+      raycast: () => null,
+    });
+    const dirToBoss = boss.pos.clone().sub(playerPos).normalize();
+    bw.step({
+      deckId: 'A',
+      equipped: true,
+      canAct: true,
+      hasMana: true,
+      pressed: true,
+      held: true,
+      rawDt: 0.02,
+      simDt: 0.02,
+      cooldownRate: 1,
+      eyePos: playerPos.clone(),
+      aimDir: dirToBoss,
+      playerCandidate: playerCand,
+      candidates: makeBossCand(),
+      blindspotActive: false,
+      raycast: () => null,
+    });
+    bw.step({
+      deckId: 'A',
+      equipped: true,
+      canAct: true,
+      hasMana: true,
+      pressed: false,
+      held: false,
+      rawDt: 0.02,
+      simDt: 0.02,
+      cooldownRate: 1,
+      eyePos: playerPos.clone(),
+      aimDir: dirToBoss,
+      playerCandidate: playerCand,
+      candidates: makeBossCand(),
+      blindspotActive: false,
+      raycast: () => null,
+    });
+  }
+  assert.equal(bw.status('A', false).conditioningStacks, 2);
+  assert.equal(bw.status('A', false).mindgamePrimed, true, 'Boss is conditioned & primed for Mindgame Break!');
+
+  // Spawn Boss Hex Shields, then fire a zero-cost Feint Clap into open sky -> 530,000 IQ MINDGAME BREAK!
+  hex.spawnCluster(boss.pos.clone().add(new THREE.Vector3(0, 0, 4)), new THREE.Vector3(0, 0, 1), {
+    team: 'boss',
+    scale: 3.2,
+    duration: 3,
+  });
+  bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: false,
+    held: false,
+    rawDt: 0.14,
+    simDt: 0.14,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(1, 0.2, 0).normalize(),
+    playerCandidate: playerCand,
+    candidates: makeBossCand(),
+    blindspotActive: false,
+    raycast: () => null,
+  });
+  bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: true,
+    held: true,
+    rawDt: 0.02,
+    simDt: 0.02,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(1, 0.2, 0).normalize(),
+    playerCandidate: playerCand,
+    candidates: makeBossCand(),
+    blindspotActive: false,
+    raycast: () => null,
+  });
+  const breakFeint = bw.step({
+    deckId: 'A',
+    equipped: true,
+    canAct: true,
+    hasMana: true,
+    pressed: false,
+    held: false,
+    rawDt: 0.02,
+    simDt: 0.02,
+    cooldownRate: 1,
+    eyePos: playerPos.clone(),
+    aimDir: new THREE.Vector3(1, 0.2, 0).normalize(),
+    playerCandidate: playerCand,
+    candidates: makeBossCand(),
+    blindspotActive: false,
+    raycast: () => null,
+  });
+  assert.equal(breakFeint?.kind, 'feint');
+  if (breakFeint?.kind === 'feint') {
+    assert.equal(breakFeint.mindgameBreak, true);
+  }
+  assert.equal(boss.applyBoogieFeint(playerPos, true), true);
+  hex.update(0.05);
+  assert.equal(
+    hex.interceptBolt(boss.pos.clone().add(new THREE.Vector3(0, 0, -20)), boss.pos, 0.5, 'boss'),
+    null,
+    'Mindgame Break completely shattered ALL Boss Hex Shields (even rear)!'
+  );
+
+  // Hit Boss with a 40-damage bolt -> deals 1.45x Super Blindspot Crit (58 dmg)!
+  const hpBeforeCrit = boss.hp;
+  projectiles.spawnBolt({
+    team: 'player',
+    origin: boss.pos.clone().add(new THREE.Vector3(0, 0, 10)),
+    direction: new THREE.Vector3(0, 0, -1),
+    speed: 140,
+    damage: 40,
+    radius: 0.8,
+    colorHex: 0x3b82ff,
+  });
+  projectiles.update(0.12, playerPos, playerPos, { pos: boss.pos, vel: boss.vel });
+  assert.equal(hpBeforeCrit - boss.hp, Math.round(40 * BOOGIE_WOOGIE.mindgameDamageMult));
+  assert.ok(notices.some((n) => n.includes('530,000 IQ')));
+
+  // 2. SMART FLANK RICOCHET: Bounce a Cursed Pebble off the floor (y=0) in front of Boss -> curves toward Boss back (-Z)!
+  bw.reset();
+  playerPos.set(0, 8, 42);
+  boss.pos.set(0, 8, 0);
+  const bouncedPebble = bw.throwCursedPebble(
+    new THREE.Vector3(12, 5, 18),
+    new THREE.Vector3(-0.15, -0.55, -0.82).normalize()
+  );
+  for (let i = 0; i < 12; i++) {
+    bw.step({
+      deckId: 'A',
+      equipped: true,
+      canAct: true,
+      hasMana: true,
+      pressed: false,
+      held: false,
+      rawDt: 0.04,
+      simDt: 0.04,
+      cooldownRate: 1,
+      eyePos: playerPos.clone(),
+      aimDir: new THREE.Vector3(0, 0, -1),
+      playerCandidate: playerCand,
+      candidates: [],
+      blindspotActive: false,
+      bossPos: boss.pos,
+      raycast: () => null,
+    });
+    if (bouncedPebble.bounces >= 1) break;
+  }
+  assert.ok(bouncedPebble.bounces >= 1, 'Pebble bounced off arena floor');
+  const blindspotGoal = new THREE.Vector3(0, 10.8, -BOOGIE_WOOGIE.flankOffsetDist);
+  const velDirAfterBounce = bouncedPebble.vel.clone().normalize();
+  const toBlindspot = blindspotGoal.clone().sub(bouncedPebble.pos).normalize();
+  assert.ok(velDirAfterBounce.dot(toBlindspot) > 0.8, 'Floor bounce magnetically curved pebble toward Boss blindspot flank!');
+
+  // 3. MONOLITH GUILLOTINE CRUSH: Slice a monolith, swap its severed slab right above Boss's head -> crushes Boss!
+  const mono = makeObstacle(new THREE.Vector3(30, 15, 0), new THREE.Vector3(10, 30, 10));
+  world.obstacles.push(mono);
+  slicer.sliceObstaclesAlongBlade(
+    world.obstacles,
+    new THREE.Vector3(30, 15, 30),
+    new THREE.Vector3(0, 0, -1),
+    new THREE.Vector3(0, 1, 0)
+  );
+  const slabCand = slicer.collectBoogieChunks()[0];
+  assert.ok(slabCand);
+  slabCand.applySwap(boss.pos.clone().add(new THREE.Vector3(0, 6.5, 0)), slabCand.pos.clone(), 'pebble');
+  slicer.update(0.08);
+  const guillotineHit = slicer.sweepBossGuillotineCrush(boss.pos, boss.radius);
+  assert.ok(guillotineHit !== null, 'Falling Boogie-swapped monolith slab crushed into Boss!');
+  const hpBeforeCrush = boss.hp;
+  boss.applyBoogieGuillotine(guillotineHit!.damage, guillotineHit!.point);
+  assert.ok(hpBeforeCrush - boss.hp >= BOOGIE_WOOGIE.guillotineBaseDamage);
+
+  // 4. LIVE BEAM TELEPORTATION: Relocate an active Player MagicBeam instantaneously on Boogie Swap!
+  const beam = projectiles.spawnBeam({
+    team: 'player',
+    origin: new THREE.Vector3(0, 12, 40),
+    direction: new THREE.Vector3(0, 0, -1),
+    maxLength: 180,
+    radius: 1.4,
+    duration: 1.2,
+    damagePerSec: 120,
+    colorHex: 0x3b82ff,
+  });
+  const movedBeams = projectiles.relocateActivePlayerBeams(
+    new THREE.Vector3(0, 12, -14),
+    new THREE.Vector3(0, 0, 1)
+  );
+  assert.equal(movedBeams, 1);
+  assert.deepEqual(beam.origin.toArray(), [0, 12, -14]);
+  assert.deepEqual(beam.dir.toArray(), [0, 0, 1]);
+});
+
 

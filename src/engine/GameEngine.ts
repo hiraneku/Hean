@@ -38,7 +38,7 @@ import { EA, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaPatternHalfSpan, eaRad
 import { EaVFX } from '../vfx/EaVFX';
 import { aimEaAt, eaShot, poseEa } from '../vfx/EaPose';
 import { BoogieWoogie } from '../combat/BoogieWoogie';
-import { BOOGIE_WOOGIE, type BoogieTargetCandidate } from '../spells/BoogieWoogieConfig';
+import { BOOGIE_WOOGIE, type BoogieTargetCandidate, type BoogieTrapZone } from '../spells/BoogieWoogieConfig';
 import { BoogieWoogieVFX } from '../vfx/BoogieWoogieVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import type { FlightTarget } from '../combat/HomingFlight';
@@ -1860,6 +1860,22 @@ export class GameEngine {
     }
 
     const threatNearBefore = canAct && this.player.isThreatNearForPerfectClap();
+    const trapZones: BoogieTrapZone[] = [];
+    if (this.shrineVfx.active) {
+      trapZones.push({
+        center: this.shrineVfx.center.clone(),
+        radius: this.shrineVfx.radius,
+        label: 'SHRINE',
+      });
+    }
+    if (this.speech.freezeZone) {
+      trapZones.push({
+        center: this.speech.freezeZone.center.clone(),
+        radius: this.speech.freezeZone.radius,
+        label: 'CHRONOS',
+      });
+    }
+
     const outcome = this.boogie.step({
       deckId,
       equipped,
@@ -1875,6 +1891,9 @@ export class GameEngine {
       playerCandidate,
       candidates,
       blindspotActive: this.boss.isBoogieBlindspotActive,
+      threatNear: threatNearBefore,
+      bossPos: !this.boss.isDefeated() ? this.boss.pos : null,
+      trapZones,
       raycast: (origin, dir, maxDist) => this.world.raycast(origin, dir, maxDist),
       onAimStart: () => this.audio.playBoogieAimHum(),
     });
@@ -1884,10 +1903,21 @@ export class GameEngine {
     if (outcome.kind === 'feint') {
       this.audio.playBoogieClap(true);
       this.boogieVfx.spawnFeintBurst(this.player.pos.clone().addScaledVector(aimDir, 1.55));
-      this.addCameraShake(0.24, 'impact');
-      const baited = this.boss.applyBoogieFeint(this.player.pos);
-      if (baited) {
-        this.pushEpicNotice('不義遊戯 · FEINT CLAP! (HEX TERKECOH)', 'cyan', 1.15);
+      const baited = this.boss.applyBoogieFeint(this.player.pos, outcome.mindgameBreak);
+      if (baited && outcome.mindgameBreak) {
+        this.addCameraShake(1.05, 'impact');
+        this.post.addFlash(0.28 * this.effectFlashScale);
+        this.post.addChromaPunch(0.82 * this.effectFlashScale);
+        if (this.sandbox.impactFrames) {
+          this.triggerImpactFrame('halftone', 0.08, this.boss.pos);
+          this.triggerHitstop(0.065);
+        }
+        this.pushEpicNotice('不義遊戯 · 530,000 IQ MINDGAME BREAK!', 'gold', 1.85);
+      } else {
+        this.addCameraShake(0.24, 'impact');
+        if (baited) {
+          this.pushEpicNotice('不義遊戯 · FEINT CLAP! (HEX TERKECOH)', 'cyan', 1.15);
+        }
       }
       return;
     }
@@ -1911,10 +1941,16 @@ export class GameEngine {
 
     let armedSelfHits = 0;
     if (bossInvolved && !this.boss.isDefeated()) {
+      this.boss.adjustBoogieDisorient(outcome.disorientBonus, outcome.adaptedPenalty);
       armedSelfHits = this.projectiles.armBoogieFriendlyFire(this.boss.pos, BOOGIE_WOOGIE.friendlyFireRadius);
     }
 
     if (playerInvolved) {
+      // Carry over any live roaring Player Arcane Beam instantaneously to the new position & aim!
+      this.projectiles.relocateActivePlayerBeams(
+        this.player.pos.clone().add(new THREE.Vector3(0, 1.15, 0)),
+        this.player.getCameraForward()
+      );
       this.updateCamera(0.016, false, true);
     }
 
@@ -1922,10 +1958,16 @@ export class GameEngine {
       this.boogie.refundCharge(deckId);
       this.player.triggerPerfectClapReward(BOOGIE_WOOGIE.perfectDodgeManaBonus);
       this.pushEpicNotice('不義遊戯 · PERFECT CLAP!', 'cyan', 1.45);
+    } else if (outcome.smartReason === 'finisher_delivery') {
+      this.pushEpicNotice('530,000 IQ · DELIVERY CLAP!', 'gold', 1.5);
+    } else if (outcome.smartReason === 'trap_zone') {
+      this.pushEpicNotice('530,000 IQ · DOMAIN TRAP SWAP!', 'cyan', 1.45);
     } else if (armedSelfHits > 0) {
       this.pushEpicNotice('不義遊戯 · COUNTER SWAP!', 'cyan', 1.3);
     } else if (outcome.tacticalPair && !playerInvolved) {
       this.pushEpicNotice(`不義遊戯 · ${outcome.entityA.label} ⇄ ${outcome.entityB.label}`, 'cyan', 1.25);
+    } else if (outcome.rhythmStacks >= 3) {
+      this.pushEpicNotice(`不義遊戯 · POLYRHYTHM 連拍 ×${outcome.rhythmStacks}!`, 'cyan', 1.15);
     }
   }
 
@@ -2336,6 +2378,18 @@ export class GameEngine {
 
       if (simDt > 0) {
         this.monolithSlicer.update(simDt);
+        if (this.matchStatus === 'playing' && !this.boss.isDefeated()) {
+          const guillotine = this.monolithSlicer.sweepBossGuillotineCrush(this.boss.pos, this.boss.radius);
+          if (guillotine) {
+            this.boss.applyBoogieGuillotine(guillotine.damage, guillotine.point);
+            this.addCameraShake(1.15, 'impact');
+            this.post.addFlash(0.24 * this.effectFlashScale);
+            if (this.sandbox.impactFrames) {
+              this.triggerHitstop(0.055);
+            }
+            this.pushEpicNotice('不義遊戯 · MONOLITH GUILLOTINE!', 'gold', 1.55);
+          }
+        }
         this.hexShields.update(simDt);
         this.explosions.update(simDt, this.camera.position);
         this.sonicBooms.update(simDt);
@@ -2373,7 +2427,14 @@ export class GameEngine {
       if (eaFrame) this.player.hideEaFocusSigil();
       this.eaVfx.update(simDt, eaFrame, this.camera, this.player.pos, casterForward, this.player.getCameraRight(),
         eaFrame?.phase === 'aim' ? this.eaAim('focus', 0).direction : null, fpVisualNow, this.effectFlashScale, this.renderer.domElement.height);
-      this.boogieVfx.update(rawDt, this.camera.position, this.boogie.pebbles, this.boogie.imbuedList, this.boogie.previewState);
+      this.boogieVfx.update(
+        rawDt,
+        this.camera.position,
+        this.boogie.pebbles,
+        this.boogie.imbuedList,
+        this.boogie.previewState,
+        this.boogie.intentState
+      );
       this.updateEaAudio();
       this.destruction.update(simDt, this.camera.position);
     } else {
