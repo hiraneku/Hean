@@ -60,6 +60,7 @@ import type { DeckId } from '../spells/SpellTypes';
 
 const SPEECH_UP = new THREE.Vector3(0, 1, 0);
 const SPEECH_DOWN = new THREE.Vector3(0, -1, 0);
+const NO_SPEECH_TURN: SpeechTurnProbe = () => null;
 
 export class GameEngine {
   private readonly bossFlight: FlightTarget;
@@ -423,6 +424,8 @@ export class GameEngine {
     });
     this.bossFlight = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), radius: this.boss.radius };
     this.projectiles.bossTarget = () => this.matchStatus === 'playing' && !this.boss.isDefeated() ? this.boss : null;
+    this.projectiles.aegisFunnelTargets = () =>
+      this.matchStatus === 'playing' ? this.boss.collectAegisCounterFunnels() : [];
     this.projectiles.resolvePlayerContact = (bolt, end, wallDistance, stepStart, stepEnd) => {
       if (this.matchStatus !== 'playing') return null;
       const center = stepStart > 0 ? this.bossFlight.pos.clone().lerp(this.boss.pos, stepStart) : this.bossFlight.pos;
@@ -1854,6 +1857,7 @@ export class GameEngine {
         ...this.boss.collectBoogieFunnels(),
         ...this.projectiles.collectBoogieProjectiles(() => this.boss.pos),
         ...this.fugaVfx.collectBoogieArrows(() => this.boss.pos),
+        ...this.hexShields.collectBoogieAnchors(),
         ...this.monolithSlicer.collectBoogieChunks(),
         ...this.boogie.buildInternalCandidates(this.world.obstacles)
       );
@@ -2238,7 +2242,8 @@ export class GameEngine {
           this.monolithSlicer.setTimeFreezeZone(postZone);
           this.player.bossAttackDamageMult = this.boss.attackDamageMultiplier;
           speechTurn = this.speech.projectileProbe(this.speechRay, this.onSpeechRedirect);
-          if (waitForWord) this.player.processIncomingThreats(simDt, this.sandbox, speechTurn !== undefined);
+          // Resolve beam pressure every active frame; boss bolts are swept later in ProjectileSystem with the same live resolver.
+          this.player.processIncomingThreats(simDt, this.sandbox, true);
           this.handleSpeechInput();
           const eaBeam = this.stepEa(simDt, true);
           // Release against the camera view currently shown on screen. The HUD
@@ -2298,11 +2303,11 @@ export class GameEngine {
               this.pushEpicNotice('DECOY BAITED!', 'violet', 1.25);
             },
             eaBeam?.volume,
-            speechTurn ? {
-              probe: speechTurn,
+            {
+              probe: speechTurn ?? NO_SPEECH_TURN,
               resolveBossContact: (bolt, end, wall) => this.player.hp > 0 && !this.boss.isDefeated()
                 ? this.player.resolveBossBoltSweep(bolt, end, this.sandbox, wall) : null,
-            } : undefined,
+            },
           );
           // Sweep against the boss's movement this step, capped by the terrain
           // still standing. A KO during the barrage cancels an unfallen blade.
@@ -2485,6 +2490,7 @@ export class GameEngine {
     const enkiduEquipped = this.grimoire.getActiveSlotSpellId('signature') === 'enkidu';
     const jugonPreset = this.jugonDeck.getActivePreset();
     const repeatWord = jugonRepeat(jugonPreset);
+    const aegisStatus = this.hexShields.getResonanceStatus('player');
     this.onHudUpdate?.({
       playerHp: this.player.hp,
       playerMaxHp: this.player.maxHp,
@@ -2530,6 +2536,8 @@ export class GameEngine {
       beamClashActive: this.projectiles.isBeamClashActive(),
       beamClashProgress: this.projectiles.getBeamClashProgress(),
       autoDeflectCount: this.player.autoDeflectCount,
+      aegisResonance: aegisStatus.progress,
+      aegisOvercharged: aegisStatus.overcharged,
       perfectDodgeCount: this.player.perfectDodgeCount,
       wallKickCount: this.player.wallKickCount,
       beamClashWins: this.beamClashWins,

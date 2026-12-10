@@ -282,8 +282,19 @@ function updateHud(state: HudState): void {
     pillMode.textContent = 'GROUND · +50% MP';
     pillMode.className = 'pill pill-ground';
   }
-  pillAutoDef.textContent = state.autoDefense ? 'HEX ON' : 'HEX OFF';
-  pillAutoDef.className = state.autoDefense ? 'pill pill-cyan' : 'pill pill-dim';
+  if (!state.autoDefense) {
+    pillAutoDef.textContent = 'HEX OFF';
+    pillAutoDef.className = 'pill pill-dim';
+  } else if (state.aegisOvercharged) {
+    pillAutoDef.textContent = 'PRISM!';
+    pillAutoDef.className = 'pill pill-gold';
+  } else if (state.aegisResonance > 0) {
+    pillAutoDef.textContent = `HEX ${state.aegisResonance}/4`;
+    pillAutoDef.className = 'pill pill-cyan';
+  } else {
+    pillAutoDef.textContent = 'HEX ON';
+    pillAutoDef.className = 'pill pill-cyan';
+  }
 
   // Adaptive Mobile Vertical Labels (JUMP/SLIDE when grounded <-> NAIK/TURUN when flying!)
   tbtnUpLabel.textContent = state.isFlying ? 'NAIK' : 'JUMP';

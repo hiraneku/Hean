@@ -333,6 +333,13 @@ body,
   color: #b8f9ff;
 }
 
+.pill-gold {
+  background: rgba(255, 197, 70, 0.24);
+  border-color: rgba(255, 226, 146, 0.78);
+  color: #fff2bd;
+  box-shadow: 0 0 12px rgba(255, 197, 70, 0.28);
+}
+
 .pill-ready {
   background: rgba(255, 255, 255, 0.14);
   color: #ffffff;

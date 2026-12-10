@@ -135,6 +135,9 @@ export interface HudState {
   beamClashActive: boolean;
   beamClashProgress: number; // 0 (Boss winning) .. 1 (Player winning)
   autoDeflectCount: number;
+  /** 0..4 distinct threat impacts on the strongest active Passive Barrier panel. */
+  aegisResonance: number;
+  aegisOvercharged: boolean;
   perfectDodgeCount: number;
   wallKickCount: number;
   beamClashWins: number;

@@ -14,6 +14,7 @@ import type { DelugeSwordImpact } from './DelugeSwordFall';
 import { playerBoltContactRadius, sweptContactWindow } from './FlightContact';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { RibbonTrail } from '../vfx/RibbonTrail';
+import type { FlightTarget } from './HomingFlight';
 import { DelugeBossReaction } from '../vfx/DelugeBossReaction';
 import type { EnkiduTarget } from './Enkidu';
 import { EA } from '../spells/EaConfig';
@@ -64,6 +65,7 @@ interface SkyfallSlot {
 
 interface FunnelOrb {
   mesh: THREE.Mesh;
+  vel: THREE.Vector3;
   sigil: ArcaneSigil;
   tether: THREE.Line;
   kind: 'blue_beam' | 'pink_orb';
@@ -387,6 +389,7 @@ export class BossAI implements EnkiduTarget {
 
       this.funnels.push({
         mesh,
+        vel: new THREE.Vector3(),
         sigil,
         tether,
         kind,
@@ -591,6 +594,7 @@ export class BossAI implements EnkiduTarget {
       const f = this.funnels[i];
       const active = i < 4;
       f.active = active;
+      f.vel.set(0, 0, 0);
       f.angle = (i / 4) * Math.PI * 2;
       f.fireTimer = 0.85 + i * 0.45;
       f.beamCooldown = 1.9 + i * 0.75;
@@ -756,6 +760,14 @@ export class BossAI implements EnkiduTarget {
     if (this.hp > 0 && !this.restrained) {
       this.stateLabel = '不義遊戯 · GUILLOTINE CRUSH!';
     }
+  }
+
+  /** Live targets let the Prism choose the nearest unobstructed Funnel without freezing its orbiting aim. */
+  public collectAegisCounterFunnels(): FlightTarget[] {
+    if (this.hp <= 0 || this.erasedFromArena) return [];
+    return this.funnels
+      .filter((funnel) => funnel.active)
+      .map((funnel) => ({ pos: funnel.mesh.position, vel: funnel.vel, radius: 1.35 }));
   }
 
   /** Exposes active Phase II/III orbiting Funnels as swappable Cursed-Energy constructs. */
@@ -2431,6 +2443,7 @@ export class BossAI implements EnkiduTarget {
       const f = this.funnels[i];
       if (!f.active) continue;
 
+      const previousPos = f.mesh.position.clone();
       f.angle += dt * (1.28 + (this.phase - 1) * 0.25);
       if ((f.boogieDetachedTimer ?? 0) > 0) {
         f.boogieDetachedTimer = Math.max(0, (f.boogieDetachedTimer ?? 0) - dt);
@@ -2442,6 +2455,8 @@ export class BossAI implements EnkiduTarget {
         );
         f.mesh.position.lerp(desired, smoothPos);
       }
+      if (dt > 1e-5) f.vel.subVectors(f.mesh.position, previousPos).divideScalar(dt);
+      else f.vel.set(0, 0, 0);
       f.mesh.rotation.y += dt * 4.0;
       f.mesh.rotation.x += dt * 2.4;
 
@@ -2509,7 +2524,12 @@ export class BossAI implements EnkiduTarget {
     startCenter: THREE.Vector3,
     endCenter = this.pos,
   ): BoltSweepContact | null {
-    if (this.hp <= 0 || (this.isSleeping && !bolt.heavyOrb && !bolt.speechReturned) || wallDistance <= 0) return null;
+    if (this.hp <= 0 || wallDistance <= 0) return null;
+    if (bolt.aegisCounterShot) {
+      const funnelHit = this.resolveAegisFunnelSweep(bolt, end, wallDistance);
+      if (funnelHit) return funnelHit;
+    }
+    if (this.isSleeping && !bolt.heavyOrb && !bolt.speechReturned) return null;
     const { bodyFraction, shieldDistance } = sweptContactWindow(
       bolt.pos, end, startCenter, endCenter, playerBoltContactRadius(this.radius, bolt.radius), wallDistance
     );
@@ -2520,7 +2540,7 @@ export class BossAI implements EnkiduTarget {
       }
       // No panel behind a wall or the would-be body contact can consume a hit.
       const hitKind = bolt.style === 'curved_arc' ? 'heavy' : 'bolt';
-      const shield = this.hexShields.interceptBolt(bolt.pos, end, bolt.radius, 'boss', hitKind, shieldDistance);
+      const shield = this.hexShields.interceptBolt(bolt.pos, end, bolt.radius, 'boss', hitKind, shieldDistance, `bolt:${bolt.id}`);
       if (shield) {
         const relic = bolt.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(bolt.weaponVariant)] : null;
         const guardStress = this.isWeakened ? S.weakenGuardStress : 1;
@@ -2642,6 +2662,44 @@ export class BossAI implements EnkiduTarget {
       this.hooks.onFlash(0.08);
     }
     return { kind: 'body', point: hitPoint };
+  }
+
+  private resolveAegisFunnelSweep(bolt: MagicBolt, end: THREE.Vector3, wallDistance: number): BoltSweepContact | null {
+    const step = end.clone().sub(bolt.pos);
+    const stepLength = step.length();
+    if (stepLength < 1e-6) return null;
+    const maxDistance = Math.min(stepLength, wallDistance);
+    if (maxDistance <= 0) return null;
+    const maxFraction = maxDistance / stepLength;
+    const fullStepTime = stepLength / Math.max(1, bolt.speed);
+    let best: { funnel: FunnelOrb; fraction: number; point: THREE.Vector3 } | null = null;
+
+    for (const funnel of this.funnels) {
+      if (!funnel.active) continue;
+      const startCenter = funnel.mesh.position.clone().addScaledVector(funnel.vel, -fullStepTime);
+      const relativeStart = bolt.pos.clone().sub(startCenter);
+      const relativeStep = step.clone().addScaledVector(funnel.vel, -fullStepTime);
+      const relativeSpeedSq = relativeStep.lengthSq();
+      const fraction = relativeSpeedSq > 1e-8
+        ? THREE.MathUtils.clamp(-relativeStart.dot(relativeStep) / relativeSpeedSq, 0, maxFraction)
+        : 0;
+      const boltPoint = bolt.pos.clone().addScaledVector(step, fraction);
+      const funnelPoint = startCenter.addScaledVector(funnel.vel, fullStepTime * fraction);
+      if (boltPoint.distanceToSquared(funnelPoint) > (1.35 + bolt.radius + 0.25) ** 2) continue;
+      if (!best || fraction < best.fraction) best = { funnel, fraction, point: boltPoint };
+    }
+
+    if (!best) return null;
+    best.funnel.active = false;
+    best.funnel.vel.set(0, 0, 0);
+    best.funnel.mesh.visible = false;
+    best.funnel.sigil.mesh.visible = false;
+    best.funnel.tether.visible = false;
+    this.explosions.spawn(best.point, 4.2, 0.42, 'energy_clash');
+    this.audio.playHexDeflect(true);
+    this.hooks.onCameraShake(0.14);
+    this.hooks.onEpicNotice('AEGIS PRISM · FUNNEL DISRUPTED', 'gold');
+    return { kind: 'body', point: best.point };
   }
 
   private resolveDelugeBodyHit(bolt: MagicBolt, variant: DelugeRelic, point: THREE.Vector3, direction: THREE.Vector3, centerAtHit: THREE.Vector3): void {

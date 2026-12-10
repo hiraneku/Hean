@@ -138,6 +138,13 @@ export interface MagicBolt extends SpeechProjectile {
   heavyOrb: boolean;
   speechReturned?: boolean;
   erased?: boolean;
+  /** Progressive mitigation accumulated while a piercing bolt tears through the Player's sacrificial Hex stack. */
+  aegisLayerHits?: number;
+  /** Prism counters keep a live aim target and can disrupt an orbiting Funnel on contact. */
+  aegisTarget?: FlightTarget;
+  aegisCounterShot?: boolean;
+  aegisBaseDamage?: number;
+  aegisBaseKnockback?: number;
   rawBossDamage?: number;
   weakenScaled?: boolean;
   explosiveScale: number;
@@ -161,6 +168,8 @@ interface RoyalImpactEffect {
 }
 
 export interface MagicBeam {
+  /** Unique combat identity, also used to de-duplicate sustained-beam resonance pulses. */
+  id: number;
   active: boolean;
   team: Team;
   origin: THREE.Vector3;
@@ -190,6 +199,11 @@ export interface MagicBeam {
   blockedByShield: boolean;
   shieldBlockAge: number;
   shieldImpactTick: number;
+  /** Stable per-instance key and progressive mitigation state for a sacrificial Passive Barrier stack. */
+  aegisThreatId?: number;
+  aegisLayersHit?: number;
+  aegisBaseDamagePerSecond?: number;
+  aegisBaseKnockback?: number;
   inClash: boolean;
   weakenScaled?: boolean;
 }
@@ -230,6 +244,8 @@ export interface BoltSpawnOptions {
   colorGlow?: number;
   rawBossDamage?: number;
   weakenScaled?: boolean;
+  aegisTarget?: FlightTarget;
+  aegisCounterShot?: boolean;
 }
 
 export interface BeamSpawnOptions {
@@ -597,6 +613,8 @@ export class ProjectileSystem {
 
   public resolvePlayerContact?: PlayerSweepResolver;
   public bossTarget?: () => FlightTarget | null;
+  /** Active Funnel target used by Passive Barrier's Prism counter; returns the nearest valid Funnel. */
+  public aegisFunnelTargets?: () => FlightTarget[];
   public onPlayerBoltHitObstacle?: (obstacle: BoxObstacle, point: THREE.Vector3) => void;
   private onBeamImpact?: BeamHitCallback['onExplosion'];
   private hexShields?: HexShieldSystem;
@@ -1348,6 +1366,8 @@ export class ProjectileSystem {
       age: 0,
       maxAge: opts.maxAge ?? 18.0, // Persists until collision, with an optional per-spell range budget.
       homingStrength: opts.homingStrength ?? 0,
+      aegisTarget: opts.aegisTarget,
+      aegisCounterShot: opts.aegisCounterShot,
       curveAxis,
       curveStrength: opts.curveStrength ?? 0,
       dispersed: false,
@@ -1405,6 +1425,7 @@ export class ProjectileSystem {
     const oppositeTeam: Team = opts.team === 'boss' ? 'player' : 'boss';
     const initialShieldHit = this.hexShields?.interceptBeam(opts.origin, dir, fullLength, oppositeTeam) ?? null;
 
+    const beamId = this.nextId++;
     const length = initialShieldHit ? initialShieldHit.distance : fullLength;
     const endPoint = opts.origin.clone().addScaledVector(dir, length);
 
@@ -1474,7 +1495,13 @@ export class ProjectileSystem {
 
     if (initialShieldHit && this.hexShields) {
       // Stopped dead on shield face — emit crisp cyan-white beam clash streaks right on the shield!
-      this.hexShields.pulseBarrierHit(initialShieldHit.barrierIndex, initialShieldHit.point, initialShieldHit.normal, 'beam');
+      this.hexShields.pulseBarrierHit(
+        initialShieldHit.barrierIndex,
+        initialShieldHit.point,
+        initialShieldHit.normal,
+        'beam',
+        `beam:${beamId}`,
+      );
       this.audio.playHexDeflect(false);
     } else if (envHit) {
       const expScale = opts.massive ? 12.5 : 5.6;
@@ -1490,6 +1517,7 @@ export class ProjectileSystem {
     }
 
     const beam: MagicBeam = {
+      id: beamId,
       active: true,
       team: opts.team,
       origin: opts.origin.clone(),
@@ -1993,6 +2021,7 @@ export class ProjectileSystem {
       // Exit and the first partial flight substep share the exact release ray.
       // Steer subsequent segments before testing cover, shield and moving body.
       const steerDt = speechSteeringTime(b, flightDt);
+      const playerHomingTarget = b.aegisTarget ?? bossMotion;
       if (b.royalTracking !== 'manual') {
         b.royalTracking = resolveRoyalFlightMode(b.royalTracking, bossMotion);
         if (bossMotion && !b.royalExit && steerDt > 0) {
@@ -2005,9 +2034,9 @@ export class ProjectileSystem {
           // Preserve the outward arc at launch before applying the existing homing pull.
           b.vel.applyAxisAngle(b.curveAxis, b.curveStrength * steerDt);
         }
-        if (b.homingStrength > 0 && b.team === 'player' && bossMotion) {
+        if (b.homingStrength > 0 && b.team === 'player' && playerHomingTarget) {
           const response = b.homingStrength * (b.age > 0.16 ? 1.65 : 1);
-          steerSoftHoming(b.vel, b.pos, bossMotion, b.speed, steerDt, response);
+          steerSoftHoming(b.vel, b.pos, playerHomingTarget, b.speed, steerDt, response);
         } else if (b.homingStrength > 0 && b.team === 'boss') {
           // Enemy patterns and Astral Afterimage bait intentionally keep their old handling.
           const bait = decoyPos && b.pos.distanceToSquared(decoyPos) < 125 * 125 ? decoyPos : playerPos;
@@ -2016,10 +2045,10 @@ export class ProjectileSystem {
         }
       }
 
-      const tracksBoss = b.royalTracking === 'tracking' || (b.style !== 'royal_weapon' && b.homingStrength > 0);
-      if (b.team === 'player' && bossMotion && tracksBoss && !b.royalExit && steerDt > 0) {
-        const radius = playerBoltContactRadius(bossMotion.radius, b.radius);
-        correctHomingApproach(b.vel, b.pos, bossMotion, b.speed, radius, steerDt);
+      const tracksTarget = b.royalTracking === 'tracking' || (b.style !== 'royal_weapon' && b.homingStrength > 0);
+      if (b.team === 'player' && playerHomingTarget && tracksTarget && !b.royalExit && steerDt > 0) {
+        const radius = playerBoltContactRadius(playerHomingTarget.radius, b.radius);
+        correctHomingApproach(b.vel, b.pos, playerHomingTarget, b.speed, radius, steerDt);
       }
 
       // Check if Boss projectile slams into our Astral Afterimage Decoy -> shatters decoy & destroys bolt!
@@ -2117,13 +2146,21 @@ export class ProjectileSystem {
             bm.shieldBlockAge += dt;
             bm.shieldImpactTick -= dt;
             if (bm.shieldImpactTick <= 0) {
-              this.hexShields.pulseBarrierHit(shieldHit.barrierIndex, shieldHit.point, shieldHit.normal, 'beam');
+              this.hexShields.pulseBarrierHit(
+                shieldHit.barrierIndex,
+                shieldHit.point,
+                shieldHit.normal,
+                'beam',
+                `beam:${bm.id}`,
+              );
               bm.shieldImpactTick = 0.085;
             }
           } else {
             bm.length = bm.fullLength;
             bm.endPoint.copy(bm.origin).addScaledVector(bm.dir, bm.fullLength);
             bm.blockedByShield = false;
+            bm.shieldBlockAge = 0;
+            bm.shieldImpactTick = 0;
           }
         } else {
           bm.length = bm.fullLength;

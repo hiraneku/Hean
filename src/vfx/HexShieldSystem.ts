@@ -1,7 +1,36 @@
 import * as THREE from 'three';
 import type { Team } from '../types/game';
+import type { BoogieTargetCandidate } from '../spells/BoogieWoogieConfig';
 
 export type ShieldHitKind = 'bolt' | 'beam' | 'heavy';
+
+export interface BarrierThreatForecast {
+  defenderVelocity?: THREE.Vector3;
+  defenderRadius?: number;
+  boltRadius?: number;
+  boltSpeed?: number;
+  boltAge?: number;
+  homingStrength?: number;
+  curveStrength?: number;
+  curveAxis?: THREE.Vector3;
+  /** Returns true when solid arena cover blocks this section of the forecast path. */
+  isPathBlocked?: (from: THREE.Vector3, to: THREE.Vector3) => boolean;
+}
+
+export interface BarrierBeamForecast {
+  defenderVelocity?: THREE.Vector3;
+  defenderRadius?: number;
+  /** Returns true when solid arena cover lies between the beam and the predicted defender position. */
+  isPathBlocked?: (from: THREE.Vector3, to: THREE.Vector3) => boolean;
+}
+
+interface ThreatInterceptPrediction {
+  point: THREE.Vector3;
+  defenderPoint: THREE.Vector3;
+  tangent: THREE.Vector3;
+  time: number;
+  distance: number;
+}
 
 interface HexBarrier {
   mesh: THREE.Mesh;
@@ -18,9 +47,20 @@ interface HexBarrier {
   strain: number;
   shatter: boolean;
   quenched: boolean;
+  suspended: boolean;
   driftVel: THREE.Vector3;
   seed: number;
   pattern: number;
+  baseColor: number;
+  anchorTimer: number;
+  resonanceHits: { time: number; key: string }[];
+  resonanceSeenAttacks: Set<string>;
+  resonanceGlowTimer: number;
+  resonanceCooldownUntil: number;
+  sacrificialGroupId: number | null;
+  sacrificialBoltId: number | null;
+  sacrificialBeamId: number | null;
+  sacrificialLayer: number;
 }
 
 interface ShieldHitEffect {
@@ -32,6 +72,13 @@ interface ShieldHitEffect {
   maxAge: number;
   baseScale: number;
   maxScale: number;
+}
+
+interface ShieldGlanceEffect {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  age: number;
+  maxAge: number;
 }
 
 interface ShieldSmokePuff {
@@ -77,6 +124,8 @@ export interface ShieldInterceptHit {
   panelPos: THREE.Vector3;
   distance: number;
   barrierIndex: number;
+  resonanceCount?: number;
+  overcharged?: boolean;
 }
 
 const HEX_VERT = /* glsl */ `
@@ -394,6 +443,7 @@ export class HexShieldSystem {
   private scene: THREE.Scene;
   private barriers: HexBarrier[] = [];
   private hitEffects: ShieldHitEffect[] = [];
+  private glanceEffects: ShieldGlanceEffect[] = [];
   private smokePuffs: ShieldSmokePuff[] = [];
   private smokeSprites: THREE.Sprite[] = [];
   private specks: HitSpeck[] = [];
@@ -409,8 +459,12 @@ export class HexShieldSystem {
   private dummy = new THREE.Object3D();
   private zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
   private boltCheckCooldown = new Map<number, number>();
+  private suppressedTeams = new Set<Team>();
   private elapsedTime = 0;
   private lastPattern = -1;
+  private nextSacrificialGroupId = 1;
+  private nextImpactId = 1;
+  private onResonanceOvercharge?: (position: THREE.Vector3) => void;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -488,6 +542,184 @@ export class HexShieldSystem {
     return pat;
   }
 
+  /** Rotate a guard toward the player's lateral drift without making its face too edge-on to incoming fire. */
+  private getGuardNormal(incomingDir: THREE.Vector3, defenderVelocity?: THREE.Vector3): THREE.Vector3 {
+    const towardThreat = incomingDir.clone().normalize().negate();
+    if (!defenderVelocity) return towardThreat;
+    const lateral = defenderVelocity.clone().addScaledVector(incomingDir, -defenderVelocity.dot(incomingDir));
+    const lateralSpeed = lateral.length();
+    if (lateralSpeed < 14) return towardThreat;
+    lateral.divideScalar(lateralSpeed);
+    const tilt = THREE.MathUtils.smoothstep(lateralSpeed, 14, 82) * THREE.MathUtils.degToRad(38);
+    return towardThreat.multiplyScalar(Math.cos(tilt)).addScaledVector(lateral, Math.sin(tilt)).normalize();
+  }
+
+  /**
+   * Forecast a Boss projectile against the Player's moving body, including the
+   * same gentle curve and homing turns used by ProjectileSystem. Solid cover
+   * clips the forecast before it can create a needless shield panel.
+   */
+  private predictThreatApproach(
+    defenderPos: THREE.Vector3,
+    boltPos: THREE.Vector3,
+    boltVel: THREE.Vector3,
+    forecast: BarrierThreatForecast = {}
+  ): ThreatInterceptPrediction | null {
+    const baseSpeed = Math.max(1, forecast.boltSpeed ?? boltVel.length());
+    if (baseSpeed < 1) return null;
+    const defenderVelocity = forecast.defenderVelocity?.clone() ?? new THREE.Vector3();
+    const defenderSpeed = defenderVelocity.length();
+    if (defenderSpeed > 112) defenderVelocity.multiplyScalar(112 / defenderSpeed);
+
+    const initialDistance = boltPos.distanceTo(defenderPos);
+    const horizon = THREE.MathUtils.clamp((initialDistance + 14) / baseSpeed, 0.16, 1.25);
+    const stepSize = 0.055;
+    const steps = Math.ceil(horizon / stepSize);
+    const boltPoint = boltPos.clone();
+    const velocity = boltVel.clone();
+    const playerPoint = defenderPos.clone();
+    const pathPoints: { time: number; point: THREE.Vector3 }[] = [{ time: 0, point: boltPoint.clone() }];
+    let best: ThreatInterceptPrediction | null = null;
+    let time = 0;
+
+    for (let i = 0; i < steps; i++) {
+      const dt = Math.min(stepSize, horizon - time);
+      if (dt <= 0) break;
+
+      if (forecast.curveStrength && forecast.curveAxis && (forecast.boltAge ?? 0) + time < 0.75) {
+        velocity.applyAxisAngle(forecast.curveAxis, forecast.curveStrength * dt);
+      }
+      if ((forecast.homingStrength ?? 0) > 0) {
+        const target = defenderPos.clone().addScaledVector(defenderVelocity, time + dt);
+        const desired = target.sub(boltPoint);
+        if (desired.lengthSq() > 1e-5) {
+          velocity.normalize().lerp(desired.normalize(), 1 - Math.exp(-(forecast.homingStrength ?? 0) * dt)).setLength(baseSpeed);
+        }
+      }
+
+      const nextBolt = boltPoint.clone().addScaledVector(velocity, dt);
+      pathPoints.push({ time: time + dt, point: nextBolt.clone() });
+      const nextPlayer = defenderPos.clone().addScaledVector(defenderVelocity, time + dt);
+      const relative = playerPoint.clone().sub(boltPoint);
+      const relativeVelocity = nextPlayer.clone().sub(playerPoint).multiplyScalar(1 / dt).sub(velocity);
+      const relativeSpeedSq = relativeVelocity.lengthSq();
+      const closestTime = relativeSpeedSq > 1e-6
+        ? THREE.MathUtils.clamp(-relative.dot(relativeVelocity) / relativeSpeedSq, 0, dt)
+        : 0;
+      const closestBolt = boltPoint.clone().addScaledVector(velocity, closestTime);
+      const closestPlayer = playerPoint.clone().lerp(nextPlayer, closestTime / dt);
+      const missDistance = closestBolt.distanceTo(closestPlayer);
+      if (!best || missDistance < best.distance) {
+        best = {
+          point: closestBolt,
+          defenderPoint: closestPlayer,
+          tangent: velocity.clone().normalize(),
+          time: time + closestTime,
+          distance: missDistance,
+        };
+      }
+
+      boltPoint.copy(nextBolt);
+      playerPoint.copy(nextPlayer);
+      time += dt;
+      if (boltPoint.distanceTo(defenderPos) > initialDistance + 32 && time > 0.16) break;
+    }
+    if (best && forecast.isPathBlocked) {
+      for (let i = 1; i < pathPoints.length; i++) {
+        const from = pathPoints[i - 1];
+        const to = pathPoints[i];
+        if (from.time >= best.time) break;
+        const clippedEnd = to.time > best.time
+          ? from.point.clone().lerp(to.point, (best.time - from.time) / Math.max(1e-6, to.time - from.time))
+          : to.point;
+        if (forecast.isPathBlocked(from.point, clippedEnd)) return null;
+        if (to.time >= best.time) break;
+      }
+    }
+    return best;
+  }
+
+  public setOnResonanceOvercharge(handler: ((position: THREE.Vector3) => void) | undefined): void {
+    this.onResonanceOvercharge = handler;
+  }
+
+  private markBarrierImpact(barrier: HexBarrier, attackId?: string | number): { resonanceCount: number; overcharged: boolean } {
+    barrier.hitFlash = 1;
+    barrier.hitCount++;
+    barrier.anchorTimer = Math.max(barrier.anchorTimer, 1.2);
+    barrier.maxAge = Math.max(barrier.maxAge, barrier.age + 0.48);
+    barrier.resonanceHits = barrier.resonanceHits.filter((hit) => this.elapsedTime - hit.time <= 1.2);
+    const key = attackId === undefined
+      ? `event:${this.nextImpactId++}`
+      : `${typeof attackId}:${String(attackId)}`;
+    if (!barrier.resonanceSeenAttacks.has(key)) {
+      barrier.resonanceSeenAttacks.add(key);
+      barrier.resonanceHits.push({ time: this.elapsedTime, key });
+    }
+
+    if (barrier.resonanceHits.length >= 4 && this.elapsedTime >= barrier.resonanceCooldownUntil) {
+      barrier.resonanceHits.length = 0;
+      barrier.resonanceGlowTimer = 0.78;
+      barrier.resonanceCooldownUntil = this.elapsedTime + 1.35;
+      barrier.mat.uniforms.uColor.value.setHex(0xffd36b);
+      barrier.hitFlash = 1;
+      if (barrier.team === 'player') this.onResonanceOvercharge?.(barrier.pos.clone());
+      return { resonanceCount: 4, overcharged: true };
+    }
+    return { resonanceCount: Math.min(4, barrier.resonanceHits.length), overcharged: false };
+  }
+
+  /** Lightweight diagnostics used by the HUD and deterministic combat tests. */
+  public getActivePanelCount(team?: Team): number {
+    return this.barriers.filter((barrier) =>
+      !barrier.shatter && !barrier.quenched && !barrier.suspended && (team === undefined || barrier.team === team)
+    ).length;
+  }
+
+  public getActiveSacrificialLayerCount(boltId: number): number {
+    return this.barriers.filter((barrier) =>
+      barrier.sacrificialBoltId === boltId && !barrier.shatter && !barrier.quenched
+    ).length;
+  }
+
+  /** Live resonance readout for the compact HUD; the strongest active lattice wins. */
+  public getResonanceStatus(team: Team = 'player'): { progress: number; overcharged: boolean } {
+    let progress = 0;
+    let overcharged = false;
+    for (const barrier of this.barriers) {
+      if (barrier.team !== team || barrier.shatter || barrier.quenched) continue;
+      if (barrier.resonanceGlowTimer > 0) overcharged = true;
+      const hits = barrier.resonanceHits.filter((hit) => this.elapsedTime - hit.time <= 1.2).length;
+      progress = Math.max(progress, Math.min(4, hits));
+    }
+    return { progress: overcharged ? 4 : progress, overcharged };
+  }
+
+  /** A freshly struck Hex panel leaves a short-lived, swappable cursed-energy anchor for Boogie Woogie. */
+  public collectBoogieAnchors(): BoogieTargetCandidate[] {
+    const out: BoogieTargetCandidate[] = [];
+    for (let i = 0; i < this.barriers.length; i++) {
+      const barrier = this.barriers[i];
+      if (barrier.shatter || barrier.quenched || barrier.suspended || barrier.anchorTimer <= 0) continue;
+      out.push({
+        id: `aegis_${i}`,
+        kind: 'barrier',
+        label: 'AEGIS ANCHOR',
+        pos: barrier.pos.clone(),
+        radius: barrier.radius,
+        team: 'player',
+        applySwap: (newPos) => {
+          if (barrier.shatter || barrier.quenched || barrier.suspended || barrier.anchorTimer <= 0) return;
+          barrier.pos.copy(newPos);
+          barrier.targetPos.copy(newPos);
+          barrier.mesh.position.copy(newPos);
+          barrier.anchorTimer = 0.85;
+        },
+      });
+    }
+    return out;
+  }
+
   /**
    * ULTRA-ADAPTIVE CENTER-LOCKED BIG HEX BARRIER PLANNER (Points #2 & #4!):
    * - Bigger video-scale Hex Panels (`5.8m – 6.8m`, matching reference2.mp4!)
@@ -503,8 +735,14 @@ export class HexShieldSystem {
     boltPos: THREE.Vector3,
     boltVel: THREE.Vector3,
     team: Team,
-    color = 0x76e8ff
+    color = 0x76e8ff,
+    forecast: BarrierThreatForecast = {}
   ): boolean {
+    if (team === 'player') {
+      if (this.suppressedTeams.has(team)) return false;
+      return this.planPredictedPlayerThreat(defenderPos, boltId, boltPos, boltVel, color, forecast);
+    }
+
     const nextAllowed = this.boltCheckCooldown.get(boltId) ?? 0;
     if (this.elapsedTime < nextAllowed) return false;
 
@@ -528,7 +766,7 @@ export class HexShieldSystem {
     //    If bolt would awkwardly graze an outer tip/corner, adaptively RE-CENTER that fresh panel onto the bolt!
     let edgeCandidate: { barrier: HexBarrier; hitPt: THREE.Vector3 } | null = null;
     for (const b of this.barriers) {
-      if (b.shatter || b.quenched || b.team !== team) continue;
+      if (b.shatter || b.quenched || b.suspended || b.team !== team) continue;
       const hitInfo = this.rayHitPanelInfo(boltPos, dir, along + 2.5, b);
       if (!hitInfo) continue;
 
@@ -615,6 +853,232 @@ export class HexShieldSystem {
     return true;
   }
 
+  private planPredictedPlayerThreat(
+    defenderPos: THREE.Vector3,
+    boltId: number,
+    boltPos: THREE.Vector3,
+    boltVel: THREE.Vector3,
+    color: number,
+    forecast: BarrierThreatForecast,
+  ): boolean {
+    const nextAllowed = this.boltCheckCooldown.get(boltId) ?? 0;
+    if (this.elapsedTime < nextAllowed) return false;
+    const speed = boltVel.length();
+    const toDefender = defenderPos.clone().sub(boltPos);
+    if (speed < 1 || toDefender.length() > 92) return false;
+
+    const prediction = this.predictThreatApproach(defenderPos, boltPos, boltVel, forecast);
+    if (!prediction) {
+      this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.14);
+      return false;
+    }
+    const threatRadius = (forecast.defenderRadius ?? 1.25) + (forecast.boltRadius ?? 0.72) + 0.82;
+    if (prediction.distance > threatRadius) {
+      this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.10);
+      return false;
+    }
+
+    const travelBeforeImpact = speed * prediction.time;
+    const leadDistance = Math.min(7.5, Math.max(0, travelBeforeImpact - 0.08 * speed));
+    const panelPos = prediction.point.clone().addScaledVector(prediction.tangent, -leadDistance);
+    const panelNormal = this.getGuardNormal(prediction.tangent, forecast.defenderVelocity);
+    const maxCheckDist = boltPos.distanceTo(panelPos) + 2.5;
+
+    let edgeCandidate: { barrier: HexBarrier; hitPt: THREE.Vector3 } | null = null;
+    for (const barrier of this.barriers) {
+      if (barrier.shatter || barrier.quenched || barrier.suspended || barrier.team !== 'player' || barrier.sacrificialGroupId !== null) continue;
+      const info = this.rayHitPanelInfo(boltPos, prediction.tangent, maxCheckDist, barrier);
+      if (!info) continue;
+      if (info.radialDist <= barrier.radius * 0.58) {
+        barrier.maxAge = Math.max(barrier.maxAge, barrier.age + 0.62);
+        this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.16);
+        return false;
+      }
+      if (!edgeCandidate && info.radialDist <= barrier.radius * 1.16 && barrier.hitCount === 0 && barrier.age < 0.45) {
+        edgeCandidate = { barrier, hitPt: info.point };
+      }
+    }
+
+    if (edgeCandidate && this.isClearOfActivePanels(edgeCandidate.hitPt, 1.8, 'player', edgeCandidate.barrier)) {
+      edgeCandidate.barrier.targetPos.copy(edgeCandidate.hitPt);
+      edgeCandidate.barrier.normal.copy(panelNormal);
+      edgeCandidate.barrier.mesh.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 0, 1), panelNormal
+      );
+      edgeCandidate.barrier.maxAge = Math.max(edgeCandidate.barrier.maxAge, edgeCandidate.barrier.age + 0.65);
+      this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.14);
+      return true;
+    }
+
+    const panelScale = 6.0 + THREE.MathUtils.clamp((prediction.time - 0.18) * 0.7, 0, 0.8);
+    if (panelPos.y < 1.8) panelPos.y = 1.8;
+    this.createPanel(panelPos, panelNormal, {
+      team: 'player',
+      scale: panelScale,
+      duration: 1.06,
+      color,
+      shatter: false,
+      pattern: this.pickNextPattern(),
+    });
+    this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.16);
+    return true;
+  }
+
+  /**
+   * Deploy three closely spaced sacrificial panels only for a predicted heavy / piercing hit.
+   * The projectile passes through the collapsing stack with damage and knockback reduced in steps.
+   */
+  public planSacrificialDefenseForThreat(
+    defenderPos: THREE.Vector3,
+    boltId: number,
+    boltPos: THREE.Vector3,
+    boltVel: THREE.Vector3,
+    forecast: BarrierThreatForecast = {},
+    color = 0xffd58a,
+  ): boolean {
+    if (this.suppressedTeams.has('player') || (this.boltCheckCooldown.get(boltId) ?? 0) > this.elapsedTime) return false;
+    const existing = this.barriers.some((barrier) =>
+      barrier.sacrificialBoltId === boltId && !barrier.shatter && !barrier.quenched
+    );
+    if (existing) return false;
+
+    const prediction = this.predictThreatApproach(defenderPos, boltPos, boltVel, forecast);
+    const threatRadius = (forecast.defenderRadius ?? 1.25) + (forecast.boltRadius ?? 1.2) + 1.15;
+    if (!prediction || prediction.distance > threatRadius) {
+      this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.12);
+      return false;
+    }
+
+    const speed = Math.max(1, forecast.boltSpeed ?? boltVel.length());
+    const groupId = this.nextSacrificialGroupId++;
+    const offsets = [8.2, 5.0, 1.8];
+    const normal = this.getGuardNormal(prediction.tangent, forecast.defenderVelocity);
+    for (let layer = 0; layer < offsets.length; layer++) {
+      const pos = prediction.point.clone().addScaledVector(prediction.tangent, -Math.min(offsets[layer], speed * prediction.time));
+      if (pos.y < 1.8) pos.y = 1.8;
+      this.createPanel(pos, normal, {
+        team: 'player',
+        scale: 7.2,
+        duration: 1.35,
+        color,
+        shatter: false,
+        pattern: this.pickNextPattern(),
+        sacrificialGroupId: groupId,
+        sacrificialBoltId: boltId,
+        sacrificialLayer: layer,
+      });
+    }
+    this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.22);
+    return true;
+  }
+
+  /** Triple-stack planner for sustained Massive Beams; each face collapses under pressure in turn. */
+  public planSacrificialDefenseForBeam(
+    defenderPos: THREE.Vector3,
+    beamId: number,
+    beamOrigin: THREE.Vector3,
+    beamDir: THREE.Vector3,
+    beamMaxLength: number,
+    beamRadius: number,
+    massive: boolean,
+    forecast: BarrierBeamForecast = {},
+    color = 0xffd58a,
+  ): ShieldInterceptHit | null {
+    if (!massive || this.suppressedTeams.has('player')) return null;
+    const dir = beamDir.clone().normalize();
+    const velocity = forecast.defenderVelocity?.clone() ?? new THREE.Vector3();
+    const velocityLength = velocity.length();
+    if (velocityLength > 112) velocity.multiplyScalar(112 / velocityLength);
+    const horizon = velocity.length() > 1 ? 0.62 : 0;
+    const samples = Math.max(1, Math.ceil(horizon / 0.07));
+    let best: { along: number; miss: number } | null = null;
+    for (let i = 0; i <= samples; i++) {
+      const t = horizon * i / samples;
+      const futurePlayer = defenderPos.clone().addScaledVector(velocity, t);
+      const along = futurePlayer.clone().sub(beamOrigin).dot(dir);
+      if (along < 2.5 || along > beamMaxLength) continue;
+      const beamPoint = beamOrigin.clone().addScaledVector(dir, along);
+      if (forecast.isPathBlocked?.(beamOrigin, beamPoint)) continue;
+      const miss = beamPoint.distanceTo(futurePlayer);
+      if (!best || miss < best.miss) best = { along, miss };
+    }
+    if (!best || best.miss > beamRadius * 1.15 + (forecast.defenderRadius ?? 1.25) + 0.72) return null;
+
+    const stackExists = this.barriers.some((barrier) =>
+      barrier.sacrificialBeamId === beamId && !barrier.shatter && !barrier.quenched
+    );
+    if (stackExists) return this.interceptBeam(beamOrigin, dir, best.along + 1.5, 'player');
+
+    const requiredScale = Math.max(10.6, beamRadius * 3.15);
+    const normal = this.getGuardNormal(dir, velocity);
+    for (let layer = 0; layer < 3; layer++) {
+      const requestedOffset = [8.2, 5.0, 1.8][layer];
+      const offset = Math.min(requestedOffset, Math.max(0.8, best.along - 1.5));
+      const pos = beamOrigin.clone().addScaledVector(dir, best.along - offset);
+      if (pos.y < 1.8) pos.y = 1.8;
+      this.createPanel(pos, normal, {
+        team: 'player',
+        scale: requiredScale,
+        duration: 1.35,
+        color,
+        shatter: false,
+        pattern: this.pickNextPattern(),
+        sacrificialGroupId: this.nextSacrificialGroupId,
+        sacrificialBeamId: beamId,
+        sacrificialLayer: layer,
+      });
+    }
+    this.nextSacrificialGroupId++;
+    return this.interceptBeam(beamOrigin, dir, best.along + 1.5, 'player');
+  }
+
+  public shatterSacrificialBeamLayer(barrierIndex: number, beamId: number): boolean {
+    const barrier = this.barriers[barrierIndex];
+    if (!barrier || barrier.sacrificialBeamId !== beamId || barrier.shatter || barrier.quenched) return false;
+    this.shatterBarrierAt(barrierIndex);
+    return true;
+  }
+
+  /** Returns and shatters every sacrificial layer crossed by this swept projectile segment. */
+  public interceptSacrificialLayers(
+    prevPos: THREE.Vector3,
+    nextPos: THREE.Vector3,
+    boltRadius: number,
+    defenderTeam: Team,
+    boltId: number,
+    maxContactDistance = Infinity,
+  ): ShieldInterceptHit[] {
+    const segment = nextPos.clone().sub(prevPos);
+    const segmentLength = segment.length();
+    if (segmentLength < 1e-5 || maxContactDistance <= 0) return [];
+    const dir = segment.divideScalar(segmentLength);
+    const allowedLength = Math.min(segmentLength, maxContactDistance);
+    const hits: ShieldInterceptHit[] = [];
+    for (let i = 0; i < this.barriers.length; i++) {
+      const barrier = this.barriers[i];
+      if (barrier.shatter || barrier.quenched || barrier.suspended || barrier.team !== defenderTeam || barrier.sacrificialBoltId !== boltId) continue;
+      const denom = dir.dot(barrier.normal);
+      if (Math.abs(denom) < 0.08) continue;
+      const distance = barrier.pos.clone().sub(prevPos).dot(barrier.normal) / denom;
+      if (distance < -boltRadius || distance > allowedLength + boltRadius || Math.max(0, distance) > maxContactDistance) continue;
+      const point = prevPos.clone().addScaledVector(dir, THREE.MathUtils.clamp(distance, 0, allowedLength));
+      if (point.distanceTo(barrier.pos) > barrier.radius * 0.80 + boltRadius * 0.25) continue;
+      const impact = this.markBarrierImpact(barrier, `bolt:${boltId}`);
+      hits.push({
+        point,
+        normal: barrier.normal.clone(),
+        panelPos: barrier.pos.clone(),
+        distance: Math.max(0, distance),
+        barrierIndex: i,
+        resonanceCount: impact.resonanceCount,
+        overcharged: impact.overcharged,
+      });
+    }
+    hits.sort((a, b) => a.distance - b.distance);
+    for (const hit of hits) this.shatterBarrierAt(hit.barrierIndex);
+    return hits;
+  }
+
   /**
    * BEAM-ADAPTIVE HEX SHIELD PLANNER (Points #1, #3, #4!):
    * Scales Hex Shield size proportionally to the incoming laser beam's thickness:
@@ -630,9 +1094,16 @@ export class HexShieldSystem {
     beamRadius: number,
     massive: boolean,
     team: Team,
-    color = 0x76e8ff
+    color = 0x76e8ff,
+    forecast: BarrierBeamForecast = {}
   ): ShieldInterceptHit | null {
     const dir = beamDir.clone().normalize();
+    if (team === 'player') {
+      if (this.suppressedTeams.has(team)) return null;
+      return this.planPredictedPlayerBeam(
+        defenderPos, beamOrigin, dir, beamMaxLength, beamRadius, massive, color, forecast
+      );
+    }
     const toDef = defenderPos.clone().sub(beamOrigin);
     const along = toDef.dot(dir);
     if (along <= 2.5 || along > beamMaxLength + 6) return null;
@@ -676,6 +1147,68 @@ export class HexShieldSystem {
     return this.interceptBeam(beamOrigin, dir, along + 1.5, team);
   }
 
+  private planPredictedPlayerBeam(
+    defenderPos: THREE.Vector3,
+    beamOrigin: THREE.Vector3,
+    dir: THREE.Vector3,
+    beamMaxLength: number,
+    beamRadius: number,
+    massive: boolean,
+    color: number,
+    forecast: BarrierBeamForecast,
+  ): ShieldInterceptHit | null {
+    const velocity = forecast.defenderVelocity?.clone() ?? new THREE.Vector3();
+    const speed = velocity.length();
+    if (speed > 112) velocity.multiplyScalar(112 / speed);
+    const horizon = speed > 1 ? 0.62 : 0;
+    const samples = Math.max(1, Math.ceil(horizon / 0.07));
+    let best: { player: THREE.Vector3; point: THREE.Vector3; along: number; miss: number } | null = null;
+
+    for (let i = 0; i <= samples; i++) {
+      const t = samples > 0 ? (horizon * i) / samples : 0;
+      const predictedPlayer = defenderPos.clone().addScaledVector(velocity, t);
+      const along = predictedPlayer.clone().sub(beamOrigin).dot(dir);
+      if (along < 2.5 || along > beamMaxLength) continue;
+      const beamPoint = beamOrigin.clone().addScaledVector(dir, along);
+      if (forecast.isPathBlocked?.(beamOrigin, beamPoint)) continue;
+      const miss = beamPoint.distanceTo(predictedPlayer);
+      if (!best || miss < best.miss) best = { player: predictedPlayer, point: beamPoint, along, miss };
+    }
+
+    if (!best) return null;
+    const defenderRadius = forecast.defenderRadius ?? 1.25;
+    const threatRadius = beamRadius * 1.15 + defenderRadius + 0.72;
+    if (best.miss > threatRadius) return null;
+
+    const requiredScale = massive
+      ? Math.max(10.6, beamRadius * 3.15)
+      : THREE.MathUtils.clamp(beamRadius * 3.45 + 1.6, 6.2, 9.2);
+    const minNeededRadius = requiredScale * 0.42;
+    const existing = this.interceptBeam(beamOrigin, dir, best.along + 1.0, 'player');
+    if (existing) {
+      const barrier = this.barriers[existing.barrierIndex];
+      if (barrier && barrier.radius >= minNeededRadius * 0.85 && existing.point.distanceTo(barrier.pos) <= barrier.radius * 0.65) {
+        barrier.maxAge = Math.max(barrier.maxAge, barrier.age + 0.36);
+        return existing;
+      }
+    }
+
+    const standoff = THREE.MathUtils.clamp(best.along * 0.46, 2.2, Math.max(2.2, Math.min(16.5, best.along - 1.6)));
+    const spawnT = Math.max(0.9, best.along - standoff);
+    const panelPos = beamOrigin.clone().addScaledVector(dir, spawnT);
+    if (panelPos.y < 1.8) panelPos.y = 1.8;
+    const panelNormal = this.getGuardNormal(dir, velocity);
+    this.createPanel(panelPos, panelNormal, {
+      team: 'player',
+      scale: requiredScale,
+      duration: massive ? 1.0 : 0.9,
+      color,
+      shatter: false,
+      pattern: this.pickNextPattern(),
+    });
+    return this.interceptBeam(beamOrigin, dir, best.along + 1.5, 'player');
+  }
+
   /**
    * RAYCAST BEAM AGAINST ALL ACTIVE HEX SHIELDS (Point #1!):
    */
@@ -690,7 +1223,7 @@ export class HexShieldSystem {
 
     for (let i = 0; i < this.barriers.length; i++) {
       const b = this.barriers[i];
-      if (b.shatter || b.quenched || b.team !== defenderTeam) continue;
+      if (b.shatter || b.quenched || b.suspended || b.team !== defenderTeam) continue;
       if (b.maxAge - b.age < 0.03) continue;
 
       const denom = dir.dot(b.normal);
@@ -717,14 +1250,20 @@ export class HexShieldSystem {
     return bestHit;
   }
 
-  public pulseBarrierHit(barrierIndex: number, hitPoint: THREE.Vector3, hitNormal: THREE.Vector3, kind: ShieldHitKind): void {
-    const b = this.barriers[barrierIndex];
-    if (b && !b.shatter && !b.quenched) {
-      b.hitFlash = 1.0;
-      b.hitCount++;
-      b.maxAge = Math.max(b.maxAge, b.age + 0.34);
+  public pulseBarrierHit(
+    barrierIndex: number,
+    hitPoint: THREE.Vector3,
+    hitNormal: THREE.Vector3,
+    kind: ShieldHitKind,
+    attackId?: string | number,
+  ): boolean {
+    let overcharged = false;
+    const barrier = this.barriers[barrierIndex];
+    if (barrier && !barrier.shatter && !barrier.quenched) {
+      overcharged = this.markBarrierImpact(barrier, attackId).overcharged;
     }
     this.spawnShieldHitVfx(hitPoint, hitNormal, kind);
+    return overcharged;
   }
 
   /** Add a fraction of integrity loss to a panel that intercepted the shot. */
@@ -745,6 +1284,18 @@ export class HexShieldSystem {
       if (b.team !== team || b.shatter || b.quenched) continue;
       b.quenched = true;
       b.maxAge = Math.min(b.maxAge, b.age + .22);
+    }
+  }
+
+  /** Temporarily yield active panels to Domain Amplification / Chainsaw Guard without destroying them. */
+  public setTeamSuppressed(team: Team, suppressed: boolean): void {
+    if (suppressed) this.suppressedTeams.add(team);
+    else this.suppressedTeams.delete(team);
+    for (const barrier of this.barriers) {
+      if (barrier.team === team && !barrier.shatter && !barrier.quenched) {
+        barrier.suspended = suppressed;
+        barrier.mesh.visible = !suppressed;
+      }
     }
   }
 
@@ -771,7 +1322,8 @@ export class HexShieldSystem {
     boltRadius: number,
     defenderTeam: Team,
     hitKind: ShieldHitKind = 'bolt',
-    maxContactDistance = Infinity
+    maxContactDistance = Infinity,
+    attackId?: string | number,
   ): ShieldInterceptHit | null {
     const seg = nextPos.clone().sub(prevPos);
     const segLen = seg.length();
@@ -784,7 +1336,7 @@ export class HexShieldSystem {
 
     for (let i = 0; i < this.barriers.length; i++) {
       const b = this.barriers[i];
-      if (b.shatter || b.quenched || b.team !== defenderTeam) continue;
+      if (b.shatter || b.quenched || b.suspended || b.team !== defenderTeam) continue;
       if (b.maxAge - b.age < 0.04) continue;
 
       const denom = dir.dot(b.normal);
@@ -811,9 +1363,9 @@ export class HexShieldSystem {
     }
 
     if (hitBarrier && bestHit) {
-      hitBarrier.hitFlash = 1.0;
-      hitBarrier.hitCount++;
-      hitBarrier.maxAge = Math.max(hitBarrier.maxAge, hitBarrier.age + 0.48);
+      const impact = this.markBarrierImpact(hitBarrier, attackId);
+      bestHit.resonanceCount = impact.resonanceCount;
+      bestHit.overcharged = impact.overcharged;
       this.spawnShieldHitVfx(bestHit.point, bestHit.normal, hitKind);
       return bestHit;
     }
@@ -984,6 +1536,44 @@ export class HexShieldSystem {
     }
   }
 
+  /** A short, side-swept prism trail makes a high-speed glancing guard readable. */
+  public spawnGlancingDeflection(
+    position: THREE.Vector3,
+    incomingDir: THREE.Vector3,
+    lateralDir: THREE.Vector3,
+    length = 7.5,
+  ): void {
+    const incoming = incomingDir.clone().normalize();
+    const lateral = lateralDir.clone().addScaledVector(incoming, -lateralDir.dot(incoming));
+    if (lateral.lengthSq() < 1e-5) {
+      lateral.crossVectors(incoming, Math.abs(incoming.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0));
+    }
+    lateral.normalize();
+    const outgoing = incoming.multiplyScalar(0.34).addScaledVector(lateral, 0.94).normalize();
+    const geometry = new THREE.CylinderGeometry(0.035, 0.24, 1, 7, 1, true);
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xb9f5ff,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.copy(position).addScaledVector(outgoing, length * 0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), outgoing);
+    mesh.scale.set(1, length, 1);
+    mesh.renderOrder = 15;
+    this.scene.add(mesh);
+    this.glanceEffects.push({ mesh, mat: material, age: 0, maxAge: 0.22 });
+    while (this.glanceEffects.length > 16) {
+      const oldest = this.glanceEffects.shift()!;
+      this.scene.remove(oldest.mesh);
+      oldest.mesh.geometry.dispose();
+      oldest.mat.dispose();
+    }
+  }
+
   private spawnSmokeWisp(
     pos: THREE.Vector3,
     vel: THREE.Vector3,
@@ -1015,15 +1605,26 @@ export class HexShieldSystem {
   private createPanel(
     pos: THREE.Vector3,
     normal: THREE.Vector3,
-    opts: { team: Team; scale: number; duration: number; color: number; shatter: boolean; pattern: number }
+    opts: {
+      team: Team;
+      scale: number;
+      duration: number;
+      color: number;
+      shatter: boolean;
+      pattern: number;
+      sacrificialGroupId?: number;
+      sacrificialBoltId?: number;
+      sacrificialBeamId?: number;
+      sacrificialLayer?: number;
+    }
   ): void {
-    // Enforce clean, uncluttered per-team cap (`maxPanelsPerTeam = 6`, Point #4!)
-    if (!opts.shatter) {
+    // Keep normal defense uncluttered; a single 3-panel stack is an intentional boss-attack counter.
+    if (!opts.shatter && opts.sacrificialGroupId === undefined) {
       let teamCount = 0;
       let oldestIdx = -1;
       for (let i = 0; i < this.barriers.length; i++) {
         const b = this.barriers[i];
-        if (!b.shatter && !b.quenched && b.team === opts.team) {
+        if (!b.shatter && !b.quenched && b.team === opts.team && b.sacrificialGroupId === null) {
           teamCount++;
           if (oldestIdx === -1) oldestIdx = i;
         }
@@ -1078,9 +1679,20 @@ export class HexShieldSystem {
       strain: 0,
       shatter: opts.shatter,
       quenched: false,
+      suspended: false,
       driftVel: opts.shatter ? normal.clone().multiplyScalar(-9.5) : new THREE.Vector3(),
       seed,
       pattern: opts.pattern,
+      baseColor: opts.color,
+      anchorTimer: 0,
+      resonanceHits: [],
+      resonanceSeenAttacks: new Set(),
+      resonanceGlowTimer: 0,
+      resonanceCooldownUntil: 0,
+      sacrificialGroupId: opts.sacrificialGroupId ?? null,
+      sacrificialBoltId: opts.sacrificialBoltId ?? null,
+      sacrificialBeamId: opts.sacrificialBeamId ?? null,
+      sacrificialLayer: opts.sacrificialLayer ?? -1,
     });
 
     if (this.barriers.length > 16) {
@@ -1112,7 +1724,7 @@ export class HexShieldSystem {
   ): boolean {
     const minSq = minSpacing * minSpacing;
     for (const b of this.barriers) {
-      if (b === ignore || b.shatter || b.quenched || b.team !== team) continue;
+      if (b === ignore || b.shatter || b.quenched || b.suspended || b.team !== team) continue;
       if (b.pos.distanceToSquared(pos) < minSq) return false;
     }
     return true;
@@ -1126,6 +1738,11 @@ export class HexShieldSystem {
       const b = this.barriers[i];
       b.age += dt;
       b.hitFlash = Math.max(0, b.hitFlash - dt * 6.5);
+      b.anchorTimer = Math.max(0, b.anchorTimer - dt);
+      if (b.resonanceGlowTimer > 0) {
+        b.resonanceGlowTimer = Math.max(0, b.resonanceGlowTimer - dt);
+        if (b.resonanceGlowTimer <= 0) b.mat.uniforms.uColor.value.setHex(b.baseColor);
+      }
       if (b.age >= b.maxAge) {
         this.scene.remove(b.mesh);
         b.mat.dispose();
@@ -1164,6 +1781,19 @@ export class HexShieldSystem {
       const easeOut = 1 - Math.pow(1 - t, 2.8);
       fx.flashMesh.scale.setScalar(THREE.MathUtils.lerp(fx.baseScale, fx.maxScale, easeOut));
       fx.flashMat.uniforms.uProgress.value = t;
+    }
+
+    for (let i = this.glanceEffects.length - 1; i >= 0; i--) {
+      const effect = this.glanceEffects[i];
+      effect.age += dt;
+      if (effect.age >= effect.maxAge) {
+        this.scene.remove(effect.mesh);
+        effect.mesh.geometry.dispose();
+        effect.mat.dispose();
+        this.glanceEffects.splice(i, 1);
+        continue;
+      }
+      effect.mat.opacity = (1 - effect.age / effect.maxAge) * 0.88;
     }
 
     for (let i = 0; i < this.smokePuffs.length; i++) {
@@ -1243,12 +1873,23 @@ export class HexShieldSystem {
     }
     this.barriers.length = 0;
     this.boltCheckCooldown.clear();
+    this.suppressedTeams.clear();
 
     for (const fx of this.hitEffects) {
       this.scene.remove(fx.group);
       fx.flashMat.dispose();
     }
     this.hitEffects.length = 0;
+
+    for (const effect of this.glanceEffects) {
+      this.scene.remove(effect.mesh);
+      effect.mesh.geometry.dispose();
+      effect.mat.dispose();
+    }
+    this.glanceEffects.length = 0;
+    this.nextSacrificialGroupId = 1;
+    this.nextImpactId = 1;
+    this.elapsedTime = 0;
 
     for (let i = 0; i < this.smokePuffs.length; i++) {
       this.smokePuffs[i].active = false;

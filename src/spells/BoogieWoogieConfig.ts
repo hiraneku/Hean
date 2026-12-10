@@ -53,7 +53,8 @@ export type BoogieEntityKind =
   | 'fuga'
   | 'funnel'
   | 'rubble'
-  | 'pebble';
+  | 'pebble'
+  | 'barrier';
 
 export type BoogieIntentMode = 'swap' | 'counter' | 'delivery' | 'trap' | 'feint';
 

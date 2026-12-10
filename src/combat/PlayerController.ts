@@ -4,10 +4,10 @@ import type { InputManager } from '../engine/InputManager';
 import type { ArenaWorld } from '../world/ArenaWorld';
 import type { DestructionSystem } from '../world/DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
-import type { HexShieldSystem } from '../vfx/HexShieldSystem';
+import type { BarrierBeamForecast, BarrierThreatForecast, HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { SonicBoomSystem } from '../vfx/SonicBoom';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
-import type { BoltSweepContact, MagicBolt, ProjectileSystem } from './ProjectileSystem';
+import type { BoltSweepContact, MagicBeam, MagicBolt, ProjectileSystem } from './ProjectileSystem';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { ArcaneSigil } from '../vfx/ArcaneSigil';
 import { GateOfBabylonVFX } from '../vfx/GateOfBabylonVFX';
@@ -46,6 +46,7 @@ import { DELUGE_SITES, ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugeP
 import { RoyalDeluge } from './RoyalDeluge';
 import { ENKIDU } from '../spells/EnkiduConfig';
 import type { DelugeSwordImpact, DelugeSwordTargetMotion } from './DelugeSwordFall';
+import type { FlightTarget } from './HomingFlight';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
 
@@ -475,6 +476,7 @@ export class PlayerController {
     this.projectiles = projectiles;
     this.grimoire = grimoire;
     this.hooks = hooks;
+    this.hexShields.setOnResonanceOvercharge((position) => this.onAegisResonanceOvercharge(position));
 
     // Iconic crimson-orange vertical mage monolith (exact reference.mp4 & reference2.mp4 silhouette)
     this.group = new THREE.Group();
@@ -780,30 +782,43 @@ export class PlayerController {
    * Guarantees Frame-0 adaptive Hex Shield blocking & truncation of newly-fired Boss beams (ZERO single-frame pierce flicker!).
    */
   public interceptIncomingBeamsImmediate(sandbox: SandboxConfig): void {
-    const canAutoDefend =
-      !this.projectiles.areBossProjectilesFrozen &&
-      !this.isDomainAmpActive() &&
-      sandbox.autoDefense &&
-      this.launchTimer <= 0 &&
-      (this.mana >= 4 || sandbox.infiniteMana);
-    if (!canAutoDefend) return;
+    const domainAmpActive = this.isDomainAmpActive();
+    const chainsawActive = this.chainsawTimer > 0;
+    this.hexShields.setTeamSuppressed('player', domainAmpActive || chainsawActive);
+    if (this.projectiles.areBossProjectilesFrozen || domainAmpActive || chainsawActive) return;
 
-    for (const bm of this.projectiles.beams) {
-      if (!bm.active || bm.team !== 'boss' || bm.blockedByShield || bm.inClash || this.projectiles.isBeamTimeFrozen(bm)) continue;
-      const hit = this.hexShields.planDefenseForBeam(
-        this.pos,
-        bm.origin,
-        bm.dir,
-        bm.fullLength,
-        bm.radius,
-        bm.massive,
-        'player',
-        0x76e8ff
-      );
-      if (hit) {
-        this.projectiles.truncateBeamAtShield(bm, hit.distance, hit.point);
-        this.hexShields.pulseBarrierHit(hit.barrierIndex, hit.point, hit.normal, 'beam');
-      }
+    for (const beam of this.projectiles.beams) {
+      if (!beam.active || beam.team !== 'boss' || beam.blockedByShield || beam.inClash || this.projectiles.isBeamTimeFrozen(beam)) continue;
+      const emergency = beam.massive || beam.damagePerSecond * 0.28 >= this.hp * 0.42;
+      if (!this.canAutoDefendThreat(sandbox, emergency, beam.massive ? 6 : 2)) continue;
+      if (beam.massive && (beam.aegisLayersHit ?? 0) >= 3) continue;
+
+      const canPaySacrificialStack = sandbox.infiniteMana || this.mana >= 25 || (beam.aegisLayersHit ?? 0) > 0;
+      const hit = beam.massive && canPaySacrificialStack && (beam.aegisLayersHit ?? 0) < 3
+        ? this.hexShields.planSacrificialDefenseForBeam(
+            this.pos,
+            this.getAegisBeamId(beam),
+            beam.origin,
+            beam.dir,
+            beam.fullLength,
+            beam.radius,
+            beam.massive,
+            this.beamThreatForecast()
+          )
+        : this.hexShields.planDefenseForBeam(
+            this.pos,
+            beam.origin,
+            beam.dir,
+            beam.fullLength,
+            beam.radius,
+            beam.massive,
+            'player',
+            0x76e8ff,
+            this.beamThreatForecast()
+          );
+      if (!hit) continue;
+      this.projectiles.truncateBeamAtShield(beam, hit.distance, hit.point);
+      this.hexShields.pulseBarrierHit(hit.barrierIndex, hit.point, hit.normal, 'beam', `beam:${beam.id}`);
     }
   }
 
@@ -3417,9 +3432,11 @@ export class PlayerController {
   }
 
   public processIncomingThreats(dt: number, sandbox: SandboxConfig, useLiveBoltTrace = false): void {
-    if (this.projectiles.areBossProjectilesFrozen) return;
     const domainAmpActive = this.isDomainAmpActive();
-    const canAutoDefend = !domainAmpActive && this.chainsawTimer <= 0 && this.canAutoDefendThreat(sandbox);
+    const chainsawActive = this.chainsawTimer > 0;
+    this.hexShields.setTeamSuppressed('player', domainAmpActive || chainsawActive);
+    if (this.projectiles.areBossProjectilesFrozen) return;
+    const guardSuppressed = domainAmpActive || chainsawActive;
 
     // When a projectile word is passing, each leg is checked by the actual
     // flight step. Don't spend a shot here on a path it hasn't taken yet.
@@ -3454,8 +3471,24 @@ export class PlayerController {
         }
       }
 
-      // 1. Proactively erect an adaptive Hex Shield panel across any Boss beam threatening the player (4.4m .. 12.2m)
-      if (canAutoDefend) {
+      // 1. Predict the moving Player's future crossing point; reserve three sacrificial layers for a well-funded Massive Beam.
+      const emergencyBeam = bm.massive || bm.damagePerSecond * 0.28 >= this.hp * 0.42;
+      const canAutoDefendBeam = !guardSuppressed && this.canAutoDefendThreat(sandbox, emergencyBeam, bm.massive ? 6 : 2);
+      const layersHit = bm.aegisLayersHit ?? 0;
+      const canAffordTripleStack = sandbox.infiniteMana || this.mana >= 25 || layersHit > 0;
+      if (canAutoDefendBeam && bm.massive && canAffordTripleStack && layersHit < 3) {
+        this.getAegisBeamId(bm);
+        this.hexShields.planSacrificialDefenseForBeam(
+          this.pos,
+          bm.aegisThreatId!,
+          bm.origin,
+          bm.dir,
+          bm.fullLength,
+          bm.radius,
+          true,
+          this.beamThreatForecast()
+        );
+      } else if (canAutoDefendBeam && !(bm.massive && layersHit >= 3)) {
         this.hexShields.planDefenseForBeam(
           this.pos,
           bm.origin,
@@ -3464,7 +3497,8 @@ export class PlayerController {
           bm.radius,
           bm.massive,
           'player',
-          0x76e8ff
+          0x76e8ff,
+          this.beamThreatForecast()
         );
       }
 
@@ -3472,34 +3506,61 @@ export class PlayerController {
       const shieldHit = this.hexShields.interceptBeam(bm.origin, bm.dir, bm.fullLength, 'player');
       if (shieldHit) {
         this.projectiles.truncateBeamAtShield(bm, shieldHit.distance, shieldHit.point);
+        const glancing = Math.abs(bm.dir.dot(shieldHit.normal)) < 0.90;
 
         if (!sandbox.infiniteMana) {
           const drainScale = bm.weakenScaled ? 0.5 : this.bossAttackDamageMult;
-          this.mana = Math.max(0, this.mana - (bm.massive ? 44 : 24) * drainScale * dt);
+          const latticeDiscount = this.hexShields.getResonanceStatus('player').progress >= 2 ? 0.72 : 1;
+          const grazeDiscount = glancing ? 0.40 : 1;
+          this.mana = Math.max(0, this.mana - (bm.massive ? 44 : 24) * drainScale * latticeDiscount * grazeDiscount * dt);
         }
 
         if (this.beamShieldTick <= 0) {
-          this.hexShields.pulseBarrierHit(shieldHit.barrierIndex, shieldHit.point, shieldHit.normal, 'beam');
+          this.hexShields.pulseBarrierHit(shieldHit.barrierIndex, shieldHit.point, shieldHit.normal, 'beam', `beam:${bm.id}`);
           this.audio.playHexDeflect(false);
           this.autoDeflectCount++;
           this.energyStripFlash = 1.0;
-          this.hooks.onCameraShake(bm.massive ? 0.38 : 0.2);
+          this.hooks.onCameraShake(glancing ? 0.13 : bm.massive ? 0.38 : 0.2);
+          if (glancing) {
+            const lateral = this.vel.clone().addScaledVector(bm.dir, -this.vel.dot(bm.dir));
+            this.hexShields.spawnGlancingDeflection(shieldHit.point, bm.dir, lateral, bm.massive ? 10 : 7.5);
+          }
           this.beamShieldTick = 0.13;
         }
 
-        // Subtle physical pushback from holding back a high-energy laser
-        this.vel.addScaledVector(bm.dir, (bm.massive ? 26 : 14) * dt);
+        // A moving, sloped guard turns beam pressure into a lateral surf instead of a full body shove.
+        if (glancing) {
+          const lateral = this.vel.clone().addScaledVector(bm.dir, -this.vel.dot(bm.dir));
+          if (lateral.lengthSq() < 1e-4) lateral.crossVectors(bm.dir, shieldHit.normal);
+          if (lateral.lengthSq() > 1e-4) this.vel.addScaledVector(lateral.normalize(), (bm.massive ? 18 : 10) * dt);
+        } else {
+          this.vel.addScaledVector(bm.dir, (bm.massive ? 26 : 14) * dt);
+        }
 
-        // If player runs out of mana OR a massive Phase-3 Cataclysm Beam overwhelms the shield -> dramatic SHATTER!
+        // A funded Massive Beam consumes its sacrificial faces in sequence, then reaches the Player at 40% damage / 30% knockback.
         const outOfMana = !sandbox.infiniteMana && this.mana <= 1.0;
         const massiveBreak = bm.massive && bm.shieldBlockAge > 0.28 && !(sandbox.infiniteMana && sandbox.godMode);
         if (outOfMana || massiveBreak) {
-          this.hexShields.shatterBarrierAt(shieldHit.barrierIndex);
+          const sacrificed = bm.massive && bm.aegisThreatId !== undefined &&
+            this.hexShields.shatterSacrificialBeamLayer(shieldHit.barrierIndex, bm.aegisThreatId);
+          if (sacrificed) {
+            bm.aegisBaseDamagePerSecond ??= bm.damagePerSecond;
+            bm.aegisBaseKnockback ??= bm.knockbackForce;
+            bm.aegisLayersHit = Math.min(3, (bm.aegisLayersHit ?? 0) + 1);
+            bm.damagePerSecond = bm.aegisBaseDamagePerSecond * (1 - 0.20 * bm.aegisLayersHit);
+            bm.knockbackForce = bm.aegisBaseKnockback * (1 - 0.70 * bm.aegisLayersHit / 3);
+            if (!sandbox.infiniteMana) this.mana = Math.max(0, this.mana - 5);
+          } else {
+            this.hexShields.shatterBarrierAt(shieldHit.barrierIndex);
+          }
           this.audio.playShieldBreak();
           bm.blockedByShield = false;
           bm.length = bm.fullLength;
+          bm.shieldBlockAge = 0;
+          bm.shieldImpactTick = 0;
+          if (sacrificed && (bm.aegisLayersHit ?? 0) < 3) continue;
         } else {
-          // 100% BLOCKED — Beam stopped dead at the shield face, player takes ZERO damage & ZERO pierce!
+          // Beam stopped dead at the active shield face; the player takes no damage while this layer holds.
           continue;
         }
       }
@@ -3539,15 +3600,132 @@ export class PlayerController {
     }
   }
 
-  private canAutoDefendThreat(sandbox: SandboxConfig): boolean {
-    return sandbox.autoDefense && this.launchTimer <= 0 && (this.mana >= 3 || sandbox.infiniteMana);
+  private isPrioritizingManaForCast(): boolean {
+    return this.isChargingBeam || this.isDrawingFuga || this.isChantingWcs;
+  }
+
+  /** Reserve mana for committed casts and ignore harmless chip threats when critically low. */
+  private canAutoDefendThreat(sandbox: SandboxConfig, emergency = false, estimatedCost = 2): boolean {
+    if (!sandbox.autoDefense || this.launchTimer > 0) return false;
+    if (sandbox.infiniteMana) return true;
+    if (this.mana < 3) return false;
+    if (!emergency && this.mana <= this.maxMana * 0.18) return false;
+    const castReserve = this.isPrioritizingManaForCast() ? this.maxMana * 0.18 : 0;
+    return emergency || this.mana - estimatedCost >= castReserve;
+  }
+
+  private pushAegisGrazing(incomingDir: THREE.Vector3, normal: THREE.Vector3, impulse: number): void {
+    const incoming = incomingDir.clone().normalize();
+    const lateral = this.vel.clone().addScaledVector(incoming, -this.vel.dot(incoming));
+    if (lateral.lengthSq() < 1e-4) lateral.crossVectors(incoming, normal);
+    if (lateral.lengthSq() > 1e-4) this.vel.addScaledVector(lateral.normalize(), impulse);
+  }
+
+  private barrierThreatForecast(bolt: MagicBolt): BarrierThreatForecast {
+    return {
+      defenderVelocity: this.vel,
+      defenderRadius: this.radius,
+      boltRadius: bolt.radius,
+      boltSpeed: bolt.speed,
+      boltAge: bolt.age,
+      homingStrength: bolt.homingStrength,
+      curveStrength: bolt.curveStrength,
+      curveAxis: bolt.curveAxis,
+      isPathBlocked: (from: THREE.Vector3, to: THREE.Vector3): boolean => {
+        const delta = to.clone().sub(from);
+        const length = delta.length();
+        if (length < 0.05) return false;
+        const hit = this.world.raycast(from, delta.divideScalar(length), length);
+        return !!hit && hit.distance < length - 0.22;
+      },
+    };
+  }
+
+  private getAegisBeamId(beam: MagicBeam): number {
+    if (beam.aegisThreatId === undefined) beam.aegisThreatId = beam.id;
+    return beam.aegisThreatId;
+  }
+
+  private beamThreatForecast(): BarrierBeamForecast {
+    return {
+      defenderVelocity: this.vel,
+      defenderRadius: this.radius,
+      isPathBlocked: (from: THREE.Vector3, to: THREE.Vector3): boolean => {
+        const delta = to.clone().sub(from);
+        const length = delta.length();
+        if (length < 0.05) return false;
+        const hit = this.world.raycast(from, delta.divideScalar(length), length);
+        return !!hit && hit.distance < length - 0.22;
+      },
+    };
+  }
+
+  /** Fire a restrained three-dart snap-counter at the nearest visible Funnel or Boss. */
+  public onAegisResonanceOvercharge(origin: THREE.Vector3): void {
+    const candidates: { target: FlightTarget; funnel: boolean }[] = [];
+    const funnelTargets = this.projectiles.aegisFunnelTargets?.() ?? [];
+    const bossTarget = this.projectiles.bossTarget?.() ?? null;
+    for (const target of funnelTargets) candidates.push({ target, funnel: true });
+    if (bossTarget) candidates.push({ target: bossTarget, funnel: false });
+    const visible = candidates.filter(({ target }) => {
+      const offset = target.pos.clone().sub(origin);
+      const distance = offset.length();
+      if (distance < 1.5) return false;
+      const obstruction = this.world.raycast(origin, offset.divideScalar(distance), Math.max(0, distance - target.radius - 0.35));
+      return !obstruction;
+    });
+    visible.sort((a, b) => a.target.pos.distanceToSquared(origin) - b.target.pos.distanceToSquared(origin));
+    const selected = visible[0];
+    if (!selected) return;
+
+    const target = selected.target;
+    const forward = target.pos.clone().sub(origin);
+    if (forward.lengthSq() < 1e-4) return;
+    forward.normalize();
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0));
+    if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+
+    for (let i = -1; i <= 1; i++) {
+      const spread = right.clone().multiplyScalar(i * 0.095).addScaledVector(up, i === 0 ? 0 : 0.025);
+      const direction = forward.clone().add(spread).normalize();
+      this.projectiles.spawnBolt({
+        team: 'player',
+        style: 'arcane_lance',
+        origin: origin.clone().addScaledVector(direction, 1.4).addScaledVector(right, i * 0.28),
+        direction,
+        speed: 142,
+        damage: 8.5,
+        knockbackForce: 18,
+        radius: 0.31,
+        homingStrength: 4.8,
+        aegisTarget: target,
+        aegisCounterShot: selected.funnel,
+        maxAge: 3.2,
+        explosiveScale: 0.8,
+        withTrail: true,
+        trailAge: 0.24,
+        trailWidth: 0.25,
+        colorCore: 0xfff4c1,
+        colorGlow: 0xffcf64,
+      });
+    }
+    this.autoDeflectCount += 3;
+    this.energyStripFlash = 1;
+    this.hooks.onEpicNotice(selected.funnel ? 'AEGIS RESONANCE · FUNNEL PRISM ×3!' : 'AEGIS RESONANCE · BOSS COUNTER ×3!', 'gold');
+    this.hooks.onCameraShake(0.28, 'spam');
   }
 
   public resolveBossBoltSweep(b: MagicBolt, end: THREE.Vector3, sandbox: SandboxConfig, wallDistance = Infinity): BoltSweepContact | null {
     if (wallDistance <= 0 || this.projectiles.isBoltTimeFrozen(b)) return null;
     const domainAmpActive = this.isDomainAmpActive();
     const chainsawActive = this.chainsawTimer > 0;
-    const canAutoDefend = !domainAmpActive && !chainsawActive && this.canAutoDefendThreat(sandbox);
+    const heavyThreat = b.heavyOrb || b.piercesDefense;
+    const expectedDamage = b.weakenScaled ? b.damage : b.damage * this.bossAttackDamageMult;
+    const emergencyThreat = heavyThreat || expectedDamage >= this.hp * 0.42;
+    const canAutoDefend = !domainAmpActive && !chainsawActive &&
+      this.canAutoDefendThreat(sandbox, emergencyThreat, heavyThreat ? 25 : 1.8);
     const step = end.clone().sub(b.pos);
     const lengthSq = step.lengthSq();
     const fraction = Math.min(1, lengthSq > 1e-6 ? wallDistance / Math.sqrt(lengthSq) : 1);
@@ -3574,27 +3752,76 @@ export class PlayerController {
       return { kind: 'nullify', point };
     }
 
-    // 1. SMART ADAPTIVE AUTO-DEFENSE:
-    //    a) Proactively materializes compact non-overlapping Hex Panels ONLY along trajectories
-    //       that genuinely threaten the player (wide misses fly past untouched!).
-    //    b) Physically blocks a bolt ONLY when the bolt actually hits an active Hex Panel's 3D face!
-    if (!b.piercesDefense) {
+    // 1. PREDICTIVE PASSIVE AEGIS: forecast moving / curving attacks, clip forecasts behind cover,
+    // and reserve three sequential sacrificial faces for a funded piercing / heavy shot.
+    let sacrificialLayersHitThisStep = 0;
+    const sacrificialPanels = this.hexShields?.getActiveSacrificialLayerCount(b.id) ?? 0;
+    const canFundSacrificialStack = sandbox.infiniteMana || this.mana >= 25 || (b.aegisLayerHits ?? 0) > 0;
+    if (this.hexShields && heavyThreat && (b.aegisLayerHits ?? 0) < 3 &&
+      (sacrificialPanels > 0 || (canAutoDefend && canFundSacrificialStack))) {
+      if (canAutoDefend && canFundSacrificialStack && sacrificialPanels === 0) {
+        this.hexShields.planSacrificialDefenseForThreat(
+          this.pos,
+          b.id,
+          b.pos,
+          b.vel,
+          this.barrierThreatForecast(b)
+        );
+      }
+      const layerHits = this.hexShields.interceptSacrificialLayers(b.pos, end, b.radius, 'player', b.id, wallDistance);
+      if (layerHits.length > 0) {
+        b.aegisBaseDamage ??= b.damage;
+        b.aegisBaseKnockback ??= b.knockbackForce;
+        b.aegisLayerHits = Math.min(3, (b.aegisLayerHits ?? 0) + layerHits.length);
+        b.damage = b.aegisBaseDamage * (1 - 0.20 * b.aegisLayerHits);
+        b.knockbackForce = b.aegisBaseKnockback * (1 - 0.70 * b.aegisLayerHits / 3);
+        sacrificialLayersHitThisStep = layerHits.length;
+        this.autoDeflectCount += layerHits.length;
+        this.energyStripFlash = 1;
+        if (!sandbox.infiniteMana) this.mana = Math.max(0, this.mana - 5 * layerHits.length);
+        let grazingNormal: THREE.Vector3 | null = null;
+        for (const layerHit of layerHits) {
+          this.audio.playHexDeflect(true);
+          const grazing = Math.abs(b.vel.clone().normalize().dot(layerHit.normal)) < 0.90;
+          if (grazing) {
+            grazingNormal ??= layerHit.normal;
+            this.hexShields.spawnGlancingDeflection(layerHit.point, b.vel, this.vel, 5.8);
+          }
+        }
+        if (grazingNormal) this.pushAegisGrazing(b.vel, grazingNormal, 6.0);
+        this.hooks.onCameraShake(0.16 + 0.06 * layerHits.length, 'spam');
+        if (b.aegisLayerHits >= 3) this.hooks.onEpicNotice('TRIPLE AEGIS · IMPACT REDUCED', 'gold');
+      }
+    }
+
+    if (!b.piercesDefense && sacrificialLayersHitThisStep === 0) {
       if (canAutoDefend) {
-        this.hexShields.planDefenseForThreat(this.pos, b.id, b.pos, b.vel, 'player', 0x76e6ff);
+        this.hexShields.planDefenseForThreat(
+          this.pos,
+          b.id,
+          b.pos,
+          b.vel,
+          'player',
+          0x76e6ff,
+          this.barrierThreatForecast(b)
+        );
       }
 
       const hitKind = b.style === 'curved_arc' ? 'heavy' : 'bolt';
-      const shieldHit = this.hexShields.interceptBolt(b.pos, end, b.radius, 'player', hitKind, wallDistance);
+      const shieldHit = this.hexShields.interceptBolt(b.pos, end, b.radius, 'player', hitKind, wallDistance, `bolt:${b.id}`);
       if (shieldHit) {
-        // 100% ABSORB ON SHIELD FACE — ZERO BOUNCE, ZERO EXPLOSION (exact reference2.mp4 & reference.mp4 hit VFX!)
         this.projectiles.absorbBoltOnShield(b, shieldHit.point, shieldHit.normal);
         this.audio.playHexDeflect(false);
         this.autoDeflectCount++;
         this.energyStripFlash = 1.0;
-        if (!sandbox.infiniteMana) {
-          this.mana = Math.max(0, this.mana - 1.8);
+        const grazing = Math.abs(b.vel.clone().normalize().dot(shieldHit.normal)) < 0.90;
+        const latticeDiscount = (shieldHit.resonanceCount ?? 0) >= 2 ? 0.34 : 1;
+        if (!sandbox.infiniteMana) this.mana = Math.max(0, this.mana - (grazing ? 0.72 : 1.8) * latticeDiscount);
+        if (grazing) {
+          this.hexShields.spawnGlancingDeflection(shieldHit.point, b.vel, this.vel, 5.8);
+          this.pushAegisGrazing(b.vel, shieldHit.normal, 6.0);
         }
-        this.hooks.onCameraShake(0.08);
+        this.hooks.onCameraShake(grazing ? 0.045 : 0.08, 'spam');
         return { kind: 'shield', point: shieldHit.point };
       }
     }
@@ -3629,7 +3856,9 @@ export class PlayerController {
         this.audio.playExplosion(0.95);
         this.hooks.onImpactFrame('silhouette', 0.125, point);
         this.hooks.onHitstop(0.105);
-        const launchVel = hitDir.clone().multiplyScalar(Math.max(125, b.knockbackForce));
+        const directHitKnockback = Math.max(125, b.aegisBaseKnockback ?? b.knockbackForce) *
+          (b.aegisLayerHits ? 1 - 0.70 * b.aegisLayerHits / 3 : 1);
+        const launchVel = hitDir.clone().multiplyScalar(directHitKnockback);
         launchVel.y += 10;
         this.launchPlayer(boltDmg, launchVel, 0.95, false, sandbox, true);
       }
