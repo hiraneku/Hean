@@ -1648,13 +1648,7 @@ export class GameEngine {
         const { direction } = wave;
         if (this.boss.trySpeechBind(command, command === 'blast_away' ? wave.origin : this.player.pos, direction)) {
           const [pan, level] = this.speechAudibility(hit.point);
-          if (command === 'die' && this.boss.lastSpeechOutcome === 'resisted') {
-            this.speechVfx.echo(hit.point, direction, 'die', 13.5, .58);
-            this.audio.playCursedSpeech('resist', 'die', pan, level);
-            this.player.applySpeechBacklash(CURSED_SPEECH.dieBacklashDamage, this.sandbox);
-            this.speech.report('die', 'resisted');
-            this.addCameraShake(1.25 * level, 'impact');
-          } else if (command === 'erase') {
+          if (command === 'erase') {
             this.speechVfx.eraseImplosion(hit.point, direction, 24);
             this.audio.playCursedSpeech('bind', 'erase', pan, level);
             this.addCameraShake(1.55 * level, 'impact');

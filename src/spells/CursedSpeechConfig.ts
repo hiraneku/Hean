@@ -8,7 +8,7 @@ export type SpeechMotion = typeof SPEECH_MOTION_WORDS[number];
 export type SpeechSlam = Extract<SpeechMotion, 'blast_away' | 'crush'>;
 export type SpeechBindingCommand = Exclude<SpeechMotion, 'blast_away'>;
 export type SpeechProjectileCommand = 'return' | 'scatter';
-export type SpeechHint = 'miss' | 'cover' | 'denied' | 'resisted';
+export type SpeechHint = 'miss' | 'cover' | 'denied';
 export type SpeechCategory = 'control' | 'motion' | 'damage' | 'utility';
 export const SPEECH_CATEGORIES = { control: 'Kontrol', motion: 'Gerak', damage: 'Damage', utility: 'Utilitas' } as const satisfies Record<SpeechCategory, string>;
 
@@ -60,13 +60,6 @@ export const CURSED_SPEECH = {
   crushSlamHitstop: .14,
   crushCarry: 36,
   crushDrag: 3.45,
-  dieBaseThreshold: .18,
-  dieDebuffBonus: .05,
-  dieBoundBonus: .04,
-  dieMaxThreshold: .32,
-  dieResistDamage: 140,
-  dieLowHpBonusDamage: 70,
-  dieBacklashDamage: 12,
   dieHitstop: .22,
   eraseHitstop: .20,
   freezeTime: 7,
@@ -96,7 +89,7 @@ export const SPEECH_COMMANDS = {
   crush: { label: 'CRUSH', japanese: '潰れろ', reading: 'Tsuburero', rune: '潰', color: '#efa1fb',
     category: 'damage', mana: 36, cooldown: 6, state: 'TERTEKAN', description: `Hunjamkan Boss; impact frame muncul saat ia menghantam permukaan. Tekanan dalam zona ${CURSED_SPEECH.crushRadius} m memberi ${CURSED_SPEECH.crushDamage} damage tiap ${String(CURSED_SPEECH.crushInterval).replace('.', ',')} detik, maksimal ${String(CURSED_SPEECH.crushTime).replace('.', ',')} detik atau sampai keluar zona.` },
   die: { label: 'DIE', japanese: '死ね', reading: 'Shine', rune: '死', color: '#ff4d6d',
-    category: 'damage', mana: 48, cooldown: 11.5, state: 'EKSEKUSI', description: 'Perintahkan kematian instan. Mengeksekusi Boss seketika saat energi kutukannya goyah dan menghancurkan Funnel; bila ditahan energi kutukan besar, merobek pertahanan Boss namun memicu recoil tenggorokan.' },
+    category: 'damage', mana: 48, cooldown: 11.5, state: 'MATI', description: 'Perintahkan kematian instan. Langsung membunuh Boss seketika berapa pun sisa HP maupun perisainya dan menghancurkan seluruh Funnel yang tersapu gelombang.' },
   erase: { label: 'ERASE', japanese: '消えろ', reading: 'Kiero', rune: '消', color: '#e5d4ff',
     category: 'damage', mana: 64, cooldown: 14.5, state: 'LENYAP', description: 'Hapus target beserta seluruh keberadaannya dari arena secara mutlak—bukan sekadar transparan atau berpindah tempat. Melenyapkan proyektil, perisai, Funnel, bebatuan, hingga Boss tanpa sisa.' },
   break: { label: 'BREAK', japanese: '砕けろ', reading: 'Kudakero', rune: '砕', color: '#ffba72',

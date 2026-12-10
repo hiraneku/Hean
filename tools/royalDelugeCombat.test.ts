@@ -1962,31 +1962,27 @@ test('Weaken halves Boss attack damage across bolts, beams, and Beam Clash for 1
   assert.equal(boss.attackDamageMultiplier, 1);
 });
 
-test('Die shatters orbiting Funnels, is resisted with internal rupture at high Cursed Energy, and executes instantly when Cursed Energy falters', () => {
-  const f = fixture(), { boss, player, forward } = f;
+test('Die shatters orbiting Funnels and inflicts unconditional instant death on the Boss even at full HP and through Hex Shield', () => {
+  const f = fixture(), { boss, player, forward, craters } = f;
   // Move an active funnel into the speech cone in front of the Boss
   const funnels = (boss as unknown as { funnels: Array<{ active: boolean; mesh: THREE.Mesh }> }).funnels;
   funnels[0].mesh.position.copy(player).addScaledVector(forward, 22);
   assert.equal(funnels[0].active, true);
   assert.equal(boss.destroyOrbitingFunnelsInCone(player, forward, 190, CURSED_SPEECH.baseRadius, CURSED_SPEECH.spread), 1);
-  assert.equal(funnels[0].active, false, 'low-cursed-energy Funnel is shattered immediately');
+  assert.equal(funnels[0].active, false, 'orbiting Funnel in cone is shattered immediately');
 
-  // At full HP (high Cursed Energy), Boss resists instant death but suffers internal rupture!
-  const startHp = boss.hp;
-  assert.equal(boss.trySpeechBind('die', player, forward), true);
-  assert.equal(boss.lastSpeechOutcome, 'resisted');
-  assert.equal(boss.hp, startHp - CURSED_SPEECH.dieResistDamage);
-  assert.ok(!boss.isDefeated());
+  // Spawn an active Boss Hex Shield and verify full 100% HP (2400/2400): Die still slays the Boss outright on contact!
+  f.panel(20);
+  assert.ok(f.hex.interceptBeam(player, forward, 50, 'boss'));
+  assert.equal(boss.hp, boss.maxHp);
 
-  // Destabilizing Boss with Weaken + Silence + Stop expands execution threshold up to 30%+ Max HP!
-  boss.hp = Math.floor(boss.maxHp * 0.27); // > 18% base threshold, <= 28%..32% destabilized threshold!
-  assert.equal(boss.trySpeechBind('weaken', player, forward), true);
-  assert.equal(boss.trySpeechBind('silence', player, forward), true);
-  assert.equal(boss.trySpeechBind('stop', player, forward), true);
   assert.equal(boss.trySpeechBind('die', player, forward), true);
-  assert.equal(boss.lastSpeechOutcome, 'applied');
+  assert.equal(f.hex.interceptBeam(player, forward, 50, 'boss'), null, 'Hex Shield quenched on instant death');
   assert.equal(boss.hp, 0);
   assert.equal(boss.isDefeated(), true);
+  assert.equal(boss.isErased, false, 'Die kills with physical defeat debris rather than erasing existence');
+  assert.equal(boss.group.visible, false);
+  assert.equal(craters.length, 1, 'instant death spawns defeat crater/debris');
 });
 
 test('Erase truly deletes obstacles, projectiles, beams, and the Boss from the arena scene graph without defeat rubble, and restores cleanly on reset', () => {

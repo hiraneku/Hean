@@ -328,11 +328,11 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
         }),
         `Jangkauan ${speech.range} m. Medan bisa menutup gelombang. Titah Utilitas mengikuti bidikanmu, tanpa bantuan bidik ke Boss.`,
         'Weaken memangkas seluruh serangan fisik, proyektil, beam, dan clash Boss sebesar 50% selama 10 detik sekaligus melemahkan ketahanan Hex Shield Boss, namun proyektil yang dipantulkan via Return tetap memulihkan 100% damage aslinya ke Boss.',
-        'Die langsung mengeksekusi target saat cadangan energi kutukannya goyah (ambang eksekusi meningkat saat Boss terkena Weaken, Silence, atau ikatan gerak) dan menghancurkan Funnel seketika; bila ditahan energi kutukan tinggi, target tetap menerima kerusakan internal berat.',
+        'Die memberi kematian instan tanpa syarat pada sasaran yang tersapu gelombang — langsung menghancurkan Funnel di jalur suara dan membunuh Boss seketika berapa pun sisa HP maupun perisainya.',
         'Erase benar-benar mencabut target, proyektil, beam, maupun rintangan arena dari eksistensi tanpa puing ledakan. Freeze Time menghentikan seluruh aktivitas musuh, proyektil, dan objek fisik di kubah 46 m selama 7 detik sementara kamu bergerak bebas dan menumpuk impuls serangan.',
         'Cooldown mengikuti titah lintas preset dan Deck A/B, serta mulai setelah gelombang dan efek titah itu berakhir.',
       ],
-      proTip: 'Kombinasikan Weaken + Freeze Time untuk menumpuk serangan bebas di dalam kubah stasis 7 detik, lalu ucapkan Die saat energi kutukan Boss terkuras — atau gunakan Erase untuk menghapus eksistensi rintangan dan ancaman secara mutlak.',
+      proTip: 'Gunakan Freeze Time untuk membekukan pergerakan Boss di dalam kubah stasis 7 detik agar gelombang Die pasti mengeksekusi sasaran tanpa meleset, atau ucapkan Erase untuk melenyapkan rintangan dan ancaman beserta eksistensinya.',
     },
   },
 

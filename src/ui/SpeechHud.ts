@@ -5,7 +5,6 @@ const HINTS = {
   miss: 'TIDAK MENGENAI',
   cover: 'TERHALANG MEDAN',
   denied: 'BOSS SUDAH TERIKAT',
-  resisted: 'DITAHAN ENERGI KUTUKAN',
 } as const;
 
 interface SpeechCard {

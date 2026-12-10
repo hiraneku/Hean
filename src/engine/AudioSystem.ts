@@ -8,7 +8,7 @@ import type { SpeechCommand } from '../spells/CursedSpeechConfig';
 type GateAudioTrack = 'armory' | 'deluge';
 type EaCue = 'summon' | 'hover' | 'unseal' | 'recall' | 'forge' | 'charge' | 'spark' | 'star' | 'focus' | 'release' | 'dissolve' | 'rubble';
 type EaLoop = 'lattice' | 'forge' | 'rotor' | 'beam';
-type SpeechCue = 'breath' | 'word' | 'bind' | 'surface' | 'wake' | 'pulse' | 'land' | 'slam' | 'fracture' | 'redirect' | 'erase' | 'resist' | 'chronos_thaw';
+type SpeechCue = 'breath' | 'word' | 'bind' | 'surface' | 'wake' | 'pulse' | 'land' | 'slam' | 'fracture' | 'redirect' | 'erase' | 'chronos_thaw';
 const SPEECH_PITCH: Record<SpeechCommand, readonly [number, number, number]> = {
   dont_move: [142, 166, 109], stop: [151, 116, 104], sleep: [128, 112, 95], run_away: [177, 142, 165],
   silence: [162, 102, 81], weaken: [156, 124, 88], launch: [117, 171, 238], come_here: [183, 131, 114],
@@ -457,10 +457,6 @@ export class AudioSystem {
     } else if (cue === 'erase') {
       breath(310, 4600, .44, .22, .16);
       tone(520, 44, .46, .34, .03, 'sine');
-    } else if (cue === 'resist') {
-      tone(510, 168, .44, .24, 0, 'sawtooth');
-      tone(138, 52, .52, .36, .02, 'triangle');
-      breath(2950, 410, .42, .26, .008);
     } else if (cue === 'chronos_thaw') {
       tone(440, 1320, .36, .28, 0, 'triangle');
       tone(660, 1760, .26, .32, .045, 'sine');

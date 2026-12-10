@@ -158,7 +158,6 @@ export class BossAI implements EnkiduTarget {
   public speechBinding: SpeechBinding | null = null;
   public speechSilenceLeft = 0;
   public speechWeakenLeft = 0;
-  public lastSpeechOutcome: 'applied' | 'resisted' | null = null;
   private speechBlastLaunch = false;
   private erasedFromArena = false;
   private timeFreezeZone: FreezeTimeZone | null = null;
@@ -520,7 +519,6 @@ export class BossAI implements EnkiduTarget {
     this.timeFreezeZone = null;
     this.wasTimeFrozen = false;
     this.temporalStoredImpulse.set(0, 0, 0);
-    this.lastSpeechOutcome = null;
     this.clearSpeechEffects();
     this.enkiduBound = false;
     this.enkiduSeal = 0;
@@ -634,7 +632,6 @@ export class BossAI implements EnkiduTarget {
 
   public trySpeechBind(command: SpeechBossCommand, source: THREE.Vector3, direction: THREE.Vector3): boolean {
     if (this.enkiduBound || this.eaPinned || this.hp <= 0 || this.speechMotion === command) return false;
-    this.lastSpeechOutcome = 'applied';
     if (command === 'silence') {
       if (this.isSilenced) return false;
       this.speechSilenceLeft = S.silenceTime;
@@ -656,7 +653,7 @@ export class BossAI implements EnkiduTarget {
       return true;
     }
     if (command === 'die') {
-      this.lastSpeechOutcome = this.resolveSpeechDie(direction) ? 'applied' : 'resisted';
+      this.executeSpeechDie();
       return true;
     }
     if (command === 'erase') {
@@ -815,53 +812,23 @@ export class BossAI implements EnkiduTarget {
     return destroyed;
   }
 
-  /** Evaluates Die (`Shine`) against the Boss's cursed-energy reserves. Returns true on instant execution. */
-  private resolveSpeechDie(direction: THREE.Vector3): boolean {
-    let threshold: number = S.dieBaseThreshold;
-    if (this.isWeakened) threshold += S.dieDebuffBonus;
-    if (this.isSilenced) threshold += S.dieDebuffBonus;
-    if (this.speechBinding !== null || this.isTimeFrozen || this.launchTimer > 0 || this.delugeFlinch > 0) {
-      threshold += S.dieBoundBonus;
-    }
-    threshold = Math.min(S.dieMaxThreshold, threshold);
-
+  /** Unconditional Instant Death (`Shine` / `死ね`): slays the Boss outright regardless of remaining HP or shields. */
+  private executeSpeechDie(): void {
     this.hexShields.quenchTeam('boss');
     this.interruptAttack(true);
-
-    if (this.hp <= this.maxHp * threshold) {
-      this.stateLabel = 'JUGON · MATI';
-      for (const f of this.funnels) {
-        f.active = false;
-        f.mesh.visible = false;
-        f.sigil.mesh.visible = false;
-        f.tether.visible = false;
-      }
-      this.explosions.spawn(this.pos, 22.0, 1.25, 'energy_clash');
-      this.hooks.onImpactFrame('silhouette', 0.22, this.pos);
-      this.hooks.onHitstop(S.dieHitstop);
-      this.hooks.onEpicNotice('JUGON · SHINE — INSTANT DEATH', 'crimson');
-      this.applyDamage(this.hp, true);
-      if (this.hp <= 0) this.hideDefeatedVisuals();
-      return true;
+    for (const f of this.funnels) {
+      f.active = false;
+      f.mesh.visible = false;
+      f.sigil.mesh.visible = false;
+      f.tether.visible = false;
     }
-
-    // High Cursed Energy Resistance: survives instant death, but suffers internal rupture!
-    const rupture = S.dieResistDamage + (this.hp <= this.maxHp * 0.5 ? S.dieLowHpBonusDamage : 0);
-    this.applyDamage(rupture, true);
-    if (this.hp <= 0) {
-      this.hideDefeatedVisuals();
-      return true;
-    }
-    this.staggerMeter += 34;
-    this.delugeFlinch = Math.max(this.delugeFlinch, 0.45);
-    const shove = direction.clone().normalize().multiplyScalar(62);
-    if (this.isTimeFrozen) this.storeTemporalHitImpulse(shove);
-    else if (!this.restrained) this.vel.add(shove);
-    this.explosions.spawn(this.pos, 11.5, 0.64, 'energy_clash');
-    this.stateLabel = 'JUGON · DITAHAN ENERGI KUTUKAN';
-    this.hooks.onHitstop(0.09);
-    this.hooks.onCameraShake(0.85);
-    return false;
+    this.explosions.spawn(this.pos, 24.0, 1.3, 'energy_clash');
+    this.applyDamage(Math.max(1, this.hp), true);
+    if (this.hp <= 0) this.hideDefeatedVisuals();
+    this.stateLabel = 'JUGON · MATI';
+    this.hooks.onImpactFrame('silhouette', 0.22, this.pos);
+    this.hooks.onHitstop(S.dieHitstop);
+    this.hooks.onEpicNotice('JUGON · SHINE — INSTANT DEATH', 'crimson');
   }
 
   /**

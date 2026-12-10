@@ -3701,13 +3701,6 @@ export class PlayerController {
   /**
    * Section 2.1: Checks if any hostile Boss bolt or beam is critically close on the frame DASH is pressed.
    */
-  public applySpeechBacklash(amount: number, sandbox: SandboxConfig): void {
-    if (!sandbox.godMode && this.hp > 1) {
-      this.hp = Math.max(1, this.hp - amount);
-    }
-    this.energyStripFlash = Math.max(this.energyStripFlash, 0.85);
-  }
-
   private checkPerfectDodgeThreat(): boolean {
     if (this.projectiles.areBossProjectilesFrozen) return false;
     for (const b of this.projectiles.bolts) {
