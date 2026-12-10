@@ -30,6 +30,7 @@ interface ThreatInterceptPrediction {
   tangent: THREE.Vector3;
   time: number;
   distance: number;
+  path: { time: number; point: THREE.Vector3 }[];
 }
 
 interface HexBarrier {
@@ -616,6 +617,7 @@ export class HexShieldSystem {
           tangent: velocity.clone().normalize(),
           time: time + closestTime,
           distance: missDistance,
+          path: pathPoints,
         };
       }
 
@@ -637,6 +639,95 @@ export class HexShieldSystem {
       }
     }
     return best;
+  }
+
+  private sampleThreatPath(path: { time: number; point: THREE.Vector3 }[], time: number): THREE.Vector3 {
+    if (path.length === 0) return new THREE.Vector3();
+    if (time <= path[0].time) return path[0].point.clone();
+    for (let i = 1; i < path.length; i++) {
+      const to = path[i];
+      if (time > to.time) continue;
+      const from = path[i - 1];
+      const t = (time - from.time) / Math.max(1e-6, to.time - from.time);
+      return from.point.clone().lerp(to.point, THREE.MathUtils.clamp(t, 0, 1));
+    }
+    return path[path.length - 1].point.clone();
+  }
+
+  private chooseSeparatedPanelPosition(
+    candidates: THREE.Vector3[],
+    team: Team,
+    minSpacing: number,
+  ): THREE.Vector3 | null {
+    if (candidates.length === 0) return null;
+    const minSpacingSq = minSpacing * minSpacing;
+    let best: THREE.Vector3 | null = null;
+    let bestClearanceSq = -1;
+    for (const candidate of candidates) {
+      let clearanceSq = Infinity;
+      for (const barrier of this.barriers) {
+        if (barrier.shatter || barrier.quenched || barrier.suspended || barrier.team !== team) continue;
+        clearanceSq = Math.min(clearanceSq, barrier.pos.distanceToSquared(candidate));
+      }
+      if (clearanceSq >= minSpacingSq) return candidate.clone();
+      if (clearanceSq > bestClearanceSq) {
+        best = candidate;
+        bestClearanceSq = clearanceSq;
+      }
+    }
+    return best?.clone() ?? null;
+  }
+
+  private getPanelPlaneAxes(normal: THREE.Vector3): { right: THREE.Vector3; up: THREE.Vector3 } {
+    const reference = Math.abs(normal.y) < 0.92
+      ? new THREE.Vector3(0, 1, 0)
+      : new THREE.Vector3(1, 0, 0);
+    const right = new THREE.Vector3().crossVectors(reference, normal).normalize();
+    const up = new THREE.Vector3().crossVectors(normal, right).normalize();
+    return { right, up };
+  }
+
+  private getSacrificialLayerOffset(normal: THREE.Vector3, layer: number, radius: number, phase: number): THREE.Vector3 {
+    const { right, up } = this.getPanelPlaneAxes(normal);
+    const angle = phase + (layer * Math.PI * 2) / 3;
+    return right.multiplyScalar(Math.cos(angle) * radius).addScaledVector(up, Math.sin(angle) * radius);
+  }
+
+  private linePanelPosition(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    preferredDistance: number,
+    minDistance: number,
+    maxDistance: number,
+    floorY: number,
+    team: Team,
+    minSpacing: number,
+  ): THREE.Vector3 {
+    const boundedMaxDistance = Math.max(minDistance, maxDistance);
+    const step = minSpacing * 1.08;
+    const distances = [
+      preferredDistance,
+      preferredDistance + step,
+      preferredDistance - step,
+      preferredDistance + step * 2,
+      preferredDistance - step * 2,
+      preferredDistance + step * 3,
+      preferredDistance - step * 3,
+    ];
+    const candidates: THREE.Vector3[] = [];
+    const used = new Set<string>();
+    for (const distance of distances) {
+      if (distance < minDistance || distance > boundedMaxDistance) continue;
+      const key = distance.toFixed(3);
+      if (used.has(key)) continue;
+      used.add(key);
+      const point = origin.clone().addScaledVector(dir, distance);
+      if (point.y < floorY) point.y = floorY;
+      candidates.push(point);
+    }
+    const fallback = origin.clone().addScaledVector(dir, THREE.MathUtils.clamp(preferredDistance, minDistance, boundedMaxDistance));
+    if (fallback.y < floorY) fallback.y = floorY;
+    return this.chooseSeparatedPanelPosition(candidates, team, minSpacing) ?? fallback;
   }
 
   public setOnResonanceOvercharge(handler: ((position: THREE.Vector3) => void) | undefined): void {
@@ -835,9 +926,16 @@ export class HexShieldSystem {
     // Urgent close-range guarantee: NEVER let a threatening bolt leak through unblocked!
     if (!chosenPos) {
       const urgentT = Math.max(1.0, along - Math.min(5.6, along * 0.56));
-      const fallbackPos = boltPos.clone().addScaledVector(dir, urgentT);
-      if (fallbackPos.y < 2.5) fallbackPos.y = 2.5;
-      chosenPos = fallbackPos;
+      chosenPos = this.linePanelPosition(
+        boltPos,
+        dir,
+        urgentT,
+        1.0,
+        Math.max(1.0, along - 1.1),
+        2.5,
+        team,
+        panelSize * 0.98,
+      );
     }
 
     const panelNormal = dir.clone().negate();
@@ -880,16 +978,20 @@ export class HexShieldSystem {
 
     const travelBeforeImpact = speed * prediction.time;
     const leadDistance = Math.min(7.5, Math.max(0, travelBeforeImpact - 0.08 * speed));
-    const panelPos = prediction.point.clone().addScaledVector(prediction.tangent, -leadDistance);
+    const panelScale = 6.0 + THREE.MathUtils.clamp((prediction.time - 0.18) * 0.7, 0, 0.8);
     const panelNormal = this.getGuardNormal(prediction.tangent, forecast.defenderVelocity);
-    const maxCheckDist = boltPos.distanceTo(panelPos) + 2.5;
+    const primaryPanelTime = Math.max(0, prediction.time - leadDistance / speed);
+    const primaryPanelPos = this.sampleThreatPath(prediction.path, primaryPanelTime);
+    if (primaryPanelPos.y < 1.8) primaryPanelPos.y = 1.8;
+    const maxCheckDist = boltPos.distanceTo(primaryPanelPos) + 2.5;
 
     let edgeCandidate: { barrier: HexBarrier; hitPt: THREE.Vector3 } | null = null;
     for (const barrier of this.barriers) {
       if (barrier.shatter || barrier.quenched || barrier.suspended || barrier.team !== 'player' || barrier.sacrificialGroupId !== null) continue;
       const info = this.rayHitPanelInfo(boltPos, prediction.tangent, maxCheckDist, barrier);
       if (!info) continue;
-      if (info.radialDist <= barrier.radius * 0.58) {
+      const safeCoreRadius = barrier.radius * 0.80 + (forecast.boltRadius ?? 0.72) * 0.25 - 0.18;
+      if (info.radialDist <= Math.max(barrier.radius * 0.58, safeCoreRadius)) {
         barrier.maxAge = Math.max(barrier.maxAge, barrier.age + 0.62);
         this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.16);
         return false;
@@ -899,7 +1001,7 @@ export class HexShieldSystem {
       }
     }
 
-    if (edgeCandidate && this.isClearOfActivePanels(edgeCandidate.hitPt, 1.8, 'player', edgeCandidate.barrier)) {
+    if (edgeCandidate && this.isClearOfActivePanels(edgeCandidate.hitPt, panelScale * 0.98, 'player', edgeCandidate.barrier)) {
       edgeCandidate.barrier.targetPos.copy(edgeCandidate.hitPt);
       edgeCandidate.barrier.normal.copy(panelNormal);
       edgeCandidate.barrier.mesh.quaternion.setFromUnitVectors(
@@ -910,8 +1012,39 @@ export class HexShieldSystem {
       return true;
     }
 
-    const panelScale = 6.0 + THREE.MathUtils.clamp((prediction.time - 0.18) * 0.7, 0, 0.8);
-    if (panelPos.y < 1.8) panelPos.y = 1.8;
+    const maxLead = Math.max(0, travelBeforeImpact - Math.max(0.55, speed * 0.04));
+    const leadStep = panelScale * 1.08;
+    const requestedLeads = [
+      leadDistance,
+      leadDistance + leadStep,
+      leadDistance - leadStep,
+      leadDistance + leadStep * 2,
+      leadDistance - leadStep * 2,
+      maxLead,
+    ];
+    const leads: number[] = [];
+    for (const requested of requestedLeads) {
+      const lead = THREE.MathUtils.clamp(requested, 0, maxLead);
+      if (!leads.some((existing) => Math.abs(existing - lead) < 0.01)) leads.push(lead);
+    }
+
+    const { right, up } = this.getPanelPlaneAxes(panelNormal);
+    const spreadRadius = Math.min(panelScale * 0.48 * 0.46, 1.45);
+    const phase = (boltId * 2.399963229728653) % (Math.PI * 2);
+    const candidates: THREE.Vector3[] = [];
+    for (const lead of leads) {
+      const sampleTime = Math.max(0, prediction.time - lead / speed);
+      const center = this.sampleThreatPath(prediction.path, sampleTime);
+      candidates.push(center.clone());
+      for (let side = 0; side < 4; side++) {
+        const angle = phase + side * Math.PI * 0.5;
+        candidates.push(center.clone()
+          .addScaledVector(right, Math.cos(angle) * spreadRadius)
+          .addScaledVector(up, Math.sin(angle) * spreadRadius));
+      }
+    }
+    for (const candidate of candidates) if (candidate.y < 1.8) candidate.y = 1.8;
+    const panelPos = this.chooseSeparatedPanelPosition(candidates, 'player', panelScale * 0.98) ?? primaryPanelPos;
     this.createPanel(panelPos, panelNormal, {
       team: 'player',
       scale: panelScale,
@@ -925,8 +1058,8 @@ export class HexShieldSystem {
   }
 
   /**
-   * Deploy three closely spaced sacrificial panels only for a predicted heavy / piercing hit.
-   * The projectile passes through the collapsing stack with damage and knockback reduced in steps.
+   * Deploy a visually staggered three-panel stack only for a predicted heavy / piercing hit.
+   * Each face stays inside the bolt's intercept radius while the projectile pays the layers in steps.
    */
   public planSacrificialDefenseForThreat(
     defenderPos: THREE.Vector3,
@@ -951,10 +1084,14 @@ export class HexShieldSystem {
 
     const speed = Math.max(1, forecast.boltSpeed ?? boltVel.length());
     const groupId = this.nextSacrificialGroupId++;
-    const offsets = [8.2, 5.0, 1.8];
+    const offsets = [10.0, 5.5, 2.2];
     const normal = this.getGuardNormal(prediction.tangent, forecast.defenderVelocity);
+    const phase = (boltId * 2.399963229728653) % (Math.PI * 2);
+    const spreadRadius = Math.min(2.1, 7.2 * 0.48 * 0.62);
     for (let layer = 0; layer < offsets.length; layer++) {
-      const pos = prediction.point.clone().addScaledVector(prediction.tangent, -Math.min(offsets[layer], speed * prediction.time));
+      const layerTime = Math.max(0, prediction.time - offsets[layer] / speed);
+      const pos = this.sampleThreatPath(prediction.path, layerTime)
+        .add(this.getSacrificialLayerOffset(normal, layer, spreadRadius, phase));
       if (pos.y < 1.8) pos.y = 1.8;
       this.createPanel(pos, normal, {
         team: 'player',
@@ -1011,10 +1148,13 @@ export class HexShieldSystem {
 
     const requiredScale = Math.max(10.6, beamRadius * 3.15);
     const normal = this.getGuardNormal(dir, velocity);
+    const phase = (beamId * 2.399963229728653) % (Math.PI * 2);
+    const spreadRadius = Math.min(3.8, requiredScale * 0.48 * 0.77);
     for (let layer = 0; layer < 3; layer++) {
-      const requestedOffset = [8.2, 5.0, 1.8][layer];
+      const requestedOffset = [11.0, 6.0, 1.5][layer];
       const offset = Math.min(requestedOffset, Math.max(0.8, best.along - 1.5));
-      const pos = beamOrigin.clone().addScaledVector(dir, best.along - offset);
+      const pos = beamOrigin.clone().addScaledVector(dir, best.along - offset)
+        .add(this.getSacrificialLayerOffset(normal, layer, spreadRadius, phase));
       if (pos.y < 1.8) pos.y = 1.8;
       this.createPanel(pos, normal, {
         team: 'player',
@@ -1122,7 +1262,7 @@ export class HexShieldSystem {
     const existing = this.interceptBeam(beamOrigin, dir, along + 1.0, team);
     if (existing) {
       const b = this.barriers[existing.barrierIndex];
-      if (b && b.radius >= minNeededRadius * 0.85 && existing.point.distanceTo(b.pos) <= b.radius * 0.65) {
+      if (b && b.radius >= minNeededRadius * 0.85 && existing.point.distanceTo(b.pos) <= b.radius * 0.90) {
         b.maxAge = Math.max(b.maxAge, b.age + 0.36);
         return existing;
       }
@@ -1131,8 +1271,16 @@ export class HexShieldSystem {
     // 2. Spawn a properly-sized, DEAD-CENTER Hex Barrier further out along the beam (while still blocking close-range down to 4.8m!)
     const adaptiveDist = THREE.MathUtils.clamp(along * 0.48, 4.8, Math.min(18.5, along - 2.2));
     const spawnT = Math.max(2.0, along - adaptiveDist);
-    const panelPos = beamOrigin.clone().addScaledVector(dir, spawnT);
-    if (panelPos.y < requiredScale * 0.36) panelPos.y = requiredScale * 0.36;
+    const panelPos = this.linePanelPosition(
+      beamOrigin,
+      dir,
+      spawnT,
+      2.0,
+      Math.max(2.0, along - 1.1),
+      requiredScale * 0.36,
+      team,
+      requiredScale * 0.98,
+    );
     const panelNormal = dir.clone().negate();
 
     this.createPanel(panelPos, panelNormal, {
@@ -1187,7 +1335,7 @@ export class HexShieldSystem {
     const existing = this.interceptBeam(beamOrigin, dir, best.along + 1.0, 'player');
     if (existing) {
       const barrier = this.barriers[existing.barrierIndex];
-      if (barrier && barrier.radius >= minNeededRadius * 0.85 && existing.point.distanceTo(barrier.pos) <= barrier.radius * 0.65) {
+      if (barrier && barrier.radius >= minNeededRadius * 0.85 && existing.point.distanceTo(barrier.pos) <= barrier.radius * 0.90) {
         barrier.maxAge = Math.max(barrier.maxAge, barrier.age + 0.36);
         return existing;
       }
@@ -1195,9 +1343,17 @@ export class HexShieldSystem {
 
     const standoff = THREE.MathUtils.clamp(best.along * 0.46, 2.2, Math.max(2.2, Math.min(16.5, best.along - 1.6)));
     const spawnT = Math.max(0.9, best.along - standoff);
-    const panelPos = beamOrigin.clone().addScaledVector(dir, spawnT);
-    if (panelPos.y < 1.8) panelPos.y = 1.8;
     const panelNormal = this.getGuardNormal(dir, velocity);
+    const panelPos = this.linePanelPosition(
+      beamOrigin,
+      dir,
+      spawnT,
+      0.9,
+      Math.max(0.9, best.along - 1.6),
+      1.8,
+      'player',
+      requiredScale * 0.98,
+    );
     this.createPanel(panelPos, panelNormal, {
       team: 'player',
       scale: requiredScale,

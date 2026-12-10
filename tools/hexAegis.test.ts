@@ -113,6 +113,47 @@ test('predictive Aegis ignores a lateral miss and terrain-occluded shot, but cov
   assert.equal(covered.hex.getActivePanelCount('player'), 0);
 });
 
+test('separate predictive threats use distinct standoff points instead of stacking Hex faces', () => {
+  const { hex } = makeHex();
+  const defender = new THREE.Vector3(0, 10, 0);
+  const firstStart = new THREE.Vector3(0, 10, 24);
+  const secondStart = new THREE.Vector3(2.5, 10, 24);
+  const velocity = new THREE.Vector3(0, 0, -55);
+  const forecast = openArenaForecast({ defenderRadius: 1.25, boltRadius: 0.72, boltSpeed: 55 });
+
+  assert.equal(hex.planDefenseForThreat(defender, 111, firstStart, velocity, 'player', 0x76e8ff, forecast), true);
+  hex.update(0.5); // Once the first panel has settled, a distinct uncovered lane needs its own face.
+  assert.equal(hex.planDefenseForThreat(defender, 112, secondStart, velocity, 'player', 0x76e8ff, forecast), true);
+  assert.equal(hex.planDefenseForThreat(defender, 113, firstStart, velocity, 'player', 0x76e8ff, forecast), false,
+    'another bolt on an already-covered lane reuses its existing panel');
+
+  const panels = (hex as any).barriers.filter((barrier: any) => !barrier.shatter && !barrier.quenched);
+  assert.equal(panels.length, 2);
+  assert.ok(panels[0].pos.distanceTo(panels[1].pos) >= 5.8,
+    'the second guard is placed at a separated depth along its actual flight path');
+  assert.ok(hex.interceptBolt(firstStart, new THREE.Vector3(0, 10, -1), 0.72, 'player'));
+  assert.ok(hex.interceptBolt(secondStart, new THREE.Vector3(2.5, 10, -1), 0.72, 'player'));
+});
+
+test('adaptive beam defenses choose separated standoff planes for distinct lanes', () => {
+  const { hex } = makeHex();
+  const defender = new THREE.Vector3(0, 10, 0);
+  const direction = new THREE.Vector3(0, 0, 1);
+  const firstOrigin = new THREE.Vector3(0, 10, -30);
+  const secondOrigin = new THREE.Vector3(2.75, 10, -30);
+
+  assert.ok(hex.planDefenseForBeam(defender, firstOrigin, direction, 80, 1.35, false, 'player'));
+  hex.update(0.5);
+  assert.ok(hex.planDefenseForBeam(defender, secondOrigin, direction, 80, 1.35, false, 'player'));
+  assert.ok(hex.planDefenseForBeam(defender, firstOrigin, direction, 80, 1.35, false, 'player'),
+    'a repeat beam on a covered line reuses its existing interception');
+
+  const panels = (hex as any).barriers.filter((barrier: any) => !barrier.shatter && !barrier.quenched);
+  assert.equal(panels.length, 2, 'a repeat beam does not add a duplicate panel');
+  assert.ok(panels[0].pos.distanceTo(panels[1].pos) > 5.8,
+    'beam panels keep useful coverage but use separate standoff planes');
+});
+
 test('Domain Amplification / Chainsaw suppression yields panels and resumes interception cleanly', () => {
   const { hex } = makeHex();
   const center = new THREE.Vector3(0, 10, 0);
@@ -160,6 +201,11 @@ test('a funded piercing threat receives three sacrificial bolt layers and exact 
   const contact = controller.resolveBossBoltSweep(bolt, new THREE.Vector3(0, 10, 1.8), { autoDefense: true, infiniteMana: false });
   assert.equal(contact, null, 'the last plate is consumed before the bolt reaches the body');
   assert.equal(bolt.aegisLayerHits, 3);
+  const sacrificialPanels = (hex as any).barriers.filter((barrier: any) => barrier.sacrificialBoltId === 41);
+  assert.equal(sacrificialPanels.length, 3);
+  assert.ok(sacrificialPanels[0].pos.distanceTo(sacrificialPanels[1].pos) > 3.4 &&
+    sacrificialPanels[1].pos.distanceTo(sacrificialPanels[2].pos) > 3.4,
+    'the three active faces are visibly staggered instead of occupying one plane');
   assert.ok(Math.abs(bolt.damage - 40) < 1e-8);
   assert.ok(Math.abs(bolt.knockbackForce - 60) < 1e-8);
   assert.equal(controller.mana, 10, 'three layers cost five Mana apiece');
@@ -271,6 +317,11 @@ test('a Massive Beam consumes three faces sequentially, resets pressure per laye
     assert.ok(Math.abs(beam.knockbackForce - 90 * (1 - 0.70 * layer / 3)) < 1e-8);
   }
 
+  const beamLayers = (hex as any).barriers.filter((barrier: any) => barrier.sacrificialBeamId === beam.id);
+  assert.equal(beamLayers.length, 3);
+  assert.ok(beamLayers[0].pos.distanceTo(beamLayers[1].pos) > 6.5 &&
+    beamLayers[1].pos.distanceTo(beamLayers[2].pos) > 6.5,
+    'massive-beam plates are spread across distinct depths and lateral positions');
   assert.ok(Math.abs((controller as any).lastLaunch.damage - 16.8) < 1e-8);
   assert.ok(Math.abs((controller as any).lastLaunch.velocity.z - 27) < 1e-8);
   assert.equal((controller as any).lastLaunch.velocity.y, -16);
