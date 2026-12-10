@@ -2681,4 +2681,96 @@ export class AudioSystem {
     src.start(t);
     src.stop(t + 0.62);
   }
+
+  /**
+   * Iconic Aoi Todo "Boogie Woogie" Acoustic Hand Clap (`不義遊戯`):
+   * Synthesizes a sharp, dry-yet-resonant 3-micro-burst palm-cavity clap (0ms, 8ms, 17ms)
+   * layered with a skin transient crack + cobalt cursed-energy sub-snap!
+   */
+  public playBoogieClap(feint = false): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+
+    // 1. Triple micro-burst palm slap (classic physical hand-clap cavity resonance ~1.35kHz & 2.6kHz)
+    const offsets = [0, 0.0085, 0.0175];
+    const gains = [0.52, 0.44, 0.64];
+    for (let i = 0; i < offsets.length; i++) {
+      const start = t + offsets[i];
+      const dur = i === 2 ? 0.095 : 0.022;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(i === 2 ? 1380 : 2350, start);
+      bp.Q.setValueAtTime(i === 2 ? 2.1 : 3.2, start);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(gains[i], start);
+      g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      src.start(start);
+      src.stop(start + dur + 0.01);
+    }
+
+    // 2. Crisp palm-impact snap transient
+    const snap = this.ctx.createOscillator();
+    const snapGain = this.ctx.createGain();
+    snap.type = 'triangle';
+    snap.frequency.setValueAtTime(2150, t);
+    snap.frequency.exponentialRampToValueAtTime(340, t + 0.026);
+    snapGain.gain.setValueAtTime(0.36, t);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+    snap.connect(snapGain);
+    snapGain.connect(this.masterGain);
+    snap.start(t);
+    snap.stop(t + 0.035);
+
+    if (!feint) {
+      // 3. Real spatial transposition sub-thump + cobalt crystalline phase chime!
+      const sub = this.ctx.createOscillator();
+      const subGain = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(148, t + 0.012);
+      sub.frequency.exponentialRampToValueAtTime(44, t + 0.14);
+      subGain.gain.setValueAtTime(0.42, t + 0.012);
+      subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      sub.connect(subGain);
+      subGain.connect(this.masterGain);
+      sub.start(t + 0.012);
+      sub.stop(t + 0.16);
+
+      const chime = this.ctx.createOscillator();
+      const chimeGain = this.ctx.createGain();
+      chime.type = 'sine';
+      chime.frequency.setValueAtTime(988, t + 0.016);
+      chime.frequency.exponentialRampToValueAtTime(1480, t + 0.09);
+      chimeGain.gain.setValueAtTime(0.14, t + 0.016);
+      chimeGain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      chime.connect(chimeGain);
+      chimeGain.connect(this.masterGain);
+      chime.start(t + 0.016);
+      chime.stop(t + 0.12);
+    }
+  }
+
+  /** Subtle cobalt cursed-energy focus hum when holding CLAP for Tactical Pair selection. */
+  public playBoogieAimHum(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(360, t);
+    osc.frequency.exponentialRampToValueAtTime(720, t + 0.09);
+    g.gain.setValueAtTime(0.16, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.13);
+  }
 }

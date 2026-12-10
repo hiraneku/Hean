@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isInsideFreezeZone, type FreezeTimeZone } from '../combat/CursedSpeech';
+import type { BoogieTargetCandidate } from '../spells/BoogieWoogieConfig.ts';
 import { FUGA_ARROW_SPEED, FUGA_WALL_REACH, steerFugaVelocity } from '../combat/FugaFlight';
 import type { FlightTarget } from '../combat/HomingFlight';
 import { speechSteeringTime, traceSpeechFlight, type SpeechProjectile, type SpeechTurnProbe } from '../combat/SpeechProjectile';
@@ -1481,5 +1482,34 @@ export class FugaVFX {
       e.active = false;
       e.mesh.visible = false;
     }
+  }
+
+  /** Exposes active in-flight Fuga thermobaric arrows as swappable Boogie Woogie targets. */
+  public collectBoogieArrows(getBossPos: () => THREE.Vector3): BoogieTargetCandidate[] {
+    const out: BoogieTargetCandidate[] = [];
+    for (let i = 0; i < this.arrows.length; i++) {
+      const a = this.arrows[i];
+      if (a.erased || a.age >= a.maxAge) continue;
+      out.push({
+        id: `fuga_${i}`,
+        kind: 'fuga',
+        label: 'FUGA ARROW',
+        pos: a.pos.clone(),
+        radius: 2.2,
+        applySwap: (newPos, _oldPartnerPos, partnerKind) => {
+          a.pos.copy(newPos);
+          a.group.position.copy(a.pos);
+          if (partnerKind === 'boss' || partnerKind === 'funnel') {
+            const toBoss = getBossPos().clone().sub(a.pos);
+            if (toBoss.lengthSq() > 0.25) {
+              const spd = Math.max(FUGA_ARROW_SPEED, a.vel.length());
+              a.vel.copy(toBoss.normalize().multiplyScalar(spd));
+              a.group.lookAt(a.pos.clone().add(a.vel));
+            }
+          }
+        },
+      });
+    }
+    return out;
   }
 }

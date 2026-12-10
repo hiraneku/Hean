@@ -415,10 +415,13 @@ function updateHud(state: HudState): void {
   const isAirStepUtil = gHud.slots.utility.spellId === 'cursed_air_step';
   const isShrineUtil = gHud.slots.utility.spellId === 'malevolent_shrine';
   const isEaUtil = gHud.slots.utility.spellId === 'ea_enuma_elish';
+  const isBoogieUtil = gHud.slots.utility.spellId === 'boogie_woogie';
   const utilLabel = gHud.slots.utility.name;
   if (tbtnBlink.getAttribute('aria-label') !== utilLabel) tbtnBlink.setAttribute('aria-label', utilLabel);
   tbtnBlink.classList.toggle('ea-mode', isEaUtil);
   tbtnBlink.classList.toggle('active-ea', isEaUtil && state.ea.phase !== null);
+  tbtnBlink.classList.toggle('boogie-mode', isBoogieUtil);
+  tbtnBlink.classList.toggle('active-boogie', isBoogieUtil && (state.boogie.aiming || state.boogie.blindspotActive));
   tbtnBlink.classList.toggle('sealed', !utilEquipped);
   tbtnBlink.classList.toggle('rct-mode', isRctUtil);
   tbtnBlink.classList.toggle('active-amp', isRctUtil && state.domainAmpActive);
@@ -493,6 +496,30 @@ function updateHud(state: HudState): void {
       gdockStatBlink.className = 'gdock-badge on-cd';
       tbtnBlink.classList.add('cooldown');
       tbtnBlinkLabel.textContent = `${pctStep}%`;
+    }
+  } else if (isBoogieUtil) {
+    if (state.boogie.aiming) {
+      const pairLbl = state.boogie.feintReady ? 'FEINT' : 'PAIR!';
+      gdockStatBlink.textContent = pairLbl;
+      gdockStatBlink.className = 'gdock-badge active-hot';
+      tbtnBlink.classList.remove('cooldown');
+      tbtnBlinkLabel.textContent = state.boogie.feintReady ? 'FEINT!' : 'SWAP!';
+    } else if (state.boogie.blindspotActive) {
+      gdockStatBlink.textContent = `BLIND ${state.boogie.charges}`;
+      gdockStatBlink.className = 'gdock-badge active-hot';
+      tbtnBlink.classList.remove('cooldown');
+      tbtnBlinkLabel.textContent = `CLAP ${state.boogie.charges}`;
+    } else if (state.boogie.charges > 0) {
+      gdockStatBlink.textContent = `${state.boogie.charges}/${state.boogie.maxCharges}`;
+      gdockStatBlink.className = 'gdock-badge';
+      tbtnBlink.classList.remove('cooldown');
+      tbtnBlinkLabel.textContent = `CLAP ${state.boogie.charges}`;
+    } else {
+      const pctClap = Math.round((1 - state.boogie.cooldownRatio) * 100);
+      gdockStatBlink.textContent = `${pctClap}%`;
+      gdockStatBlink.className = 'gdock-badge on-cd';
+      tbtnBlink.classList.add('cooldown');
+      tbtnBlinkLabel.textContent = `${pctClap}%`;
     }
   } else if (state.blinkCharges > 0) {
     gdockStatBlink.textContent = `${state.blinkCharges}/${state.blinkMaxCharges}`;

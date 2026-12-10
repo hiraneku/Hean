@@ -28,6 +28,8 @@ import type { FlightTarget } from './HomingFlight';
 import { playerBoltContactRadius } from './FlightContact';
 import { eaSphereContact, type EaVolume } from './EaSweep';
 import { isInsideFreezeZone, type FreezeTimeZone } from './CursedSpeech';
+import type { BoogieTargetCandidate } from '../spells/BoogieWoogieConfig.ts';
+import type { BoxObstacle } from '../types/game.ts';
 import { speechSteeringTime, traceSpeechFlight, type SpeechProjectile, type SpeechTurnProbe } from './SpeechProjectile';
 
 export type { RoyalWeaponVariant };
@@ -595,6 +597,7 @@ export class ProjectileSystem {
 
   public resolvePlayerContact?: PlayerSweepResolver;
   public bossTarget?: () => FlightTarget | null;
+  public onPlayerBoltHitObstacle?: (obstacle: BoxObstacle, point: THREE.Vector3) => void;
   private onBeamImpact?: BeamHitCallback['onExplosion'];
   private hexShields?: HexShieldSystem;
 
@@ -2229,6 +2232,9 @@ export class ProjectileSystem {
       return contact.kind === 'shield' ? 'shield' : 'spend';
     }
     if (envHit) {
+      if (b.team === 'player' && envHit.obstacle) {
+        this.onPlayerBoltHitObstacle?.(envHit.obstacle, envHit.point);
+      }
       if (b.style === 'royal_weapon') {
         this.traceBoltTrail(b, traceStart, envHit.point, flightDt, cameraPos);
         if (b.royalDeluge) {
@@ -2386,6 +2392,89 @@ export class ProjectileSystem {
   public disposeBossShaderClocks(): void {
     for (const material of this.bossShaderMats.values()) material.dispose();
     this.bossShaderMats.clear();
+  }
+
+  /** Exposes all live in-flight projectiles as swappable Boogie Woogie Cursed-Energy targets. */
+  public collectBoogieProjectiles(getBossPos: () => THREE.Vector3): BoogieTargetCandidate[] {
+    const out: BoogieTargetCandidate[] = [];
+    for (const b of this.bolts) {
+      if (!b.active || b.dispersed || b.stagedReveal) continue;
+      const label =
+        b.heavyOrb ? 'CATACLYSM ORB' :
+        b.style === 'sky_meteor' ? 'SKY METEOR' :
+        b.style === 'royal_weapon' ? 'ROYAL RELIC' :
+        b.team === 'boss' ? 'CURSED BOLT' : 'ARCANE LANCE';
+      out.push({
+        id: `bolt_${b.id}`,
+        kind: 'projectile',
+        label,
+        pos: b.pos.clone(),
+        radius: Math.max(0.85, b.radius),
+        applySwap: (newPos, _oldPartnerPos, partnerKind) => {
+          b.pos.copy(newPos);
+          b.royalExit = undefined;
+          b.mesh.position.copy(b.pos);
+          b.trail?.clear();
+          b.trail?.addPoint(b.pos);
+          const speed = Math.max(40, b.speed || b.vel.length());
+          if (partnerKind === 'boss') {
+            if (b.team === 'boss') {
+              b.team = 'player';
+              b.speechReturned = true;
+              if (b.rawBossDamage !== undefined) b.damage = b.rawBossDamage;
+              b.weakenScaled = false;
+            }
+            const toBoss = getBossPos().clone().sub(b.pos);
+            if (toBoss.lengthSq() > 0.25) {
+              b.vel.copy(toBoss.normalize().multiplyScalar(speed));
+            }
+          } else if (b.team === 'player' && partnerKind !== 'player') {
+            const toBoss = getBossPos().clone().sub(b.pos);
+            if (toBoss.lengthSq() > 0.25) {
+              b.vel.copy(toBoss.normalize().multiplyScalar(speed));
+            }
+          }
+          if (!b.heavyOrb && b.vel.lengthSq() > 0.01) {
+            b.mesh.lookAt(b.pos.clone().add(b.vel));
+          }
+        },
+      });
+    }
+    return out;
+  }
+
+  /**
+   * When Boogie Woogie swaps the Boss into the path of incoming Boss projectiles
+   * (e.g. swapping places with the Boss right before its own Cataclysm Orb / barrage hits you!),
+   * converts those incoming Boss bolts to hit the Boss along their current ballistic vector!
+   */
+  public armBoogieFriendlyFire(newBossPos: THREE.Vector3, radius: number): number {
+    let armed = 0;
+    const toBoss = new THREE.Vector3();
+    const velDir = new THREE.Vector3();
+    const rSq = radius * radius;
+    for (const b of this.bolts) {
+      if (!b.active || b.dispersed || b.stagedReveal || b.team !== 'boss') continue;
+      toBoss.subVectors(newBossPos, b.pos);
+      const distSq = toBoss.lengthSq();
+      if (distSq > rSq) continue;
+      const dist = Math.sqrt(distSq);
+      velDir.copy(b.vel);
+      if (velDir.lengthSq() < 1e-4) continue;
+      velDir.normalize();
+      const headingIntoBoss = dist <= 13.5 || toBoss.divideScalar(Math.max(0.001, dist)).dot(velDir) >= 0.42;
+      if (headingIntoBoss) {
+        b.team = 'player';
+        b.speechReturned = true;
+        if (b.rawBossDamage !== undefined) b.damage = b.rawBossDamage;
+        b.weakenScaled = false;
+        b.homingStrength = 0;
+        b.curveStrength = 0;
+        b.maxAge = Math.max(b.maxAge, b.age + 4);
+        armed++;
+      }
+    }
+    return armed;
   }
 
   public reset(): void {

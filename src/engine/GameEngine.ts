@@ -37,6 +37,9 @@ import { clipEaPath, eaContactBearing, lockEaPath, type EaPath } from '../combat
 import { EA, EA_PATTERN, EA_TIMES, eaBeamPower, eaEase, eaPatternHalfSpan, eaRadius, eaRotor, type EaPhase } from '../spells/EaConfig';
 import { EaVFX } from '../vfx/EaVFX';
 import { aimEaAt, eaShot, poseEa } from '../vfx/EaPose';
+import { BoogieWoogie } from '../combat/BoogieWoogie';
+import { BOOGIE_WOOGIE, type BoogieTargetCandidate } from '../spells/BoogieWoogieConfig';
+import { BoogieWoogieVFX } from '../vfx/BoogieWoogieVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
 import type { FlightTarget } from '../combat/HomingFlight';
 import { FUGA_WALL_REACH, resolveFugaImpact } from '../combat/FugaFlight';
@@ -90,6 +93,8 @@ export class GameEngine {
   private readonly speechRay: SpeechRay = (origin, dir, length) => this.world.raycast(origin, dir, length);
   private readonly ea = new Ea();
   private readonly eaVfx: EaVFX;
+  private readonly boogie = new BoogieWoogie();
+  private readonly boogieVfx: BoogieWoogieVFX;
   private shrineDustStacks = 0;
   private shrineBossTickTimer = 0;
   private shrineMonolithTickTimer = 0;
@@ -227,6 +232,7 @@ export class GameEngine {
     this.enkiduVfx = new EnkiduVFX(this.scene);
     this.speechVfx = new CursedSpeechVFX(this.scene);
     this.eaVfx = new EaVFX(this.scene, this.world.arenaHalfSize);
+    this.boogieVfx = new BoogieWoogieVFX(this.scene);
 
     this.projectiles = new ProjectileSystem(
       this.scene,
@@ -244,6 +250,9 @@ export class GameEngine {
       },
       this.hexShields
     );
+    this.projectiles.onPlayerBoltHitObstacle = (obs, point) => {
+      this.boogie.imbueObstacle(obs, point);
+    };
 
     this.player = new PlayerController(
       this.scene,
@@ -466,6 +475,8 @@ export class GameEngine {
     this.post.setSpeechLens(null, this.camera);
     this.ea.reset();
     this.eaVfx.reset();
+    this.boogie.reset();
+    this.boogieVfx.reset();
     this.audio.setEaLoop(null);
     this.post.setEaGrade(0, true);
     this.world.setEaSky(0, null, 0);
@@ -1797,6 +1808,127 @@ export class GameEngine {
     }
   }
 
+  private canAffordBoogie(): boolean {
+    return this.sandbox.infiniteMana || this.player.mana >= BOOGIE_WOOGIE.manaCost;
+  }
+
+  private stepBoogie(rawDt: number, simDt: number, inDuel: boolean): void {
+    const equipped = this.grimoire.getActiveSlotSpellId('utility') === 'boogie_woogie';
+    const deckId = this.grimoire.getActiveDeckId();
+    const canAct = inDuel && equipped && this.player.hp > 0 && !this.projectiles.isBeamClashActive();
+    const aimDir = this.player.getCameraForward();
+    const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, 1.35, 0));
+
+    const playerCandidate: BoogieTargetCandidate = {
+      id: 'player',
+      kind: 'player',
+      label: 'PEMAIN',
+      pos: this.player.pos.clone(),
+      radius: this.player.radius,
+      applySwap: (newPos, oldPartnerPos, partnerKind) => {
+        const lookAt =
+          partnerKind === 'boss'
+            ? oldPartnerPos
+            : !this.boss.isDefeated()
+              ? this.boss.pos
+              : null;
+        this.player.applyBoogieSwap(newPos, lookAt);
+      },
+    };
+
+    const candidates: BoogieTargetCandidate[] = [];
+    if (canAct) {
+      if (!this.boss.isDefeated() && !this.boss.isEaPinned()) {
+        candidates.push({
+          id: 'boss',
+          kind: 'boss',
+          label: 'ARCHMAGE',
+          pos: this.boss.pos.clone(),
+          radius: this.boss.radius,
+          applySwap: (newPos, oldPartnerPos) => {
+            this.boss.applyBoogieSwap(newPos, oldPartnerPos);
+          },
+        });
+      }
+      candidates.push(
+        ...this.boss.collectBoogieFunnels(),
+        ...this.projectiles.collectBoogieProjectiles(() => this.boss.pos),
+        ...this.fugaVfx.collectBoogieArrows(() => this.boss.pos),
+        ...this.monolithSlicer.collectBoogieChunks(),
+        ...this.boogie.buildInternalCandidates(this.world.obstacles)
+      );
+    }
+
+    const threatNearBefore = canAct && this.player.isThreatNearForPerfectClap();
+    const outcome = this.boogie.step({
+      deckId,
+      equipped,
+      canAct,
+      hasMana: this.canAffordBoogie(),
+      pressed: equipped && this.input.wasBlinkPressed(),
+      held: equipped && this.input.isBlinkHeld(),
+      rawDt,
+      simDt,
+      cooldownRate: this.player.getSpellCooldownRate(),
+      eyePos,
+      aimDir,
+      playerCandidate,
+      candidates,
+      blindspotActive: this.boss.isBoogieBlindspotActive,
+      raycast: (origin, dir, maxDist) => this.world.raycast(origin, dir, maxDist),
+      onAimStart: () => this.audio.playBoogieAimHum(),
+    });
+
+    if (!outcome) return;
+
+    if (outcome.kind === 'feint') {
+      this.audio.playBoogieClap(true);
+      this.boogieVfx.spawnFeintBurst(this.player.pos.clone().addScaledVector(aimDir, 1.55));
+      this.addCameraShake(0.24, 'impact');
+      const baited = this.boss.applyBoogieFeint(this.player.pos);
+      if (baited) {
+        this.pushEpicNotice('不義遊戯 · FEINT CLAP! (HEX TERKECOH)', 'cyan', 1.15);
+      }
+      return;
+    }
+
+    // Real instantaneous spatial transposition (`swap`)!
+    if (!this.sandbox.infiniteMana) {
+      this.player.mana = Math.max(0, this.player.mana - BOOGIE_WOOGIE.manaCost);
+    }
+    this.audio.playBoogieClap(false);
+    this.boogieVfx.spawnSwapBurst(outcome.entityA.from, outcome.entityB.from);
+    this.addCameraShake(0.62, 'impact');
+    this.post.addFlash(0.16 * this.effectFlashScale);
+    this.post.addChromaPunch(0.45 * this.effectFlashScale);
+    this.blinkFovPunch = Math.max(this.blinkFovPunch, 4.4 * this.effectFovScale);
+    if (this.sandbox.impactFrames) {
+      this.triggerHitstop(BOOGIE_WOOGIE.hitstop);
+    }
+
+    const playerInvolved = outcome.entityA.kind === 'player' || outcome.entityB.kind === 'player';
+    const bossInvolved = outcome.entityA.kind === 'boss' || outcome.entityB.kind === 'boss';
+
+    let armedSelfHits = 0;
+    if (bossInvolved && !this.boss.isDefeated()) {
+      armedSelfHits = this.projectiles.armBoogieFriendlyFire(this.boss.pos, BOOGIE_WOOGIE.friendlyFireRadius);
+    }
+
+    if (playerInvolved) {
+      this.updateCamera(0.016, false, true);
+    }
+
+    if (playerInvolved && threatNearBefore) {
+      this.boogie.refundCharge(deckId);
+      this.player.triggerPerfectClapReward(BOOGIE_WOOGIE.perfectDodgeManaBonus);
+      this.pushEpicNotice('不義遊戯 · PERFECT CLAP!', 'cyan', 1.45);
+    } else if (armedSelfHits > 0) {
+      this.pushEpicNotice('不義遊戯 · COUNTER SWAP!', 'cyan', 1.3);
+    } else if (outcome.tacticalPair && !playerInvolved) {
+      this.pushEpicNotice(`不義遊戯 · ${outcome.entityA.label} ⇄ ${outcome.entityB.label}`, 'cyan', 1.25);
+    }
+  }
+
   private stepEa(dt: number, inDuel: boolean): EaBeamFrame | null {
     const equipped = this.grimoire.getActiveSlotSpellId('utility') === 'ea_enuma_elish';
     const canRitual = inDuel && equipped && this.player.hp > 0 && !this.boss.isDefeated() &&
@@ -1988,8 +2120,8 @@ export class GameEngine {
     } else if (this.perfectDodgeSlowTimer > 0) {
       this.perfectDodgeSlowTimer = Math.max(0, this.perfectDodgeSlowTimer - rawDt);
       simDt = rawDt * 0.28;
-    } else if (this.player.isBlinkAiming()) {
-      simDt = rawDt * 0.22;
+    } else if (this.player.isBlinkAiming() || this.boogie.isTacticalAiming) {
+      simDt = rawDt * 0.25;
     } else if (this.player.getWcsChantStage() === 3) {
       // King of Curses Twin Meteors near-time-freeze pressure right before the world splits!
       simDt = rawDt * 0.30;
@@ -1998,7 +2130,7 @@ export class GameEngine {
     } else if (this.sandbox.slowMo) {
       simDt = rawDt * 0.34;
     }
-    this.post.setBlinkAimTint(this.player.isBlinkAiming() ? 1.0 : 0.0);
+    this.post.setBlinkAimTint(this.player.isBlinkAiming() || this.boogie.isTacticalAiming ? 1.0 : 0.0);
     this.post.setWcsChantTint(this.player.getWcsChantProgress());
     this.blinkFovPunch = Math.max(0, this.blinkFovPunch - rawDt * 72);
 
@@ -2042,7 +2174,7 @@ export class GameEngine {
         if (simDt > 0) {
           this.stepMalevolentShrine(simDt);
           const eaFrame = this.ea.frame;
-          const autoLook = eaFrame?.phase !== 'beam' || eaFrame.bossLocked;
+          const autoLook = (eaFrame?.phase !== 'beam' || eaFrame.bossLocked) && !this.boogie.isTacticalAiming;
           this.player.bossAttackDamageMult = this.boss.attackDamageMultiplier;
           const preZone = this.speech.freezeZone;
           this.boss.setTimeFreezeZone(preZone);
@@ -2051,6 +2183,7 @@ export class GameEngine {
           // flight segment before the player can be hit by a predicted path.
           const waitForWord = this.speech.hasProjectileFront(simDt) ||
             this.speech.waves.some(w => (w.command === 'stop' || w.command === 'freeze_time') && !w.touched && w.age + simDt >= 0);
+          this.stepBoogie(rawDt, simDt, true);
           this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox, autoLook, waitForWord);
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox, speechDt);
@@ -2240,6 +2373,7 @@ export class GameEngine {
       if (eaFrame) this.player.hideEaFocusSigil();
       this.eaVfx.update(simDt, eaFrame, this.camera, this.player.pos, casterForward, this.player.getCameraRight(),
         eaFrame?.phase === 'aim' ? this.eaAim('focus', 0).direction : null, fpVisualNow, this.effectFlashScale, this.renderer.domElement.height);
+      this.boogieVfx.update(rawDt, this.camera.position, this.boogie.pebbles, this.boogie.imbuedList, this.boogie.previewState);
       this.updateEaAudio();
       this.destruction.update(simDt, this.camera.position);
     } else {
@@ -2309,6 +2443,7 @@ export class GameEngine {
       blinkCooldownRatio: this.player.getBlinkCooldownRatio(),
       blinkCharges: this.player.getBlinkCharges(),
       blinkMaxCharges: this.player.getBlinkMaxCharges(),
+      boogie: this.boogie.status(this.grimoire.getActiveDeckId(), this.boss.isBoogieBlindspotActive),
       rctCooldownRatio: this.player.getRctCooldownRatio(),
       domainAmpActive: this.player.isDomainAmpActive(),
       domainAmpAbsorbs: this.player.getDomainAmpAbsorbs(),

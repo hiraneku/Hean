@@ -17,6 +17,7 @@ import { RibbonTrail } from '../vfx/RibbonTrail';
 import { DelugeBossReaction } from '../vfx/DelugeBossReaction';
 import type { EnkiduTarget } from './Enkidu';
 import { EA } from '../spells/EaConfig';
+import { BOOGIE_WOOGIE as BW, type BoogieTargetCandidate } from '../spells/BoogieWoogieConfig.ts';
 import { CURSED_SPEECH as S, SPEECH_COMMANDS, type SpeechBossCommand, type SpeechMotion, type SpeechSlam } from '../spells/CursedSpeechConfig';
 import { isInsideFreezeZone, type FreezeTimeZone } from './CursedSpeech';
 import { SpeechBinding, type CrushSurfaceContact, type SpeechCollision } from './SpeechBinding';
@@ -71,6 +72,7 @@ interface FunnelOrb {
   heightOffset: number;
   fireTimer: number;
   beamCooldown: number;
+  boogieDetachedTimer?: number;
   active: boolean;
 }
 
@@ -163,6 +165,10 @@ export class BossAI implements EnkiduTarget {
   private timeFreezeZone: FreezeTimeZone | null = null;
   private wasTimeFrozen = false;
   private readonly temporalStoredImpulse = new THREE.Vector3();
+  private boogieDisorientTimer = 0;
+  private boogieFeintTimer = 0;
+  private boogieBlindspotReady = false;
+  private readonly boogieMisleadDir = new THREE.Vector3(0, 0, 1);
   private readonly speechPrevious = new THREE.Vector3();
   private readonly collideSpeech: SpeechCollision = (pos, vel, radius, normal) =>
     this.world.resolveSphereCollision(pos, vel, radius, normal);
@@ -519,6 +525,10 @@ export class BossAI implements EnkiduTarget {
     this.timeFreezeZone = null;
     this.wasTimeFrozen = false;
     this.temporalStoredImpulse.set(0, 0, 0);
+    this.boogieDisorientTimer = 0;
+    this.boogieFeintTimer = 0;
+    this.boogieBlindspotReady = false;
+    for (const f of this.funnels) f.boogieDetachedTimer = 0;
     this.clearSpeechEffects();
     this.enkiduBound = false;
     this.enkiduSeal = 0;
@@ -624,6 +634,103 @@ export class BossAI implements EnkiduTarget {
       f.sigil.mesh.lookAt(lookAtPos);
       this.updateFunnelTether(f);
     }
+  }
+
+  public get isBoogieConfused(): boolean {
+    return this.boogieDisorientTimer > 0 || this.boogieFeintTimer > 0;
+  }
+
+  public get isBoogieBlindspotActive(): boolean {
+    return this.boogieBlindspotReady && this.boogieDisorientTimer > 0 && this.hp > 0;
+  }
+
+  /**
+   * Instantaneous Boogie Woogie transposition of the Boss (`Fugi Yūgi`).
+   * Teleports Boss to `newPos`, keeps its facing & shield orientation locked along its pre-swap bearing
+   * (`boogieDisorientTimer`), and opens a +25% Blindspot Strike window!
+   */
+  public applyBoogieSwap(newPos: THREE.Vector3, oldPartnerPos: THREE.Vector3): void {
+    if (this.hp <= 0 || this.eaPinned) return;
+    if (this.enkiduBound) this.releaseEnkidu();
+    // Preserve Boss's pre-swap forward direction so its back is exposed after swapping places!
+    const preSwapForward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.group.quaternion);
+    if (preSwapForward.lengthSq() < 1e-4) {
+      preSwapForward.subVectors(oldPartnerPos, this.pos);
+    }
+    if (preSwapForward.lengthSq() < 1e-4) preSwapForward.set(0, 0, 1);
+    this.boogieMisleadDir.copy(preSwapForward.normalize());
+
+    const safeY = Math.max(this.radius + 0.5, newPos.y);
+    this.pos.set(newPos.x, safeY, newPos.z);
+    this.world.resolveSphereCollision(this.pos, this.vel, this.radius, new THREE.Vector3());
+    this.group.position.copy(this.pos);
+    this.targetPos.copy(this.pos);
+    this.smoothTarget.copy(this.pos);
+    this.trail.clear();
+    this.trail.addPoint(this.pos);
+
+    if (this.attackMode === 'beam_charge') {
+      this.interruptAttack(true);
+    }
+    this.boogieDisorientTimer = BW.disorientDuration;
+    this.boogieBlindspotReady = true;
+    this.shieldCooldown = Math.max(this.shieldCooldown, BW.disorientDuration);
+    if (!this.restrained && !this.isTimeFrozen) {
+      this.stateLabel = '不義遊戯 · DISORIENTED!';
+    }
+  }
+
+  /**
+   * Todo's iconic Feint Clap: clapping WITHOUT swapping tricks the Boss into whipping 180° around
+   * and deploying its Hex Shield behind itself, leaving its chest completely unguarded!
+   */
+  public applyBoogieFeint(playerPos: THREE.Vector3): boolean {
+    if (this.hp <= 0 || this.restrained || this.isTimeFrozen) return false;
+    if (this.pos.distanceToSquared(playerPos) > 175 * 175) return false;
+
+    const awayFromPlayer = this.pos.clone().sub(playerPos);
+    awayFromPlayer.y *= 0.25;
+    if (awayFromPlayer.lengthSq() < 1e-4) awayFromPlayer.set(0, 0, -1);
+    awayFromPlayer.normalize();
+    this.boogieMisleadDir.copy(awayFromPlayer);
+    this.boogieFeintTimer = BW.feintBaitDuration;
+    this.shieldCooldown = Math.max(this.shieldCooldown, BW.feintBaitDuration + 0.35);
+
+    // Quench front Hex Shields and deploy a baited Hex Shield on the Boss's OWN BACK!
+    this.hexShields.quenchTeam('boss');
+    this.hexShields.spawnCluster(
+      this.pos.clone().addScaledVector(awayFromPlayer, 3.8),
+      awayFromPlayer,
+      { team: 'boss', scale: 3.4, duration: BW.feintBaitDuration }
+    );
+    this.lookMatrix.lookAt(this.pos.clone().addScaledVector(awayFromPlayer, 28), this.pos, this.upVec);
+    this.group.quaternion.setFromRotationMatrix(this.lookMatrix);
+    this.stateLabel = 'TERKECOH · FEINT CLAP!';
+    return true;
+  }
+
+  /** Exposes active Phase II/III orbiting Funnels as swappable Cursed-Energy constructs. */
+  public collectBoogieFunnels(): BoogieTargetCandidate[] {
+    if (this.hp <= 0 || this.isErased) return [];
+    const out: BoogieTargetCandidate[] = [];
+    for (let i = 0; i < this.funnels.length; i++) {
+      const f = this.funnels[i];
+      if (!f.active) continue;
+      out.push({
+        id: `funnel_${i}`,
+        kind: 'funnel',
+        label: 'ARCANE FUNNEL',
+        pos: f.mesh.position.clone(),
+        radius: 1.35,
+        applySwap: (newPos) => {
+          f.mesh.position.copy(newPos);
+          f.sigil.mesh.position.copy(newPos);
+          f.boogieDetachedTimer = 1.35;
+          this.updateFunnelTether(f);
+        },
+      });
+    }
+    return out;
   }
 
   public isDefeated(): boolean {
@@ -1156,6 +1263,9 @@ export class BossAI implements EnkiduTarget {
 
     this.stepSpeechSilence(realDt);
     this.stepSpeechWeaken(realDt);
+    this.boogieDisorientTimer = Math.max(0, this.boogieDisorientTimer - dt);
+    this.boogieFeintTimer = Math.max(0, this.boogieFeintTimer - dt);
+    if (this.boogieDisorientTimer <= 0) this.boogieBlindspotReady = false;
     this.checkSpeechDistance(playerPos);
 
     if (this.isTimeFrozen) {
@@ -1338,11 +1448,14 @@ export class BossAI implements EnkiduTarget {
     }
 
     // 4. Update Visuals with silky-smooth quaternion slerp (zero rotation snap!)
+    const lookTarget = this.isBoogieConfused
+      ? this.pos.clone().addScaledVector(this.boogieMisleadDir, 32)
+      : playerPos;
     this.group.position.copy(this.pos);
     if (this.launchTimer <= 0 && !this.restrained) {
-      this.lookMatrix.lookAt(playerPos, this.pos, this.upVec);
+      this.lookMatrix.lookAt(lookTarget, this.pos, this.upVec);
       this.targetQuat.setFromRotationMatrix(this.lookMatrix);
-      this.group.quaternion.slerp(this.targetQuat, 1 - Math.exp(-8.5 * dt));
+      this.group.quaternion.slerp(this.targetQuat, 1 - Math.exp(-(this.isBoogieConfused ? 18 : 8.5) * dt));
 
       const rotDamp = 1 - Math.exp(-7.5 * dt);
       this.bodyMesh.rotation.x = THREE.MathUtils.lerp(this.bodyMesh.rotation.x, 0, rotDamp);
@@ -1382,14 +1495,14 @@ export class BossAI implements EnkiduTarget {
       this.phase3Wings.rotation.z = Math.sin(this.elapsedTime * 3.1) * 0.14;
     }
 
-    const toPlayerDir = playerPos.clone().sub(this.pos).normalize();
+    const toPlayerDir = lookTarget.clone().sub(this.pos).normalize();
     this.mainSigil.update(dt);
     this.mainSigil.mesh.position.copy(this.pos).addScaledVector(toPlayerDir, 3.3);
-    this.mainSigil.mesh.lookAt(playerPos);
+    this.mainSigil.mesh.lookAt(lookTarget);
 
     this.outerSigil.update(dt);
     this.outerSigil.mesh.position.copy(this.pos).addScaledVector(toPlayerDir, 2.2);
-    this.outerSigil.mesh.lookAt(playerPos);
+    this.outerSigil.mesh.lookAt(lookTarget);
 
     this.trail.addPoint(this.pos);
     this.trail.update(dt, cameraPos);
@@ -2267,12 +2380,16 @@ export class BossAI implements EnkiduTarget {
       if (!f.active) continue;
 
       f.angle += dt * (1.28 + (this.phase - 1) * 0.25);
-      const desired = new THREE.Vector3(
-        this.pos.x + Math.cos(f.angle) * f.orbitRadius,
-        this.pos.y + f.heightOffset + Math.sin(f.angle * 2) * 2.1,
-        this.pos.z + Math.sin(f.angle) * f.orbitRadius
-      );
-      f.mesh.position.lerp(desired, smoothPos);
+      if ((f.boogieDetachedTimer ?? 0) > 0) {
+        f.boogieDetachedTimer = Math.max(0, (f.boogieDetachedTimer ?? 0) - dt);
+      } else {
+        const desired = new THREE.Vector3(
+          this.pos.x + Math.cos(f.angle) * f.orbitRadius,
+          this.pos.y + f.heightOffset + Math.sin(f.angle * 2) * 2.1,
+          this.pos.z + Math.sin(f.angle) * f.orbitRadius
+        );
+        f.mesh.position.lerp(desired, smoothPos);
+      }
       f.mesh.rotation.y += dt * 4.0;
       f.mesh.rotation.x += dt * 2.4;
 
@@ -2345,7 +2462,7 @@ export class BossAI implements EnkiduTarget {
       bolt.pos, end, startCenter, endCenter, playerBoltContactRadius(this.radius, bolt.radius), wallDistance
     );
     if (!bolt.piercesDefense) {
-      if (!this.isSilenced && !this.restrained && !Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.delugeFlinch <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
+      if (!this.isSilenced && !this.isBoogieConfused && !this.restrained && !Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.delugeFlinch <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
         const color = bolt.style === 'royal_weapon' ? 0xffd066 : 0x76e8ff;
         this.hexShields.planDefenseForThreat(this.pos, bolt.id, bolt.pos, bolt.vel, 'boss', color);
       }
@@ -2651,6 +2768,12 @@ export class BossAI implements EnkiduTarget {
   }
 
   private applyDamage(amount: number, heavy: boolean, reaction: 'standard' | 'deluge' | 'quiet' = 'standard'): void {
+    if (this.boogieBlindspotReady && this.boogieDisorientTimer > 0 && amount > 0 && amount < this.hp) {
+      amount = Math.round(amount * BW.blindspotDamageMult);
+      this.staggerMeter += BW.blindspotBonusStagger;
+      this.boogieBlindspotReady = false;
+      this.hooks.onEpicNotice('不義遊戯 · BLINDSPOT STRIKE!', 'cyan');
+    }
     this.hp = Math.max(0, this.hp - amount);
     if (reaction === 'standard') this.hurtFlash = 0.14;
     if (heavy) this.hooks.onCameraShake(0.55);

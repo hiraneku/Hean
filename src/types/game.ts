@@ -3,6 +3,7 @@ import type { ActiveGrimoireHud } from '../spells/SpellTypes';
 import type { EnkiduRejection, EnkiduStatus } from '../spells/EnkiduConfig';
 import type { SpeechStatus } from '../spells/CursedSpeechConfig';
 import type { EaStatus } from '../spells/EaConfig';
+import type { BoogieStatus } from '../spells/BoogieWoogieConfig';
 import type { RoyalAimMode } from '../spells/gateOfBabylon/RoyalGuidance';
 import type { JugonPreset } from '../spells/JugonDeck';
 
@@ -108,6 +109,7 @@ export interface HudState {
   blinkCooldownRatio: number; // 0 = ready, 1 = just used (Stage 10 C3 Arcane Blink)
   blinkCharges: number;
   blinkMaxCharges: number;
+  boogie: BoogieStatus;
   rctCooldownRatio: number; // 0 = ready, 1 = just used (RCT · Domain Amplification)
   domainAmpActive: boolean;
   domainAmpAbsorbs: number;

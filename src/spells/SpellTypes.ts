@@ -20,6 +20,7 @@ export type SpellId =
   | 'world_cutting_slash'
   | 'ea_enuma_elish'
   | 'arcane_blink'
+  | 'boogie_woogie'
   | 'rct_domain_amp'
   | 'cursed_air_step'
   | 'malevolent_shrine';
@@ -65,6 +66,7 @@ export interface SpellDefinition {
     | 'wcs'
     | 'ea'
     | 'blink'
+    | 'boogie'
     | 'rct_amp'
     | 'air_step'
     | 'shrine';

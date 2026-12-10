@@ -3698,6 +3698,57 @@ export class PlayerController {
     this.hooks.onFlash(heavy ? 0.36 : 0.16);
   }
 
+  /** Returns true if an enemy projectile or beam is about to strike the player right as Boogie Woogie claps. */
+  public isThreatNearForPerfectClap(): boolean {
+    return this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat();
+  }
+
+  /** Grants Perfect Clap rewards (Instant Overcharge + Mana restore + Rank counter). */
+  public triggerPerfectClapReward(manaBonus: number): void {
+    this.perfectDodgeTimer = 3.4;
+    this.perfectDodgeCooldown = 1.25;
+    this.mana = Math.min(this.maxMana, this.mana + manaBonus);
+    this.perfectDodgeCount++;
+    this.energyStripFlash = 1.0;
+    this.audio.playPerfectDodge();
+    this.hooks.onPerfectDodge(this.pos.clone());
+  }
+
+  /**
+   * Executes the Player's side of a Boogie Woogie (`Fugi Yūgi`) instantaneous spatial swap!
+   * Safely resolves arena clearance, breaks aerial ragdoll launch, empowers Cleave Overcharge,
+   * and pivots camera bearing onto `lookAtPos` so the player immediately faces the Boss's blindspot!
+   */
+  public applyBoogieSwap(newPos: THREE.Vector3, lookAtPos: THREE.Vector3 | null): void {
+    const safeY = Math.max(1.35, newPos.y);
+    this.pos.set(newPos.x, safeY, newPos.z);
+    this.world.resolveSphereCollision(this.pos, this.vel, this.radius, new THREE.Vector3());
+    if (this.pos.y > 9.5) {
+      this.movementMode = 'flight';
+      this.isGrounded = false;
+    }
+    if (this.launchTimer > 0) {
+      this.launchTimer = 0;
+      this.pendingLaunchVel = null;
+      this.ragdollBlend = 0;
+      this.vel.multiplyScalar(0.35);
+    } else {
+      this.vel.multiplyScalar(0.45);
+    }
+    this.hurtInvuln = Math.max(this.hurtInvuln, 0.36);
+    this.blinkCleaveBoostTimer = Math.max(this.blinkCleaveBoostTimer, 1.65);
+    this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.58);
+
+    if (lookAtPos) {
+      const toTarget = lookAtPos.clone().sub(this.pos);
+      if (toTarget.lengthSq() > 0.25) {
+        toTarget.normalize();
+        this.yaw = Math.atan2(-toTarget.x, -toTarget.z);
+        this.pitch = Math.asin(THREE.MathUtils.clamp(toTarget.y, -0.82, 0.82));
+      }
+    }
+  }
+
   /**
    * Section 2.1: Checks if any hostile Boss bolt or beam is critically close on the frame DASH is pressed.
    */

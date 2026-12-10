@@ -817,6 +817,21 @@ body,
   box-shadow: 0 0 30px rgba(255, 36, 72, 0.95);
 }
 
+.tbtn-blink.boogie-mode {
+  border-color: rgba(78, 162, 255, 0.95);
+  background: radial-gradient(circle, rgba(16, 44, 108, 0.92), rgba(6, 12, 30, 0.95));
+  color: #eaf5ff;
+  box-shadow: 0 0 18px rgba(59, 130, 255, 0.52), inset 0 0 10px rgba(214, 240, 255, 0.18);
+}
+
+.tbtn-blink.boogie-mode.pressed,
+.tbtn-blink.boogie-mode.active-boogie {
+  background: radial-gradient(circle, rgba(72, 160, 255, 0.96), rgba(14, 34, 92, 0.96));
+  color: #ffffff;
+  border-color: #ffffff;
+  box-shadow: 0 0 30px rgba(78, 162, 255, 0.96);
+}
+
 .tbtn-blink.airstep-mode {
   border-color: rgba(255, 62, 92, 0.94);
   background: radial-gradient(circle, rgba(54, 10, 22, 0.9), rgba(12, 4, 12, 0.94));

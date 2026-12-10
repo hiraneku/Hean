@@ -1,5 +1,6 @@
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
 import { CURSED_SPEECH as speech, SPEECH_COMMANDS, SPEECH_ORDER } from './CursedSpeechConfig.ts';
+import { BOOGIE_WOOGIE as boogie } from './BoogieWoogieConfig.ts';
 import { ENKIDU as enkidu } from './EnkiduConfig.ts';
 import { EA as ea, EA_RITUAL_TIME, EA_TIMES } from './EaConfig.ts';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig.ts';
@@ -505,6 +506,42 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     },
   },
 
+  boogie_woogie: {
+    id: 'boogie_woogie',
+    name: 'Boogie Woogie · Fugi Yūgi',
+    arcaneTitle: '不義遊戯 · CLAP TRANSPOSITION, TACTICAL PAIR & FEINT',
+    shortLabel: 'CLAP',
+    slot: 'utility',
+    element: 'Cobalt Cursed Energy',
+    castType: `${boogie.maxCharges} CHARGES · TAP / HOLD / FEINT`,
+    manaCostLabel: `${boogie.manaCost} MANA (0 FEINT · +${boogie.perfectDodgeManaBonus} DODGE)`,
+    cooldownLabel: `${boogie.rechargeDuration}s / CHARGE`,
+    colorHex: '#3b82ff',
+    accentHex: '#d6ecff',
+    sigilPalette: 'cyan',
+    sigilVariant: 'boogie',
+    stats: {
+      power: 35,
+      speed: 100,
+      control: 100,
+      impact: 88,
+    },
+    summary:
+      'Teknik tepukan tangan instan ala Aoi Todo. Tukar posisimu seketika dengan Boss, proyektil sihir, Funnel, panah Fuga, maupun batu berenergi kutukan — atau tahan sebentar untuk menukar posisi DUA objek lain dan lakukan Feint Clap untuk mengecoh Hex Shield Boss!',
+    guide: {
+      pc: 'TAP X (atau 2 / B) saat membidik target untuk tukar instan (atau arahkan ke ruang kosong untuk Feint Clap + lempar Batu Kutukan!). TAHAN singkat (0.16s) untuk Slow-Mo Tactical Pair (kunci Target A → bidik Target B → lepas!).',
+      mobile: 'TAP CLAP untuk bertukar tempat dengan target (atau tap ke langit kosong untuk Feint Clap + lempar Batu Kutukan). TAHAN CLAP sebentar untuk menukar dua objek berbeda!',
+      mechanics: [
+        `INSTANT TRANSPOSITION (${boogie.maxCharges} CHARGES): Menukar koordinat 3D secara mutlak tanpa jeda terbang — bisa menukar Pemain ↔ Boss, Proyektil (Cataclysm Orb, Zoltraak, Fuga), Orbiting Funnel, potongan batu monolit, maupun pilar yang dialiri energi kutukan!`,
+        'COUNTER SELF-HIT & BLINDSPOT STRIKE (+25% DMG): Bertukar tempat dengan Boss tepat sebelum serangannya mengenaimu membuat Boss memakan proyektilnya sendiri, membingungkan arah hadap Boss selama 0,78 dtk, dan memberi +25% bonus damage pada serangan berikutnya!',
+        'TACTICAL PAIR (HOLD) & FEINT CLAP (0 MANA): Tahan tombol untuk menukar posisi Boss dengan proyektil/batu tanpa kamu ikut berpindah! Tepukan tanpa target valid memicu Feint Clap gratis yang mengecoh Boss hingga membalikkan Hex Shield ke punggungnya sendiri sekaligus melempar Cursed Pebble sebagai pijakan tukar berikutnya.',
+        `PERFECT CLAP DODGE: Bertukar tepat sebelum serangan Boss menghantammu mengembalikan 1 Charge CLAP seketika, memulihkan +${boogie.perfectDodgeManaBonus} Mana, dan mengaktifkan Overcharge!`,
+      ],
+      proTip:
+        'Saat Boss menembakkan Cataclysm Orb raksasa, tunggu hingga bola mendekat lalu TAP CLAP ke arah Boss — kamu muncul di punggung Boss sementara Boss langsung dihantam Cataclysm Orb miliknya sendiri!',
+    },
+  },
+
   rct_domain_amp: {
     id: 'rct_domain_amp',
     name: 'RCT · Domain Amplification',
@@ -625,6 +662,7 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.world_cutting_slash,
   SPELL_CATALOG.ea_enuma_elish,
   SPELL_CATALOG.arcane_blink,
+  SPELL_CATALOG.boogie_woogie,
   SPELL_CATALOG.rct_domain_amp,
   SPELL_CATALOG.cursed_air_step,
   SPELL_CATALOG.malevolent_shrine,
@@ -915,6 +953,28 @@ export function renderSpellSigilSvg(
       <line x1="16" y1="80" x2="84" y2="80" stroke="${accentHex}" stroke-width="2.0"/>
       <line x1="12" y1="22" x2="88" y2="78" stroke="#ffffff" stroke-width="1.1" opacity="0.62"/>
       <line x1="88" y1="22" x2="12" y2="78" stroke="${colorHex}" stroke-width="1.1" opacity="0.72"/>
+    </svg>`;
+  }
+
+  if (variant === 'boogie') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <!-- Cobalt Cursed Energy Outer Ring & Acoustic Clap Shock Starburst -->
+      <circle cx="50" cy="50" r="45" fill="rgba(8,20,48,0.58)" stroke="${colorHex}" stroke-width="2.0"/>
+      <circle cx="50" cy="50" r="38" fill="none" stroke="${accentHex}" stroke-width="1.1" stroke-dasharray="4 4" opacity="0.8"/>
+      <!-- Twin Counter-Swapping Transposition Arcs (Entity A <-> Entity B) -->
+      <path d="M 22 44 A 28 24 0 0 1 76 34" fill="none" stroke="${colorHex}" stroke-width="2.4" stroke-linecap="round"/>
+      <polygon points="80,36 71,29 73,40" fill="${accentHex}"/>
+      <path d="M 78 56 A 28 24 0 0 1 24 66" fill="none" stroke="${accentHex}" stroke-width="2.2" stroke-linecap="round"/>
+      <polygon points="20,64 29,71 27,60" fill="${colorHex}"/>
+      <!-- Stylized Clapping Palms / Acoustic Impact Core at Center -->
+      <path d="M 38 64 L 34 45 Q 34 36 41 36 L 47 46 L 47 64 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="1.2"/>
+      <path d="M 62 64 L 66 45 Q 66 36 59 36 L 53 46 L 53 64 Z" fill="${accentHex}" stroke="${colorHex}" stroke-width="1.2"/>
+      <!-- Sharp Clap Starburst Rays -->
+      <polygon points="50,14 53,28 50,24 47,28" fill="#ffffff"/>
+      <polygon points="50,86 53,72 50,76 47,72" fill="#ffffff"/>
+      <line x1="50" y1="28" x2="50" y2="72" stroke="#ffffff" stroke-width="2.0"/>
+      <circle cx="24" cy="48" r="4.2" fill="${accentHex}" stroke="${colorHex}" stroke-width="1.3"/>
+      <circle cx="76" cy="52" r="4.2" fill="${colorHex}" stroke="${accentHex}" stroke-width="1.3"/>
     </svg>`;
   }
 

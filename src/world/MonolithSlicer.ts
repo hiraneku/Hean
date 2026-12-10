@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isInsideFreezeZone, type FreezeTimeZone } from '../combat/CursedSpeech';
+import type { BoogieTargetCandidate } from '../spells/BoogieWoogieConfig.ts';
 import type { BoxObstacle } from '../types/game';
 import type { DestructionSystem } from './DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
@@ -695,5 +696,35 @@ export class MonolithSlicer {
         obs.cutGlowAge = 0;
       }
     }
+  }
+
+  /** Exposes dynamic sliced monolith chunks (residually imbued with Cursed Energy) for Boogie Woogie swaps! */
+  public collectBoogieChunks(): BoogieTargetCandidate[] {
+    const out: BoogieTargetCandidate[] = [];
+    for (let i = 0; i < this.chunks.length; i++) {
+      const c = this.chunks[i];
+      if (!c.active || c.obs.intact === false) continue;
+      out.push({
+        id: `slab_${c.obs.mesh.uuid}`,
+        kind: 'rubble',
+        label: 'SLICED SLAB',
+        pos: c.obs.center.clone(),
+        radius: Math.max(1.8, Math.min(c.obs.size.x, c.obs.size.z) * 0.5),
+        applySwap: (newPos) => {
+          const safeY = Math.max(c.obs.size.y * 0.5, newPos.y);
+          c.obs.center.set(newPos.x, safeY, newPos.z);
+          c.mesh.position.copy(c.obs.center);
+          c.mesh.updateMatrixWorld(true);
+          c.obs.box.setFromCenterAndSize(c.obs.center, c.obs.size);
+          if (safeY > c.obs.size.y * 0.5 + 1.0) {
+            c.settled = false;
+            c.hasLanded = false;
+            c.pauseTimer = 0.08;
+            c.vel.set(0, -4, 0);
+          }
+        },
+      });
+    }
+    return out;
   }
 }
