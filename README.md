@@ -115,7 +115,7 @@ Cooldown tiap titah mulai setelah gelombang dan efek **titah itu** selesai, dan 
 npm install
 npm run dev      # Dev server lokal
 npm test         # Regresi combat, geometri, dan Grimoire (Node 22+)
-npm run build    # Typecheck + build produksi ke dist/
+npm run build    # Typecheck, build ke dist/, dan sinkronkan output GitHub Pages ke docs/
 ```
 
 Build statis siap pakai sudah tersedia di folder `docs/`. Untuk menjalankan di GitHub Pages:

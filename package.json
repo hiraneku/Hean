@@ -6,7 +6,7 @@
   "description": "High-speed 3D anime aerial magic combat prototype with Gilgamesh Gate of Babylon treasury volleys",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node tools/syncPagesBuild.mjs",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tools/*.test.ts"
