@@ -140,6 +140,21 @@ export class LimitlessSystem {
     return this.blue?.phase === 'steering';
   }
 
+  /** Shared anchor solve for the preview and the real cast, clamped to the arena. */
+  private computeBluePoint(origin: THREE.Vector3, direction: THREE.Vector3, aimPoint: THREE.Vector3): THREE.Vector3 {
+    const dir = direction.clone().normalize();
+    const distance = origin.distanceTo(aimPoint);
+    const point = origin.clone();
+    if (distance < LIMITLESS.blue.minCastRange) point.addScaledVector(dir, LIMITLESS.blue.minCastRange);
+    else if (distance > LIMITLESS.blue.castRange) point.addScaledVector(dir, LIMITLESS.blue.castRange);
+    else point.copy(aimPoint);
+    const half = this.world.arenaHalfSize;
+    point.x = THREE.MathUtils.clamp(point.x, -half + 4, half - 4);
+    point.z = THREE.MathUtils.clamp(point.z, -half + 4, half - 4);
+    point.y = THREE.MathUtils.clamp(point.y, 2.2, this.world.maxAltitude - 4);
+    return point;
+  }
+
   /**
    * Primary intent. Idle → anchor; anchored → enter 360° steering; steering →
    * collapse early. Returns the mana actually spent so the caller can deduct it.
@@ -153,7 +168,7 @@ export class LimitlessSystem {
         this.audio.playLimitlessBlue('sweep');
         this.hooks.onCameraShake(.18);
         this.hooks.onChroma(.32);
-        this.hooks.onNotice('「蒼」 BLUE · SWEEP 360°', 'cyan', 1.1);
+        this.hooks.onNotice('BLUE · SAPU 360°', 'cyan', 1.1);
       } else {
         this.collapseBlue();
       }
@@ -162,7 +177,7 @@ export class LimitlessSystem {
     if (this.fusion) {
       if (this.rejectCooldown <= 0) {
         this.rejectCooldown = 1.2;
-        this.hooks.onNotice('「茈」 SUDAH TERBENTUK — LEPAS DENGAN SIGNATURE', 'violet', 1.1);
+        this.hooks.onNotice('PURPLE SIAP — TEKAN E', 'violet', 1.1);
       }
       return this.reject('busy');
     }
@@ -170,16 +185,7 @@ export class LimitlessSystem {
     const cost = LIMITLESS.blue.manaCost;
     if (!payload.infiniteMana && payload.mana < cost) return this.reject('mana');
 
-    const dir = payload.direction.clone().normalize();
-    const distance = payload.origin.distanceTo(payload.aimPoint);
-    const point = payload.origin.clone();
-    if (distance < LIMITLESS.blue.minCastRange) point.addScaledVector(dir, LIMITLESS.blue.minCastRange);
-    else if (distance > LIMITLESS.blue.castRange) point.addScaledVector(dir, LIMITLESS.blue.castRange);
-    else point.copy(payload.aimPoint);
-    const half = this.world.arenaHalfSize;
-    point.x = THREE.MathUtils.clamp(point.x, -half + 4, half - 4);
-    point.z = THREE.MathUtils.clamp(point.z, -half + 4, half - 4);
-    point.y = THREE.MathUtils.clamp(point.y, 2.2, this.world.maxAltitude - 4);
+    const point = this.computeBluePoint(payload.origin, payload.direction, payload.aimPoint);
 
     this.blue = { pos: point, phase: 'placed', age: 0, steerAge: 0, absorbed: 0 };
     this.vfx.spawnBluePlace(point);
@@ -188,7 +194,7 @@ export class LimitlessSystem {
     this.hooks.onChroma(.38);
     this.hooks.onFlash(.045);
     this.hooks.onFovPunch(2.2);
-    this.hooks.onNotice('「蒼」 BLUE · TERTANAM', 'cyan', 1.2);
+    this.hooks.onNotice('BLUE · TERTANAM', 'cyan', 1.2);
     return { accepted: true, manaCost: cost };
   }
 
@@ -222,7 +228,7 @@ export class LimitlessSystem {
     this.hooks.onChroma(charged ? .95 : .42);
     this.hooks.onFlash(charged ? .12 : .045);
     this.hooks.onFovPunch(charged ? 7.5 : 3.2);
-    this.hooks.onNotice(charged ? '「赫」 RED · MAXIMUM OUTPUT' : '「赫」 RED · REPULSION', RED_TONE, 1.1);
+    this.hooks.onNotice(charged ? 'RED · OUTPUT MAKSIMUM' : 'RED · TOLAKAN', RED_TONE, 1.1);
     return { accepted: true, manaCost: cost };
   }
 
@@ -231,7 +237,7 @@ export class LimitlessSystem {
     if (!this.fusion || !this.fusion.ready) {
       if (this.rejectCooldown <= 0) {
         this.rejectCooldown = 1.6;
-        this.hooks.onNotice(this.fusion ? '茈 · MASIH MENGISI' : 'BUTUH BLUE + RED UNTUK 茈', 'violet', 1.25);
+        this.hooks.onNotice(this.fusion ? 'PURPLE · MASIH MENGISI' : 'BUTUH BLUE + RED UNTUK PURPLE', 'violet', 1.25);
       }
       return { accepted: false, manaCost: 0, reason: 'not-ready' };
     }
@@ -285,7 +291,7 @@ export class LimitlessSystem {
     this.hooks.onChroma(1.45);
     this.hooks.onFlash(.16);
     this.hooks.onFovPunch(12);
-    this.hooks.onNotice('「蒼」＋「赫」 → 「茈」 FUSION READY', 'violet', 2.1);
+    this.hooks.onNotice('BLUE + RED → PURPLE · FUSI SIAP', 'violet', 2.1);
   }
 
   private firePurple(origin: THREE.Vector3, dir: THREE.Vector3): void {
@@ -309,7 +315,7 @@ export class LimitlessSystem {
     this.hooks.onChroma(1.85);
     this.hooks.onFlash(.36);
     this.hooks.onFovPunch(27);
-    this.hooks.onNotice('「虚式・茈」 HOLLOW PURPLE · KORIDOR TERHAPUS', 'violet', 2.5);
+    this.hooks.onNotice('HOLLOW PURPLE · KORIDOR TERHAPUS', 'violet', 2.5);
 
     // Damage is resolved on the instantaneous corridor, not by a projectile.
     if (!this.boss.isDefeated()) {
@@ -373,12 +379,26 @@ export class LimitlessSystem {
     return LIMITLESS.purple.maxCavities;
   }
 
-  public update(dt: number, camera: THREE.PerspectiveCamera, aimPoint: THREE.Vector3, _playerPos: THREE.Vector3): void {
+  public update(
+    dt: number,
+    camera: THREE.PerspectiveCamera,
+    aimPoint: THREE.Vector3,
+    playerPos: THREE.Vector3,
+    showBluePreview = false,
+  ): void {
     if (dt <= 0) return;
     this.blueCd = Math.max(0, this.blueCd - dt);
     this.redCd = Math.max(0, this.redCd - dt);
     this.purpleCd = Math.max(0, this.purpleCd - dt);
     this.rejectCooldown = Math.max(0, this.rejectCooldown - dt);
+
+    const previewDir = aimPoint.distanceToSquared(playerPos) > .25
+      ? aimPoint.clone().sub(playerPos).normalize()
+      : camera.getWorldDirection(new THREE.Vector3());
+    const previewPoint = showBluePreview && !this.blue && !this.fusion && this.blueCd <= 0
+      ? this.computeBluePoint(playerPos, previewDir, aimPoint)
+      : null;
+    this.vfx.setBluePreview(previewPoint, camera, dt);
 
     // ---- BLUE ----
     if (this.blue) {
@@ -444,7 +464,7 @@ export class LimitlessSystem {
       }
       this.vfx.setFusion({
         pos: this.fusion.pos, charge: this.fusion.charge,
-        ready: this.fusion.ready, age: this.fusion.age,
+        ready: this.fusion.ready, age: this.fusion.age, aim: this.fusion.aim,
       }, camera, dt);
       if (this.fusion.ready && this.fusion.age > LIMITLESS.purple.holdWindow) {
         const canPay = !this.hooks.onSpendMana || this.hooks.onSpendMana(LIMITLESS.purple.manaCost);
@@ -452,7 +472,7 @@ export class LimitlessSystem {
           this.firePurple(this.fusion.pos.clone(), this.fusion.aim.clone());
         } else if (this.rejectCooldown <= 0) {
           this.rejectCooldown = 1.2;
-          this.hooks.onNotice('茈 · TERTAHAN — MANA TIDAK CUKUP', 'violet', 1.1);
+          this.hooks.onNotice('PURPLE TERTAHAN — MANA KURANG', 'violet', 1.1);
         }
       }
     } else {
@@ -484,9 +504,16 @@ export class LimitlessSystem {
     this.vfx.update(dt, camera);
   }
 
-  public updateRedCharge(pos: THREE.Vector3 | null, dir: THREE.Vector3, ratio: number, camera: THREE.PerspectiveCamera, dt: number): void {
+  public updateRedCharge(
+    pos: THREE.Vector3 | null,
+    dir: THREE.Vector3,
+    ratio: number,
+    camera: THREE.PerspectiveCamera,
+    dt: number,
+    aimPoint?: THREE.Vector3,
+  ): void {
     this.redChargeRatio = THREE.MathUtils.clamp(ratio, 0, 1);
-    this.vfx.setRedCharge(pos ? { pos, direction: dir, ratio: this.redChargeRatio } : null, camera, dt);
+    this.vfx.setRedCharge(pos ? { pos, direction: dir, ratio: this.redChargeRatio, aim: aimPoint } : null, camera, dt);
   }
 
   private pullBolts(dt: number): void {

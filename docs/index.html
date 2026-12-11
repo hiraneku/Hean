@@ -10,9 +10,9 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
-    <script type="module" crossorigin src="./assets/index-ZQO7_6qY.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/three-B9x1PXSn.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-BPsOnGsK.css">
+    <script type="module" crossorigin src="./assets/index-CSV9YzqX.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/three-BYsm1HHa.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-2ezDLst_.css">
   </head>
   <body>
     <div id="game-root"></div>
@@ -77,30 +77,30 @@
       <!-- Limitless family readout (Deck C): Blue → Red → Purple fusion chain -->
       <section id="limitless-hud" class="limitless-hud hidden" aria-label="Limitless · Blue Red Purple">
         <div class="lm-head">
-          <span class="lm-seal" lang="ja">無限</span>
-          <span class="lm-title">LIMITLESS</span>
-          <span class="lm-sub">蒼 ＋ 赫 → 茈</span>
+          <span class="lm-seal" aria-hidden="true">∞</span>
+          <span class="lm-heading"><span class="lm-title">LIMITLESS</span><span class="lm-sub">BLUE · RED · PURPLE</span></span>
         </div>
         <div class="lm-node lm-blue" id="lm-node-blue">
           <span class="lm-orb" aria-hidden="true"></span>
-          <span class="lm-copy"><b lang="ja">蒼</b><small id="lm-blue-state">SIAP</small></span>
+          <span class="lm-copy"><b>BLUE</b><small id="lm-blue-state">READY</small></span>
           <span class="lm-key">LMB</span>
           <i class="lm-fill" id="lm-blue-fill"></i>
         </div>
         <div class="lm-link" id="lm-link-a"><span>＋</span></div>
         <div class="lm-node lm-red" id="lm-node-red">
           <span class="lm-orb" aria-hidden="true"></span>
-          <span class="lm-copy"><b lang="ja">赫</b><small id="lm-red-state">TAP</small></span>
-          <span class="lm-key">F</span>
+          <span class="lm-copy"><b>RED</b><small id="lm-red-state">TAP / HOLD</small></span>
+          <span class="lm-key">RMB</span>
           <i class="lm-fill" id="lm-red-fill"></i>
         </div>
         <div class="lm-link lm-link-arrow" id="lm-link-b"><span>→</span></div>
         <div class="lm-node lm-purple" id="lm-node-purple">
           <span class="lm-orb" aria-hidden="true"></span>
-          <span class="lm-copy"><b lang="ja">茈</b><small id="lm-purple-state">LOCKED</small></span>
+          <span class="lm-copy"><b>PURPLE</b><small id="lm-purple-state">NO FUSION</small></span>
           <span class="lm-key">E</span>
           <i class="lm-fill" id="lm-purple-fill"></i>
         </div>
+        <div class="lm-chain-status" id="lm-chain-status"><i></i><span>PLACE BLUE · FEED RED</span></div>
       </section>
 
       <!-- Top-Right Clean Quick Actions (4 Essential Chips Only!) -->
@@ -121,7 +121,9 @@
 
       <!-- Center 4-Arc Tactical Reticle -->
       <div id="reticle" class="reticle">
-        <svg viewBox="0 0 64 64" width="42" height="42" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+          <circle cx="32" cy="32" r="23" class="reticle-orbit" stroke-dasharray="2 6" />
+          <path class="reticle-tick" d="M 32 4 V 9 M 32 55 V 60 M 4 32 H 9 M 55 32 H 60" />
           <circle cx="32" cy="32" r="14" class="reticle-arc" stroke-dasharray="11 11" stroke-dashoffset="5.5" />
           <circle id="reticle-charge" cx="32" cy="32" r="22" class="reticle-charge" stroke-dasharray="138.2" stroke-dashoffset="138.2" />
           <circle id="reticle-gate" cx="32" cy="32" r="27" class="gate-ring" />
@@ -347,6 +349,25 @@
                 <button id="gfx-lite" class="diff-btn" type="button">LITE</button>
               </div>
             </div>
+            <h3 class="toggle-heading">AKSESIBILITAS</h3>
+            <div class="toggle-list">
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-ragdoll" checked />
+                <span>Ragdoll Kamera 1st Person</span>
+              </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-lock" />
+                <span>Cinematic Lock-On Kamera</span>
+              </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-impact" checked />
+                <span>Anime Impact Frames</span>
+              </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="opt-mute" />
+                <span>Mute Audio SFX</span>
+              </label>
+            </div>
           </div>
 
           <div class="menu-section">
@@ -386,24 +407,6 @@
               </div>
               <input id="slider-fovpunch" class="menu-slider" type="range" min="0" max="150" step="5" value="100" />
             </div>
-            <div class="toggle-list">
-              <label class="toggle-item">
-                <input type="checkbox" id="opt-ragdoll" checked />
-                <span>Ragdoll Kamera 1ST Person (Berguling Realistis saat Terhempas)</span>
-              </label>
-              <label class="toggle-item">
-                <input type="checkbox" id="opt-lock" />
-                <span>Cinematic Lock-On Kamera (Matikan untuk Free Fly)</span>
-              </label>
-              <label class="toggle-item">
-                <input type="checkbox" id="opt-impact" checked />
-                <span>Anime Impact Frames</span>
-              </label>
-              <label class="toggle-item">
-                <input type="checkbox" id="opt-mute" />
-                <span>Mute Audio SFX</span>
-              </label>
-            </div>
           </div>
         </div>
 
@@ -436,11 +439,11 @@
             <div class="toggle-list">
               <label class="toggle-item">
                 <input type="checkbox" id="opt-touch" />
-                <span>Tombol Sentuh HP (Touch Controls)</span>
+                <span>Tombol Sentuh HP</span>
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-fpv" />
-                <span>Kamera First-Person (1ST PERSON · tombol V)</span>
+                <span>Kamera First-Person</span>
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-autodef" checked />
@@ -456,11 +459,11 @@
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-boss" checked />
-                <span>Archmage Boss AI Aktif</span>
+                <span>Archmage Boss AI</span>
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-gatedebug" />
-                <span>Debug: Tampilkan Orbit Ring Gate of Babylon</span>
+                <span>Debug: Orbit Ring Gate</span>
               </label>
             </div>
           </div>

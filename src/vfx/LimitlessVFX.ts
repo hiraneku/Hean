@@ -15,6 +15,7 @@ export interface RedChargeView {
   pos: THREE.Vector3;
   direction: THREE.Vector3;
   ratio: number;
+  aim?: THREE.Vector3;
 }
 
 export interface RedFlightView {
@@ -31,6 +32,7 @@ export interface FusionView {
   charge: number;
   ready: boolean;
   age: number;
+  aim: THREE.Vector3;
 }
 
 export interface BeamView {
@@ -134,14 +136,14 @@ const BLUE_SHELL = /* glsl */ `
     float rim = 1.0 - abs(dot(normalize(vN), normalize(vV)));
     float n = fbm(vP.xz*3.6 + vec2(uTime*.72, -uTime*.51));
     float bands = smoothstep(.42,.92,rim) * (.62 + .38*sin(rim*18.0 - uTime*5.5 + n*5.0));
-    vec3 cold = vec3(.035,.35,1.0);
-    vec3 ice = vec3(.55,.94,1.0);
-    vec3 white = vec3(1.0,1.0,1.0);
-    vec3 col = mix(cold, ice, smoothstep(.18,.78,rim));
-    col = mix(col, white, smoothstep(.74,1.0,rim)*.72 + uPulse*.22);
-    float alpha = (bands*.72 + rim*.28 + .07) * uLife;
-    alpha *= .78 + .22*sin(uTime*7.0 + vP.y*5.0);
-    gl_FragColor = vec4(col*(1.25 + uSteer*.32), alpha);
+    vec3 cold = vec3(.002,.08,.62);
+    vec3 ice = vec3(.08,.48,1.0);
+    vec3 white = vec3(.62,.9,1.0);
+    vec3 col = mix(cold, ice, smoothstep(.22,.82,rim));
+    col = mix(col, white, smoothstep(.84,1.0,rim)*.24 + uPulse*.08);
+    float alpha = (bands*.72 + rim*.3 + .04) * uLife;
+    alpha *= .76 + .24*sin(uTime*7.0 + vP.y*5.0);
+    gl_FragColor = vec4(col*(0.82 + uSteer*.2), alpha*.82);
   }
 `;
 
@@ -272,11 +274,11 @@ const PURPLE_SHELL = /* glsl */ `
     float spiral = .5+.5*sin(atan(vP.z,vP.x)*5.0 + length(vP)*9.0 - uTime*4.2 + n*4.0);
     vec3 deep = vec3(.13,.01,.36);
     vec3 violet = vec3(.56,.16,1.0);
-    vec3 pink = vec3(1.0,.72,1.0);
+    vec3 pink = vec3(.92,.56,1.0);
     vec3 col = mix(deep, violet, smoothstep(.1,.72,rim));
-    col = mix(col, pink, spiral*.36 + smoothstep(.8,1.0,rim)*.35 + uCharge*.16);
+    col = mix(col, pink, spiral*.26 + smoothstep(.84,1.0,rim)*.22 + uCharge*.1);
     float a = (.28 + rim*.72 + spiral*.16) * uLife;
-    gl_FragColor = vec4(col*(1.3+uCharge*.55), a);
+    gl_FragColor = vec4(col*(1.02+uCharge*.38), a);
   }
 `;
 
@@ -311,7 +313,7 @@ const BEAM_FRAG = /* glsl */ `
     float a = (core*.85 + shell*.34 + ribbons*.2) * uLife * head;
     a *= .55+.45*travel;
     if(a<.012) discard;
-    gl_FragColor = vec4(col*(1.7+core*1.5), a);
+    gl_FragColor = vec4(col*(1.02+core*.72), a*.9);
   }
 `;
 
@@ -360,6 +362,7 @@ interface RedFlightVfx {
   voidMesh: ShaderMesh;
   trail: RibbonTrail;
   arcs: THREE.LineSegments;
+  cone: THREE.Mesh;
   active: boolean;
   seed: number;
 }
@@ -384,6 +387,15 @@ export class LimitlessVFX {
   private readonly blueDebris: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly blueLight: THREE.PointLight;
   private readonly blueGlow: THREE.Sprite;
+  private readonly blueDiskA: THREE.Mesh;
+  private readonly blueDiskB: THREE.Mesh;
+  private readonly blueShards: THREE.InstancedMesh;
+  private readonly blueSweepTrail: RibbonTrail;
+  private readonly bluePreview = new THREE.Group();
+  private readonly bluePreviewCore: THREE.Mesh;
+  private readonly bluePreviewRing: ShaderMesh;
+  private readonly bluePreviewDrop: THREE.Mesh;
+  private readonly blueShardSeeds: number[] = [];
 
   private readonly redCharge = new THREE.Group();
   private readonly redChargeShell: ShaderMesh;
@@ -401,6 +413,10 @@ export class LimitlessVFX {
   private readonly fusionParticles: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly fusionLight: THREE.PointLight;
   private readonly fusionGlow: THREE.Sprite;
+  private readonly fusionTorusA: THREE.Mesh;
+  private readonly fusionTorusB: THREE.Mesh;
+  private readonly fusionShards: THREE.InstancedMesh;
+  private readonly fusionShardSeeds: number[] = [];
 
   private readonly beam = new THREE.Group();
   private readonly beamOuter: ShaderMesh;
@@ -412,6 +428,13 @@ export class LimitlessVFX {
   private readonly beamLight: THREE.PointLight;
   private readonly beamRibbon: THREE.LineSegments;
 
+  private readonly redAim = new THREE.Group();
+  private readonly redAimLine: THREE.Line;
+  private readonly redAimReticle: ShaderMesh;
+  private readonly fusionAim = new THREE.Group();
+  private readonly fusionAimLine: THREE.Line;
+  private readonly fusionAimReticle: ShaderMesh;
+
   private readonly flights: RedFlightVfx[] = [];
   private readonly rings: RingBurst[] = [];
   private readonly sparks: SparkBurst[] = [];
@@ -419,6 +442,7 @@ export class LimitlessVFX {
   private readonly glowTex: THREE.CanvasTexture;
   private readonly cameraQuat = new THREE.Quaternion();
   private readonly tmp = new THREE.Vector3();
+  private readonly tmpObj = new THREE.Object3D();
   private readonly tmpQ = new THREE.Quaternion();
   private blueLife = 0;
   private redChargeLife = 0;
@@ -451,31 +475,64 @@ export class LimitlessVFX {
         varying vec3 vN, vV, vP;
         void main(){
           float rim=1.0-abs(dot(normalize(vN),normalize(vV)));
-          float a=pow(rim,2.2)*uLife*.58;
-          gl_FragColor=vec4(vec3(.15,.5,1.0)*1.4,a);
+          float a=pow(rim,2.6)*uLife*.22;
+          gl_FragColor=vec4(vec3(.03,.26,1.0)*1.05,a);
         }
       `,
     ));
     this.blueCorona.renderOrder = 5;
     this.blueVoid = new THREE.Mesh(new THREE.SphereGeometry(.66, 24, 18), new THREE.MeshBasicMaterial({
-      color: 0x000106, transparent: true, opacity: 1, depthWrite: false,
+      color: 0x00030a, transparent: true, opacity: 1, depthWrite: false,
     }));
     this.blueVoid.renderOrder = 7;
     this.blueRing = this.makeBillboardRing('blue');
     this.blueRing2 = this.makeBillboardRing('blue');
     this.blueRing2.scale.setScalar(1.42);
-    this.blueParticles = this.makeParticleCloud(190, 12.5, true, [0.34, 0.86, 1.0], [1, 1, 1]);
-    this.blueDebris = this.makeParticleCloud(70, 10.2, true, [0.55, 0.78, 1.0], [0.9, 1.0, 1.0]);
+    this.blueParticles = this.makeParticleCloud(190, 16.5, true, [0.10, 0.46, 1.0], [0.72, 0.95, 1.0]);
+    this.blueDebris = this.makeParticleCloud(70, 14.2, true, [0.22, 0.52, 1.0], [0.82, 0.96, 1.0]);
     this.blueParticles.renderOrder = 8;
     this.blueDebris.renderOrder = 7;
-    this.blueLight = new THREE.PointLight(0x3fa9ff, 0, 62, 1.7);
+    this.blueLight = new THREE.PointLight(0x1f7dff, 0, 96, 1.8);
     this.blueLight.position.set(0, 0, 0);
     this.blueGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.glowTex, color: 0x5fc8ff, transparent: true, opacity: 0,
+      map: this.glowTex, color: 0x0f6cff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    this.blueGlow.scale.setScalar(11);
+    this.blueGlow.scale.setScalar(6.2);
+    this.blueDiskA = this.makeTorus(6.4, .1, 0x67d6ff);
+    this.blueDiskB = this.makeTorus(8.0, .07, 0x2f9dff);
+    this.blueDiskA.rotation.set(Math.PI / 2 + .24, 0, .18);
+    this.blueDiskB.rotation.set(Math.PI / 2 - .3, 0, -.36);
+    this.blueShards = this.makeShards(16, .16, 0x7bdcff, this.blueShardSeeds);
+    this.blueSweepTrail = new RibbonTrail(this.root as unknown as THREE.Scene, {
+      maxPoints: 72, width: .82, maxAge: .62, color: 0x47c8ff, minSpacing: .55,
+    });
+    this.blueSweepTrail.clear();
+    this.bluePreview.visible = false;
+    this.bluePreviewCore = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 24, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0x57cbff, transparent: true, opacity: .16, depthWrite: false,
+        blending: THREE.AdditiveBlending, wireframe: true,
+      }),
+    );
+    this.bluePreviewCore.renderOrder = 7;
+    this.bluePreviewRing = this.makeBillboardRing('blue');
+    this.bluePreviewRing.scale.setScalar(7.2);
+    this.bluePreviewDrop = new THREE.Mesh(
+      new THREE.CylinderGeometry(.16, .42, 1, 8, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x49c4ff, transparent: true, opacity: .2, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      }),
+    );
+    this.bluePreviewDrop.geometry.translate(0, .5, 0);
+    this.bluePreviewDrop.renderOrder = 6;
+    this.bluePreview.add(this.bluePreviewCore, this.bluePreviewRing, this.bluePreviewDrop);
+    this.bluePreview.traverse((o) => { o.frustumCulled = false; });
+    this.root.add(this.bluePreview);
     this.blue.add(this.blueCorona, this.blueShell, this.blueVoid, this.blueRing, this.blueRing2,
+      this.blueDiskA, this.blueDiskB, this.blueShards,
       this.blueParticles, this.blueDebris, this.blueLight, this.blueGlow);
     this.blue.traverse((o) => { o.frustumCulled = false; });
     this.root.add(this.blue);
@@ -533,8 +590,14 @@ export class LimitlessVFX {
       map: this.glowTex, color: 0xc07cff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    this.fusionGlow.scale.setScalar(13);
+    this.fusionGlow.scale.setScalar(8.6);
+    this.fusionTorusA = this.makeTorus(6.2, .09, 0xca8bff);
+    this.fusionTorusB = this.makeTorus(8.2, .06, 0x7a3cff);
+    this.fusionTorusA.rotation.set(Math.PI / 2 + .35, 0, .22);
+    this.fusionTorusB.rotation.set(Math.PI / 2 - .4, 0, -.3);
+    this.fusionShards = this.makeShards(18, .2, 0xd9a0ff, this.fusionShardSeeds);
     this.fusion.add(this.fusionShell, this.fusionVoid, this.fusionRingA, this.fusionRingB,
+      this.fusionTorusA, this.fusionTorusB, this.fusionShards,
       this.fusionParticles, this.fusionLight, this.fusionGlow);
     this.fusion.traverse((o) => { o.frustumCulled = false; });
     this.root.add(this.fusion);
@@ -544,12 +607,12 @@ export class LimitlessVFX {
     this.beam.renderOrder = 5;
     const tubeGeo = new THREE.CylinderGeometry(1, 1, 1, this.mobile ? 20 : 32, 1, true);
     this.beamOuter = new THREE.Mesh(tubeGeo, additiveMaterial(
-      { uTime: { value: 0 }, uLife: { value: 0 }, uAge: { value: 0 }, uCore: { value: new THREE.Color(0xffe8ff) }, uEdge: { value: new THREE.Color(0x9d3cff) } },
+      { uTime: { value: 0 }, uLife: { value: 0 }, uAge: { value: 0 }, uCore: { value: new THREE.Color(0xf6dcff) }, uEdge: { value: new THREE.Color(0x5a06ff) } },
       BEAM_FRAG, BEAM_VERT,
     ));
     this.beamOuter.renderOrder = 7;
     this.beamCore = new THREE.Mesh(tubeGeo, additiveMaterial(
-      { uTime: { value: 0 }, uLife: { value: 0 }, uAge: { value: 0 }, uCore: { value: new THREE.Color(0xffffff) }, uEdge: { value: new THREE.Color(0xe0b9ff) } },
+      { uTime: { value: 0 }, uLife: { value: 0 }, uAge: { value: 0 }, uCore: { value: new THREE.Color(0xffffff) }, uEdge: { value: new THREE.Color(0xbb7bff) } },
       BEAM_FRAG, BEAM_VERT,
     ));
     this.beamCore.renderOrder = 9;
@@ -574,7 +637,7 @@ export class LimitlessVFX {
       this.beam.add(ring);
     }
     this.beamOriginFlare = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.glowTex, color: 0xe6b8ff, transparent: true, opacity: 0,
+      map: this.glowTex, color: 0x7a22ff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     this.beamOriginFlare.scale.setScalar(16);
@@ -590,7 +653,7 @@ export class LimitlessVFX {
       const t = i / 23;
       for (let lane = 0; lane < 3; lane++) {
         const a = lane * Math.PI * 2 / 3;
-        ribbonPos.push(Math.cos(a) * (2.4 + t * 1.1), t, Math.sin(a) * (2.4 + t * 1.1));
+        ribbonPos.push(Math.cos(a) * (3.1 + t * 1.6), t, Math.sin(a) * (3.1 + t * 1.6));
       }
     }
     const ribIdx: number[] = [];
@@ -613,14 +676,82 @@ export class LimitlessVFX {
     this.beam.traverse((o) => { o.frustumCulled = false; });
     this.root.add(this.beam);
 
+    /* --- AIM GUIDES --- */
+    const redGuide = this.makeAimGuide('red');
+    this.redAimLine = redGuide.line;
+    this.redAimReticle = redGuide.reticle;
+    this.redAim.add(this.redAimLine, this.redAimReticle);
+    this.redAim.visible = false;
+    this.redAim.traverse((o) => { o.frustumCulled = false; });
+    this.root.add(this.redAim);
+    const purpleGuide = this.makeAimGuide('purple');
+    this.fusionAimLine = purpleGuide.line;
+    this.fusionAimReticle = purpleGuide.reticle;
+    this.fusionAim.add(this.fusionAimLine, this.fusionAimReticle);
+    this.fusionAim.visible = false;
+    this.fusionAim.traverse((o) => { o.frustumCulled = false; });
+    this.root.add(this.fusionAim);
+
     /* --- POOLS --- */
     for (let i = 0; i < 6; i++) this.flights.push(this.makeFlight());
     for (let i = 0; i < 12; i++) this.rings.push(this.makeRingBurst());
     for (let i = 0; i < 10; i++) this.sparks.push(this.makeSparkBurst());
   }
 
+  private makeTorus(radius: number, tube: number, color: number): THREE.Mesh {
+    const mesh = new THREE.Mesh(
+      new THREE.TorusGeometry(radius, tube, 8, 72),
+      new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: .52, depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    mesh.renderOrder = 7;
+    return mesh;
+  }
+
+  private makeShards(count: number, size: number, color: number, seeds: number[]): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(
+      new THREE.TetrahedronGeometry(size, 0),
+      new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: .72, depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+      count,
+    );
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 8;
+    for (let i = 0; i < count; i++) {
+      seeds.push(Math.random() * Math.PI * 2, .45 + Math.random() * .9, Math.random() * Math.PI * 2);
+      const dummy = this.tmpObj;
+      dummy.position.set(0, -999, 0);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    return mesh;
+  }
+
+  private makeAimGuide(kind: 'red' | 'purple'): { line: THREE.Line; reticle: ShaderMesh } {
+    const color = kind === 'red' ? 0xff586d : 0xd9a8ff;
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 0, -1),
+    ]);
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({
+      color, transparent: true, opacity: .34, depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }));
+    line.renderOrder = 8;
+    const reticle = this.makeBillboardRing(kind === 'red' ? 'red' : 'purple');
+    reticle.scale.setScalar(2.4);
+    reticle.material.uniforms.uLife.value = .36;
+    reticle.renderOrder = 9;
+    return { line, reticle };
+  }
+
   private makeBillboardRing(kind: 'blue' | 'red' | 'purple'): ShaderMesh {
-    const color = kind === 'blue' ? new THREE.Color(0x8fe6ff) : kind === 'red' ? new THREE.Color(0xff4358) : new THREE.Color(0xe0b3ff);
+    const color = kind === 'blue' ? new THREE.Color(0x5cd8ff) : kind === 'red' ? new THREE.Color(0xff4358) : new THREE.Color(0xe0b3ff);
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), additiveMaterial(
       { uColor: { value: color }, uLife: { value: 0 }, uTime: { value: 0 }, uThickness: { value: .09 } },
       RING_FRAG, PANEL_VERT, THREE.DoubleSide,
@@ -702,13 +833,23 @@ export class LimitlessVFX {
     const arcs = this.makeArcs(0xff3355);
     arcs.scale.setScalar(1.6);
     const trail = new RibbonTrail(this.root as unknown as THREE.Scene, {
-      maxPoints: 36, width: .55, maxAge: .3, color: 0xff2a4a, minSpacing: .32,
+      maxPoints: 44, width: 1.25, maxAge: .42, color: 0xff2a4a, minSpacing: .3,
     });
     trail.clear();
-    group.add(core, shell, voidMesh, arcs);
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(.95, 5.4, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xff3355, transparent: true, opacity: .22, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      }),
+    );
+    cone.rotation.x = Math.PI / 2;
+    cone.position.z = 2.2;
+    cone.renderOrder = 5;
+    group.add(core, shell, voidMesh, arcs, cone);
     this.root.add(group);
     group.traverse((o) => { o.frustumCulled = false; });
-    return { group, core, shell, voidMesh, trail, arcs, active: false, seed: Math.random() * 10 };
+    return { group, core, shell, voidMesh, trail, arcs, cone, active: false, seed: Math.random() * 10 };
   }
 
   private makeRingBurst(): RingBurst {
@@ -761,16 +902,40 @@ export class LimitlessVFX {
     this.fusionParticles.geometry.setDrawRange(0, Math.min(240, visible + 40));
   }
 
+  public setBluePreview(pos: THREE.Vector3 | null, camera: THREE.PerspectiveCamera, dt: number): void {
+    this.bluePreview.visible = !!pos;
+    if (!pos) return;
+    this.bluePreview.position.copy(pos);
+    const pulse = 1 + Math.sin(this.elapsed * 3.6) * .07;
+    this.bluePreviewCore.scale.setScalar(3.6 * pulse);
+    this.bluePreviewCore.rotation.y += dt * .8;
+    (this.bluePreviewCore.material as THREE.MeshBasicMaterial).opacity = .26 + Math.sin(this.elapsed * 5.1) * .05;
+    this.bluePreviewRing.material.uniforms.uTime.value = this.elapsed;
+    this.bluePreviewRing.material.uniforms.uLife.value = .46 + Math.sin(this.elapsed * 4.2) * .08;
+    this.bluePreviewRing.quaternion.copy(camera.quaternion);
+    this.bluePreviewRing.rotation.z += this.elapsed * .001;
+    this.bluePreviewRing.scale.setScalar(10.5 + Math.sin(this.elapsed * 3.1) * .45);
+    const dropHeight = Math.max(.5, pos.y);
+    this.bluePreviewDrop.visible = pos.y > 1.4;
+    this.bluePreviewDrop.position.y = -pos.y;
+    this.bluePreviewDrop.scale.set(1, dropHeight, 1);
+    (this.bluePreviewDrop.material as THREE.MeshBasicMaterial).opacity = .1 + Math.sin(this.elapsed * 3.4) * .03;
+  }
+
   public setBlue(view: BlueView | null, camera: THREE.PerspectiveCamera, dt: number): void {
     const active = !!view && view.intensity > .001;
     if (!view || !active) {
       this.blueLife = Math.max(0, this.blueLife - dt * 2.4);
       this.blue.visible = this.blueLife > 0.01;
+      this.blueSweepTrail.clear();
       if (this.blueLife > 0.01) {
         this.blueShell.material.uniforms.uLife.value = this.blueLife;
         this.blueCorona.material.uniforms.uLife.value = this.blueLife;
-        this.blueGlow.material.opacity = this.blueLife * .3;
-        this.blueLight.intensity = 10 * this.blueLife;
+        this.blueGlow.material.opacity = this.blueLife * .24;
+        this.blueLight.intensity = 8 * this.blueLife;
+        (this.blueDiskA.material as THREE.MeshBasicMaterial).opacity = .44 * this.blueLife;
+        (this.blueDiskB.material as THREE.MeshBasicMaterial).opacity = .34 * this.blueLife;
+        (this.blueShards.material as THREE.MeshBasicMaterial).opacity = .6 * this.blueLife;
       }
       return;
     }
@@ -778,38 +943,65 @@ export class LimitlessVFX {
     this.blueLife = THREE.MathUtils.lerp(this.blueLife, 1, 1 - Math.exp(-8 * dt));
     this.bluePos.copy(view.pos);
     this.blue.position.copy(view.pos);
-    this.blue.rotation.y += dt * (1.2 + (view.steering ? 2.2 : 0));
-    this.blue.rotation.z -= dt * .44;
+    const breath = Math.sin(this.elapsed * 4.4) * .05;
+    this.blueShell.scale.setScalar(6.2 + breath * 1.3);
+    this.blueCorona.scale.setScalar(8.0 + breath * 2.4);
+    this.blueVoid.scale.setScalar(3.55 + Math.sin(this.elapsed * 6.4) * .1);
     this.blueShell.material.uniforms.uTime.value = this.elapsed;
     this.blueShell.material.uniforms.uLife.value = this.blueLife * view.intensity;
     this.blueShell.material.uniforms.uSteer.value = view.steering ? 1 : 0;
     this.blueShell.material.uniforms.uPulse.value = view.steering ? 1 : .25;
     (this.blueCorona.material as THREE.ShaderMaterial).uniforms.uTime.value = this.elapsed;
     (this.blueCorona.material as THREE.ShaderMaterial).uniforms.uLife.value = this.blueLife * view.intensity;
-    this.blueVoid.scale.setScalar(1 + Math.sin(this.elapsed * 6.4) * .06);
     this.blueRing.material.uniforms.uTime.value = this.elapsed;
-    this.blueRing.material.uniforms.uLife.value = this.blueLife * .82;
-    this.blueRing.scale.setScalar(2.25 + Math.sin(this.elapsed * 3.1) * .12);
+    this.blueRing.material.uniforms.uLife.value = this.blueLife * .72;
+    this.blueRing.scale.setScalar(9.2 + Math.sin(this.elapsed * 3.1) * .32);
     this.blueRing2.material.uniforms.uTime.value = this.elapsed + 4;
-    this.blueRing2.material.uniforms.uLife.value = this.blueLife * .46;
-    this.blueRing2.scale.setScalar(3.5 + Math.sin(this.elapsed * 2.2) * .16);
+    this.blueRing2.material.uniforms.uLife.value = this.blueLife * .42;
+    this.blueRing2.scale.setScalar(13.8 + Math.sin(this.elapsed * 2.2) * .45);
     this.cameraQuat.copy(camera.quaternion);
     this.blueRing.quaternion.copy(this.cameraQuat);
     this.blueRing.rotation.z += this.elapsed * .8;
     this.blueRing2.quaternion.copy(this.cameraQuat);
     this.blueRing2.rotation.z -= this.elapsed * 1.2;
+    this.blueDiskA.rotation.z += dt * 1.6;
+    this.blueDiskB.rotation.z -= dt * 1.05;
+    (this.blueDiskA.material as THREE.MeshBasicMaterial).opacity = .5;
+    (this.blueDiskB.material as THREE.MeshBasicMaterial).opacity = .38;
+    const shardMat = this.blueShards.material as THREE.MeshBasicMaterial;
+    shardMat.opacity = .74;
+    for (let i = 0; i < this.blueShards.count; i++) {
+      const speed = this.blueShardSeeds[i * 3];
+      const drift = this.blueShardSeeds[i * 3 + 1];
+      const tilt = this.blueShardSeeds[i * 3 + 2];
+      const a = this.elapsed * (.45 + drift * .55) + speed;
+      const r = 8.6 + Math.sin(this.elapsed * .9 + tilt) * 1.05;
+      const y = Math.sin(this.elapsed * 1.4 + tilt * 2.3) * 1.15;
+      this.tmpObj.position.set(Math.cos(a) * r, y, Math.sin(a) * r * .82);
+      this.tmpObj.rotation.set(a * 1.4, tilt, a);
+      this.tmpObj.scale.setScalar(.7 + Math.sin(this.elapsed * 2.1 + tilt) * .22);
+      this.tmpObj.updateMatrix();
+      this.blueShards.setMatrixAt(i, this.tmpObj.matrix);
+    }
+    this.blueShards.instanceMatrix.needsUpdate = true;
+    if (view.steering) {
+      this.blueSweepTrail.addPoint(view.pos);
+      this.blueSweepTrail.setFade(.82);
+      this.blueSweepTrail.update(dt, camera.position);
+    } else {
+      this.blueSweepTrail.clear();
+    }
     const pointMat = this.blueParticles.material as THREE.ShaderMaterial;
     pointMat.uniforms.uAge.value = view.age;
-    pointMat.uniforms.uLife.value = 1.2;
-    pointMat.uniforms.uSpread.value = 1;
     pointMat.uniforms.uLife.value = this.blueLife;
+    pointMat.uniforms.uSpread.value = 1.3;
     const debrisMat = this.blueDebris.material as THREE.ShaderMaterial;
     debrisMat.uniforms.uAge.value = view.age + 1.7;
     debrisMat.uniforms.uLife.value = this.blueLife;
-    debrisMat.uniforms.uSpread.value = 1;
-    this.blueLight.intensity = (14 + view.absorbed * 1.7) * this.blueLife * (this.quality === 'lite' ? .45 : 1);
-    this.blueGlow.material.opacity = this.blueLife * (.36 + view.absorbed * .02);
-    this.blueGlow.scale.setScalar(9 + view.absorbed * .22 + Math.sin(this.elapsed * 5.1) * .6);
+    debrisMat.uniforms.uSpread.value = 1.15;
+    this.blueLight.intensity = (4.4 + view.absorbed * .55) * this.blueLife * (this.quality === 'lite' ? .4 : 1);
+    this.blueGlow.material.opacity = this.blueLife * (.075 + view.absorbed * .004);
+    this.blueGlow.scale.setScalar(16 + view.absorbed * .16 + Math.sin(this.elapsed * 5.1) * .7);
   }
 
   public setRedCharge(view: RedChargeView | null, camera: THREE.PerspectiveCamera, dt: number): void {
@@ -817,6 +1009,7 @@ export class LimitlessVFX {
     this.redCharge.visible = active;
     if (!view) {
       this.redChargeLife = Math.max(0, this.redChargeLife - dt * 4);
+      this.redAim.visible = false;
       return;
     }
     this.redChargeLife = THREE.MathUtils.lerp(this.redChargeLife, 1, 1 - Math.exp(-10 * dt));
@@ -847,6 +1040,17 @@ export class LimitlessVFX {
       spike.rotation.z += tilt * .1;
     }
     this.redChargeLight.intensity = (8 + view.ratio * 22) * this.redChargeLife * (this.quality === 'lite' ? .4 : 1);
+    this.redAim.visible = !!view.aim;
+    if (view.aim) {
+      this.redAim.position.copy(view.pos);
+      this.updateAimLine(this.redAimLine, this.tmp.copy(view.aim).sub(view.pos));
+      this.redAimReticle.position.copy(this.tmp);
+      this.redAimReticle.quaternion.copy(camera.quaternion);
+      this.redAimReticle.material.uniforms.uTime.value = this.elapsed;
+      this.redAimReticle.material.uniforms.uLife.value = .26 + view.ratio * .3;
+      this.redAimReticle.scale.setScalar(2.1 + view.ratio * .9);
+      (this.redAimLine.material as THREE.LineBasicMaterial).opacity = .18 + view.ratio * .3;
+    }
   }
 
   public setRedFlights(flights: RedFlightView[], camera: THREE.PerspectiveCamera, dt: number): void {
@@ -885,11 +1089,14 @@ export class LimitlessVFX {
       vfx.core.material.uniforms.uLife.value = fade * .8;
       (vfx.arcs.material as THREE.LineBasicMaterial).opacity = fade * .75;
       vfx.arcs.rotation.z += dt * 5.5;
+      (vfx.cone.material as THREE.MeshBasicMaterial).opacity = fade * (view.charged ? .34 : .2);
+      vfx.cone.scale.setScalar(view.charged ? 1.25 : .9);
     }
   }
 
   public setFusion(view: FusionView | null, camera: THREE.PerspectiveCamera, dt: number): void {
     this.fusion.visible = !!view;
+    this.fusionAim.visible = !!view;
     if (!view) {
       this.fusionLife = Math.max(0, this.fusionLife - dt * 3);
       return;
@@ -900,27 +1107,55 @@ export class LimitlessVFX {
     this.fusionShell.material.uniforms.uTime.value = this.elapsed;
     this.fusionShell.material.uniforms.uLife.value = this.fusionLife;
     this.fusionShell.material.uniforms.uCharge.value = view.charge;
-    this.fusionShell.scale.setScalar(.82 + view.charge * .45 + (view.ready ? Math.sin(this.elapsed * 8.5) * .04 : 0));
-    this.fusionVoid.scale.setScalar(.9 + view.charge * .28);
-    this.fusion.rotation.y += dt * (1.1 + view.charge * 2.3);
-    this.fusion.rotation.z -= dt * .35;
+    this.fusionShell.scale.setScalar(5.0 + view.charge * 1.7 + (view.ready ? Math.sin(this.elapsed * 8.5) * .15 : 0));
+    this.fusionVoid.scale.setScalar(3.95 + view.charge * 1.05);
     this.fusionRingA.material.uniforms.uTime.value = this.elapsed;
-    this.fusionRingA.material.uniforms.uLife.value = this.fusionLife * (.55 + view.charge * .4);
+    this.fusionRingA.material.uniforms.uLife.value = this.fusionLife * (.6 + view.charge * .35);
     this.fusionRingB.material.uniforms.uTime.value = this.elapsed + 3;
-    this.fusionRingB.material.uniforms.uLife.value = this.fusionLife * (.28 + view.charge * .3);
+    this.fusionRingB.material.uniforms.uLife.value = this.fusionLife * (.32 + view.charge * .3);
     this.fusionRingA.quaternion.copy(camera.quaternion);
     this.fusionRingB.quaternion.copy(camera.quaternion);
     this.fusionRingA.rotation.z += this.elapsed * .9;
     this.fusionRingB.rotation.z -= this.elapsed * 1.4;
-    this.fusionRingA.scale.setScalar(2.2 + view.charge * 1.1);
-    this.fusionRingB.scale.setScalar(3.3 + view.charge * 1.4);
+    this.fusionRingA.scale.setScalar(9.6 + view.charge * 2.8);
+    this.fusionRingB.scale.setScalar(15 + view.charge * 4.2);
+    this.fusionTorusA.rotation.z += dt * 1.5;
+    this.fusionTorusB.rotation.z -= dt * 1.1;
+    (this.fusionTorusA.material as THREE.MeshBasicMaterial).opacity = .48 + view.charge * .2;
+    (this.fusionTorusB.material as THREE.MeshBasicMaterial).opacity = .34 + view.charge * .16;
+    for (let i = 0; i < this.fusionShards.count; i++) {
+      const a = this.fusionShardSeeds[i * 3] + this.elapsed * (.55 + this.fusionShardSeeds[i * 3 + 1] * .5);
+      const r = 7.6 + Math.sin(this.elapsed * 1.1 + this.fusionShardSeeds[i * 3 + 2]) * 1.05 + view.charge * 1.6;
+      this.tmpObj.position.set(Math.cos(a) * r, Math.sin(this.elapsed * 1.7 + a) * 1.25, Math.sin(a) * r * .8);
+      this.tmpObj.rotation.set(a * 1.2, a, a * .7);
+      this.tmpObj.scale.setScalar(.7 + Math.sin(this.elapsed * 2.4 + a) * .2);
+      this.tmpObj.updateMatrix();
+      this.fusionShards.setMatrixAt(i, this.tmpObj.matrix);
+    }
+    this.fusionShards.instanceMatrix.needsUpdate = true;
+    (this.fusionShards.material as THREE.MeshBasicMaterial).opacity = .62 + view.charge * .2;
     const pmat = this.fusionParticles.material as THREE.ShaderMaterial;
     pmat.uniforms.uAge.value = view.age;
     pmat.uniforms.uLife.value = this.fusionLife;
-    pmat.uniforms.uSpread.value = 1;
-    this.fusionLight.intensity = (18 + view.charge * 30) * this.fusionLife * (this.quality === 'lite' ? .4 : 1);
-    this.fusionGlow.material.opacity = this.fusionLife * (.4 + view.charge * .25);
-    this.fusionGlow.scale.setScalar(10 + view.charge * 4 + Math.sin(this.elapsed * 6.2) * .8);
+    pmat.uniforms.uSpread.value = 1.25;
+    this.fusionLight.intensity = (10 + view.charge * 18) * this.fusionLife * (this.quality === 'lite' ? .4 : 1);
+    this.fusionGlow.material.opacity = this.fusionLife * (.15 + view.charge * .13);
+    this.fusionGlow.scale.setScalar(20 + view.charge * 6 + Math.sin(this.elapsed * 6.2) * 1.1);
+    this.fusionAim.position.copy(view.pos);
+    this.updateAimLine(this.fusionAimLine, this.tmp.copy(view.aim).sub(view.pos));
+    this.fusionAimReticle.position.copy(this.tmp);
+    this.fusionAimReticle.quaternion.copy(camera.quaternion);
+    this.fusionAimReticle.material.uniforms.uTime.value = this.elapsed;
+    this.fusionAimReticle.material.uniforms.uLife.value = .3 + view.charge * .34;
+    this.fusionAimReticle.scale.setScalar(2.6 + view.charge * 2.2 + (view.ready ? Math.sin(this.elapsed * 7) * .3 : 0));
+    (this.fusionAimLine.material as THREE.LineBasicMaterial).opacity = .2 + view.charge * .3;
+  }
+
+  private updateAimLine(line: THREE.Line, delta: THREE.Vector3): void {
+    const attr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+    attr.setXYZ(0, 0, 0, 0);
+    attr.setXYZ(1, delta.x, delta.y, delta.z);
+    attr.needsUpdate = true;
   }
 
   public setBeam(view: BeamView | null, _camera: THREE.PerspectiveCamera, dt: number): void {
@@ -950,11 +1185,11 @@ export class LimitlessVFX {
     this.beam.position.copy(view.origin);
     this.tmpQ.setFromUnitVectors(Y, this.beamDirection);
     this.beam.quaternion.copy(this.tmpQ);
-    this.beamOuter.scale.set(view.radius, length, view.radius);
+    this.beamOuter.scale.set(view.radius * 1.52, length, view.radius * 1.52);
     this.beamOuter.position.y = .5;
-    this.beamCore.scale.set(view.radius * .37, length, view.radius * .37);
+    this.beamCore.scale.set(view.radius * .34, length, view.radius * .34);
     this.beamCore.position.y = .5;
-    this.beamDark.scale.set(view.radius * .62, length, view.radius * .62);
+    this.beamDark.scale.set(view.radius * .6, length, view.radius * .6);
     this.beamDark.position.y = .5;
     const om = this.beamOuter.material.uniforms;
     om.uTime.value = this.elapsed;
@@ -968,24 +1203,24 @@ export class LimitlessVFX {
     dm.uTime.value = this.elapsed;
     dm.uLife.value = life * .86;
     this.beamRibbon.scale.set(1, length, 1);
-    (this.beamRibbon.material as THREE.LineBasicMaterial).opacity = life * .55;
+    (this.beamRibbon.material as THREE.LineBasicMaterial).opacity = life * .8;
     this.beamRibbon.rotation.y += dt * 2.8;
     this.beamRibbon.position.y = 0;
     for (let i = 0; i < this.beamRings.length; i++) {
       const ring = this.beamRings[i];
       const p = (this.elapsed * (.72 + i * .11) + i / this.beamRings.length) % 1;
       ring.position.y = p * length;
-      ring.scale.setScalar(view.radius * (1.1 + p * .55));
+      ring.scale.setScalar(view.radius * (1.3 + p * .65));
       (ring.material as THREE.MeshBasicMaterial).opacity = life * (.36 + p * .4);
     }
     this.beamOriginFlare.position.set(0, .018, 0);
     this.beamOriginFlare.material.opacity = life;
-    this.beamOriginFlare.scale.setScalar(14 + Math.sin(this.elapsed * 12) * 1.4);
+    this.beamOriginFlare.scale.setScalar(19 + Math.sin(this.elapsed * 12) * 1.8);
     this.beamEndFlare.position.set(0, length, 0);
     this.beamEndFlare.material.opacity = life;
-    this.beamEndFlare.scale.setScalar(10 + Math.sin(this.elapsed * 17) * 1.2);
+    this.beamEndFlare.scale.setScalar(13 + Math.sin(this.elapsed * 17) * 1.5);
     this.beamLight.position.set(0, length * .5, 0);
-    this.beamLight.intensity = 22 * life * (this.quality === 'lite' ? .4 : 1);
+    this.beamLight.intensity = 34 * life * (this.quality === 'lite' ? .4 : 1);
     this.bluePos.copy(view.origin);
   }
 

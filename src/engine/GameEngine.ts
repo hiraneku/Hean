@@ -425,7 +425,7 @@ export class GameEngine {
         onLimitlessRedFire: (payload) => this.limitless.tryRed(payload),
         canLimitlessRed: () => this.limitless.canStartRed(),
         onLimitlessRedCharge: (visible, anchorPos, direction, ratio, _fp, dt) => {
-          this.limitless.updateRedCharge(visible ? anchorPos : null, direction, ratio, this.camera, dt);
+          this.limitless.updateRedCharge(visible ? anchorPos : null, direction, ratio, this.camera, dt, this.player.limitlessAimPoint);
         },
         onLimitlessPurple: (payload) => this.limitless.tryPurple(payload),
       }
@@ -1658,6 +1658,15 @@ export class GameEngine {
     });
   };
 
+  private showBluePreview(): boolean {
+    return this.grimoire.getActiveSlotSpellId('primary') === 'blue_lapse' &&
+      !this.player.isLimitlessRedCharging() &&
+      (['primary', 'heavy', 'signature'] as const).some((slot) => {
+        const id = this.grimoire.getActiveSlotSpellId(slot);
+        return id === 'blue_lapse' || id === 'red_reversal' || id === 'hollow_purple';
+      });
+  }
+
   private speechEquipped(): boolean { return this.grimoire.getActiveSlotSpellId('signature') === 'cursed_speech'; }
 
   private canAffordSpeech(command: SpeechCommand): boolean {
@@ -2320,7 +2329,7 @@ export class GameEngine {
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox, speechDt);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
-          this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos);
+          this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos, this.showBluePreview());
           this.stepSpeech(simDt);
           const postZone = this.speech.freezeZone;
           this.boss.setTimeFreezeZone(postZone);
@@ -2464,7 +2473,7 @@ export class GameEngine {
         const eaBeam = this.stepEa(simDt, false);
         this.projectiles.update(eaBeam ? simDt : simDt * .45, this.camera.position, this.player.pos, null, undefined, undefined, eaBeam?.volume);
         this.player.settleRoyalDeluge(simDt);
-        this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos);
+        this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos, this.showBluePreview());
         this.audio.setLimitlessBlueLoop(false, 0);
         this.enkidu.update(simDt);
         this.boss.settleEnkiduSeal(simDt);

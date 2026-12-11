@@ -791,6 +791,11 @@ export class PlayerController {
     }
   }
 
+  /** True while RED is compressed at the palm, so the blue ghost target hides. */
+  public isLimitlessRedCharging(): boolean {
+    return this.isChargingRed;
+  }
+
   public getHeavyChargeRatio(): number {
     return Math.max(this.beamCharge, this.dismantleCharge, this.redCharge);
   }

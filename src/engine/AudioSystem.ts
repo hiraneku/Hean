@@ -2957,13 +2957,14 @@ export class AudioSystem {
     const t = ctx.currentTime;
     const near = 1 - Math.max(0, Math.min(1, (distanceToBoss - 12) / 180));
     const level = near * (charged ? 1 : 0.62);
+    if (level <= .002) return;
     const boom = ctx.createOscillator();
     const bg = ctx.createGain();
     boom.type = 'sine';
     boom.frequency.setValueAtTime(charged ? 82 : 118, t);
     boom.frequency.exponentialRampToValueAtTime(charged ? 26 : 44, t + 0.45);
     bg.gain.setValueAtTime(0.0001, t);
-    bg.gain.exponentialRampToValueAtTime(0.32 * level, t + 0.01);
+    bg.gain.exponentialRampToValueAtTime(Math.max(.0002, 0.32 * level), t + 0.01);
     bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
     boom.connect(bg); bg.connect(this.masterGain);
     boom.start(t); boom.stop(t + 0.58);
@@ -2975,7 +2976,7 @@ export class AudioSystem {
     df.frequency.exponentialRampToValueAtTime(240, t + 0.35);
     const dg = ctx.createGain();
     dg.gain.setValueAtTime(0.0001, t);
-    dg.gain.exponentialRampToValueAtTime(0.16 * level, t + 0.01);
+    dg.gain.exponentialRampToValueAtTime(Math.max(.0002, 0.16 * level), t + 0.01);
     dg.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
     debris.connect(df); df.connect(dg); dg.connect(this.masterGain);
     debris.start(t); debris.stop(t + 0.44);

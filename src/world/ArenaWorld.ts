@@ -10,6 +10,9 @@ export class ArenaWorld {
   private skyMat: THREE.ShaderMaterial;
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.DirectionalLight;
+  private readonly rockMats: THREE.MeshStandardMaterial[] = [];
+  private sigilMat: THREE.MeshBasicMaterial | null = null;
   private fog: THREE.FogExp2;
   private floorMat: THREE.MeshStandardMaterial;
   // Stage 9 (B3): GPU-animated Theme Ambient Particles (Daylight Motes / Sunset Embers / Eclipse Mana Shards)
@@ -48,7 +51,7 @@ export class ArenaWorld {
 
   constructor(scene: THREE.Scene, isMobile = false) {
     // 1. Crisp Daylight Lighting scaled for Titanic monoliths & vast horizon
-    this.hemiLight = new THREE.HemisphereLight(0xcfe4ff, 0x676f7d, 0.96);
+    this.hemiLight = new THREE.HemisphereLight(0xd6e8ff, 0x7c8494, 1.12);
     scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff7ec, 1.65);
@@ -65,6 +68,11 @@ export class ArenaWorld {
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0005;
     scene.add(this.sunLight);
+
+    // Cool counter-fill keeps monolith faces readable even with shadows off (LITE).
+    this.fillLight = new THREE.DirectionalLight(0xa8c4ec, 0.7);
+    this.fillLight.position.set(-280, 190, 330);
+    scene.add(this.fillLight);
 
     // Lighter atmospheric haze so distant Titanic spires remain crisp and imposing!
     this.fog = new THREE.FogExp2(0x9ab5d4, 0.00052);
@@ -85,7 +93,7 @@ export class ArenaWorld {
         uCloudLit: { value: new THREE.Color(0.99, 0.99, 1.0) },
         uSunDir: { value: new THREE.Vector3(0.48, 0.76, 0.38).normalize() },
         uSunCol: { value: new THREE.Color(1.0, 0.96, 0.86) },
-        uSunStrength: { value: 0.32 },
+        uSunStrength: { value: 0.55 },
         uEclipse: { value: 0.0 },
         uEaSky: { value: 0 },
         uEaHeading: { value: this.eaHeading },
@@ -222,6 +230,21 @@ export class ArenaWorld {
 
     // 4. Titanic Brutalist Monolith Arena — 100% SOLID ROCKS, ZERO GHOST BLOCKS!
     this.buildMonoliths(scene);
+
+    // 4b. Ancient arena sigil: a huge inlaid circle that gives the floor scale and ritual weight.
+    const sigil = new THREE.Mesh(
+      new THREE.PlaneGeometry(430, 430),
+      new THREE.MeshBasicMaterial({
+        map: this.createArenaSigilTexture(), transparent: true, opacity: .58,
+        depthWrite: false, blending: THREE.AdditiveBlending, color: 0x74d4ff,
+        polygonOffset: true, polygonOffsetFactor: -2,
+      }),
+    );
+    sigil.rotation.x = -Math.PI / 2;
+    sigil.position.y = .06;
+    sigil.renderOrder = 2;
+    scene.add(sigil);
+    this.sigilMat = sigil.material as THREE.MeshBasicMaterial;
 
     // 5. Theme-Driven GPU Ambient Particles spanning the expanded Titanic canyon
     const count = this.maxAmbientParticles;
@@ -370,12 +393,12 @@ export class ArenaWorld {
       u.uCloudLit.value.setRGB(0.99, 0.99, 1.0);
       u.uSunDir.value.set(0.48, 0.76, 0.38).normalize();
       u.uSunCol.value.setRGB(1.0, 0.96, 0.86);
-      u.uSunStrength.value = 0.32;
+      u.uSunStrength.value = 0.55;
       u.uEclipse.value = 0.0;
 
       this.hemiLight.color.setHex(0xcfe4ff);
       this.hemiLight.groundColor.setHex(0x676f7d);
-      this.hemiLight.intensity = 0.96;
+      this.hemiLight.intensity = 1.12;
       this.sunLight.color.setHex(0xfff7ec);
       this.sunLight.intensity = 1.65;
       this.sunLight.position.set(240, 410, 185);
@@ -391,6 +414,127 @@ export class ArenaWorld {
         this.ambientMat.uniforms.uAlpha.value = 0.48;
       }
     }
+    if (this.sigilMat) {
+      this.sigilMat.color.setHex(theme === 'sunset' ? 0xffc078 : theme === 'eclipse' ? 0xbf8cff : 0x74d4ff);
+    }
+    this.fillLight.color.setHex(theme === 'sunset' ? 0xffb27a : theme === 'eclipse' ? 0x8f86ff : 0xa8c4ec);
+    this.fillLight.intensity = theme === 'sunset' ? .45 : theme === 'eclipse' ? .52 : .7;
+  }
+
+  private createRockTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#c3cbd8';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 26; i++) {
+      const y = Math.random() * size;
+      const h = 2 + Math.random() * 9;
+      ctx.fillStyle = `rgba(${58 + Math.random() * 30}, ${66 + Math.random() * 30}, ${82 + Math.random() * 30}, ${.05 + Math.random() * .1})`;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      for (let x = 0; x <= size; x += 16) ctx.lineTo(x, y + Math.sin(x * .05 + i) * 3);
+      ctx.lineTo(size, y + h);
+      for (let x = size; x >= 0; x -= 16) ctx.lineTo(x, y + h + Math.sin(x * .04 + i) * 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(42,50,64,0.22)';
+    for (let i = 0; i < 18; i++) {
+      ctx.lineWidth = .6 + Math.random() * 1.2;
+      let x = Math.random() * size;
+      let y = Math.random() * size;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      const segs = 3 + Math.floor(Math.random() * 5);
+      for (let j = 0; j < segs; j++) {
+        x += (Math.random() - .5) * 46;
+        y += 10 + Math.random() * 26;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = `rgba(255,255,255,${Math.random() * .12})`;
+      ctx.fillRect(Math.random() * size, Math.random() * size, 1.4, 1.4);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 2);
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  private createArenaSigilTexture(): THREE.CanvasTexture {
+    const size = 1024;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    const c = size / 2;
+    ctx.clearRect(0, 0, size, size);
+    const glow = ctx.createRadialGradient(c, c, size * .1, c, c, size * .5);
+    glow.addColorStop(0, 'rgba(120,210,255,0)');
+    glow.addColorStop(.6, 'rgba(120,210,255,0.035)');
+    glow.addColorStop(1, 'rgba(120,210,255,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+
+    const ring = (r: number, w: number, alpha: number) => {
+      ctx.strokeStyle = `rgba(185,235,255,${alpha})`;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.arc(c, c, r, 0, Math.PI * 2);
+      ctx.stroke();
+    };
+    ring(size * .455, 5, .75);
+    ring(size * .442, 1.6, .42);
+    ring(size * .352, 2.2, .5);
+    ring(size * .335, 9, .10);
+    ring(size * .185, 1.8, .46);
+    ring(size * .115, 4, .55);
+
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.strokeStyle = 'rgba(170,228,255,0.5)';
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < 96; i++) {
+      const a = i / 96 * Math.PI * 2;
+      const long = i % 8 === 0 ? 26 : i % 4 === 0 ? 15 : 6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a), Math.sin(a));
+      const x1 = Math.cos(a) * (size * .455);
+      const y1 = Math.sin(a) * (size * .455);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(Math.cos(a) * (size * .455 - long), Math.sin(a) * (size * .455 - long));
+      ctx.stroke();
+    }
+    // Runic spokes between the rings.
+    ctx.strokeStyle = 'rgba(200,242,255,0.40)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2 + Math.PI / 48;
+      const r0 = size * .185;
+      const r1 = size * .335;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      ctx.stroke();
+      ctx.beginPath();
+      const am = a + .04;
+      ctx.moveTo(Math.cos(am) * (r0 + 16), Math.sin(am) * (r0 + 16));
+      ctx.lineTo(Math.cos(am + .05) * (r0 + 58), Math.sin(am + .05) * (r0 + 58));
+      ctx.lineTo(Math.cos(a - .045) * (r0 + 42), Math.sin(a - .045) * (r0 + 42));
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = 8;
+    return tex;
   }
 
   private createGridTexture(): THREE.CanvasTexture {
@@ -442,24 +586,23 @@ export class ArenaWorld {
    * registered as a 100% solid, sliceable obstacle in `this.obstacles`!
    */
   private buildMonoliths(scene: THREE.Scene): void {
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: 0x454c59,
-      roughness: 0.78,
-      metalness: 0.08,
-      side: THREE.DoubleSide,
-    });
-    const darkMat = new THREE.MeshStandardMaterial({
-      color: 0x333a46,
-      roughness: 0.84,
-      metalness: 0.06,
-      side: THREE.DoubleSide,
-    });
-    const paleMat = new THREE.MeshStandardMaterial({
-      color: 0x565f6e,
-      roughness: 0.74,
-      metalness: 0.09,
-      side: THREE.DoubleSide,
-    });
+    const rockTex = this.createRockTexture();
+    const makeRockMat = (color: number, emissive: number, roughness: number): THREE.MeshStandardMaterial => {
+      const mat = new THREE.MeshStandardMaterial({
+        color,
+        map: rockTex,
+        emissive,
+        emissiveIntensity: .55,
+        roughness,
+        metalness: .05,
+        side: THREE.DoubleSide,
+      });
+      this.rockMats.push(mat);
+      return mat;
+    };
+    const baseMat = makeRockMat(0xa8b3c4, 0x152235, .72);
+    const darkMat = makeRockMat(0x8792a5, 0x101a2b, .8);
+    const paleMat = makeRockMat(0xc3ccda, 0x1a2940, .68);
 
     const addSolidRock = (
       x: number,
@@ -537,9 +680,12 @@ export class ArenaWorld {
     // 3. 6 TALL & STOUT BREAKABLE SOLID COVER PILLARS (Wider for Titanic scale!)
     // =========================================================================
     const breakMat = new THREE.MeshStandardMaterial({
-      color: 0x5d6676,
-      roughness: 0.74,
-      metalness: 0.09,
+      color: 0xb2bccc,
+      map: this.rockMats[0]?.map ?? null,
+      emissive: 0x18243a,
+      emissiveIntensity: .45,
+      roughness: 0.72,
+      metalness: 0.06,
       side: THREE.DoubleSide,
     });
     const breakableSpecs: [number, number, number, number][] = [

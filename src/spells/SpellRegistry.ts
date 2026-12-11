@@ -670,7 +670,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       mechanics: [
         'TARIKAN NEGATIF: Bola menarik Boss, proyektil musuh, dan puing dalam radius 54m. Proyektil yang menyentuh inti diserap dan menambah daya tampung (maksimal 14).',
         'SWEEP 360°: Setelah ditanam, ketuk lagi untuk mengendalikan posisi bola. Saat menyapu, bola ikut menyeret target besar yang bersentuhan dan menahan laju mereka.',
-        'BUKAN DAMAGE SPELL: BLUE tidak melukai. Nilainya adalah mengunci posisi, membelokkan barrage, dan menyiapkan bahan bakar untuk 茈.',
+        'BUKAN DAMAGE SPELL: BLUE tidak melukai. Nilainya adalah mengunci posisi, membelokkan barrage, dan menyiapkan bahan bakar untuk PURPLE.',
       ],
       proTip:
         'Tanam BLUE di jalur serangan Boss, biarkan proyektilnya tersedot, lalu tembak RED tepat ke inti biru. Jangan buang SWEEP terlalu cepat — durasi penuhnya adalah jendela fusion terbaik.',
@@ -725,10 +725,10 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     summary:
       'Satukan biru dan merah menjadi massa imajiner. Satu koridor ungu yang menghapus materi di jalurnya — menembus dinding, tidak pernah menghapus Boss sehat dalam satu tembakan.',
     guide: {
-      pc: 'Tembakkan RED ke dalam BLUE. Saat inti 茈 menyala, tekan E untuk melepaskan koridor ungu.',
+      pc: 'Tembakkan RED ke dalam BLUE. Saat inti PURPLE menyala, tekan E untuk melepaskan koridor ungu.',
       mobile: 'Taruh BLUE, tembakkan RED ke intinya, lalu ketuk SIGNATURE saat label berubah menjadi FIRE.',
       mechanics: [
-        'FUSION: RED yang menyentuh medan BLUE berubah menjadi inti 茈. Inti menyala 0.86 detik, lalu menunggu input hingga 7.5 detik. Jika tidak dilepas, inti melepaskan tembakan otomatis ke arah bidik terakhir.',
+        'FUSION: RED yang menyentuh medan BLUE berubah menjadi inti PURPLE. Inti menyala 0.86 detik, lalu menunggu input hingga 7.5 detik. Jika tidak dilepas, inti melepaskan tembakan otomatis ke arah bidik terakhir.',
         'KORIDOR PENGHAPUS: Beam menembus hingga 5 lapis dinding. Dinding yang ditembus mendapat kavitas bulat saat tembakan mengenai permukaan, atau sabit saat hanya menyayat tepinya.',
         'BATAS DAMAGE: 48% max HP Boss dalam satu hit. Damage ini hanya bisa membunuh jika HP Boss sudah di bawah 50%, sehingga tidak pernah menjadi one-shot dari kondisi penuh.',
       ],

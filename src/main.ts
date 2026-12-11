@@ -45,6 +45,8 @@ const lmBlueFill = document.getElementById('lm-blue-fill')! as HTMLElement;
 const lmRedFill = document.getElementById('lm-red-fill')! as HTMLElement;
 const lmPurpleFill = document.getElementById('lm-purple-fill')! as HTMLElement;
 const lmLinkA = document.getElementById('lm-link-a')!;
+const lmChainStatusEl = document.getElementById('lm-chain-status')!;
+const lmChainStatusText = lmChainStatusEl.querySelector('span')!;
 const lmLinkB = document.getElementById('lm-link-b')!;
 const sliderShake = document.getElementById('slider-shake') as HTMLInputElement;
 const valShake = document.getElementById('val-shake')!;
@@ -211,9 +213,9 @@ function syncLimitlessHud(state: HudState): void {
   setText(
     lmBlueState,
     lm.blue.steering ? 'SWEEP 360°'
-      : lm.blue.active ? 'AKTIF'
-      : lm.blue.canPlace ? 'SIAP'
-      : `${Math.ceil(lm.blue.cooldownRatio * lm.blue.cooldown)}s`,
+      : lm.blue.active ? 'ANCHORED'
+      : lm.blue.canPlace ? 'READY'
+      : `${Math.ceil(lm.blue.cooldownRatio * lm.blue.cooldown)}s COOLDOWN`,
   );
   setText(
     lmRedState,
@@ -224,10 +226,20 @@ function syncLimitlessHud(state: HudState): void {
   setText(
     lmPurpleState,
     lm.purple.armed ? `FIRE · ${lm.purple.autoFireIn.toFixed(1)}s`
-      : lm.purple.fused ? `FUSING ${Math.round(lm.purple.chargeRatio * 100)}%`
+      : lm.purple.fused ? `CHARGING ${Math.round(lm.purple.chargeRatio * 100)}%`
       : purpleCooling ? `${Math.ceil(lm.purple.cooldownRatio * lm.purple.cooldown)}s`
-      : 'BUTUH 蒼＋赫',
+      : 'NO FUSION',
   );
+  const chainText = lm.purple.armed
+    ? 'FUSION READY · PRESS E'
+    : lm.purple.fused
+      ? 'FUSING BLUE + RED'
+      : lm.blue.active
+        ? 'BLUE FIELD LIVE · FEED RED'
+        : 'PLACE BLUE · FEED RED';
+  if (lmChainStatusText.textContent !== chainText) lmChainStatusText.textContent = chainText;
+  lmChainStatusEl.classList.toggle('ready', lm.purple.armed);
+  lmChainStatusEl.classList.toggle('fused', lm.purple.fused && !lm.purple.armed);
 
   setFill(lmBlueFill, lm.blue.active ? 1 : 1 - lm.blue.cooldownRatio);
   setFill(lmRedFill, redCharging ? lm.red.chargeRatio : 1 - lm.red.cooldownRatio);
