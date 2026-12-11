@@ -144,14 +144,6 @@ export class LimitlessSystem {
     if (this.blue) {
       return { pos: this.blue.pos, radius: 7.2, strength: this.blue.phase === 'steering' ? .8 : .62, color: 0x4fc3ff };
     }
-    if (this.purpleBeam) {
-      return {
-        pos: this.purpleBeam.origin.clone().addScaledVector(this.purpleBeam.dir, Math.min(this.purpleBeam.length * .5, 95)),
-        radius: 11,
-        strength: 1.2,
-        color: 0xe0c8ff,
-      };
-    }
     return null;
   }
 
@@ -317,14 +309,15 @@ export class LimitlessSystem {
     this.fusion = null;
     this.purpleCd = LIMITLESS.purple.cooldown;
     const safeOrigin = origin.clone().addScaledVector(dir, 1.4);
+    const beamLength = this.beamBoundaryDistance(safeOrigin, dir);
     this.purpleBeam = {
       origin: safeOrigin,
       dir: dir.clone(),
       age: 0,
       life: LIMITLESS.purple.beamDuration,
-      length: LIMITLESS.purple.beamLength,
+      length: beamLength,
     };
-    this.vfx.spawnPurpleEnd(safeOrigin.clone().addScaledVector(dir, LIMITLESS.purple.beamLength), dir);
+    this.vfx.spawnPurpleEnd(safeOrigin.clone().addScaledVector(dir, beamLength), dir);
     this.vfx.spawnRing(origin, dir, 30, .55, 0xe2b7ff, .06);
     this.audio.playLimitlessPurpleFire();
     this.hooks.onImpactFrame('halftone', .12, origin);
@@ -339,7 +332,7 @@ export class LimitlessSystem {
     // Damage is resolved on the instantaneous corridor, not by a projectile.
     if (!this.boss.isDefeated()) {
       const toBoss = this.boss.pos.clone().sub(safeOrigin);
-      const t = THREE.MathUtils.clamp(toBoss.dot(dir), 0, LIMITLESS.purple.beamLength);
+      const t = THREE.MathUtils.clamp(toBoss.dot(dir), 0, beamLength);
       const closest = safeOrigin.clone().addScaledVector(dir, t);
       const gap = closest.distanceTo(this.boss.pos);
       if (gap <= this.boss.radius + LIMITLESS.purple.beamRadius + 2.2) {
@@ -355,23 +348,37 @@ export class LimitlessSystem {
       }
     }
 
-    this.carveWalls(safeOrigin, dir);
+    this.carveWalls(safeOrigin, dir, beamLength);
   }
 
-  private carveWalls(origin: THREE.Vector3, dir: THREE.Vector3): void {
+  /** Distance from the muzzle to the physical edge of the play space. */
+  private beamBoundaryDistance(origin: THREE.Vector3, dir: THREE.Vector3): number {
+    const half = this.world.arenaHalfSize;
+    let best = 2400;
+    const axis = (o: number, d: number, min: number, max: number): void => {
+      if (d > .00001) best = Math.min(best, (max - o) / d);
+      else if (d < -.00001) best = Math.min(best, (min - o) / d);
+    };
+    axis(origin.x, dir.x, -half, half);
+    axis(origin.z, dir.z, -half, half);
+    axis(origin.y, dir.y, .4, this.world.maxAltitude);
+    return Math.max(12, best);
+  }
+
+  private carveWalls(origin: THREE.Vector3, dir: THREE.Vector3, beamLength: number): void {
     let cursor = origin.clone().addScaledVector(dir, 1.8);
     let travelled = 1.8;
     const max = this.mobileMaxCavities();
     const seen: THREE.Vector3[] = [];
-    for (let i = 0; i < max && travelled < LIMITLESS.purple.beamLength; i++) {
-      const remaining = LIMITLESS.purple.beamLength - travelled;
+    for (let i = 0; i < max && travelled < beamLength; i++) {
+      const remaining = beamLength - travelled;
       const hit = this.world.raycast(cursor, dir, remaining);
       if (!hit) break;
       const duplicate = seen.some((p) => p.distanceToSquared(hit.point) < .9);
       if (duplicate) break;
       seen.push(hit.point.clone());
-      const grazing = Math.abs(hit.normal.dot(dir)) < .52;
-      const radius = LIMITLESS.purple.cavityRadius * (grazing ? .82 : 1);
+      const grazing = Math.abs(hit.normal.dot(dir)) < .32;
+      const radius = LIMITLESS.purple.cavityRadius * (grazing ? .9 : 1);
       this.vfx.spawnCavity({
         point: hit.point,
         normal: hit.normal,
@@ -454,6 +461,10 @@ export class LimitlessSystem {
     if (this.blue) {
       this.boss.applyLimitlessPull(
         this.blue.pos, LIMITLESS.blue.pullRadius, LIMITLESS.blue.pullStrength, dt,
+      );
+      this.boss.applyLimitlessTether(
+        this.blue.pos,
+        LIMITLESS.blue.captureRadius * (this.blue.phase === 'steering' ? .82 : 1),
       );
       this.pullBolts(dt);
       this.destruction.applyLimitlessPull(

@@ -11,7 +11,7 @@
 export const LIMITLESS = {
   blue: {
     manaCost: 16,
-    cooldown: 4.2,
+    cooldown: 2.6,
     castRange: 285,
     minCastRange: 20,
     /** The orb stays anchored long enough to be steered or fed a Red. */
@@ -22,14 +22,15 @@ export const LIMITLESS = {
     pullStrength: 35,
     dragRadius: 18,
     dragFactor: 0.58,
+    captureRadius: 36,
     absorbRadius: 7.5,
     maxAbsorb: 14,
   },
   red: {
     manaCost: 18,
     chargedManaCost: 32,
-    cooldown: 5.6,
-    chargedCooldown: 9.0,
+    cooldown: 3.8,
+    chargedCooldown: 6.4,
     /** A short, readable wind-up keeps the charged launch dodgeable. */
     windup: 0.14,
     chargedWindup: 0.34,
@@ -40,10 +41,10 @@ export const LIMITLESS = {
     chargedRadius: 2.8,
     damage: 62,
     chargedDamage: 136,
-    knockback: 96,
-    chargedKnockback: 330,
-    launchSeconds: 0.72,
-    chargedLaunchSeconds: 1.85,
+    knockback: 200,
+    chargedKnockback: 620,
+    launchSeconds: 0.95,
+    chargedLaunchSeconds: 2.5,
     blastRadius: 10.5,
     chargedBlastRadius: 18,
     /** Capture envelope around an active Blue; generous enough to feel magnetic. */
@@ -51,7 +52,7 @@ export const LIMITLESS = {
   },
   purple: {
     manaCost: 46,
-    cooldown: 23,
+    cooldown: 14,
     /** 48% max HP: lethal only when the Boss is already below half. */
     damageRatio: 0.48,
     fuseRadius: 18,
@@ -61,9 +62,9 @@ export const LIMITLESS = {
     beamLength: 520,
     beamRadius: 3.85,
     beamDuration: 1.45,
-    cavityRadius: 6.2,
-    cavityLife: 16,
-    maxCavities: 5,
+    cavityRadius: 7.4,
+    cavityLife: 26,
+    maxCavities: 8,
   },
   fusion: {
     slowMo: 0.3,

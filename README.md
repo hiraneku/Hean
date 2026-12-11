@@ -119,9 +119,9 @@ Setiap deck punya empat slot bertipe tetap. Spell hanya bisa dipasang pada slot 
 | RCT · Domain Amplification | Utility | 16 (+45 saat Black Flash) | 5,5 dtk | Heal, parry, penawar serangan |
 | Air-Step · Chainsaw | Utility | 8 (+7 saat shred) | 3 charge · 0,95 dtk | Rantai lompatan udara |
 | Malevolent Shrine | Utility | 30 | 18 dtk per deck | Domain 14 detik |
-| **Blue · Lapse** | Primary | 16 | 4,2 dtk setelah collapse | Tarikan gravitasi + sweep 360° |
-| **Red · Reversal** | Heavy | 18 / 32 | 5,6 / 9,0 dtk | Tolakan; charged = launch |
-| **Hollow Purple** | Signature | 46 | 23 dtk | Fusion beam penghapus + kavitas dinding |
+| **Blue · Lapse** | Primary | 16 | 2,6 dtk setelah collapse | Tarikan gravitasi + sweep 360° |
+| **Red · Reversal** | Heavy | 18 / 32 | 3,8 / 6,4 dtk | Tolakan; charged = launch jauh |
+| **Hollow Purple** | Signature | 46 | 14 dtk | Fusion beam sampai batas dunia + lubang dinding |
 
 **Cara memasang:**
 
@@ -144,25 +144,25 @@ Deck C memakai satu keluarga spell yang saling mengunci: **Blue** menahan ruang,
 
 ### Alur combo
 
-1. **BLUE · 蒼** — ketuk Primary untuk menanam bola biru di titik bidik. Bola menarik Boss, proyektil musuh, dan puing dalam radius 54 m; proyektil yang menyentuh inti diserap (maksimal 14).
-2. Ketuk Primary lagi untuk masuk **SWEEP 360°**. Selama 3,8 detik bola mengikuti bidik, menyapu target, dan menyeret tubuh besar yang tersentuh.
-3. **RED · 赫** — ketuk Heavy untuk shove 96 knockback. Tahan sampai cincin penuh, lalu lepas untuk launch 330 selama 1,85 detik dengan wind-up 0,36 detik yang masih bisa dihindari.
+1. **BLUE · 蒼** — ketuk Primary untuk menanam bola biru di titik bidik. Bola menarik Boss, proyektil musuh, dan puing dalam radius 58 m; proyektil yang menyentuh inti diserap (maksimal 14). Boss yang sudah tertangkap tidak bisa keluar dari medan sampai Blue hilang.
+2. Ketuk Primary lagi untuk masuk **SWEEP 360°**. Selama 4 detik bola mengikuti bidik, menyapu target, dan menyeret tubuh besar yang tersentuh.
+3. **RED · 赫** — ketuk Heavy untuk shove 200 knockback. Tahan sampai cincin penuh, lalu lepas untuk launch 620 selama 2,5 detik dengan wind-up 0,34 detik yang masih bisa dihindari.
 4. Tembakkan Red **ke dalam medan Blue**. Red tidak meledak; keduanya berfusi menjadi inti **茈**.
-5. Setelah inti menyala (±0,86 detik), tekan Signature untuk melepas **HOLLOW PURPLE**. Jika tidak dilepas, inti menembak otomatis ke arah bidik terakhir setelah 7,5 detik (dan tetap membayar 46 MP; bila mana belum cukup, inti menahan sampai cukup).
+5. Setelah inti menyala (±0,8 detik), tekan Signature untuk melepas **HOLLOW PURPLE**. Jika tidak dilepas, inti menembak otomatis ke arah bidik terakhir setelah 8 detik (dan tetap membayar 46 MP; bila mana belum cukup, inti menahan sampai cukup).
 
 ### Aturan damage
 
-- Purple menghapus **48% max HP** Boss dalam satu hit dan selalu menembus hingga 5 lapis dinding.
+- Purple menghapus **48% max HP** Boss dalam satu hit, menembus hingga 8 lapis dinding, dan beam berhenti tepat di batas arena, bukan di tengah udara.
 - Dari HP penuh, satu Purple **tidak pernah** membunuh; eksekusi hanya mungkin jika HP Boss sudah di bawah 50%.
-- Dinding yang ditembus mendapat **kavitas bulat** saat beam mengenai permukaan, atau **sabit** saat hanya menyayat tepinya. Kavitas bertahan 16 detik dan ikut dibersihkan saat Reset Arena.
+- Dinding yang ditembus mendapat **lubang bulat bersih** dengan tepi menyala. Lubang bertahan 26 detik dan ikut dibersihkan saat Reset Arena.
 - Blue tidak memberi damage. Nilainya adalah kontrol, pengalihan barrage, dan penyiapan fusion.
-- Cooldown Purple 23 detik; Blue 4,2 detik setelah collapse; Red 5,6 detik (tap) atau 9 detik (charged).
+- Cooldown Purple 14 detik; Blue 2,6 detik setelah collapse; Red 3,8 detik (tap) atau 6,4 detik (charged).
 
 ### Visual & audio
 
-- Blue: inti cyan-white dengan rongga hitam, cincin lensa, partikel yang bergerak ke dalam, dan drone hisap kontinu.
-- Red: inti merah dengan pusat hitam, busur listrik, spike kompresi, lalu gelombang kejut dan ember saat meledak.
-- Purple: orb fusi violet dengan ribbon berputar, beam putih-violet dengan negative space hitam, flare ujung, dan gema shimmer panjang.
+- Blue: inti cyan-white dengan rongga hitam, cincin lensa, pusaran dan partikel yang bergerak ke dalam, glow biru, dan drone hisap kontinu. Boss tertahan di dalam medan sampai orb lenyap.
+- Red: inti merah menyala dengan pusat hitam, busur listrik, spike kompresi, glow merah, lalu gelombang kejut dan ember saat meledak. Charged knockback melempar Boss jauh melintasi arena.
+- Purple: orb fusi violet dengan ribbon berputar, beam putih-violet menyala sampai batas dunia, lubang dinding sempurna, flare ujung, dan gema shimmer panjang.
 - Fusion memicu slow-motion singkat, hitstop, chromatic punch, dan flash; semua efek menghormati slider intensitas serta preset grafis.
 
 ## Panduan Spell

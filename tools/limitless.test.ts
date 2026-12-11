@@ -12,6 +12,8 @@ test('Hollow Purple cannot erase a healthy Boss from full HP', () => {
 
 test('charged Red is a real launch, but keeps a readable wind-up', () => {
   assert.ok(LIMITLESS.red.chargedKnockback > LIMITLESS.red.knockback * 2.5);
+  assert.ok(LIMITLESS.red.chargedKnockback >= 600, 'charged Red sends the Boss across the arena');
+  assert.ok(LIMITLESS.red.chargedLaunchSeconds >= 2.4);
   assert.ok(LIMITLESS.red.chargedLaunchSeconds > LIMITLESS.red.launchSeconds * 2);
   assert.ok(LIMITLESS.red.chargedWindup > LIMITLESS.red.windup);
   assert.ok(LIMITLESS.red.chargedWindup >= .24, 'the Boss must get a dodge window');
@@ -20,9 +22,14 @@ test('charged Red is a real launch, but keeps a readable wind-up', () => {
 
 test('Blue is a control field with a bounded sweep and generous fusion envelope', () => {
   assert.ok(LIMITLESS.blue.pullRadius > LIMITLESS.blue.dragRadius);
+  assert.ok(LIMITLESS.blue.captureRadius < LIMITLESS.blue.pullRadius);
+  assert.ok(LIMITLESS.blue.cooldown <= 3);
+  assert.ok(LIMITLESS.red.cooldown <= 4.2);
+  assert.ok(LIMITLESS.red.chargedCooldown <= 7);
   assert.ok(LIMITLESS.blue.steerDuration > 0);
   assert.ok(LIMITLESS.blue.maxAbsorb > 0);
   assert.ok(LIMITLESS.red.fuseRadius > LIMITLESS.purple.fuseRadius);
   assert.ok(LIMITLESS.purple.holdWindow > LIMITLESS.purple.chargeTime);
-  assert.ok(LIMITLESS.purple.cooldown >= 18);
+  assert.ok(LIMITLESS.purple.cooldown <= 16, 'Purple cooldown stays in the new fast-cast band');
+  assert.ok(LIMITLESS.purple.cooldown > 8, 'Purple still cannot be spammed every second');
 });

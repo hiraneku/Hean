@@ -358,7 +358,7 @@ const BEAM_HALO_FRAG = /* glsl */ `
     float bands = pow(.5 + .5 * sin(y * 26.0 - uTime * 11.0 + n * 6.0), 4.0);
     float head = smoothstep(0.0, .07, y) * (1.0 - smoothstep(.88, 1.0, y));
     vec3 col = mix(uEdge, uCore, bands * .55 + n * .2);
-    float a = (body * (.08 + n * .08) + bands * .09) * uLife * head;
+    float a = (body * (.12 + n * .1) + bands * .11) * uLife * head;
     gl_FragColor = vec4(col, a);
   }
 `;
@@ -457,6 +457,7 @@ interface RedFlightVfx {
   shell: ShaderMesh;
   voidMesh: ShaderMesh;
   hot: THREE.Mesh;
+  glow: THREE.Sprite;
   trail: RibbonTrail;
   arcs: THREE.LineSegments;
   cone: THREE.Mesh;
@@ -511,6 +512,7 @@ export class LimitlessVFX {
   private readonly redChargeArcs: THREE.LineSegments;
   private readonly redChargeArcsB: THREE.LineSegments;
   private readonly redChargeHot: THREE.Mesh;
+  private readonly redChargeGlow: THREE.Sprite;
   private readonly redChargeLight: THREE.PointLight;
   private readonly redSpikes: THREE.Mesh[] = [];
   private readonly redFlightLight: THREE.PointLight;
@@ -727,7 +729,13 @@ export class LimitlessVFX {
       }),
     );
     this.redChargeHot.renderOrder = 9;
-    this.redChargeLight = new THREE.PointLight(0xff2038, 0, 42, 1.8);
+    this.redChargeGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.glowTex, color: 0xff2a12, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    this.redChargeGlow.scale.setScalar(13);
+    this.redChargeGlow.renderOrder = 5;
+    this.redChargeLight = new THREE.PointLight(0xff2038, 0, 58, 1.8);
     const spikeGeo = new THREE.ConeGeometry(.075, 1, 4);
     for (let i = 0; i < 10; i++) {
       const spike = new THREE.Mesh(spikeGeo, new THREE.MeshBasicMaterial({
@@ -740,7 +748,7 @@ export class LimitlessVFX {
     }
     this.redCharge.add(this.redChargeShell, this.redChargeVoid, this.redChargeRing,
       this.redChargeRingB, this.redChargeArcs, this.redChargeArcsB, this.redChargeHot,
-      this.redChargeLight);
+      this.redChargeGlow, this.redChargeLight);
     this.redCharge.traverse((o) => { o.frustumCulled = false; });
     this.root.add(this.redCharge);
     this.redFlightLight = new THREE.PointLight(0xff3344, 0, 48, 2);
@@ -826,11 +834,15 @@ export class LimitlessVFX {
     ));
     this.beamOuter.renderOrder = 7;
     this.beamOuter.material.blending = THREE.NormalBlending;
+    // Hollow Purple pierces cover: the corridor is drawn through geometry and
+    // the wall cavities (renderOrder 12) punch a clean dark hole over it.
+    this.beamOuter.material.depthTest = false;
     this.beamCore = new THREE.Mesh(tubeGeo, additiveMaterial(
       { uTime: { value: 0 }, uLife: { value: 0 }, uAge: { value: 0 }, uCore: { value: new THREE.Color(0xffffff) }, uEdge: { value: new THREE.Color(0xbb7bff) } },
       BEAM_FRAG, BEAM_VERT,
     ));
     this.beamCore.renderOrder = 9;
+    this.beamCore.material.depthTest = false;
     this.beamDark = new THREE.Mesh(tubeGeo, new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 }, uLife: { value: 0 } },
       vertexShader: BEAM_VERT,
@@ -838,11 +850,13 @@ export class LimitlessVFX {
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
     }));
     this.beamDark.renderOrder = 8;
+    this.beamDark.material.depthTest = false;
     this.beamHalo = new THREE.Mesh(tubeGeo, additiveMaterial(
       { uTime: { value: 0 }, uLife: { value: 0 }, uAge: { value: 0 }, uCore: { value: new THREE.Color(0xf0c8ff) }, uEdge: { value: new THREE.Color(0x4a00c8) } },
       BEAM_HALO_FRAG, BEAM_VERT, THREE.DoubleSide,
     ));
     this.beamHalo.renderOrder = 6;
+    this.beamHalo.material.depthTest = false;
     this.beamHead = new THREE.Mesh(
       new THREE.SphereGeometry(1, 24, 18),
       new THREE.MeshBasicMaterial({
@@ -1196,6 +1210,12 @@ export class LimitlessVFX {
       maxPoints: 44, width: 1.25, maxAge: .42, color: 0xff2a4a, minSpacing: .3,
     });
     trail.clear();
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.glowTex, color: 0xff2a12, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    glow.scale.setScalar(7.5);
+    glow.renderOrder = 9;
     const hot = new THREE.Mesh(
       new THREE.SphereGeometry(.55, 18, 12),
       new THREE.MeshBasicMaterial({
@@ -1214,10 +1234,10 @@ export class LimitlessVFX {
     cone.rotation.x = Math.PI / 2;
     cone.position.z = 2.2;
     cone.renderOrder = 5;
-    group.add(core, shell, voidMesh, hot, arcs, cone);
+    group.add(core, shell, voidMesh, glow, hot, arcs, cone);
     this.root.add(group);
     group.traverse((o) => { o.frustumCulled = false; });
-    return { group, core, shell, voidMesh, hot, trail, arcs, cone, active: false, seed: Math.random() * 10 };
+    return { group, core, shell, voidMesh, hot, glow, trail, arcs, cone, active: false, seed: Math.random() * 10 };
   }
 
   private makeRingBurst(): RingBurst {
@@ -1407,9 +1427,9 @@ export class LimitlessVFX {
     debrisMat.uniforms.uAge.value = view.age + 1.7;
     debrisMat.uniforms.uLife.value = this.blueLife;
     debrisMat.uniforms.uSpread.value = 1.15;
-    this.blueLight.intensity = (4.4 + view.absorbed * .55) * this.blueLife * (this.quality === 'lite' ? .4 : 1);
-    this.blueGlow.material.opacity = this.blueLife * (.018 + view.absorbed * .0012);
-    this.blueGlow.scale.setScalar(7.6 + view.absorbed * .07 + Math.sin(this.elapsed * 5.1) * .35);
+    this.blueLight.intensity = (9 + view.absorbed * .9) * this.blueLife * (this.quality === 'lite' ? .4 : 1);
+    this.blueGlow.material.opacity = this.blueLife * (.05 + view.absorbed * .002);
+    this.blueGlow.scale.setScalar(11 + view.absorbed * .1 + Math.sin(this.elapsed * 5.1) * .5);
   }
 
   public setRedCharge(view: RedChargeView | null, camera: THREE.PerspectiveCamera, dt: number): void {
@@ -1449,6 +1469,8 @@ export class LimitlessVFX {
     (this.redChargeArcsB.material as THREE.LineBasicMaterial).opacity = .2 + view.ratio * .5;
     this.redChargeHot.scale.setScalar(.3 + view.ratio * .8);
     (this.redChargeHot.material as THREE.MeshBasicMaterial).opacity = this.redChargeLife * (.12 + view.ratio * .22);
+    this.redChargeGlow.scale.setScalar(12 + view.ratio * 9 + Math.sin(this.elapsed * 6.3) * .5);
+    this.redChargeGlow.material.opacity = this.redChargeLife * (.3 + view.ratio * .28);
     for (let i = 0; i < this.redSpikes.length; i++) {
       const spike = this.redSpikes[i];
       const a = i / this.redSpikes.length * Math.PI * 2 + this.elapsed * .6;
@@ -1512,6 +1534,8 @@ export class LimitlessVFX {
       vfx.cone.scale.setScalar(view.charged ? 1.25 : .9);
       (vfx.hot.material as THREE.MeshBasicMaterial).opacity = fade * (view.charged ? 1 : .75);
       vfx.hot.scale.setScalar(view.charged ? 1.35 : .95);
+      vfx.glow.material.opacity = fade * (view.charged ? .6 : .38);
+      vfx.glow.scale.setScalar(view.charged ? 10.5 : 7.2);
     }
     let lit: RedFlightView | null = null;
     for (const f of flights) {
@@ -1606,8 +1630,8 @@ export class LimitlessVFX {
     pmat.uniforms.uLife.value = this.fusionLife;
     pmat.uniforms.uSpread.value = 1.25;
     this.fusionLight.intensity = (12 + view.charge * 28) * this.fusionLife * (this.quality === 'lite' ? .4 : 1);
-    this.fusionGlow.material.opacity = this.fusionLife * (.17 + view.charge * .17);
-    this.fusionGlow.scale.setScalar(33 + view.charge * 12 + Math.sin(this.elapsed * 6.2) * 1.6);
+    this.fusionGlow.material.opacity = this.fusionLife * (.25 + view.charge * .22);
+    this.fusionGlow.scale.setScalar(38 + view.charge * 14 + Math.sin(this.elapsed * 6.2) * 1.8);
     this.fusionAim.position.copy(view.pos);
     this.updateAimLine(this.fusionAimLine, this.tmp.copy(view.aim).sub(view.pos));
     this.fusionAimReticle.position.copy(this.tmp);
@@ -1625,7 +1649,7 @@ export class LimitlessVFX {
     attr.needsUpdate = true;
   }
 
-  public setBeam(view: BeamView | null, _camera: THREE.PerspectiveCamera, dt: number): void {
+  public setBeam(view: BeamView | null, camera: THREE.PerspectiveCamera, dt: number): void {
     this.beam.visible = !!view;
     if (!view) {
       this.beamLife = Math.max(0, this.beamLife - dt * 4);
@@ -1689,9 +1713,11 @@ export class LimitlessVFX {
       (ring.material as THREE.MeshBasicMaterial).opacity = life * (.16 + p * .18);
       ring.rotation.z += dt * (i % 2 ? 1.8 : -1.5);
     }
+    const cameraGap = camera.position.distanceTo(view.origin);
+    const flareScale = THREE.MathUtils.clamp(cameraGap * .22, 4.5, 20);
     this.beamOriginFlare.position.set(0, .018, 0);
     this.beamOriginFlare.material.opacity = life;
-    this.beamOriginFlare.scale.setScalar(20 + Math.sin(this.elapsed * 12) * 1.8);
+    this.beamOriginFlare.scale.setScalar(flareScale + Math.sin(this.elapsed * 12) * flareScale * .08);
     this.beamEndFlare.position.set(0, length, 0);
     this.beamEndFlare.material.opacity = life;
     this.beamEndFlare.scale.setScalar(17 + Math.sin(this.elapsed * 17) * 1.9);
@@ -1858,7 +1884,7 @@ export class LimitlessVFX {
     group.add(sleeve);
     this.root.add(group);
     this.cavities.push({ group, plane, sleeve, age: 0, life: spec.life });
-    const maxCavities = this.mobile ? 3 : 5;
+    const maxCavities = this.mobile ? 6 : 10;
     while (this.cavities.length > maxCavities) {
       const old = this.cavities.shift()!;
       this.root.remove(old.group);

@@ -20,6 +20,7 @@ import type { EnkiduTarget } from './Enkidu';
 import { EA } from '../spells/EaConfig';
 import { BOOGIE_WOOGIE as BW, type BoogieTargetCandidate } from '../spells/BoogieWoogieConfig.ts';
 import { CURSED_SPEECH as S, SPEECH_COMMANDS, type SpeechBossCommand, type SpeechMotion, type SpeechSlam } from '../spells/CursedSpeechConfig';
+import { LIMITLESS } from '../spells/LimitlessConfig';
 import { isInsideFreezeZone, type FreezeTimeZone } from './CursedSpeech';
 import { SpeechBinding, type CrushSurfaceContact, type SpeechCollision } from './SpeechBinding';
 
@@ -3053,6 +3054,27 @@ export class BossAI implements EnkiduTarget {
     return step;
   }
 
+  /**
+   * Blue's hold field keeps a body inside its event horizon for the whole
+   * lifetime of the orb. The pull is applied after the AI step so a dash,
+   * teleport, or orbit correction cannot slip out between frames.
+   */
+  public applyLimitlessTether(core: THREE.Vector3, radius: number): void {
+    if (this.hp <= 0 || this.erasedFromArena || this.restrained || this.eaPinned || this.isTimeFrozen) return;
+    if (this.launchTimer > 0) return;
+    const toCore = core.clone().sub(this.pos);
+    const dist = toCore.length();
+    if (dist <= radius || dist < .001) return;
+    toCore.divideScalar(dist);
+    this.pos.copy(core).addScaledVector(toCore, radius);
+    this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
+    this.vel.multiplyScalar(.18);
+    this.targetPos.copy(this.pos);
+    this.smoothTarget.copy(this.pos);
+    this.group.position.copy(this.pos);
+    if (this.attackMode !== 'idle') this.stateLabel = 'TERIKAT · BLUE';
+  }
+
   /** Blue's steering mode drags a body caught in its core along with it. */
   public applyLimitlessDrag(delta: THREE.Vector3): void {
     if (this.hp <= 0 || this.erasedFromArena || this.restrained || this.eaPinned || this.isTimeFrozen) return;
@@ -3086,9 +3108,9 @@ export class BossAI implements EnkiduTarget {
     this.releaseSpeech();
     this.speechBlastLaunch = false;
     this.breakEnkiduOnImpact(direction, point);
-    const knock = direction.clone().normalize().multiplyScalar(charged ? 330 : 96);
-    knock.y += charged ? 42 : 14;
-    this.launchBoss(knock, charged ? 1.85 : 0.72, true, point);
+    const knock = direction.clone().normalize().multiplyScalar(charged ? LIMITLESS.red.chargedKnockback : LIMITLESS.red.knockback);
+    knock.y += charged ? 70 : 26;
+    this.launchBoss(knock, charged ? LIMITLESS.red.chargedLaunchSeconds : LIMITLESS.red.launchSeconds, true, point);
     this.stateLabel = charged ? 'RED · TERPENTAL!' : 'RED · TERDORONG';
     return true;
   }
