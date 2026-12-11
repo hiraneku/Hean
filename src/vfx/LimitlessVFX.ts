@@ -834,8 +834,8 @@ export class LimitlessVFX {
     ));
     this.beamOuter.renderOrder = 7;
     this.beamOuter.material.blending = THREE.NormalBlending;
-    // Hollow Purple pierces cover: the corridor is drawn through geometry and
-    // the wall cavities (renderOrder 12) punch a clean dark hole over it.
+    // Hollow Purple pierces cover: the corridor is drawn through geometry;
+    // ArenaWorld shader-discards a real tunnel through every wall it crosses.
     this.beamOuter.material.depthTest = false;
     this.beamCore = new THREE.Mesh(tubeGeo, additiveMaterial(
       { uTime: { value: 0 }, uLife: { value: 0 }, uAge: { value: 0 }, uCore: { value: new THREE.Color(0xffffff) }, uEdge: { value: new THREE.Color(0xbb7bff) } },

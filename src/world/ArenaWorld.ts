@@ -12,6 +12,23 @@ export class ArenaWorld {
   private sunLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
   private readonly rockMats: THREE.MeshStandardMaterial[] = [];
+  private readonly maxBeamHoles = 10;
+  private readonly beamHoleOrigin = Array.from({ length: 10 }, () => new THREE.Vector3());
+  private readonly beamHoleDir = Array.from({ length: 10 }, () => new THREE.Vector3(0, 0, -1));
+  private readonly beamHoleRadius = new Float32Array(10);
+  private readonly beamHoleRange = new Float32Array(10);
+  private beamHoleCount = 0;
+  private beamHoleCursor = 0;
+  private beamSleeveGroup: THREE.Group | null = null;
+  private readonly beamSleeves: THREE.Mesh[] = [];
+  private beamSleeveMat!: THREE.ShaderMaterial;
+  private readonly beamHoleUniforms = {
+    uBeamHoleCount: { value: 0 },
+    uBeamHoleOrigin: { value: this.beamHoleOrigin },
+    uBeamHoleDir: { value: this.beamHoleDir },
+    uBeamHoleRadius: { value: this.beamHoleRadius },
+    uBeamHoleRange: { value: this.beamHoleRange },
+  };
   private sigilMat: THREE.MeshBasicMaterial | null = null;
   private fog: THREE.FogExp2;
   private floorMat: THREE.MeshStandardMaterial;
@@ -587,6 +604,49 @@ export class ArenaWorld {
    */
   private buildMonoliths(scene: THREE.Scene): void {
     const rockTex = this.createRockTexture();
+    this.beamSleeveMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: true,
+      uniforms: { uRock: { value: rockTex } },
+      vertexShader: `
+        varying vec2 vTunnelUv;
+        varying vec3 vTunnelLocal;
+        varying float vTunnelDepth;
+        void main() {
+          vTunnelUv = uv;
+          vTunnelLocal = position;
+          vTunnelDepth = position.y + .5;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uRock;
+        varying vec2 vTunnelUv;
+        varying vec3 vTunnelLocal;
+        varying float vTunnelDepth;
+        float hash(vec3 p) {
+          return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        }
+        void main() {
+          vec3 rock = texture2D(uRock, vTunnelUv * vec2(3.0, 14.0)).rgb;
+          float deep = smoothstep(0.04, 0.82, vTunnelDepth);
+          float grain = .58 + hash(floor(vTunnelLocal * 4.2)) * .42;
+          vec3 warm = vec3(.40, .34, .31) * (rock * 1.8 + .06) * grain;
+          vec3 cold = vec3(.012, .009, .016);
+          vec3 col = mix(warm, cold, deep);
+          float a = atan(vTunnelLocal.z, vTunnelLocal.x);
+          float shade = max(0.0, dot(vec3(cos(a), 0.0, sin(a)), normalize(vec3(.55, .2, .8))));
+          col *= .42 + shade * .58;
+          float lip = smoothstep(.06, .0, vTunnelDepth);
+          col += vec3(.22, .15, .13) * lip * (.30 + grain * .25);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.beamSleeveGroup = new THREE.Group();
+    this.beamSleeveGroup.name = 'beam-hollow-sleeves';
+    this.beamSleeveGroup.renderOrder = 4;
+    scene.add(this.beamSleeveGroup);
     const makeRockMat = (color: number, emissive: number, roughness: number): THREE.MeshStandardMaterial => {
       const mat = new THREE.MeshStandardMaterial({
         color,
@@ -597,6 +657,41 @@ export class ArenaWorld {
         metalness: .05,
         side: THREE.DoubleSide,
       });
+      mat.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, this.beamHoleUniforms);
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vBeamHoleWorldPos;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBeamHoleWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 1.0 - holeRim * .55;')
+          .replace('#include <common>', `#include <common>
+            uniform int uBeamHoleCount;
+            uniform vec3 uBeamHoleOrigin[10];
+            uniform vec3 uBeamHoleDir[10];
+            uniform float uBeamHoleRadius[10];
+            uniform float uBeamHoleRange[10];
+            varying vec3 vBeamHoleWorldPos;
+          `)
+          .replace('void main() {', `void main() {
+            float holeRim = 0.0;
+            for (int i = 0; i < 10; i++) {
+              if (i >= uBeamHoleCount) break;
+              vec3 holeRel = vBeamHoleWorldPos - uBeamHoleOrigin[i];
+              float holeAlong = dot(holeRel, uBeamHoleDir[i]);
+              if (holeAlong < -0.4 || holeAlong > uBeamHoleRange[i]) continue;
+              vec3 holePerp = holeRel - uBeamHoleDir[i] * holeAlong;
+              float holeDist = length(holePerp);
+              float holeEdge = 0.90
+                + 0.115 * sin(vBeamHoleWorldPos.y * 1.7 + vBeamHoleWorldPos.x * 0.63)
+                + 0.065 * sin(vBeamHoleWorldPos.z * 2.4 - vBeamHoleWorldPos.y * 0.8)
+                + 0.045 * sin((vBeamHoleWorldPos.x + vBeamHoleWorldPos.z) * 3.1);
+              float holeCut = uBeamHoleRadius[i] * holeEdge;
+              holeRim = max(holeRim, 1.0 - smoothstep(holeCut, holeCut * 1.22, holeDist));
+              if (holeDist < holeCut) discard;
+            }
+          `);
+      };
+      mat.customProgramCacheKey = () => 'hean-rock-beam-hole-v1';
       this.rockMats.push(mat);
       return mat;
     };
@@ -688,6 +783,42 @@ export class ArenaWorld {
       metalness: 0.06,
       side: THREE.DoubleSide,
     });
+    breakMat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.beamHoleUniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBeamHoleWorldPos;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBeamHoleWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 1.0 - holeRim * .55;')
+        .replace('#include <common>', `#include <common>
+          uniform int uBeamHoleCount;
+          uniform vec3 uBeamHoleOrigin[10];
+          uniform vec3 uBeamHoleDir[10];
+          uniform float uBeamHoleRadius[10];
+          uniform float uBeamHoleRange[10];
+          varying vec3 vBeamHoleWorldPos;
+        `)
+        .replace('void main() {', `void main() {
+          float holeRim = 0.0;
+          for (int i = 0; i < 10; i++) {
+            if (i >= uBeamHoleCount) break;
+            vec3 holeRel = vBeamHoleWorldPos - uBeamHoleOrigin[i];
+            float holeAlong = dot(holeRel, uBeamHoleDir[i]);
+            if (holeAlong < -0.4 || holeAlong > uBeamHoleRange[i]) continue;
+            vec3 holePerp = holeRel - uBeamHoleDir[i] * holeAlong;
+            float holeDist = length(holePerp);
+            float holeEdge = 0.90
+              + 0.115 * sin(vBeamHoleWorldPos.y * 1.7 + vBeamHoleWorldPos.x * 0.63)
+              + 0.065 * sin(vBeamHoleWorldPos.z * 2.4 - vBeamHoleWorldPos.y * 0.8)
+              + 0.045 * sin((vBeamHoleWorldPos.x + vBeamHoleWorldPos.z) * 3.1);
+            float holeCut = uBeamHoleRadius[i] * holeEdge;
+            holeRim = max(holeRim, 1.0 - smoothstep(holeCut, holeCut * 1.22, holeDist));
+            if (holeDist < holeCut) discard;
+          }
+        `);
+    };
+    breakMat.customProgramCacheKey = () => 'hean-rock-beam-hole-v1';
+
     const breakableSpecs: [number, number, number, number][] = [
       [-46, -6, 14.0, 52],
       [46, -6, 14.0, 56],
@@ -1119,10 +1250,12 @@ export class ArenaWorld {
     const diff = new THREE.Vector3();
     const rSq = radius * radius;
     const meshHitNorm = new THREE.Vector3();
+    const centerInsideBeamHole = this.pointInsideBeamHole(pos);
 
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
       if (obs.intact === false || !obs.mesh.visible) continue;
+      if (centerInsideBeamHole) continue;
       const b = obs.box;
 
       // Fast broadphase AABB reject
@@ -1508,8 +1641,10 @@ export class ArenaWorld {
     }
 
     if (!hitNormal) return null;
+    const finalPoint = origin.clone().addScaledVector(dir, bestDist);
+    if (!isGround && this.pointInsideBeamHole(finalPoint)) return null;
     return {
-      point: origin.clone().addScaledVector(dir, bestDist),
+      point: finalPoint,
       normal: hitNormal,
       distance: bestDist,
       isGround,
@@ -1547,7 +1682,80 @@ export class ArenaWorld {
     return shattered;
   }
 
+  /** Carves a real, see-through tunnel through every rock along the beam axis. */
+  public carveBeamHole(origin: THREE.Vector3, dir: THREE.Vector3, radius: number, range: number): void {
+    const idx = this.beamHoleCursor % this.maxBeamHoles;
+    this.beamHoleCursor++;
+    this.beamHoleOrigin[idx].copy(origin);
+    this.beamHoleDir[idx].copy(dir).normalize();
+    this.beamHoleRadius[idx] = Math.max(.5, radius);
+    this.beamHoleRange[idx] = Math.max(1, range + 2);
+    // Add dark, rocky tunnel walls for every wall thickness the beam crosses.
+    // Without these the cut is see-through but reads as a flat black sticker.
+    const ray = new THREE.Raycaster(origin, this.beamHoleDir[idx], 0, range + 2);
+    for (const obs of this.obstacles) {
+      if (!obs.mesh.visible || obs.intact === false) continue;
+      const hits = ray.intersectObject(obs.mesh, false);
+      if (hits.length < 2) continue;
+      let t0 = Infinity, t1 = -Infinity;
+      for (const h of hits) {
+        const along = h.point.clone().sub(origin).dot(this.beamHoleDir[idx]);
+        t0 = Math.min(t0, along);
+        t1 = Math.max(t1, along);
+      }
+      const len = t1 - t0;
+      if (!isFinite(len) || len < .35) continue;
+      const geo = new THREE.CylinderGeometry(radius * .80, radius * .80, len, 28, 1, true);
+      const sleeve = new THREE.Mesh(geo, this.beamSleeveMat);
+      sleeve.position.copy(origin).addScaledVector(this.beamHoleDir[idx], (t0 + t1) * .5);
+      sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), this.beamHoleDir[idx]);
+      sleeve.renderOrder = 3;
+      this.beamSleeveGroup?.add(sleeve);
+      this.beamSleeves.push(sleeve);
+    }
+    while (this.beamSleeves.length > 24) {
+      const old = this.beamSleeves.shift();
+      if (old) {
+        old.removeFromParent();
+        old.geometry.dispose();
+      }
+    }
+    this.beamHoleCount = Math.min(this.maxBeamHoles, this.beamHoleCount + 1);
+    this.beamHoleUniforms.uBeamHoleCount.value = this.beamHoleCount;
+    this.beamHoleUniforms.uBeamHoleOrigin.value = this.beamHoleOrigin;
+    this.beamHoleUniforms.uBeamHoleDir.value = this.beamHoleDir;
+    this.beamHoleUniforms.uBeamHoleRadius.value = this.beamHoleRadius;
+    this.beamHoleUniforms.uBeamHoleRange.value = this.beamHoleRange;
+    for (const mat of this.rockMats) mat.needsUpdate = true;
+  }
+
+  public clearBeamHoles(): void {
+    for (const s of this.beamSleeves ?? []) {
+      s.removeFromParent();
+      s.geometry.dispose();
+    }
+    if (this.beamSleeves) this.beamSleeves.length = 0;
+    this.beamHoleCount = 0;
+    this.beamHoleCursor = 0;
+    this.beamHoleRadius?.fill(0);
+    this.beamHoleRange?.fill(0);
+    if (this.beamHoleUniforms) this.beamHoleUniforms.uBeamHoleCount.value = 0;
+    for (const mat of this.rockMats ?? []) mat.needsUpdate = true;
+  }
+
+  public pointInsideBeamHole(point: THREE.Vector3): boolean {
+    for (let i = 0; i < this.beamHoleCount; i++) {
+      const rel = this.tmpWorldDiff.copy(point).sub(this.beamHoleOrigin[i]);
+      const along = rel.dot(this.beamHoleDir[i]);
+      if (along < -.4 || along > this.beamHoleRange[i]) continue;
+      rel.addScaledVector(this.beamHoleDir[i], -along);
+      if (rel.lengthSq() < this.beamHoleRadius[i] * this.beamHoleRadius[i] * .81) return true;
+    }
+    return false;
+  }
+
   public resetBreakables(): void {
+    this.clearBeamHoles();
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
       if (!obs.breakable) continue;

@@ -379,26 +379,19 @@ export class LimitlessSystem {
       seen.push(hit.point.clone());
       const grazing = Math.abs(hit.normal.dot(dir)) < .32;
       const radius = LIMITLESS.purple.cavityRadius * (grazing ? .9 : 1);
-      this.vfx.spawnCavity({
-        point: hit.point,
-        normal: hit.normal,
-        direction: dir,
-        radius,
-        crescent: grazing,
-        life: LIMITLESS.purple.cavityLife,
-      });
       this.destruction.spawnWallScrape(hit.point, hit.normal, dir, grazing ? 1.05 : 1.45);
       if (hit.isGround) {
         this.destruction.spawnCrater(hit.point, hit.normal, 8.5);
         this.vfx.spawnRing(hit.point, hit.normal, 24, .9, 0xb05cff, .1);
-      } else {
-        this.vfx.spawnRing(hit.point, hit.normal, 17, .7, 0xd9a8ff, .06);
       }
       this.audio.playLimitlessPurpleImpact(0, .72);
       const advance = radius * 2.4 + 1.6;
       cursor = hit.point.clone().addScaledVector(dir, advance);
       travelled += hit.distance + advance;
     }
+    // The beam leaves a real empty tunnel; wall shaders discard every fragment
+    // inside this world-space cylinder so the opening is see-through from any angle.
+    this.world.carveBeamHole(origin, dir, LIMITLESS.purple.cavityRadius * .82, beamLength);
   }
 
   private mobileMaxCavities(): number {
