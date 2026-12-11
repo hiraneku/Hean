@@ -1,124 +1,343 @@
 # HEAN — 3D Anime Aerial Magic Combat
 
-Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript + Three.js + Custom GLSL Shaders + Web Audio API), dirancang agar bisa dimainkan langsung di browser dan dideploy ke **GitHub Pages**.
+Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript + Three.js + Custom GLSL Shaders + Web Audio API) yang bisa dimainkan langsung di browser dan dideploy ke **GitHub Pages**.
+
+Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga fase, dan menyusun sendiri loadout dari **17 spell** di **2 deck** dengan **4 slot**. Hampir seluruh isi game dibuat secara prosedural: model, pedang, portal, ledakan, dan efek memakai geometri Three.js + shader kustom, sedangkan semua suara disintesis real-time lewat Web Audio API. Tidak ada file model, tekstur, atau audio eksternal — satu-satunya aset biner adalah font `ResonanceKana.woff2`.
+
+- **Stack:** TypeScript strict, Three.js 0.172, GLSL, Web Audio, Vite 6.
+- **Target:** desktop dan HP (kontrol sentuh otomatis aktif di perangkat layar sentuh).
+- **Build statis:** hasil produksi ada di `docs/` untuk GitHub Pages.
 
 ## Fitur Utama
 
-- **High-Speed 3D Free Flight & Air-Dash (`Shift`)**: Terbang bebas di arena monolith dengan *white ribbon trail*, *sonic boom air-break shockwave ring*, *dynamic FOV kick*, *anime speed lines*, dan *ground-skim debris trench*.
-- **Auto-Defense Hexagonal Magic Shield**: Klaster perisai heksagonal biru-cyan menyala (*custom GLSL honeycomb shader*) muncul otomatis tepat di lintasan serangan musuh yang hampir mengenai pemain untuk memblokir dan membelokkan proyektil. Tahan **Klik Kanan (RMB)** untuk mengaktifkan *Overguard Reflect* dan memantulkan serangan langsung kembali ke Boss.
-- **Gate of Babylon · Royal Armory**: Primary 0 mana dengan portal riak emas, empat relik emas bergagang yang tampil utuh sebelum melesat, dan jejak serat cahaya dengan taburan bintang emas. Gate masuk `HOMING` saat boss terlihat di layar tanpa batas jarak penguncian atau `CAM LOCK`, dan beralih ke `FREE` saat boss keluar layar atau tertutup monolith. Akuisisi diperbarui sampai relik lepas; relik `HOMING` tetap mengejar walau kamera menoleh, dan relik `FREE` tetap lurus. **Cascade** konvergen pada cast ke-8 dan **Fan** menyebar pada cast ke-16 (berulang). Enam hit tubuh memicu detonasi; Hex Guard maupun monolith tetap bisa menghentikan relik.
-- **Gate of Babylon · Royal Deluge**: Pilihan **Heavy** yang bisa dipasang lewat **Grimoire**, terpisah dari Royal Armory. Tekan **RMB/F/Q** atau ketuk **DELUGE** sekali (**40 mana / 21 dtk cooldown sejak aktivasi**). **100 portal** terbuka dari dekat ke jauh; **699 relik** (559 pedang ilahi) melesat dalam tujuh lintasan, berpasangan tiap **44 ms**. Sayatan pedang, percikan tombak, dan dentuman kapak menambah retakan tekanan; stagger break memadamkan sigil persiapan dan mendorong Boss. Setelah Goldfall, **Royal Treasure** menjadi relik ke-700: formasi rentetan menutup. **Satu portal langit terpisah** terbuka di atas kolom Boss saat itu (`HOMING`) atau titik bidik awal (`FREE`), bukan menempel di atas pemain. Mulutnya mendatar, **menghadap ke tanah**, menaungi separuh arena, dan berada setidaknya **100 m** di atas portal rentetan tertinggi. Lingkaran portal terbentuk bertahap sebelum pedang emas **312 m** keluar dari ujungnya dan turun selama **2,68 dtk**. Kontak langsung dengan Boss di udara memicu impact frame ala proyektil dan menghempaskannya ke bawah tanpa damage tambahan. Saat ujung menyentuh lantai atau atap, muncul impact frame benturan dan satu ledakan emas. Gelombang permukaan dan dinding debu merambat hingga sekitar **280 m** sambil melontarkan puing; bilah menancap sebentar sebelum memudar, meninggalkan bekas tusukan emas hingga reset. Boss di dalam area yang ditandai (radius **108 m**) menerima **160 damage** dari benturan. Boss yang sudah terhempas ke bawah tidak dilontarkan kembali ke atas oleh gelombang itu. Durasi normal sekitar **20,9 dtk**. Pemain tetap bebas bergerak dan memakai Primary. Preset hanya mengubah detail visual. Deluge tidak mengisi mark Treasury.
-- **Enkidu — Chains of Heaven (天の鎖)**: Signature pengikat Boss di tanah, di atap, maupun di udara. Celah cahaya merekah jadi portal beriak, lalu mata tombak dan rantai emas 3D mengunci Boss di titik kontak. Rantai ditarik kembali jika dilepas; benturan kuat mematahkannya dan melontarkan serpihan logam. Kamera tetap di bawah kendali pemain.
-- **Cursed Speech · Jugon (呪言)**: Satu Signature dengan enam belas titah di Deck Jugon; pilih empat untuk tiap preset. Gelombang suara 3D berlapis mengguncang pandangan; tulisan Jepang muncul singkat di atas saat kata dilepas. [Catatan visual](references/cursed-speech.md).
-- **Ea — Enuma Elish (天地乖離す開闢の星)**: Utility sinematik. Kunci emas mungil melayang dan membuka kisi merah berlapis. Pola padam dari atas ke bawah tanpa menyusut; setelah itu Ea terbentuk, mengisi bintang di ujungnya, dan melepas beam merah-hitam yang menghantam arena. [Catatan referensi](references/ea-enuma-elish.md).
-- **Zoltraak Offensive Magic**: Tembakan cepat *magic bolts* (**Klik Kiri**) dan *Charged Giant Piercing Beam* (**Tahan `F` / `Q`**) dari lingkaran sihir berputar (*rotating ornate arcane sigil shader*).
-- **Koreksi sihir pelacak**: Relik Babylon, Fuga, Rapid Lance, dan Octa-Halo Barrage mempertahankan lengkungan terbang semula. Jika lintasan akhir nyaris meleset, proyektil mengoreksi arah secara bertahap, dengan sedikit antisipasi saat boss menyilang cepat. Kontak dihitung sepanjang lintasan terhadap boss yang bergerak; pada hit langsung, pilar Fuga berpusat tepat di bawah posisi boss saat benturan.
-- **Anime "Sakuga" VFX Pipeline**:
-  - **2 Gaya Impact Frames** (*Radial Halftone B&W Manga Burst* & *High-Contrast Black Silhouette Flash*) + *Hitstop freeze-frames*.
-  - **Cel-Shaded Anime Explosions** dengan *dark comic rim outline*, jarum percikan radial, dan kepulan asap.
-  - **Dynamic 3D Rock Craters & Flying Debris** di permukaan tanah maupun dinding monolith.
-- **3-Phase Archmage Boss Duel**: Rapid Zoltraak Barrage, 4 Orbiting Arcane Funnel Orbs, Curving Homing Bolts, Boss Hex Guard, dan Giant Cataclysm Charged Beam.
-- **Procedural Web Audio SFX**: Seluruh suara (angin terbang, *sonic boom*, denting kristal *hex deflect*, *beam charge*, ledakan) disintesis secara real-time tanpa file audio eksternal.
+- **High-Speed 3D Free Flight & Air-Dash (`Shift`)**: terbang 360°, dash sonik, wall-kick, slide tanah, *white ribbon trail*, *sonic boom air-break shockwave ring*, *dynamic FOV kick*, *anime speed lines*, dan *ground-skim debris trench*.
+- **Auto-Defense Hexagonal Magic Shield**: klaster perisai heksagonal cyan (*custom GLSL honeycomb shader*) otomatis mencegat serangan yang hampir mengenaimu. Empat ancaman berbeda dalam 1,2 detik membuat perisai **OVERCHARGED / PRISM**, dan shield kembali siap setelah jeda singkat. Boss juga punya **Hex Guard** yang bisa memblokir relik dan beam pemain.
+- **17 spell, 2 deck, 4 slot**: Primary (klik kiri), Heavy (RMB / `F` / `Q`), Signature (`E` / `3`), Utility (`X` / `2` / `B`). Kombinasi bebas lewat **Grimoire**.
+- **Gate of Babylon · Royal Armory**: Primary 0 mana, portal riak emas, relik HOMING/FREE, formasi **Cascade** dan **Fan**, mark **Treasury**, dan bonus *surround* dari portal yang sudah terbuka.
+- **Gate of Babylon · Royal Deluge**: Heavy 40 mana — 100 portal, 699 relik, tujuh lintasan, lalu pedang langit **Royal Treasure** setinggi 312 m yang menghantam arena.
+- **Enkidu — Chains of Heaven**: Signature pengikat Boss di tanah, atap, atau udara; rantai emas 3D, tanpa damage, patah oleh benturan berat.
+- **Cursed Speech · Jugon**: Signature dengan 16 titah; pilih empat untuk tiap preset J1/J2, lengkap dengan *Freeze Time*, *Die*, dan *Erase*.
+- **Ea — Enuma Elish**: Utility sinematik 52 mana; kunci emas, kisi merah 216 m, ritual, lalu beam 8 detik yang bisa diarahkan.
+- **Set kutukan ala JJK**:
+  - **Cleave** — tebasan adaptif Primary 0 mana; jaring laba-laba 3D jarak dekat atau Twin Cross-Slash dari jauh.
+  - **Dismantle** — Heavy charge yang benar-benar membelah menara monolit dan menghapus proyektil di bidang potong.
+  - **World-Cutting Slash** — mantra tiga bait, waktu melambat, lalu satu tebasan 2.550 m yang membelah arena dan mengeksekusi Boss di bawah 22% HP.
+  - **Malevolent Shrine** — domain 260 m selama 14 detik dengan blender *sure-hit*, eksekusi ≤18% HP, regen mana 2,4×, dan kombo Fuga.
+  - **Fuga · Divine Flame** — anak panah api pelacak 2.650 m dan pilar thermobaric 315 m dari permukaan tanah.
+  - **Air-Step · Chainsaw** — tiga tahap lompatan udara dengan gergaji Dismantle, Shred Barrage, dan Sky-Breaker.
+  - **Boogie Woogie** — 7 charge tukar posisi "530.000 IQ": counter, delivery, trap, Cursed Pebble, Guillotine, dan Feint Clash.
+  - **RCT · Domain Amplification** — heal +46 HP, parry 0,42 detik, penawar 100% proyektil/beam, dan **BLACK FLASH** + ZONE 120%.
+- **Zoltraak Offensive Magic**: *Rapid Lance* 0 mana (klik kiri) dan *Grand Zoltraak Beam* charge yang bisa memicu **Beam Clash**.
+- **3-Phase Archmage Boss Duel**: barrage, curved homing volley, 4 funnel orb, heavy orb, charged beam, **Cross-Laser Cage** (fase 2+), **Skyfall Meteor Rain** (fase 3), Hex Guard, dan three-phase intro.
+- **Anime "Sakuga" VFX Pipeline**: dua gaya impact frame (radial halftone manga dan silhouette flash) plus varian Dismantle/WCS/Shrine/Jugon, hitstop freeze-frame, cel-shaded explosion, crater 3D, dan debris.
+- **Procedural Web Audio SFX**: angin terbang, sonic boom, denting hex, beam charge, ledakan, genta Enkidu, riak Gate, dan tembakan Ea — semuanya disintesis tanpa file audio.
+- **Aksesibilitas & sandbox**: slider camera shake / screen flash / FOV punch, god mode, infinite mana, boss on/off, tiga difficulty, tiga tema arena, tiga preset grafis, kamera orang pertama/ketiga, dan ragdoll camera.
 
-## Mencoba finisher Royal Deluge
+## Kontrol
 
-1. Di menu **Grimoire**, pilih **Gate of Babylon · Royal Deluge**, lalu pasang di slot **Heavy** pada deck yang ingin dipakai. Deck tersimpan tidak diubah otomatis.
-2. Pilih **Mulai Duel**, lalu tekan **F** sekali di PC atau ketuk **DELUGE** sekali di layar sentuh. Kamu bisa tetap bergerak dan menembak selama rentetan.
-3. Setelah **699 relik** (sekitar **17 detik permainan**), tengok ke portal langit di atas kolom sasaran. Seluruh finisher berlangsung langsung di arena, tanpa mengambil alih kamera duel. Cast batal jika duel berakhir sebelum benturan.
+### PC (Keyboard & Mouse)
 
-## Mencoba kombo Enkidu + Gate of Babylon
+| Input | Aksi |
+| --- | --- |
+| `W A S D` | Terbang / bergerak relatif terhadap kamera |
+| `SPACE` | Naik / lompat; tekan **dua kali** untuk masuk mode terbang |
+| `CTRL` / `C` | Turun / slide saat di tanah |
+| `SHIFT` | Sonic Air-Dash (dash saat mendekati serangan memicu **Perfect Dodge**) |
+| `Klik Kiri` | Primary: tembak Zoltraak, tembak relik Gate, atau tahan Cleave |
+| `RMB` / `F` / `Q` | Heavy: tekan sekali untuk Royal Deluge; tahan untuk Beam / Dismantle |
+| `E` / `3` | Signature terpasang (Enkidu, Jugon, Fuga, WCS, Octa-Halo) |
+| `X` / `2` / `B` | Utility terpasang (Ea, Blink, Boogie, RCT, Air-Step, Shrine) |
+| `4`–`7` | Ucapkan titah Jugon dari slot preset aktif |
+| `J` | Ganti preset Jugon J1/J2 tanpa merapal |
+| `Z` / `1` / Scroll | Tukar Deck A ↔ B |
+| `V` | Ganti kamera orang pertama / ketiga |
+| `TAB` | Toggle Target Lock-On (CAM LOCK / CAM FREE) |
+| `T` | Toggle Slow-Mo |
+| `R` | Reset Arena |
+| `ESC` | Buka menu & sandbox (melepas pointer lock) |
 
-1. Di **Grimoire**, pasang **Enkidu — Chains of Heaven** di slot **Signature** dan **Gate of Babylon · Royal Armory** di slot **Primary** pada deck yang sama. Default dan deck tersimpan tidak diganti otomatis.
-2. Saat Boss **terlihat dan dalam 180 m**, tekan **E / 3** atau ketuk **ENKIDU** (**26 mana sekali aktivasi**). Portal terbuka bertingkat di sekitar Boss agar rantai menyambar dari beberapa arah, bukan dari satu baris mendatar. Portal bawah menyesuaikan lantai atau atap dan lilitan tetap mengunci di badan Boss. Jika Boss bergerak, formasi mengantisipasi arahnya dan ujung rantai mengoreksi saat menyambar. Cast ditolak tanpa biaya jika sasaran tidak terlihat atau tidak ada ruang untuk portal. Jika portal sudah terbuka, Boss masih bisa keluar dari formasi sebelum rantai menutup.
-3. Portal terbuka selama sekitar **0,4 dtk**, lalu rantai mengunci Boss setelah benar-benar menyambar. Serangan yang sedang disiapkan batal, tetapi tembakan dan beam yang sudah lepas tetap aktif. Tidak ada timer ikatan atau biaya pemeliharaan; lilitannya makin tebal di fase yang lebih tinggi. Rantai sendiri tidak memberi damage.
-4. Saat terdengar dentang logam, **tahan FIRE / klik kiri** untuk menembakkan relik Gate. Hit biasa tidak melepas Boss; benturan terkonfirmasi seperti stagger break, ledakan Treasury, atau finisher Royal Deluge mematahkan rantai. Untuk melepas manual, tekan **E / 3** atau ketuk **ENKIDU** lagi. **Cooldown 3 dtk** mulai ketika sihir berakhir dan dibagi antar deck.
+> Catatan: `RMB` adalah Heavy. Perisai heksagonal bekerja **otomatis** dan tidak punya tombol pantul manual.
 
-## Mencoba Ea — Enuma Elish
+### Mobile (HP — Otomatis Aktif di Layar Sentuh)
 
-1. Pasang **Ea — Enuma Elish** di **Grimoire → Utility**. Utility bawaan dan deck tersimpan tidak diganti otomatis.
-2. Tekan **X / 2 / B** atau ketuk **EA** sekali (**52 mana**). Kunci emas turun dari portal dan melayang tanpa tangan. *Mystic Geometric Pattern* mempertahankan kisi awal 57 m, lalu menambah panel dan cabang bertingkat hingga **216 m** dengan bentang sekitar **130 m**. Pola bertahan lebih dari 2 detik, lalu pudar dari puncak ke pangkal tanpa mengubah ukuran atau posisi. Cahaya emas menempa Ea sebelum drum, badai, petir, dan bola energi mulai menguat.
-3. Kamu tetap bisa bergerak selama persiapan sekitar **14 detik**. Kisi berkobar merah; tiga drum mengaduk pusaran dan petir, lalu bola api berkilau terbentuk di mahkota Ea. Saat **SIAP** berakhir, tembakan menyala otomatis. **Gerakkan mouse atau geser layar untuk mengarahkan beam saat menyala.** Boss yang terlihat dekat bidikan memicu **LOCK** dan tetap diikuti meski kamu bergerak; Cam Lock memperlebar sudut tangkap. Gunakan tombol **EA** lagi saat beam menyala untuk membidik bebas sampai tembakan berakhir.
-4. Beam bertahan **8 detik**, dengan penampang lebih lebar dan tanpa batas jarak tetap. Ia tertahan di lantai atau dinding gunung dan lanjut dari titik benturan bila monolit di depannya remuk. Kontak pertama mendorong Boss searah tembakan, lalu Boss tidak bergerak atau menyerang sampai beam padam. Boss menerima **32 damage saat kontak**, lalu **32 tiap 0,25 detik** selama berada dalam volume aktif. Arahkan menjauh untuk menghentikan damage; Boss tetap tertahan dan tidak terdorong dua kali. Bolt musuh yang menyentuh beam terurai. Lantai yang tersapu hangus; tembakan menukik meninggalkan retakan, debu, bara, dan puing. **Reset Arena** menghapus bekas itu dan memulihkan monolit. Beam reguler dan **Beam Clash** tetap terpisah dari Ea.
-5. Ea baru terurai setelah beam padam. **Cooldown 5 detik** dibagi antar deck dan dimulai setelah Ea lenyap. Terhempas atau mengganti Utility sebelum tembakan membatalkan ritual dan memulai cooldown tanpa mengembalikan mana. Setelah beam menyala, ia selesai meski deck berganti atau duel berakhir.
+- **Floating Joystick (kiri)**: terbang 3D ke segala arah.
+- **Geser sisi kanan**: putar kamera 360°. Mode **LOCK** aktif otomatis di HP.
+- **FIRE**: tahan untuk Primary; geser jempol sambil menahan untuk membidik.
+- **DASH**: dash / Perfect Dodge.
+- **BEAM / DELUGE / SLICE**: Heavy sesuai spell terpasang.
+- **SALVO / ENKIDU / JUGON / FUGA / WCS / SHRINE**: Signature.
+- **BLINK / CLAP / RCT·DA / AIRSTEP / EA**: Utility.
+- **Kartu titah di bawah tengah**: ketuk untuk merapal; **J1 / J2** untuk ganti preset; **JUGON** untuk mengulang titah terakhir.
+- **▲ NAIK / ▼ TURUN**: atur ketinggian (label berubah menjadi JUMP / SLIDE saat di tanah).
+- **Tombol cepat atas**: `LOCK`, `SLOW`, `R` (reset), `☰` (menu & sandbox).
+- Panel kontrol sentuh bisa dimatikan lewat **Menu → Kontrol & Sandbox** (berguna untuk perangkat hybrid).
 
-## Cursed Speech · Deck Jugon
+### Menu & Sandbox
 
-1. Buka **Grimoire → Deck Jugon → Atur Deck** dari menu utama atau pause. Pilih J1/J2, pilih slot, lalu pilih dari **enam belas titah** berkategori Kontrol, Gerak, Damage, dan Utilitas. Titah yang sudah terpasang akan bertukar posisi. Susunan, nama, dan preset aktif tersimpan di perangkat.
-2. Pasang **Cursed Speech · Jugon** di slot **Signature** Deck A atau B. Palet empat titah hanya muncul saat Deck A/B yang aktif memakai Jugon. Ganti preset dengan **J** atau ketuk tombol **J1 / J2** di palet. Ini tidak mengganti Deck A/B dan tidak merapal.
-3. Bidik sasaran titah, lalu tekan **4–7** atau ketuk kartu untuk merapal dari slot itu. **E / 3** atau tombol **JUGON** mengulang titah terakhir di preset aktif, atau slot pertama jika belum ada. Gelombang merambat hingga **190 m** dan tidak menembus medan.
+Menu punya tiga tab: **DUEL & VISUAL**, **GRIMOIRE**, dan **KONTROL & SANDBOX**.
 
-| Tombol bawaan J1 | Titah | Efek saat gelombang mengenai Boss | Mana / cooldown |
-| --- | --- | --- | --- |
-| **4** | **Don’t Move** · 動くな (*Ugoku na*) | Boss terkunci sampai benturan langsung mengenainya atau kamu menjauh **254 m**. Proyektil yang sudah dilepas tetap berjalan. | 17 / 2,8 dtk |
-| **5** | **Stop** · 止まれ (*Tomare*) | Boss dan semua proyektilnya, termasuk beam, berhenti. Proyektil tidak membahayakan selama beku; mereka melanjutkan lintasan ketika kamu menjauh **208 m**. Hit tidak membatalkan Stop. | 28 / 4,6 dtk |
-| **6** | **Sleep** · 眠れ (*Nemure*) | Boss jatuh bila sedang terbang. Tidur hingga **6 detik** dan mengabaikan hit ringan. Hit berat seperti Dismantle atau impact awal beam langsung membangunkannya dan tetap memberi damage normal. Proyektil lama tidak ikut tertidur. | 31 / 4,1 dtk |
-| **7** | **Run Away** · 逃げろ (*Nigero*) | Boss terhempas menjauh hingga **124 m**, atau berhenti lebih awal saat terhalang. Ini gerak paksa tanpa damage, knockback, atau ledakan benturan. | 21 / 3,2 dtk |
+- **Difficulty:** Zen / Normal / Hyper (tempo serangan, damage, dan dorongan Beam Clash Boss).
+- **Tema arena:** Daylight / Sunset / Eclipse.
+- **Grafis:** High / Balanced / Lite (DPR, shadow, jumlah partikel, detail trail).
+- **Kamera:** third-person / first-person, target lock, ragdoll camera, sensitivitas 0,4–2,2×, base FOV 60–105°.
+- **Efek:** slider camera shake, screen flash, dan FOV punch 0–150% untuk kenyamanan.
+- **Sandbox:** auto defense, infinite mana, god mode, boss aktif/nonaktif, impact frames, slow-mo, gate debug ring, mute audio.
+- **Reset Arena** memulihkan HP, monolit, puing, kawah, bekas Ea/WCS, dan cooldown.
 
-Titah lainnya bisa dipasang ke **slot mana saja**. Susunan bawaan dan simpanan J1/J2 tidak berubah.
+## Grimoire: Build 17 Spell
+
+Setiap deck punya empat slot bertipe tetap. Spell hanya bisa dipasang pada slot asalnya.
+
+| Slot | Tombol | Isi |
+| --- | --- | --- |
+| **PRIMARY** | Klik kiri / FIRE | Zoltraak: Rapid Lance · Gate of Babylon · Cleave |
+| **HEAVY** | RMB / F / Q · BEAM | Grand Zoltraak Beam · Dismantle · Royal Deluge |
+| **SIGNATURE** | E / 3 · SALVO | Octa-Halo Barrage · Enkidu · Cursed Speech · Fuga · World-Cutting Slash |
+| **UTILITY** | X / 2 / B · BLINK | Ea · Arcane Blink · Boogie Woogie · RCT Domain Amp · Air-Step · Malevolent Shrine |
+
+**Daftar lengkap:**
+
+| Spell | Slot | Mana | Cooldown / charge | Peran |
+| --- | --- | --- | --- | --- |
+| Zoltraak: Rapid Lance | Primary | 0 | 0,13 dtk / tembakan | Tekanan konstan, pembangun stagger |
+| Gate of Babylon · Royal Armory | Primary | 0 | 0,24 dtk / draw | Relik homing, formasi, Treasury |
+| Cleave | Primary | 0 | 0,15 / 0,25 dtk | Tebasan adaptif dekat & jauh |
+| Grand Zoltraak Beam | Heavy | 30 (12 saat overcharge) | charge 0,55 dtk | Beam besar & Beam Clash |
+| Dismantle | Heavy | 28 (12) | charge 0,45 dtk | Potong monolit & proyektil |
+| Royal Deluge | Heavy | 40 | 21 dtk sejak aktivasi | Finisher rentetan + pedang langit |
+| Octa-Halo Homing Barrage | Signature | 24 (12) | 5 dtk | 12 tombak pelacak |
+| Enkidu — Chains of Heaven | Signature | 26 | 3 dtk | Ikat Boss tanpa damage |
+| Cursed Speech · Jugon | Signature | 17–64 | 2,8–14,5 dtk per titah | Kontrol, damage, utilitas |
+| Fuga · Divine Flame | Signature | 34 (18) | 7,5 dtk | Panah api + pilar thermobaric |
+| World-Cutting Slash | Signature | 38 (18) | 8,5 dtk | Tebasan dunia + eksekusi |
+| Ea — Enuma Elish | Utility | 52 | 5 dtk setelah ritual | Beam sinematik 8 detik |
+| Arcane Blink | Utility | 10 (+30 saat dodge) | 2 charge · 1,1 dtk | Warp 105 m, ambush, decoy |
+| Boogie Woogie | Utility | 8 (Feint 0) | 7 charge · 1,28 dtk | Tukar posisi & mindgame |
+| RCT · Domain Amplification | Utility | 16 (+45 saat Black Flash) | 5,5 dtk | Heal, parry, penawar serangan |
+| Air-Step · Chainsaw | Utility | 8 (+7 saat shred) | 3 charge · 0,95 dtk | Rantai lompatan udara |
+| Malevolent Shrine | Utility | 30 | 18 dtk per deck | Domain 14 detik |
+
+**Cara memasang:**
+
+1. Buka **GRIMOIRE** dari menu utama atau pause.
+2. Pilih **Deck A** atau **Deck B**, lalu klik kartu slot untuk memfilter spell yang cocok.
+3. Pilih spell di daftar, lalu tekan tombol **PASANG / LEPAS** untuk deck yang sedang diedit.
+4. Gunakan **SALIN → DECK A/B** untuk menyalin loadout, **RESET** untuk mengembalikan default, atau tombol **×** pada slot untuk mengosongkannya.
+
+Susunan deck dan preset Jugon disimpan di perangkat (`localStorage`). Pengaturan visual/sandbox tidak disimpan dan kembali ke default setelah reload.
+
+**Deck bawaan:**
+
+- **DECK A · AETHER** — Rapid Lance · Grand Beam · Octa-Halo Barrage · Arcane Blink.
+- **DECK B · SHRINE** — Cleave · Dismantle · World-Cutting Slash · Malevolent Shrine.
+
+## Panduan Spell
+
+### Zoltraak & Aether
+
+- **Rapid Lance** (Primary, 0 mana): tahan klik kiri untuk rentetan tombak sihir dengan aksen cincin akselerasi. Tetap menekan Boss membangun stagger; ideal sambil strafe.
+- **Grand Zoltraak Beam** (Heavy, 30 mana): tahan hingga cincin reticle penuh lalu lepas. Beam memicu impact frame + hitstop dan menghantam Boss. Bila bertemu beam Boss, terjadi **Beam Clash**: tahan/tap FIRE untuk mendorong bar ke arah lawan. Setelah **Perfect Dodge**, biaya turun ke 12 mana dan charge selesai instan.
+- **Octa-Halo Homing Barrage** (Signature, 24 mana): delapan lingkaran sihir membentuk sayap, lalu 12 tombak melengkung mengejar Boss. Tetap menembak walau kamu bermanuver. Biaya 12 mana saat overcharge.
+- **Arcane Blink** (Utility, 10 mana, 2 charge): warp ±105 m mengikuti arah terbang, menembus monolit, dan bisa mengunci punggung Boss sebagai **Ambush**. Meninggalkan lima bayangan + decoy yang mengecoh proyektil homing; gelombang kedatangan memusnahkan peluru di sekitar titik mendarat. Tahan tombol untuk mode bidik slow-mo.
+
+### Gate of Babylon · Royal Armory
+
+Primary 0 mana. Portal riak emas menampilkan relik utuh sebelum dilesatkan.
+
+- **Aim mode:** `HOMING` selama Boss terlihat di layar — tanpa batas jarak dan tanpa CAM LOCK; `FREE` saat Boss keluar layar atau tertutup monolit. Akuisisi diperbarui sampai relik lepas. Relik HOMING tetap mengejar walau kamera menoleh; relik FREE tetap lurus mengikuti bidikan saat cast.
+- **Formasi:** aksi tembak ke-8 membuka **Cascade** (4 relik, selang 55 ms), aksi ke-16 membuka **Fan** (3 jalur melebar), lalu pola berulang.
+- **Treasury:** tiap hit tubuh mengisi satu mark; mark hangus setelah 4 detik tanpa hit. Hit ke-6 meledak untuk **+34 damage** dan mengosongkan mark. Blok dan tumbukan dinding tidak dihitung.
+- **Surround:** tiap portal yang sudah terbuka saat cast menambah **+4,5% damage**, maksimal **+13,5%**.
+- Relik tetap bisa dihentikan Hex Guard Boss maupun monolit.
+
+### Gate of Babylon · Royal Deluge
+
+Heavy 40 mana, cooldown 21 detik sejak aktivasi, durasi normal ±20,9 detik. Tekan **RMB / F / Q** atau ketuk **DELUGE** sekali.
+
+1. **100 portal** terbuka dari dekat ke jauh; **699 relik** (559 pedang ilahi) melesat dalam tujuh lintasan, berpasangan tiap **44 ms**. Pemain tetap bebas bergerak dan memakai Primary.
+2. Sayatan pedang, percikan tombak, dan dentuman kapak menambah retakan tekanan; rangkaian hit bisa membuat Boss stagger dan membatalkan persiapan serangannya.
+3. Setelah Goldfall, **Royal Treasure** menjadi relik ke-700. Satu **portal langit terpisah** terbuka di atas kolom Boss saat itu (`HOMING`) atau titik bidik awal (`FREE`) — minimal **100 m** di atas portal rentetan tertinggi, mulutnya mendatar menghadap tanah.
+4. Pedang emas **312 m** keluar ujung-dulu dan turun selama **2,68 detik**. Kontak langsung dengan Boss di udara memicu impact frame dan menghempaskannya ke bawah tanpa damage tambahan.
+5. Saat ujung menyentuh lantai atau atap, impact frame benturan + satu ledakan emas. Gelombang permukaan dan dinding debu merambat hingga ±**280 m**, melontarkan puing, dan meninggalkan bekas tusukan emas sampai arena direset. Boss di area bertanda (radius **108 m**) menerima **160 damage**.
+6. Deluge tidak mengisi mark Treasury. Preset grafis hanya mengubah detail visual, bukan jumlah relik atau damage.
+
+### Enkidu — Chains of Heaven (天の鎖)
+
+Signature 26 mana, cooldown 3 detik, jangkauan 180 m.
+
+1. Saat Boss terlihat, tekan **E / 3**. Portal terbuka bertingkat di sekitar Boss — bukan satu baris mendatar — agar rantai menyambar dari beberapa arah. Portal bawah menyesuaikan lantai atau atap.
+2. Portal terbuka ±0,4 detik sebelum rantai mengunci. Boss masih bisa keluar dari formasi atau mencari perlindungan sebelum kontak. Cast ditolak tanpa biaya jika sasaran tidak terlihat atau tidak ada ruang portal.
+3. Ikatan tidak punya timer atau biaya pemeliharaan. Persiapan serangan Boss batal, tetapi proyektil dan beam yang sudah lepas tetap aktif. Rantai sendiri tidak memberi damage.
+4. Tahan **FIRE** untuk menembakkan relik Gate. Hit biasa tidak melepas; benturan terkonfirmasi seperti stagger break, ledakan Treasury, atau bilah finisher Deluge mematahkan rantai. Tekan **E / 3** lagi untuk melepas manual.
+5. Cooldown mulai saat sihir berakhir dan dibagi antar deck; ikatan tetap aktif walau kamu berganti deck.
+
+### Cursed Speech · Jugon (呪言)
+
+Signature dengan 16 titah di **Deck Jugon**; pilih empat untuk tiap preset J1/J2. Gelombang merambat hingga **190 m**, tidak menembus medan, dan bidikan mengikuti arah kamera.
+
+1. Buka **GRIMOIRE → Deck Jugon → Atur Deck** dari menu utama atau pause. Pilih J1/J2, pilih slot, lalu pilih titah. Titah yang sudah terpasang akan bertukar posisi bila bentrok.
+2. Pasang **Cursed Speech · Jugon** di slot Signature Deck A/B. Palet empat titah hanya muncul saat deck aktif memakai Jugon.
+3. Tekan **4–7** atau ketuk kartu untuk merapal. **E / 3** atau **JUGON** mengulang titah terakhir di preset aktif (slot pertama jika belum ada). **J** mengganti preset tanpa merapal.
+4. Cooldown tiap titah mulai setelah gelombang dan efeknya selesai, serta dibagi antar preset dan Deck A/B. Titah fisik terakhir yang mengenai Boss menggantikan kendali gerak sebelumnya; **Silence** berjalan terpisah.
 
 | Titah | Efek saat gelombang mengenai Boss | Mana / cooldown |
 | --- | --- | --- |
-| **Silence** · 黙れ (*Damare*) | Memutus persiapan skill dan menonaktifkan serangan, funnel, serta Hex Guard selama **7 detik duel aktif**. Boss masih bisa bergerak dan naik/turun. Tembakan yang sudah lepas tidak ikut berhenti. | 27 / 6,4 dtk |
-| **Weaken** · 衰えろ (*Otoroero*) | Memangkas seluruh kekuatan serangan Boss sebesar **50% selama 10 detik** (serangan fisik, proyektil, beam, maupun Beam Clash) sekaligus melemahkan ketahanan Hex Shield Boss sebesar **35%**. Proyektil yang dipantulkan via Return tetap memulihkan **100% damage aslinya** ke Boss. | 25 / 6,2 dtk |
-| **Launch** · 舞い上がれ (*Maiagare*) | Sentakan vertikal hingga **182 m/dtk**, sekitar **132 m** lebih tinggi bila ruang bebas. Tidak memberi damage; kontrol pulih saat Boss mendarat di permukaan solid. | 22 / 3,9 dtk |
-| **Come Here** · 来い (*Koi*) | Menarik Boss ke posisi pemain saat ini tanpa damage, berhenti pada jarak **16 m** atau lebih awal saat terbentur medan. | 20 / 3,6 dtk |
-| **Blast Away** · 吹き飛べ (*Fukitobe*) | **170 damage** saat gelombang kena, lalu hempasan **448 m/dtk**. Bisa melesat sekitar **560 m** di jalur terbuka; benturan medan tidak memberi damage kedua. | 34 / 5,6 dtk |
-| **Crush** · 潰れろ (*Tsuburero*) | Menghunjamkan Boss hingga **556 m/dtk**. Impact frame, hitstop, gelombang permukaan, dan puing muncul **saat Boss menghantam lantai atau atap**, bukan saat titah diucapkan. Tekanan tetap **24 damage tiap 0,4 dtk** selama maksimal **3,2 dtk** atau sampai Boss keluar dari zona beradius **25 m**. | 36 / 6 dtk |
-| **Die** · 死ね (*Shine*) | Memberi **kematian instan**: langsung menghancurkan Funnel yang tersapu gelombang suara dan membunuh Boss seketika berapa pun sisa HP, fase, maupun Hex Shield-nya (menghasilkan ledakan dan puing kekalahan fisik, berbeda dengan *Erase* yang mencabut eksistensi tanpa sisa). | 48 / 11,5 dtk |
-| **Erase** · 消えろ (*Kiero*) | Menghapus eksistensi target, proyektil, beam, maupun rintangan non-bedrock yang tersapu **sepenuhnya dari arena** — objek benar-benar dicabut dari eksistensi dan *scene graph* tanpa puing ledakan atau sekadar disembunyikan. | 64 / 14,5 dtk |
+| **Don’t Move** · 動くな (*Ugoku na*) | Boss terkunci sampai benturan langsung atau jarakmu mencapai 254 m. Proyektil yang sudah lepas tetap berjalan. | 17 / 2,8 dtk |
+| **Stop** · 止まれ (*Tomare*) | Boss dan semua proyekilnya, termasuk beam, berhenti. Proyektil tidak membahayakan selama beku; lanjut saat jarakmu mencapai 208 m. Hit tidak membatalkan Stop. | 28 / 4,6 dtk |
+| **Sleep** · 眠れ (*Nemure*) | Boss jatuh bila terbang. Tidur hingga 6 detik; hit ringan diabaikan, hit berat membangunkan dan tetap memberi damage normal. | 31 / 4,1 dtk |
+| **Run Away** · 逃げろ (*Nigero*) | Boss terhempas menjauh hingga 124 m, lebih awal bila terhalang. Tanpa damage atau ledakan. | 21 / 3,2 dtk |
+| **Silence** · 黙れ (*Damare*) | Memutus persiapan skill dan menonaktifkan serangan, funnel, serta Hex Guard selama 7 detik. Boss masih bisa bergerak. | 27 / 6,4 dtk |
+| **Weaken** · 衰えろ (*Otoroero*) | Memangkas seluruh kekuatan serangan Boss 50% selama 10 detik dan melemahkan ketahanan Hex Guard 35%. Return tetap memulihkan 100% damage asli. | 25 / 6,2 dtk |
+| **Launch** · 舞い上がれ (*Maiagare*) | Sentakan vertikal hingga 182 m/dtk, ±132 m lebih tinggi bila ada ruang. Tanpa damage; kendali pulih saat mendarat. | 22 / 3,9 dtk |
+| **Come Here** · 来い (*Koi*) | Menarik Boss ke posisimu, berhenti pada jarak 16 m atau saat terbentur medan. Tanpa damage. | 20 / 3,6 dtk |
+| **Blast Away** · 吹き飛べ (*Fukitobe*) | 170 damage saat gelombang kena, lalu hempasan 448 m/dtk (bisa ±560 m di jalur terbuka). | 34 / 5,6 dtk |
+| **Crush** · 潰れろ (*Tsuburero*) | Menghunjamkan Boss hingga 556 m/dtk. Impact frame dan gelombang muncul saat Boss menghantam lantai/atap. Tekanan 24 damage tiap 0,4 dtk maksimal 3,2 dtk atau sampai keluar zona 25 m. | 36 / 6 dtk |
+| **Die** · 死ね (*Shine*) | Kematian instan: menghancurkan Funnel yang tersapu dan membunuh Boss seketika, berapa pun HP, fase, atau Hex Guard-nya. | 48 / 11,5 dtk |
+| **Erase** · 消えろ (*Kiero*) | Mencabut target, proyektil, beam, atau rintangan non-bedrock dari eksistensi dan *scene graph* tanpa puing. | 64 / 14,5 dtk |
+| **Break** · 砕けろ (*Kudakero*) | Menghancurkan pilar, batuan, dan potongan batu yang tersapu (kecuali dinding gunung batas arena), tanpa efek langsung ke Boss. | 19 / 3,3 dtk |
+| **Return** · 戻れ (*Modore*) | Mengembalikan proyektil lepas yang tersapu langsung ke arah Boss dengan damage dan efek benturan aslinya. | 26 / 4,4 dtk |
+| **Scatter** · 散れ (*Chire*) | Menyebarkan proyektil yang tersapu ke berbagai arah tanpa mengubah laju atau tim asal. | 24 / 4,1 dtk |
+| **Freeze Time** · 時よ止まれ (*Toki yo Tomare*) | Menghentikan waktu di kubah radius 46 m selama 7 detik — Boss, proyektil, beam, dan puing membeku; pemain tetap bebas. Impuls serangan menumpuk lalu meledak serentak saat waktu berjalan lagi. | 44 / 12,5 dtk |
 
-| Titah Utilitas | Efek saat gelombang mengenai sasaran | Mana / cooldown |
-| --- | --- | --- |
-| **Break** · 砕けろ (*Kudakero*) | Hancurkan setiap pilar, bebatuan monolit arena, dan potongan batu yang tersapu pada permukaan terbuka (kecuali dinding gunung batas luar), tanpa efek langsung pada Boss. Objek di balik cover utuh tetap terlindungi pada cast yang sama. | 19 / 3,3 dtk |
-| **Return** · 戻れ (*Modore*) | Kembalikan proyektil lepas apa pun yang tersapu gelombang **langsung ke arah Boss**, mengalihkan proyektil musuh untuk menghantam Boss dengan laju, **damage**, dan **efek benturan (impact/knockback/pierce)** yang sama seperti aslinya. | 26 / 4,4 dtk |
-| **Scatter** · 散れ (*Chire*) | Sebar semua proyektil yang tersapu ke berbagai arah. Proyektil, laju, dan tim asal dipertahankan; tidak ada duplikasi atau penghancuran oleh titah. | 24 / 4,1 dtk |
-| **Freeze Time** · 時よ止まれ (*Toki yo Tomare*) | Menghentikan waktu di kubah beradius **46 m** selama **7 detik** — membekukan Boss, proyektil, beam, dan puing/potongan batu fisik di dalamnya sementara pemain tetap bergerak bebas. Seluruh impuls serangan pemain terhadap Boss yang membeku ditumpuk dan meledak serentak saat waktu kembali berjalan. | 44 / 12,5 dtk |
+Return dan Scatter berlaku untuk **proyektil lepas**, termasuk relik Gate dan panah Fuga. Beam tertambat, senjata yang masih ditarik dari portal, dan pedang Royal Deluge bukan proyektil lepas.
 
-Return dan Scatter berlaku untuk **proyektil lepas**, termasuk relic dan panah Fuga. Beam yang tertambat, senjata yang masih ditarik dari portal, dan pedang penutup Royal Deluge yang jatuh lewat animasi serangan bukan proyektil lepas. Jika Stop masih aktif, **Return** langsung melesatkan proyektil Boss yang tersapu kembali ke Boss, sedangkan **Scatter** menyimpan arah sebaran baru dan menahan proyektil Boss sampai Stop berakhir. Ketiga titah utilitas mengikuti bidikan saat dilepas tanpa menarik gelombang ke Boss.
+### Ea — Enuma Elish (天地乖離す開闢の星)
 
-Cooldown tiap titah mulai setelah gelombang dan efek **titah itu** selesai, dan tetap sama lintas preset serta Deck A/B. Titah lain tetap bisa dirapal saat yang sebelumnya aktif. Titah fisik terakhir yang mengenai Boss mengganti kendali gerak lama; **Silence berjalan terpisah** dan tidak membatalkan ikatan fisik. Mengganti preset tidak memutus persiapan, gelombang, atau efek. Enkidu atau Ea yang sudah mengikat Boss tetap mendapat prioritas.
+Utility 52 mana, cooldown 5 detik setelah Ea lenyap.
 
-## Kontrol (Mobile HP & PC)
+1. Tekan **X / 2 / B** sekali. Kunci emas turun dari portal dan melayang tanpa tangan. *Mystic Geometric Pattern* mempertahankan kisi awal 57 m, lalu menambah panel dan cabang bertingkat hingga **216 m** dengan bentang ±130 m. Pola pudar dari atas ke bawah tanpa menyusut.
+2. Cahaya emas menempa Ea sebelum drum, badai, petir, dan bola energi mulai menguat. Kamu tetap bebas bergerak selama persiapan ±**14 detik**.
+3. Saat **SIAP**, tembakan menyala otomatis. Gerakkan mouse atau geser layar untuk mengarahkan beam selama menyala. Boss yang terlihat dekat bidikan memicu **LOCK** dan tetap diikuti; tekan tombol EA lagi saat beam menyala untuk melepas lock dan membidik bebas.
+4. Beam bertahan **8 detik**, tanpa batas jarak tetap, dan tertahan di lantai atau dinding gunung. Kontak pertama mendorong Boss searah tembakan, lalu Boss tertahan dan tidak menyerang sampai beam padam. Damage **32 saat kontak**, lalu **32 tiap 0,25 detik** selama berada dalam volume aktif. Bolt musuh yang tersentuh terurai. Lantai yang tersapu hangus; tembakan menukik meninggalkan retakan, debu, bara, dan puing.
+5. Terhempas atau mengganti Utility sebelum beam menyala membatalkan ritual dan memulai cooldown tanpa mengembalikan mana. Setelah beam menyala, Ea menyelesaikan tembakannya meski deck berganti atau duel berakhir. **Reset Arena** menghapus semua bekas.
 
-### Mobile (HP — Otomatis Aktif di Layar Sentuh)
-- **Floating Joystick (Sisi Kiri)**: Sentuh & seret area kiri layar untuk terbang 3D ke segala arah.
-- **Geser Sisi Kanan**: Putar kamera 360° (mode **LOCK** aktif otomatis di HP untuk menjaga Boss tetap terbingkai).
-- **FIRE**: Tahan untuk menembak *Zoltraak Bolts*, bisa digeser bersamaan untuk membidik.
-- **DASH**: Ketuk untuk *Sonic Air-Dash* + *shockwave*.
-- **Heavy**: Ketuk **DELUGE** untuk rentetan otomatis. Tahan **BEAM** sampai penuh, atau tahan lalu lepas **DISMANTLE**.
-- **Signature**: Ketuk **ENKIDU** untuk mengikat atau melepas Boss. Jika **JUGON** terpasang, ketuk salah satu dari empat titah di bawah tengah. Ketuk **J1 / J2** untuk ganti preset.
-- **Utility**: Ketuk **EA** sekali untuk memulai ritual. Arahkan kamera sebelum indikator **SIAP**.
-- **REFLECT**: Tahan untuk mengaktifkan *Overguard Reflect* (memantulkan proyektil Auto-Hex Shield langsung balik ke Boss).
-- **▲ NAIK / ▼ TURUN**: Atur ketinggian vertikal secara instan.
-- **Tombol Cepat Atas**: `LOCK` (Target Lock-On), `SLOW` (Slow-Mo), `R` (Reset Arena), `☰` (Menu & Sandbox).
+### Cleave
 
-### PC (Keyboard & Mouse)
-| Input | Aksi |
-| --- | --- |
-| `W A S D` | Terbang 3D ke arah kamera |
-| `SPACE` / `CTRL` | Naik / Turun ketinggian |
-| `SHIFT` | Sonic Air-Dash |
-| `Klik Kiri` | Tembak Zoltraak Bolts |
-| `RMB`, `F` atau `Q` | Tekan sekali untuk Royal Deluge; tahan untuk Beam / Dismantle |
-| `E` / `3` | Gunakan Signature terpasang (toggle Enkidu; ulangi titah Jugon) |
-| `4`–`7` | Ucapkan titah dari slot preset aktif saat Jugon terpasang |
-| `J` | Ganti preset Jugon J1/J2 tanpa merapal |
-| `X` / `2` / `B` | Gunakan Utility terpasang (Ea: tekan sekali, lalu bidik) |
-| `Auto` | Auto-Defense Hex Shield (aktif otomatis saat serangan mendekat) |
-| `Tahan Klik Kanan` | Overguard Reflect (pantulkan proyektil balik ke Boss) |
-| `TAB` | Toggle Target Lock-On Boss |
-| `R` / `T` / `ESC` | Reset Arena / Slow-Mo / Menu & Sandbox |
+Primary 0 mana. Tahan **klik kiri** untuk menebas; jangkauan dan hasil menyesuaikan jarak.
+
+- **≤58 m (≤74 m setelah Arcane Blink):** **True Cleave** memasang jaring laba-laba 3D raksasa 24–32 m, lalu meledakkan 26–38 kubus batu membara dan mencacah Boss dengan Malevolent Slash Cage.
+- **>58 m:** meluncurkan **Twin Cross-Slash X-Wave** raksasa + Mini Spiderweb. X-Wave juga memotong peluru Boss di jalurnya.
+- Damage adaptif hingga **+85%** mengikuti ketahanan Boss. Setelah Blink, Cleave menjadi **Overcharged**: +25% damage, jaring 32 m, dan pecahan kubus lebih masif.
+- Cocok sebagai Primary Deck B untuk membangun **Shrine Dust** sebelum Fuga.
+
+### Dismantle
+
+Heavy 28 mana (12 saat overcharge), charge 0,45 detik. Tahan **RMB / F / Q** sampai garis tebasan spasial berkilat cyan, lalu lepas.
+
+- Benar-benar memotong mesh menara monolit menjadi dua; bagian atas tertahan sesaat lalu meluncur dan runtuh dengan penampang menyala keemasan.
+- Memotong dan melenyapkan seluruh proyektil serta meteor Boss yang melintasi bidang tebasan.
+- Memicu impact frame empat tahap (blue lightning → white slash → black starburst), distorsi lensa, dan tiga shockwave ring.
+- Saat **Perfect Dodge**, charge selesai instan dan biayanya 12 mana.
+
+### World-Cutting Slash (世界を断つ斬撃)
+
+Signature 38 mana (18 saat overcharge), cooldown 8,5 detik. Tekan **E / 3** untuk memulai tiga bait mantra Shinjuku (±0,96 detik).
+
+1. **Dragon Scales → Recoil → Twin Meteors**: langit menggelap, waktu melambat ke 0,56×, lalu hampir membeku 0,30× saat crosshair diarahkan.
+2. Satu tebasan sabit lima lapis melesat sejauh **2.550 m**, membelah hingga **60 monolit**, dan mengukir parit tanah **1.950 m** yang permanen sampai Reset Arena.
+3. Menembus pertahanan Boss hingga 2.500 m dengan **520 + 18% Max HP**, dan langsung **mengeksekusi** Boss bila HP-nya ≤ **22%**.
+4. Gerakkan kamera saat mantra untuk memilih barisan monolit yang akan dibelah bersama Boss.
+
+### Malevolent Shrine (領域展開 · 伏魔御廚子)
+
+Utility 30 mana, cooldown 18 detik per deck, durasi 14 detik. Tekan **X / 2 / B**.
+
+- Ritual 0,56 detik membangkitkan monumen kuil iblis ±108 m dan domain radius **260 m**.
+- Saat erupsi: mengiris hingga 14 monolit + stagger break. Selama aktif: **38 true damage tiap 0,24 detik** (±158 DPS), memperlambat Boss, memusnahkan proyektil musuh, meratakan monolit tiap 0,32 detik, dan **mengeksekusi** Boss bila HP ≤ **18%**.
+- **King's Presence** di dalam domain: regen mana **2,4×**, cooldown **2× lebih cepat**, auto-heal **+8 HP/dtk**, damage masuk **−35%**, dan overcharge permanen.
+- Shrine Dust otomatis penuh 5/5. Melepas **Fuga** di dalam domain memicu **Shibuya Thermobaric Apocalypse**: pilar api 520 m, +75% damage ke Boss, dan gelombang pembelah monolit.
+
+### Fuga · Divine Flame (竈開)
+
+Signature 34 mana (18 saat overcharge), cooldown 7,5 detik. Tekan **E / 3**.
+
+- Membuka bola api tungku lalu membentuk **Anak Panah Api 4-Sayap** berheliks plasma selama 0,62 detik tanpa busur fisik.
+- Panah melesat hingga **2.650 m**, melengkung mengejar Boss yang terlihat, dan meledak menjadi **Pilar Api Thermobaric 315 m+** yang selalu berakar di permukaan tanah.
+- **Shrine Dust**: tebasan Cleave, Dismantle, dan WCS mengumpulkan hingga 5 stack; tiap stack memperbesar pilar dan menambah damage hingga **+45%**.
+- Di dalam Malevolent Shrine, Fuga berubah menjadi apocalypse 520 m dengan +75% damage Boss.
+
+### Air-Step · Chainsaw (空中跳躍 · 解の鎖鋸)
+
+Utility 8 mana (+7 saat shred), 3 charge, recharge 0,95 detik.
+
+- Ketuk **X / 2 / B** beruntun dalam 2,2 detik untuk tiga tahap: **Step I** Sonic Wake Tunnel 215 m/s → **Step II** 3 Bilah Dismantle Kipas 235 m/s → **Step III** **SKY-BREAKER** 255 m/s dengan X-Cross Dismantle yang membelah monolit.
+- Gergaji Dismantle 3D menyala di kedua tangan; mencacah peluru Boss (+7 mana, +1 Shrine Dust) dan pinggiran batu yang terserempet.
+- Melintas dekat Boss saat chainsaw aktif memicu **Shred Barrage 55 damage** + stagger dan membuka **Overcharged Cleave** selama 1,65 detik.
+- Tahan tombol untuk Chainsaw Overdrive.
+
+### Boogie Woogie · Fugi Yūgi (不義遊戯)
+
+Utility 8 mana, **7 charge**, recharge 1,28 detik. Tepukan tangan "530.000 IQ".
+
+- **Tap** untuk Smart Clap: otomatis memilih **Counter Swap** (menyelamatkanmu dari serangan yang hampir kena), **Delivery Clap** (mengantar Fuga/heavy orb yang meleset ke Boss), **Trap Pull** (menarik Boss kembali ke Shrine/Freeze Time), atau swap biasa.
+- Arahkan ke ruang kosong untuk **Feint Clap** (0 mana, 0 charge) + **Cursed Pebble** yang memantul di lantai/pilar menuju titik buta Boss.
+- **Tahan** singkat (0,16 detik) untuk **Slow-Mo Tactical Pair**: menukar posisi dua objek berbeda, misalnya Boss dengan batu yang di-imbue.
+- Setelah dua pertukaran langsung, Feint Clap memicu **Mindgame Break**: menghancurkan Hex Guard Boss, flinch berat, dan membuka **1,45× Super Blindspot Crit**.
+- **Polyrhythm** hingga 4 lapis mempercepat recharge +60% dan memperpanjang disorientasi Boss.
+- Potongan monolit yang ditukar ke atas kepala Boss menghantam turun sebagai **Guillotine Crush**.
+
+### RCT · Domain Amplification (反転術式 · 領域展延)
+
+Utility 16 mana, cooldown 5,5 detik.
+
+- **Tap**: **Reverse Cursed Technique** memulihkan +34 HP instan + 12 HP selama 1,5 detik (**total +46 HP**) dan langsung menghentikan knockback/ragdoll. Membuka jendela parry **0,42 detik**.
+- **Tahan**: selubung **Domain Amplification** menetralkan **100% proyektil dan beam Boss**, termasuk Cataclysm Orb, tanpa damage, dan menyerap **+8 mana** per serangan.
+- Parry di 0,42 detik pertama atau menyerap 3 serangan memicu **BLACK FLASH (黒閃)**: petir hitam-merah 135 damage + stagger break, memusnahkan peluru di sekitar, **+35 HP / +45 mana / +2 Shrine Dust**, lalu masuk **ZONE 120%** selama 8 detik (+20% kecepatan, +65% regen mana, cooldown 1,35× lebih cepat, overcharge permanen).
+- Menahan tombol saat beam besar datang adalah cara paling aman membalas tanpa damage.
+
+## Boss, Shield, dan Bertahan
+
+- **HP Boss:** 2.400. Fase 2 di 65% HP, fase 3 di 32% HP; tiap transisi memicu intro singkat.
+- **Serangan:** barrage Zoltraak, curved homing volley, 4 funnel orb, heavy orb charge, charged beam, **Cross-Laser Cage** (fase 2+), dan **Skyfall Meteor Rain** (fase 3). Selalu ada garis peringatan sebelum serangan besar.
+- **Hex Guard Boss:** memblokir relik, tombak, dan sebagian beam. Kapak Royal Armory, stagger break, Weaken, Boogie Feint, dan damage besar bisa memecahnya.
+- **Auto Hex Shield pemain:** panel heksagonal muncul di lintasan proyektil yang diprediksi, lalu memblokir/membelokkan. Empat ancaman berbeda dalam 1,2 detik memicu **PRISM overcharge**; status ini punya jeda 1,35 detik sebelum bisa terpicu lagi.
+- **Perfect Dodge:** dash, Blink, atau Air-Step yang dimulai saat ancaman hampir mengenaimu memberi **overcharge 3,4 detik** — charge Beam/Dismantle instan serta biaya Beam, Salvo, Fuga, dan WCS setengah. Dash juga memantulkan peluru di sekitar titik mendarat (Blink) dan memberi **wall-kick** saat menabrak dinding.
+- **Beam Clash:** saat beam pemain dan Boss bertemu, tahan atau tap FIRE untuk mendorong bar. Menang memberi damage besar dan peluang balasan; seri memicu burst di tengah.
+- **Ground vs Flight:** di tanah regen mana 27/dtk dan tersedia slide; di udara 18/dtk. Beberapa spell mengubah mobilitas dan regen saat aktif (Shrine, RCT, WCS chant).
+
+## Visual, Audio & Performa
+
+- Semua model, relik, portal, monolit, puing, kawah, dan decal dibuat dari geometri Three.js dan shader GLSL kustom.
+- Pipeline post-processing: bloom dua pass, komposit impact frame (halftone, silhouette, Dismantle, WCS, Shrine, Jugon), chromatic punch, flash, speed lines, dan tint khusus spell.
+- Audio sepenuhnya prosedural: wind loop, sonic boom, denting hex, beam charge, ledakan, genta Enkidu, riak Gate, dan tembakan Ea.
+- Tiga preset grafis mengatur DPR (High/Balanced/Lite), shadow map, jumlah partikel, dan detail trail. Perangkat sentuh otomatis memakai DPR lebih rendah dan default **Balanced**.
+- Cap DPR: High ≤2,0 (mobile ≤1,35), Balanced ≤1,5 (mobile ≤1,05), Lite ≤1,0 (mobile ≤0,82).
 
 ## Menjalankan Lokal & Deploy GitHub Pages
 
 ```bash
 npm install
-npm run dev      # Dev server lokal
-npm test         # Regresi combat, geometri, dan Grimoire (Node 22+)
+npm run dev      # Dev server Vite (0.0.0.0:5173)
+npm test         # 256 tes regresi combat, geometri, dan Grimoire (Node 22+)
 npm run build    # Typecheck + build produksi ke dist/
+npm run preview  # Preview build produksi (0.0.0.0:4173)
 ```
 
-Build statis siap pakai sudah tersedia di folder `docs/`. Untuk menjalankan di GitHub Pages:
-1. Buka **Settings → Pages** di repositori GitHub.
-2. Pada **Source**, pilih **Deploy from a branch**.
-3. Pilih branch yang memuat build dan folder **`/docs`**, lalu klik **Save**. Setelah mengubah source, jalankan `npm run build` dan salin isi `dist/` ke `docs/`, pertahankan `.nojekyll` dan hapus aset hash lama.
+Build statis siap pakai sudah tersedia di folder `docs/` dan **disinkronkan dengan source saat ini**. Setelah mengubah source:
+
+1. Jalankan `npm run build`.
+2. Salin isi `dist/` ke `docs/` (pertahankan `.nojekyll`, hapus aset hash lama).
+3. Buka **Settings → Pages** di GitHub, pilih **Deploy from a branch** → branch yang memuat build → folder **`/docs`** → **Save**.
+
+## Struktur Proyek
+
+| Folder | Isi |
+| --- | --- |
+| `src/engine/` | `GameEngine` (loop, state, kamera, hitstop), `InputManager`, `AudioSystem`, `PostProcessor`, `CameraBoom` |
+| `src/combat/` | `PlayerController`, `BossAI`, `ProjectileSystem`, `Enkidu`, `Ea`, `CursedSpeech`, `RoyalDeluge`, `BoogieWoogie`, serta modul matematika peluru/gerak |
+| `src/spells/` | Katalog 17 spell, config tuning, `GrimoireManager`, `JugonDeck`, geometri Gate of Babylon |
+| `src/vfx/` | 30+ modul visual: shader, partikel, trail, impact frame, monumen Shrine, kawah, decal |
+| `src/world/` | `ArenaWorld`, `DestructionSystem`, `MonolithSlicer` |
+| `src/ui/` | `GrimoireUI`, `JugonDeckUI`, `SpeechHud` |
+| `src/types/` | `HudState`, `SandboxConfig`, `BoxObstacle`, dan tipe bersama |
+| `tools/` | 22 file tes Node (`node --experimental-strip-types --test`) |
+| `docs/` | Build produksi untuk GitHub Pages |
+| `references/` | Video referensi visual & catatan desain (tidak ikut build) |
+
+## Catatan Pengembangan
+
+- Katalog spell bersifat modular: tambahkan ID baru di `SpellTypes.ts`, definisi visual/teks di `SpellRegistry.ts`, lalu perilaku cast di `PlayerController`/`GameEngine`.
+- Semua angka balance utama berada di file config: `GateOfBabylonConfig.ts`, `RoyalDelugePlan.ts`, `EaConfig.ts`, `EnkiduConfig.ts`, `CursedSpeechConfig.ts`, `BoogieWoogieConfig.ts`.
+- Modul matematika murni (`GateOrbitMath`, `HomingFlight`, `FlightContact`, `EaSweep`, `TargetSight`, `SpeechBinding`) bebas DOM sehingga bisa dites di Node.
+- Referensi visual tambahan dapat diletakkan di `references/`; lihat [catatan Cursed Speech](references/cursed-speech.md) dan [Ea](references/ea-enuma-elish.md).
+- Pengaturan visual/sandbox belum disimpan ke perangkat; hanya deck Grimoire dan preset Jugon yang persisten.
