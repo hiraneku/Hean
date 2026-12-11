@@ -142,6 +142,17 @@ export class GameEngine {
   private readonly camPivot = new THREE.Vector3();
   private readonly camBackDir = new THREE.Vector3();
   private readonly camFinalPos = new THREE.Vector3();
+  // Ea shoulder camera scratch: the 2-3 cost candidates run every 200 ms and
+  // used to clone a dozen vectors each time.
+  private readonly eaHeading = new THREE.Vector3();
+  private readonly eaEye = new THREE.Vector3();
+  private readonly eaLook = new THREE.Vector3();
+  private readonly eaLead = new THREE.Vector3();
+  private readonly eaAimPoint = new THREE.Vector3();
+  private readonly eaDesired = new THREE.Vector3();
+  private readonly eaProbe = new THREE.Vector3();
+  private readonly eaOcclusionDir = new THREE.Vector3();
+  private readonly eaRelicProbe = new THREE.Vector3();
   private readonly prevFreezeCenter = new THREE.Vector3();
   private hadFreezeZone = false;
   private resizeRaf = 0;
@@ -456,7 +467,7 @@ export class GameEngine {
 
   public startPlay(): void {
     this.audio.unlock();
-    this.input.startSession(this.sandbox.showTouchControls || this.isMobile);
+    this.input.startSession(this.input.isTouchMode || this.sandbox.showTouchControls);
   }
 
   public pausePlay(): void {
@@ -2516,7 +2527,13 @@ export class GameEngine {
     if (this.input.isPlayActive) this.player.refreshGateTargeting(this.camera);
     this.player.updateGateReadability(this.camera);
     this.post.render(this.scene, this.camera);
-    this.input.endFrame();
+    // A frozen impact frame must not eat a cast: the tap edge is consumed by
+    // the first frame that actually advances the simulation again.
+    if (simDt > 0) this.input.endFrame();
+    else this.input.holdCombatInputs();
+
+    // The pause menu covers the HUD; skip its per-frame graph until play resumes.
+    if (!this.input.isPlayActive) return;
 
     // Emit HUD state
     const enkiduEquipped = this.grimoire.getActiveSlotSpellId('signature') === 'enkidu';
@@ -2763,18 +2780,18 @@ export class GameEngine {
         ? this.player.pos.clone().add(new THREE.Vector3(0, 1.4, 0)).lerp(pivot.clone().addScaledVector(forward, 32), launchProgress * 0.22)
         : pivot.clone().addScaledVector(forward, 58);
       if (eaStage.weight > .001) {
-        const heading = forward.clone().setY(0).normalize();
+        const heading = this.eaHeading.copy(forward).setY(0).normalize();
         const weight = eaStage.weight * eaFraming;
-        const eye = this.player.pos.clone().addScaledVector(heading, -eaStage.back * (isPortrait ? 1.13 : 1));
+        const eye = this.eaEye.copy(this.player.pos).addScaledVector(heading, -eaStage.back * (isPortrait ? 1.13 : 1));
         eye.y = Math.max(1.1, eye.y + eaStage.eye);
-        const look = this.player.pos.clone().addScaledVector(right, .72).addScaledVector(forward, eaStage.ahead);
+        const look = this.eaLook.copy(this.player.pos).addScaledVector(right, .72).addScaledVector(forward, eaStage.ahead);
         look.y += eaStage.look;
         const stage = this.ea.frame;
         const lit = stage?.phase === 'beam' ? stage : null;
         const side = eaStage.side * (isPortrait ? .72 : 1);
         if (lit && lit.volume.path.stop && lit.volume.front > .01) {
           const range = lit.volume.front;
-          const lead = lit.volume.path.origin.clone().lerp(lit.volume.path.stop.point, .56);
+          const lead = this.eaLead.copy(lit.volume.path.origin).lerp(lit.volume.path.stop.point, .56);
           const follow = .52 * eaEase(lit.age, .12, .58) * eaEase(forward.dot(lit.direction), .84, .98)
             * eaEase(range, .01, 4) * (1 - eaEase(range, 108, 190));
           look.lerp(lead, follow);
@@ -2783,23 +2800,25 @@ export class GameEngine {
           // of pitching up to follow an endpoint that does not exist.
           const up = eaEase(lit.direction.y, .21, .65);
           const follow = .62 * up * eaEase(lit.age, .24, 1.08) * eaEase(forward.dot(lit.direction), .84, .98);
-          if (follow > .001) look.lerp(lit.volume.path.origin.clone().addScaledVector(lit.direction, 22.5), follow);
+          if (follow > .001) look.lerp(this.eaAimPoint.copy(lit.volume.path.origin).addScaledVector(lit.direction, 22.5), follow);
         }
         const vault = stage?.phase === 'unseal' || stage?.phase === 'lattice' || stage?.phase === 'recall';
         if ((vault || lit) && side > 5.5 && this.eaShoulderTimer <= 0) {
-          const relic = lit?.volume.path.origin ?? this.eaVfx.patternPoint(0, 0) ??
-            this.player.pos.clone().addScaledVector(heading, 4.8).addScaledVector(right, .9).add(new THREE.Vector3(0, 3.2, 0));
+          const patternCenter = lit ? null : this.eaVfx.patternPoint(0, 0);
+          const relic = lit ? lit.volume.path.origin : patternCenter ??
+            this.eaRelicProbe.copy(this.player.pos).addScaledVector(heading, 4.8).addScaledVector(right, .9);
+          if (!lit && !patternCenter) relic.y += 3.2;
           // A clear ray to the key alone can still put a nearby rock across
           // half the architecture. Prefer a shoulder that sees the wide bays.
           const pins = vault ? [-1, 1].flatMap(sign =>
             [EA_PATTERN.base.height * .62, EA_PATTERN.height * .52, EA_PATTERN.height * .84].map(h =>
               this.eaVfx.patternPoint(sign * eaPatternHalfSpan(h) * .79, h))) : [];
           const cost = (sign: number): number => {
-            const desired = eye.clone().addScaledVector(right, sign * side);
-            const probe = desired.clone();
+            const desired = this.eaDesired.copy(eye).addScaledVector(right, sign * side);
+            const probe = this.eaProbe.copy(desired);
             constrainCameraBoom(this.world, pivot, this.player.pos, probe);
             const occlusion = (target: THREE.Vector3): number => {
-              const dir = target.clone().sub(probe);
+              const dir = this.eaOcclusionDir.copy(target).sub(probe);
               const dist = dir.length();
               if (dist <= .5) return 0;
               const hit = this.world.raycast(probe, dir.divideScalar(dist), dist - .28);
@@ -2810,8 +2829,16 @@ export class GameEngine {
               + (sign === this.eaShoulderTarget ? 0 : .22);
           };
           const choices = vault ? [-1, 0, 1] : [-1, 1];
-          const costs = choices.map(cost);
-          this.eaShoulderTarget = choices[costs.indexOf(Math.min(...costs))];
+          let bestSign = choices[0];
+          let bestCost = Infinity;
+          for (const sign of choices) {
+            const nextCost = cost(sign);
+            if (nextCost < bestCost) {
+              bestCost = nextCost;
+              bestSign = sign;
+            }
+          }
+          this.eaShoulderTarget = bestSign;
           this.eaShoulderTimer = .20;
         }
         this.eaShoulder = THREE.MathUtils.lerp(this.eaShoulder, this.eaShoulderTarget, 1 - Math.exp(-5.4 * dt));

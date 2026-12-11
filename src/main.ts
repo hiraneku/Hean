@@ -622,12 +622,12 @@ function updateHud(state: HudState): void {
 
       bannerTitle.textContent = 'VICTORY';
       bannerTitle.className = 'banner-title';
-      bannerSub.textContent = `Archmage dikalahkan · Mode ${state.bossDifficulty.toUpperCase()}`;
+      bannerSub.textContent = `Archmage dikalahkan · Mode ${state.bossDifficulty.toUpperCase()} · R / Enter untuk ulang`;
     } else {
       rank = state.bossPhase === 3 && stylePts >= 22 ? 'B' : 'C';
       bannerTitle.textContent = 'SHATTERED';
       bannerTitle.className = 'banner-title defeat';
-      bannerSub.textContent = `Gugur di ${PHASE_ROMAN[state.bossPhase]} · Ketuk REMATCH atau tekan R`;
+      bannerSub.textContent = `Gugur di ${PHASE_ROMAN[state.bossPhase]} · Ketuk REMATCH atau tekan R / Enter`;
     }
 
     bannerRank.textContent = rank;
@@ -669,6 +669,22 @@ optTouch.checked = engine.sandbox.showTouchControls;
 optFpv.checked = engine.sandbox.firstPerson;
 optRagdoll.checked = engine.sandbox.ragdollCamera;
 optLock.checked = engine.sandbox.targetLock;
+
+// A phone/tablet without a precise pointer cannot aim with the mouse. Keep its
+// touch controls on instead of letting the sandbox switch hand it pointer-lock
+// mouse look that it can never drive.
+const touchOnlyDevice = navigator.maxTouchPoints > 0 && !window.matchMedia('(any-pointer: fine)').matches;
+if (touchOnlyDevice) {
+  optTouch.checked = true;
+  optTouch.disabled = true;
+  engine.sandbox.showTouchControls = true;
+  engine.input.isTouchMode = true;
+  const touchRow = optTouch.closest('label');
+  if (touchRow) {
+    touchRow.title = 'Perangkat sentuh: kontrol sentuh selalu aktif.';
+    touchRow.classList.add('is-locked');
+  }
+}
 
 // Initialize Grimoire Codex & 2-Deck Builder UI
 const grimoireUi = new GrimoireUI(
@@ -718,6 +734,13 @@ tabBtnGrimoire.addEventListener('click', () => setMenuTab('grimoire'));
 tabBtnControls.addEventListener('click', () => setMenuTab('controls'));
 
 // ==================== MENU & TOP-CHIP ACTIONS ====================
+const restartDuel = (): void => {
+  closeJugonEditor(false);
+  engine.resetMatch();
+  // Relock the pointer / reactivate the touch session after the result screen.
+  engine.startPlay();
+};
+
 btnPlay.addEventListener('click', () => {
   closeJugonEditor(false);
   // "Lanjutkan" after victory/defeat must start a fresh duel; resuming with
@@ -732,10 +755,16 @@ btnReset.addEventListener('click', () => {
   engine.startPlay();
 });
 
-btnRematch.addEventListener('click', () => {
-  engine.resetMatch();
-  // Relock the pointer / reactivate the touch session after the result screen.
-  engine.startPlay();
+btnRematch.addEventListener('click', restartDuel);
+
+// While pointer lock is held the result card cannot be clicked. Enter is the
+// keyboard twin of REMATCH; it stays inert whenever the pause menu is visible.
+window.addEventListener('keydown', (event) => {
+  if (event.code !== 'Enter' || event.repeat) return;
+  if (lastMatchStatus === 'playing' || !menuOverlay.classList.contains('hidden')) return;
+  if ((event.target as HTMLElement | null)?.closest?.('button, input, textarea, select, [contenteditable]')) return;
+  event.preventDefault();
+  restartDuel();
 });
 
 btnFullscreen.addEventListener('click', () => {

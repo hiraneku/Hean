@@ -2035,6 +2035,15 @@ body,
   width: 100%;
 }
 
+.btn-rematch kbd {
+  font: inherit;
+  font-size: 0.84em;
+  padding: 0 0.3em;
+  border: 1px solid rgba(20, 10, 5, 0.28);
+  border-radius: 4px;
+  background: rgba(20, 10, 5, 0.12);
+}
+
 /* ==================== DIFFICULTY SELECTOR ==================== */
 .diff-row {
   display: flex;
@@ -2686,4 +2695,416 @@ body,
 @media (max-width: 545px) and (max-height: 500px) and (orientation: landscape) {
   #hud:has(.touch-ui:not(.hidden)) .speech-palette { left: max(12px, env(safe-area-inset-left)); transform: none; }
   #hud:has(.speech-palette:not(.hidden)) .joy-base { bottom: calc(env(safe-area-inset-bottom) + 121px); }
+}
+
+/* ==========================================================================
+   LAYOUT PASS — grouped chrome, calmer thumb zones
+   The HUD used to scatter independent floating buttons on every edge. These
+   rules keep the same controls but read them as four quiet groups: vitals,
+   grouped quick actions, boss strip, and a single left-hand utility stack.
+   ========================================================================== */
+
+.hud-top-actions {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(9, 14, 24, 0.5);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28), inset 0 1px rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(10px);
+}
+
+.hud-chip {
+  min-width: 32px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  backdrop-filter: none;
+}
+
+.hud-chip:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.hud-chip.active {
+  border-color: rgba(126, 240, 255, 0.5);
+  background: rgba(52, 206, 255, 0.2);
+  box-shadow: inset 0 0 12px rgba(72, 218, 255, 0.26);
+}
+
+.hud-chip-icon {
+  width: 30px;
+  min-width: 30px;
+  padding: 0;
+  font-size: 13px;
+}
+
+/* Vitals: one quiet card, slightly tighter rows so the pills stop wrapping. */
+.hud-vitals {
+  width: 198px;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border-color: rgba(255, 255, 255, 0.11);
+  background: rgba(9, 14, 24, 0.5);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.26);
+}
+
+.vital-row {
+  grid-template-columns: 32px minmax(0, 1fr) 26px;
+  gap: 7px;
+}
+
+.vital-label {
+  font-size: 8.5px;
+  color: rgba(224, 238, 255, 0.72);
+}
+
+.player-track { height: 6px; }
+
+.status-pills { gap: 4px; }
+
+.pill {
+  padding: 2px 5.5px;
+  font-size: 8px;
+  letter-spacing: 0.045em;
+}
+
+.boss-panel {
+  padding: 7px 13px 8px;
+  border-radius: 12px;
+  background: rgba(9, 14, 24, 0.52);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.boss-header { font-size: 9.5px; }
+
+/* Bottom dock: a single shelf instead of five separate cards. */
+.hud-grimoire-dock {
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(8, 13, 22, 0.62);
+}
+
+.gdock-slot {
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+
+.gdock-name { font-size: 9.5px; letter-spacing: 0.06em; }
+.gdock-key { font-size: 8px; }
+.gdock-badge { font-size: 8.5px; }
+
+/* ---------- Touch layout: two thumbs, no button soup ---------- */
+.touch-actions {
+  width: 202px;
+  height: 212px;
+}
+
+.tbtn {
+  border-width: 1.5px;
+  background: rgba(10, 15, 26, 0.5);
+}
+
+.tbtn-fire {
+  right: 4px;
+  bottom: 4px;
+  width: 82px;
+  height: 82px;
+  font-size: 13px;
+}
+
+.tbtn-dash {
+  right: 98px;
+  bottom: 8px;
+  width: 58px;
+  height: 58px;
+  font-size: 10.5px;
+}
+
+.tbtn-beam {
+  right: 72px;
+  bottom: 92px;
+  width: 62px;
+  height: 62px;
+  font-size: 10.5px;
+}
+
+.tbtn-salvo {
+  right: 146px;
+  bottom: 76px;
+  width: 54px;
+  height: 54px;
+  font-size: 9.5px;
+}
+
+.tbtn-blink {
+  right: 140px;
+  bottom: 146px;
+  width: 52px;
+  height: 52px;
+  font-size: 9px;
+}
+
+/* Jump/slide become one slim rocker on the outer edge. */
+.alt-stack {
+  right: 2px;
+  bottom: 100px;
+  gap: 0;
+  width: 42px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 11px;
+  background: rgba(10, 15, 26, 0.52);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
+.alt-stack .tbtn-mini {
+  width: 40px;
+  height: 38px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 10px;
+}
+
+.alt-stack .tbtn-mini + .tbtn-mini {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.alt-stack .tbtn-mini span {
+  margin-top: 1px;
+  font-size: 6px;
+  letter-spacing: 0.02em;
+}
+
+/* Deck swap is a loadout control, so it sits above the left thumb, not in the
+   firing arc. It is a direct child of #touch-ui, outside the scaled arc. */
+#touch-ui > .tbtn-deck {
+  position: fixed;
+  left: max(22px, calc(env(safe-area-inset-left) + 18px));
+  right: auto;
+  bottom: calc(max(26px, env(safe-area-inset-bottom) + 22px) + 132px);
+  width: 58px;
+  height: 34px;
+  flex-direction: row;
+  gap: 5px;
+  padding: 0 7px;
+  border-radius: 10px;
+  border-color: rgba(94, 238, 255, 0.45);
+  background: rgba(10, 18, 30, 0.62);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+#touch-ui > .tbtn-deck span {
+  font-size: 6.5px;
+  letter-spacing: 0.08em;
+  opacity: 0.68;
+}
+
+#touch-ui > .tbtn-deck small {
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* When the cursive palette owns the bottom strip, lift the left utilities
+   above the relocated joystick instead of letting them collide. */
+#hud:has(.speech-palette:not(.hidden)) #touch-ui > .tbtn-deck {
+  bottom: calc(max(26px, env(safe-area-inset-bottom) + 22px) + 274px);
+}
+
+@media (orientation: landscape) {
+  #hud:has(.speech-palette:not(.hidden)) #touch-ui > .tbtn-deck {
+    bottom: calc(max(26px, env(safe-area-inset-bottom) + 22px) + 132px);
+  }
+}
+
+/* ---------- Phones / coarse pointers: drop duplicate chrome ---------- */
+@media (max-width: 900px), (pointer: coarse) {
+  /* Menu already carries reset; a fourth top chip only adds noise. */
+  #btn-hud-reset { display: none; }
+
+  /* Movement mode is self-evident from the character; keep only the HEX state. */
+  #pill-mode { display: none; }
+
+  .hud-top-actions {
+    gap: 1px;
+    padding: 2px;
+  }
+
+  .hud-chip {
+    min-width: 30px;
+    height: 30px;
+    padding: 0 7px;
+    font-size: 9px;
+  }
+
+  .hud-chip-icon {
+    width: 30px;
+    min-width: 30px;
+  }
+
+  .hud-vitals {
+    width: 156px;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .vital-row { grid-template-columns: 30px minmax(0, 1fr) 24px; gap: 5px; }
+
+  .hud-top { width: min(320px, 46vw); }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .hud-vitals { width: 142px; }
+
+  .hud-top-actions {
+    gap: 1px;
+    max-width: calc(100vw - 166px);
+  }
+
+  .hud-chip {
+    min-width: 27px;
+    height: 28px;
+    padding: 0 5px;
+    font-size: 8.5px;
+  }
+
+  .hud-top {
+    top: calc(max(10px, env(safe-area-inset-top)) + 68px);
+    width: calc(100vw - 24px);
+  }
+
+  /* Keep the right arc clear of the home indicator and thumb crease. */
+  .touch-actions {
+    right: 10px;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    transform: scale(0.86);
+    transform-origin: bottom right;
+  }
+
+  .joy-base {
+    left: 16px;
+    bottom: max(24px, env(safe-area-inset-bottom));
+    width: 108px;
+    height: 108px;
+  }
+
+  #touch-ui > .tbtn-deck {
+    left: 18px;
+    bottom: calc(max(24px, env(safe-area-inset-bottom)) + 118px);
+  }
+
+  #hud:has(.speech-palette:not(.hidden)) #touch-ui > .tbtn-deck {
+    bottom: calc(max(24px, env(safe-area-inset-bottom)) + 266px);
+  }
+}
+
+/* Short landscape: scale the arc a little further and keep the left column
+   tight, so the 3D view keeps the middle two-thirds of the screen. */
+@media (max-height: 460px) and (orientation: landscape) {
+  .joy-base {
+    width: 104px;
+    height: 104px;
+    left: 20px;
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+
+  .touch-actions {
+    right: 12px;
+    bottom: 8px;
+    transform: scale(0.8);
+    transform-origin: bottom right;
+  }
+
+  #touch-ui > .tbtn-deck {
+    left: 20px;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px);
+    width: 54px;
+    height: 30px;
+  }
+
+  .alt-stack { bottom: 92px; }
+}
+
+/* ---------- Menu: fewer competing blocks, sticky tab strip ---------- */
+.menu-card {
+  padding: 18px 20px;
+}
+
+.menu-actions {
+  gap: 8px;
+  margin-top: 12px;
+  margin-bottom: 14px;
+}
+
+.menu-section {
+  padding: 11px 13px;
+}
+
+.menu-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin-bottom: 12px;
+  background: rgba(8, 13, 22, 0.96);
+  backdrop-filter: blur(10px);
+}
+
+@media (max-width: 640px) {
+  .menu-card {
+    padding: 14px 13px;
+    border-radius: 12px;
+  }
+
+  .menu-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .menu-actions #btn-play {
+    grid-column: 1 / -1;
+  }
+
+  .menu-actions .btn-primary,
+  .menu-actions .btn-secondary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 11px 12px;
+  }
+
+  .menu-tabs {
+    top: 0;
+  }
+
+  .menu-section {
+    padding: 10px 11px;
+  }
+
+  .banner-title { font-size: 25px; }
+  .match-banner { padding: 16px 15px; }
+  .banner-stats { gap: 5px; }
+  .bstat { padding: 5px 3px; }
+  .bstat-label { font-size: 7.5px; }
+  .bstat-val { font-size: 13px; }
+}
+
+/* The menu "touch" switch is informational on touch-only devices. */
+.toggle-item.is-locked {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.toggle-item.is-locked input {
+  cursor: default;
 }

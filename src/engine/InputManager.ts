@@ -1,5 +1,11 @@
 import { JUGON_PRESET_KEY, JUGON_SLOTS, JUGON_SLOT_KEYS, type JugonSlot } from '../spells/JugonDeck.ts';
 
+// Keys that cast, dash, jump or parry: these edges must survive impact-frame hitstop.
+const COMBAT_TAP_KEYS = new Set([
+  'Space', 'ShiftLeft', 'ShiftRight', 'KeyF', 'KeyQ', 'KeyE', 'KeyX', 'KeyB',
+  'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7',
+]);
+
 export function detectTouchDevice(): boolean {
   return (
     'ontouchstart' in window ||
@@ -366,6 +372,19 @@ export class InputManager {
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
     return { x: dx, y: dy };
+  }
+
+  /**
+   * Hitstop runs `update` with `simDt = 0`. Keep combat tap edges for the frame
+   * that actually resumes the simulation, but flush menu/preset shortcuts so a
+   * freeze never replays unrelated meta actions.
+   */
+  public holdCombatInputs(): void {
+    for (const code of this.justPressedKeys) {
+      if (!COMBAT_TAP_KEYS.has(code)) this.justPressedKeys.delete(code);
+    }
+    this.jugonSwapQueued = false;
+    this.virtualDeckSwapQueued = false;
   }
 
   public endFrame(): void {

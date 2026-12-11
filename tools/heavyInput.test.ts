@@ -133,3 +133,18 @@ test('J and the touch preset switch are one-shot Jugon inputs, not A/B swaps or 
   input.startSession(true);
   assert.equal(input.wasJugonSwapPressed(), false);
 }));
+
+test('hitstop keeps combat tap edges for the resumed frame but drops meta shortcuts', () => withInput((input, win) => {
+  input.startSession(true);
+  for (const code of ['KeyE', 'KeyR', 'KeyZ', 'Digit4']) key(win, 'keydown', code);
+  win.dispatchEvent(Object.assign(new Event('mousedown'), { button: 0 }));
+  input.holdCombatInputs();
+  assert.equal(input.wasSalvoPressed(), true, 'E survives the frozen frame');
+  assert.equal(input.speechSlotsPressed().has(0), true, 'Jugon slot 4 survives the frozen frame');
+  assert.equal(input.wasFirePressed(), true, 'LMB survives the frozen frame');
+  assert.equal(input.wasKeyPressed('KeyR'), false, 'reset is not replayed after hitstop');
+  assert.equal(input.wasDeckSwapPressed(), false, 'deck swap is not replayed after hitstop');
+  input.endFrame();
+  assert.equal(input.wasSalvoPressed(), false);
+  assert.equal(input.wasFirePressed(), false);
+}));

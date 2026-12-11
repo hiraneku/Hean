@@ -10,8 +10,9 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
-    <script type="module" crossorigin src="./assets/index-BIt_n_l5.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BVBFsHhd.css">
+    <script type="module" crossorigin src="./assets/index-KfMhN8jO.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/three-B9x1PXSn.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-Bjk6HrNi.css">
   </head>
   <body>
     <div id="game-root"></div>
@@ -174,6 +175,12 @@
           <div id="joy-knob" class="joy-knob"></div>
         </div>
 
+        <!-- Deck swap lives with the loadout readout, not under the firing thumb. -->
+        <button id="tbtn-deck" class="tbtn tbtn-deck deck-a" type="button">
+          <span>DECK</span>
+          <small id="tbtn-deck-sub">A</small>
+        </button>
+
         <!-- Right-Side Ergonomic Action Arc (Spacious & Uncluttered) -->
         <div class="touch-actions">
           <div class="alt-stack">
@@ -193,11 +200,6 @@
 
           <button id="tbtn-blink" class="tbtn tbtn-blink" type="button">
             <span id="tbtn-blink-label">BLINK</span>
-          </button>
-
-          <button id="tbtn-deck" class="tbtn tbtn-deck deck-a" type="button">
-            <span>DECK</span>
-            <small id="tbtn-deck-sub">A</small>
           </button>
 
           <button id="tbtn-dash" class="tbtn tbtn-dash" type="button">
@@ -247,7 +249,7 @@
           </div>
         </div>
         <button id="btn-rematch" class="btn-primary btn-rematch" type="button">
-          REMATCH (R)
+          REMATCH <kbd>R</kbd> / <kbd>ENTER</kbd>
         </button>
       </div>
     </div>

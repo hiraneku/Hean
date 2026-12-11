@@ -22,6 +22,8 @@ type GrimoireListener = (state: GrimoireState) => void;
 export class GrimoireManager {
   private state: GrimoireState;
   private listeners = new Set<GrimoireListener>();
+  // The HUD asks for this snapshot every frame; rebuild only when the decks change.
+  private hudSnapshot: ActiveGrimoireHud | null = null;
 
   constructor() {
     this.state = this.loadState();
@@ -72,6 +74,7 @@ export class GrimoireManager {
   }
 
   private emit(): void {
+    this.hudSnapshot = null;
     this.persist();
     for (const fn of this.listeners) {
       fn(this.state);
@@ -174,6 +177,7 @@ export class GrimoireManager {
   }
 
   public buildActiveHudSnapshot(): ActiveGrimoireHud {
+    if (this.hudSnapshot) return this.hudSnapshot;
     const deck = this.getActiveDeck();
     const slots = {} as Record<SpellSlot, ActiveDeckSlotHud>;
 
@@ -190,11 +194,12 @@ export class GrimoireManager {
       };
     }
 
-    return {
+    this.hudSnapshot = {
       activeDeck: deck.id,
       activeDeckName: deck.name,
       activeDeckAccent: deck.accentHex,
       slots,
     };
+    return this.hudSnapshot;
   }
 }

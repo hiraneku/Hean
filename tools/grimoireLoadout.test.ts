@@ -97,3 +97,17 @@ test('one opt-in Jugon Signature persists, without replacing the other deck or o
   assert.deepEqual(reopened.getDeck('B').slots, b);
   assert.equal(reopened.buildActiveHudSnapshot().slots.signature.shortLabel, 'JUGON');
 }));
+
+test('HUD snapshot is cached between frames and rebuilt after any deck edit', () => withStorage(null, () => {
+  const grimoire = new GrimoireManager();
+  const first = grimoire.buildActiveHudSnapshot();
+  assert.equal(grimoire.buildActiveHudSnapshot(), first, 'the per-frame HUD read must not allocate');
+  assert.ok(grimoire.equipSpell('A', 'royal_deluge'));
+  const second = grimoire.buildActiveHudSnapshot();
+  assert.notEqual(second, first);
+  assert.equal(second.slots.heavy.shortLabel, 'DELUGE');
+  assert.equal(grimoire.buildActiveHudSnapshot(), second);
+  assert.equal(grimoire.swapActiveDeck(), 'B');
+  assert.equal(grimoire.buildActiveHudSnapshot().activeDeck, 'B');
+  assert.notEqual(grimoire.buildActiveHudSnapshot(), second);
+}));

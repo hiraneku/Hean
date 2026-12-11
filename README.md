@@ -54,6 +54,7 @@ Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga f
 | `TAB` | Toggle Target Lock-On (CAM LOCK / CAM FREE) |
 | `T` | Toggle Slow-Mo |
 | `R` | Reset Arena |
+| `ENTER` | Rematch langsung dari layar hasil (tanpa melepas pointer lock lebih dulu) |
 | `ESC` | Buka menu & sandbox (melepas pointer lock) |
 
 > Catatan: `RMB` adalah Heavy. Perisai heksagonal bekerja **otomatis** dan tidak punya tombol pantul manual.
@@ -68,9 +69,11 @@ Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga f
 - **SALVO / ENKIDU / JUGON / FUGA / WCS / SHRINE**: Signature.
 - **BLINK / CLAP / RCT·DA / AIRSTEP / EA**: Utility.
 - **Kartu titah di bawah tengah**: ketuk untuk merapal; **J1 / J2** untuk ganti preset; **JUGON** untuk mengulang titah terakhir.
-- **▲ NAIK / ▼ TURUN**: atur ketinggian (label berubah menjadi JUMP / SLIDE saat di tanah).
-- **Tombol cepat atas**: `LOCK`, `SLOW`, `R` (reset), `☰` (menu & sandbox).
-- Panel kontrol sentuh bisa dimatikan lewat **Menu → Kontrol & Sandbox** (berguna untuk perangkat hybrid).
+- **▲ NAIK / ▼ TURUN**: rocker tipis di tepi kanan; label berubah menjadi JUMP / SLIDE saat di tanah.
+- **DECK A/B**: tombol kecil di atas joystick kiri untuk tukar loadout, jauh dari jempol penembak.
+- **Tombol cepat atas**: `3RD/1ST` (kamera), `LOCK`, dan `☰` (menu & sandbox). Reset arena ada di menu.
+- Panel kontrol sentuh bisa dimatikan lewat **Menu → Kontrol & Sandbox** pada perangkat hybrid; di HP/tablet tanpa pointer presisi, kontrol sentuh dikunci aktif agar kamera tetap bisa digerakkan.
+- **Enter / R** juga berfungsi sebagai rematch saat layar hasil tampil.
 
 ### Menu & Sandbox
 
@@ -308,12 +311,12 @@ Utility 16 mana, cooldown 5,5 detik.
 ```bash
 npm install
 npm run dev      # Dev server Vite (0.0.0.0:5173)
-npm test         # 256 tes regresi combat, geometri, dan Grimoire (Node 22+)
+npm test         # 258 tes regresi combat, geometri, input, dan Grimoire (Node 22+)
 npm run build    # Typecheck + build produksi ke dist/
 npm run preview  # Preview build produksi (0.0.0.0:4173)
 ```
 
-Build statis siap pakai sudah tersedia di folder `docs/` dan **disinkronkan dengan source saat ini**. Setelah mengubah source:
+Build memecah Three.js ke chunk `three-*.js` yang bisa di-cache terpisah dari kode gameplay. Build statis siap pakai sudah tersedia di folder `docs/` dan **disinkronkan dengan source saat ini**. Setelah mengubah source:
 
 1. Jalankan `npm run build`.
 2. Salin isi `dist/` ke `docs/` (pertahankan `.nojekyll`, hapus aset hash lama).
