@@ -67,6 +67,11 @@ export class PostProcessor {
   private readonly speechRimPoint = new THREE.Vector3();
   private shrineWaveTimer = 0;
   private readonly shrineWaveDur = 0.78;
+  private gravityStrength = 0;
+  private gravityTarget = 0;
+  private readonly gravityCenter = new THREE.Vector2(.5, .5);
+  private gravityRadius = .2;
+  private readonly gravityColor = new THREE.Color(0x4fc3ff);
   private elapsedTime = 0;
   private bloomScale: number;
 
@@ -230,6 +235,10 @@ export class PostProcessor {
         uEaShock: { value: 0 },
         uEaShockPower: { value: 0 },
         uEaShockCenter: { value: this.eaShockCenter },
+        uGravity: { value: 0 },
+        uGravityCenter: { value: this.gravityCenter },
+        uGravityRadius: { value: .2 },
+        uGravityColor: { value: this.gravityColor },
         uImpactMode: { value: 0 }, // 0=off, 1-4=standard, 11-14=Dismantle, 21-24=WCS, 41-44=Black Flash, 51-55=Shrine, 61=Royal Deluge, 62=Crush
         uImpactFade: { value: 1.0 },
         uImpactMix: { value: 1.0 },
@@ -261,6 +270,10 @@ export class PostProcessor {
         uniform float uShrineWave;
         uniform float uEaGrade, uEaShock, uEaShockPower;
         uniform vec2 uEaShockCenter;
+        uniform float uGravity;
+        uniform vec2 uGravityCenter;
+        uniform float uGravityRadius;
+        uniform vec3 uGravityColor;
         uniform int uImpactMode;
         uniform float uImpactFade;
         uniform float uImpactMix;
@@ -375,6 +388,24 @@ export class PostProcessor {
             blinkRingVis = (1.0 - smoothstep(0.0, 0.024, abs(distCenter - ringR))) * uBlinkWarp;
           }
 
+          // LIMITLESS GRAVITY LENS: screen-space spacetime curvature around Blue / Red / Hollow Purple.
+          float gravityVis = 0.0;
+          if (uGravity > 0.002 && uImpactMode == 0) {
+            vec2 rel = (vUv - uGravityCenter) * aspect;
+            float gd = length(rel);
+            float gr = max(.035, uGravityRadius);
+            float inside = 1.0 - smoothstep(gr * .82, gr * 1.62, gd);
+            float throat = exp(-gd * gd / max(.0008, gr * gr * .28));
+            vec2 pull = rel / max(.001, gd);
+            uv -= pull / aspect * uGravity * (inside * inside * .105 + throat * .05);
+            float swirl = uGravity * inside * inside * .105;
+            float cg = cos(swirl), sg = sin(swirl);
+            vec2 rotated = vec2(rel.x * cg - rel.y * sg, rel.x * sg + rel.y * cg);
+            uv += (rotated - rel) / aspect * .9;
+            float rim = smoothstep(gr * .86, gr * 1.04, gd) * (1.0 - smoothstep(gr * 1.04, gr * 1.9, gd));
+            gravityVis = (rim * .65 + throat * .2) * uGravity;
+          }
+
           // MALEVOLENT SHRINE FIRST-SECOND RITUAL: Inward Vacuum Lens Pull (0.00s -> 0.56s!)
           if (uShrineRitual > 0.005 && uImpactMode == 0) {
             vec2 warpDir = fromCenter / max(0.001, distCenter);
@@ -420,7 +451,7 @@ export class PostProcessor {
             eaRim = (exp(-abs(delta)*66.0)*.37 + .16*tail) * uEaShock * uEaShockPower;
           }
           vec2 dir = normalize(uv - 0.5 + 1e-5);
-          float ca = (uChroma + uSpaceWarp * 0.95 + uBlinkWarp * 2.2 + uShrineWave * 3.4 + uShrineRitual * 1.1) * distCenter * 0.018;
+          float ca = (uChroma + uSpaceWarp * 0.95 + uBlinkWarp * 2.2 + uShrineWave * 3.4 + uShrineRitual * 1.1 + uGravity * .9) * distCenter * 0.018;
           vec3 col;
           col.r = texture2D(tScene, uv + dir * ca).r;
           col.g = texture2D(tScene, uv).g;
@@ -449,6 +480,10 @@ export class PostProcessor {
             col = mix(col, twilight * (1.0 - vigEa), uEaGrade * (1.0 - emissive * .96));
           }
           col += bloom * uBloomStrength;
+          if (gravityVis > 0.004) {
+            col += uGravityColor * gravityVis * .42;
+            col = mix(col, uGravityColor, clamp(gravityVis * .16, 0.0, .3));
+          }
           col += vec3(1.0, .34, .13) * eaRim;
           if (warpRingVis > 0.005) {
             col = mix(col, vec3(0.88, 0.96, 1.0), clamp(warpRingVis * 0.42, 0.0, 0.42));
@@ -1235,11 +1270,24 @@ export class PostProcessor {
     this.impactDustStrength = Math.min(1.0, Math.max(this.impactDustStrength, amount));
   }
 
+  public setGravityLens(x: number, y: number, radius: number, strength: number, color: number): void {
+    this.gravityCenter.set(x, y);
+    this.gravityRadius = radius;
+    this.gravityTarget = THREE.MathUtils.clamp(strength, 0, 1.6);
+    this.gravityColor.setHex(color);
+  }
+
+  public clearGravityLens(): void {
+    this.gravityTarget = 0;
+  }
+
   public update(dt: number): void {
     this.eaGrade = THREE.MathUtils.lerp(this.eaGrade, this.eaGradeTarget, 1 - Math.exp(-7.7 * dt));
     this.eaShock = Math.max(0, this.eaShock - dt / .55);
     this.delugeFrames.update(dt);
     this.elapsedTime += dt;
+    this.gravityStrength = THREE.MathUtils.lerp(this.gravityStrength, this.gravityTarget, 1 - Math.exp(-14 * dt));
+    if (this.gravityStrength < .002) this.gravityStrength = 0;
     this.chromaStrength = Math.max(0, this.chromaStrength - dt * 5.2);
     this.flashStrength = Math.max(0, this.flashStrength - dt * 6.5);
     this.impactDustStrength = Math.max(0, this.impactDustStrength - dt * 1.75);
@@ -1362,6 +1410,10 @@ export class PostProcessor {
     u.uEaGrade.value = this.eaGrade;
     u.uEaShock.value = this.eaShock;
     u.uEaShockPower.value = this.eaShockPower;
+    u.uGravity.value = this.gravityStrength;
+    u.uGravityCenter.value = this.gravityCenter;
+    u.uGravityRadius.value = this.gravityRadius;
+    u.uGravityColor.value = this.gravityColor;
     const waveAct =
       this.impactTimer <= 0 && this.shrineWaveTimer > 0
         ? THREE.MathUtils.clamp(this.shrineWaveTimer / this.shrineWaveDur, 0, 1)

@@ -120,6 +120,10 @@ export class GameEngine {
   private perfectDodgeSlowTimer = 0;
   private limitlessSlowMoTimer = 0;
   private limitlessSlowMoScale = .34;
+  private readonly lensPoint = new THREE.Vector3();
+  private readonly lensEdge = new THREE.Vector3();
+  private readonly lensDir = new THREE.Vector3();
+  private readonly lensRight = new THREE.Vector3();
   private blinkFovPunch = 0;
   private cameraShake = 0;
   /** Priority layer: small gate spam must never out-shake a boss hit. */
@@ -2183,6 +2187,30 @@ export class GameEngine {
     } else this.audio.setEaLoop(null);
   }
 
+  private syncLimitlessLens(): void {
+    const anchor = this.limitless.getLensAnchor();
+    if (!anchor) {
+      this.post.clearGravityLens();
+      return;
+    }
+    this.lensPoint.copy(anchor.pos).project(this.camera);
+    if (this.lensPoint.z < -1 || this.lensPoint.z > 1) {
+      this.post.clearGravityLens();
+      return;
+    }
+    const cx = this.lensPoint.x * .5 + .5;
+    const cy = this.lensPoint.y * .5 + .5;
+    if (cx < -.2 || cx > 1.2 || cy < -.2 || cy > 1.2) {
+      this.post.clearGravityLens();
+      return;
+    }
+    this.camera.getWorldDirection(this.lensDir);
+    this.lensRight.crossVectors(this.lensDir, this.camera.up).normalize();
+    this.lensEdge.copy(anchor.pos).addScaledVector(this.lensRight, anchor.radius).project(this.camera);
+    const radius = Math.max(.035, Math.abs(this.lensEdge.x - this.lensPoint.x) * .5);
+    this.post.setGravityLens(cx, cy, radius, anchor.strength, anchor.color);
+  }
+
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
 
@@ -2330,6 +2358,8 @@ export class GameEngine {
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox, speechDt);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
           this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos, this.showBluePreview());
+        this.syncLimitlessLens();
+          this.syncLimitlessLens();
           this.stepSpeech(simDt);
           const postZone = this.speech.freezeZone;
           this.boss.setTimeFreezeZone(postZone);
@@ -2474,6 +2504,7 @@ export class GameEngine {
         this.projectiles.update(eaBeam ? simDt : simDt * .45, this.camera.position, this.player.pos, null, undefined, undefined, eaBeam?.volume);
         this.player.settleRoyalDeluge(simDt);
         this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos, this.showBluePreview());
+        this.syncLimitlessLens();
         this.audio.setLimitlessBlueLoop(false, 0);
         this.enkidu.update(simDt);
         this.boss.settleEnkiduSeal(simDt);

@@ -136,6 +136,25 @@ export class LimitlessSystem {
     return this.fusion ? this.fusion.pos : null;
   }
 
+  /** World anchor + apparent radius for the screen-space Limitless gravity lens. */
+  public getLensAnchor(): { pos: THREE.Vector3; radius: number; strength: number; color: number } | null {
+    if (this.fusion) {
+      return { pos: this.fusion.pos, radius: 9.6 + this.fusion.charge * 2.8, strength: 1.1, color: 0xa45cff };
+    }
+    if (this.blue) {
+      return { pos: this.blue.pos, radius: 7.2, strength: this.blue.phase === 'steering' ? .8 : .62, color: 0x4fc3ff };
+    }
+    if (this.purpleBeam) {
+      return {
+        pos: this.purpleBeam.origin.clone().addScaledVector(this.purpleBeam.dir, Math.min(this.purpleBeam.length * .5, 95)),
+        radius: 11,
+        strength: 1.2,
+        color: 0xe0c8ff,
+      };
+    }
+    return null;
+  }
+
   public isBlueSteering(): boolean {
     return this.blue?.phase === 'steering';
   }
