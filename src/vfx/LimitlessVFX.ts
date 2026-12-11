@@ -1654,13 +1654,13 @@ export class LimitlessVFX {
     this.beam.position.copy(view.origin);
     this.tmpQ.setFromUnitVectors(Y, this.beamDirection);
     this.beam.quaternion.copy(this.tmpQ);
-    this.beamOuter.scale.set(view.radius * 2.2, length, view.radius * 2.2);
+    this.beamOuter.scale.set(view.radius * 3.4, length, view.radius * 3.4);
     this.beamOuter.position.y = .5;
-    this.beamCore.scale.set(view.radius * .34, length, view.radius * .34);
+    this.beamCore.scale.set(view.radius * .42, length, view.radius * .42);
     this.beamCore.position.y = .5;
     this.beamDark.scale.set(view.radius * 1.02, length, view.radius * 1.02);
     this.beamDark.position.y = .5;
-    this.beamHalo.scale.set(view.radius * 2.85, length, view.radius * 2.85);
+    this.beamHalo.scale.set(view.radius * 4.2, length, view.radius * 4.2);
     this.beamHalo.position.y = .5;
     const om = this.beamOuter.material.uniforms;
     om.uTime.value = this.elapsed;
@@ -1677,7 +1677,7 @@ export class LimitlessVFX {
     hm.uTime.value = this.elapsed;
     hm.uLife.value = life;
     hm.uAge.value = view.age;
-    this.beamRibbon.scale.set(1, length, 1);
+    this.beamRibbon.scale.set(2.2, length, 2.2);
     (this.beamRibbon.material as THREE.LineBasicMaterial).opacity = life * .38;
     this.beamRibbon.rotation.y += dt * 2.8;
     this.beamRibbon.position.y = 0;
@@ -1685,18 +1685,18 @@ export class LimitlessVFX {
       const ring = this.beamRings[i];
       const p = (this.elapsed * (.72 + i * .11) + i / this.beamRings.length) % 1;
       ring.position.y = p * length;
-      ring.scale.setScalar(view.radius * (1.2 + p * .3));
+      ring.scale.setScalar(view.radius * (1.5 + p * .35));
       (ring.material as THREE.MeshBasicMaterial).opacity = life * (.16 + p * .18);
       ring.rotation.z += dt * (i % 2 ? 1.8 : -1.5);
     }
     this.beamOriginFlare.position.set(0, .018, 0);
     this.beamOriginFlare.material.opacity = life;
-    this.beamOriginFlare.scale.setScalar(15 + Math.sin(this.elapsed * 12) * 1.5);
+    this.beamOriginFlare.scale.setScalar(20 + Math.sin(this.elapsed * 12) * 1.8);
     this.beamEndFlare.position.set(0, length, 0);
     this.beamEndFlare.material.opacity = life;
-    this.beamEndFlare.scale.setScalar(13 + Math.sin(this.elapsed * 17) * 1.6);
+    this.beamEndFlare.scale.setScalar(17 + Math.sin(this.elapsed * 17) * 1.9);
     this.beamHead.position.set(0, length, 0);
-    this.beamHead.scale.setScalar(view.radius * (1.5 + Math.sin(this.elapsed * 22) * .09));
+    this.beamHead.scale.setScalar(view.radius * (2.0 + Math.sin(this.elapsed * 22) * .1));
     (this.beamHead.material as THREE.MeshBasicMaterial).opacity = life;
     this.beamLight.position.set(0, length * .5, 0);
     this.beamLight.intensity = 38 * life * (this.quality === 'lite' ? .4 : 1);
