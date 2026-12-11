@@ -249,7 +249,7 @@ const RED_SHELL = /* glsl */ `
     vec3 hot = vec3(1.0,.52,.16);
     vec3 col = mix(dark, red, smoothstep(.08,.68,rim));
     col = mix(col, hot, pow(smoothstep(.62,1.0,rim),1.6)*.8 + veins*.45 + spots*.35);
-    float a = (.46 + smoothstep(.2,.85,rim)*.5 + veins*.3) * uLife;
+    float a = min(1.0, (.88 + smoothstep(.2,.85,rim)*.28 + veins*.18) * uLife);
     gl_FragColor = vec4(col*(1.05+uCharge*.3), a);
   }
 `;
@@ -717,7 +717,7 @@ export class LimitlessVFX {
     this.redChargeRingB = this.makeBillboardRing('red');
     this.redChargeRingB.scale.setScalar(2.2);
     this.redChargeArcs = this.makeArcs(0xff2c4c);
-    this.redChargeArcsB = this.makeArcs(0xffb08a);
+    this.redChargeArcsB = this.makeArcs(0xff6a3a);
     this.redChargeArcsB.scale.setScalar(1.45);
     this.redChargeHot = new THREE.Mesh(
       new THREE.SphereGeometry(.5, 20, 14),
@@ -1430,12 +1430,12 @@ export class LimitlessVFX {
     this.redChargeShell.scale.setScalar(scale);
     this.redChargeVoid.scale.setScalar(scale * .8);
     this.redChargeRing.material.uniforms.uTime.value = this.elapsed;
-    this.redChargeRing.material.uniforms.uLife.value = this.redChargeLife * (.32 + view.ratio * .7);
+    this.redChargeRing.material.uniforms.uLife.value = this.redChargeLife * (.2 + view.ratio * .4);
     this.redChargeRing.quaternion.copy(camera.quaternion);
     this.redChargeRing.rotation.z -= this.elapsed * 1.9;
     this.redChargeRing.scale.setScalar(2.6 + view.ratio * 3.4);
     this.redChargeRingB.material.uniforms.uTime.value = this.elapsed + 2.3;
-    this.redChargeRingB.material.uniforms.uLife.value = this.redChargeLife * (.22 + view.ratio * .52);
+    this.redChargeRingB.material.uniforms.uLife.value = this.redChargeLife * (.14 + view.ratio * .3);
     this.redChargeRingB.quaternion.copy(camera.quaternion);
     this.redChargeRingB.rotation.z += this.elapsed * 1.25;
     this.redChargeRingB.scale.setScalar(6.2 - view.ratio * 2.4 + Math.sin(this.elapsed * 4.4) * .2);
@@ -1448,7 +1448,7 @@ export class LimitlessVFX {
     this.redChargeArcsB.scale.setScalar(scale * (1.35 + view.ratio * .5));
     (this.redChargeArcsB.material as THREE.LineBasicMaterial).opacity = .2 + view.ratio * .5;
     this.redChargeHot.scale.setScalar(.3 + view.ratio * .8);
-    (this.redChargeHot.material as THREE.MeshBasicMaterial).opacity = this.redChargeLife * (.22 + view.ratio * .38);
+    (this.redChargeHot.material as THREE.MeshBasicMaterial).opacity = this.redChargeLife * (.12 + view.ratio * .22);
     for (let i = 0; i < this.redSpikes.length; i++) {
       const spike = this.redSpikes[i];
       const a = i / this.redSpikes.length * Math.PI * 2 + this.elapsed * .6;

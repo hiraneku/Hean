@@ -1288,6 +1288,8 @@ export class PostProcessor {
     this.elapsedTime += dt;
     this.gravityStrength = THREE.MathUtils.lerp(this.gravityStrength, this.gravityTarget, 1 - Math.exp(-14 * dt));
     if (this.gravityStrength < .002) this.gravityStrength = 0;
+    // Fade out when the simulation stops refreshing the lens each frame (pause/menu).
+    this.gravityTarget *= Math.exp(-3 * dt);
     this.chromaStrength = Math.max(0, this.chromaStrength - dt * 5.2);
     this.flashStrength = Math.max(0, this.flashStrength - dt * 6.5);
     this.impactDustStrength = Math.max(0, this.impactDustStrength - dt * 1.75);

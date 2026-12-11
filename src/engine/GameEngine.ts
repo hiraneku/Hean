@@ -535,6 +535,7 @@ export class GameEngine {
     this.airStepVfx.reset();
     this.shrineVfx.reset();
     this.limitless.reset();
+    this.post.clearGravityLens();
     this.audio.setLimitlessBlueLoop(false, 0);
     this.enkidu.reset();
     this.enkiduVfx.reset();
