@@ -75,7 +75,7 @@ export class ArenaWorld {
     scene.add(this.fillLight);
 
     // Lighter atmospheric haze so distant Titanic spires remain crisp and imposing!
-    this.fog = new THREE.FogExp2(0x9ab5d4, 0.00052);
+    this.fog = new THREE.FogExp2(0x9fc4e6, 0.0005);
     scene.fog = this.fog;
 
     // 2. Massive Procedural Anime Cumulus Skybox Dome (2200m radius)
@@ -85,15 +85,15 @@ export class ArenaWorld {
       fog: false,
       uniforms: {
         uTime: { value: 0 },
-        uSeaCol: { value: new THREE.Color(0.22, 0.36, 0.54) },
-        uHorizonCol: { value: new THREE.Color(0.72, 0.83, 0.95) },
-        uMidSky: { value: new THREE.Color(0.29, 0.49, 0.77) },
-        uZenithCol: { value: new THREE.Color(0.17, 0.35, 0.65) },
+        uSeaCol: { value: new THREE.Color(0.16, 0.30, 0.50) },
+        uHorizonCol: { value: new THREE.Color(0.60, 0.79, 0.98) },
+        uMidSky: { value: new THREE.Color(0.17, 0.41, 0.80) },
+        uZenithCol: { value: new THREE.Color(0.07, 0.22, 0.56) },
         uCloudShade: { value: new THREE.Color(0.72, 0.80, 0.90) },
         uCloudLit: { value: new THREE.Color(0.99, 0.99, 1.0) },
         uSunDir: { value: new THREE.Vector3(0.48, 0.76, 0.38).normalize() },
         uSunCol: { value: new THREE.Color(1.0, 0.96, 0.86) },
-        uSunStrength: { value: 0.55 },
+        uSunStrength: { value: 0.8 },
         uEclipse: { value: 0.0 },
         uEaSky: { value: 0 },
         uEaHeading: { value: this.eaHeading },
@@ -186,7 +186,7 @@ export class ArenaWorld {
             sky += vec3(0.95, 0.62, 1.0) * corona;
             sky = mix(sky, vec3(0.02, 0.02, 0.06), darkCore);
           } else {
-            sky += uSunCol * pow(sunDot, 28.0) * uSunStrength;
+            sky += uSunCol * (pow(sunDot, 96.0) * 1.9 + pow(sunDot, 12.0) * uSunStrength * 0.14);
           }
 
           // Warm scarlet cloud shelves and narrow aurora traces rise behind
@@ -221,7 +221,7 @@ export class ArenaWorld {
       map: floorTex,
       roughness: 0.88,
       metalness: 0.04,
-      color: 0xded9d2,
+      color: 0xccd2da,
     });
     const floor = new THREE.Mesh(floorGeo, this.floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -385,15 +385,15 @@ export class ArenaWorld {
         this.ambientMat.uniforms.uAlpha.value = 0.88;
       }
     } else {
-      u.uSeaCol.value.setRGB(0.22, 0.36, 0.54);
-      u.uHorizonCol.value.setRGB(0.72, 0.83, 0.95);
-      u.uMidSky.value.setRGB(0.29, 0.49, 0.77);
-      u.uZenithCol.value.setRGB(0.17, 0.35, 0.65);
+      u.uSeaCol.value.setRGB(0.16, 0.30, 0.50);
+      u.uHorizonCol.value.setRGB(0.60, 0.79, 0.98);
+      u.uMidSky.value.setRGB(0.17, 0.41, 0.80);
+      u.uZenithCol.value.setRGB(0.07, 0.22, 0.56);
       u.uCloudShade.value.setRGB(0.72, 0.80, 0.90);
       u.uCloudLit.value.setRGB(0.99, 0.99, 1.0);
       u.uSunDir.value.set(0.48, 0.76, 0.38).normalize();
       u.uSunCol.value.setRGB(1.0, 0.96, 0.86);
-      u.uSunStrength.value = 0.55;
+      u.uSunStrength.value = 0.8;
       u.uEclipse.value = 0.0;
 
       this.hemiLight.color.setHex(0xcfe4ff);
@@ -402,9 +402,9 @@ export class ArenaWorld {
       this.sunLight.color.setHex(0xfff7ec);
       this.sunLight.intensity = 1.65;
       this.sunLight.position.set(240, 410, 185);
-      this.fog.color.setHex(0x9ab5d4);
+      this.fog.color.setHex(0x9fc4e6);
       this.fog.density = 0.00052;
-      this.floorMat.color.setHex(0xded9d2);
+      this.floorMat.color.setHex(0xccd2da);
       if (this.ambientMat) {
         this.ambientMat.uniforms.uColorA.value.setHex(0xffffff);
         this.ambientMat.uniforms.uColorB.value.setHex(0xfff1c8);
@@ -544,7 +544,7 @@ export class ArenaWorld {
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#d8d3cb';
+    ctx.fillStyle = '#d4d6da';
     ctx.fillRect(0, 0, size, size);
 
     ctx.fillStyle = 'rgba(0,0,0,0.018)';
@@ -552,7 +552,7 @@ export class ArenaWorld {
       ctx.fillRect(Math.random() * size, Math.random() * size, 2, 2);
     }
 
-    ctx.strokeStyle = 'rgba(70, 76, 88, 0.22)';
+    ctx.strokeStyle = 'rgba(62, 72, 88, 0.34)';
     ctx.lineWidth = 2;
     const step = size / 4;
     for (let i = 0; i <= 4; i++) {
@@ -568,7 +568,7 @@ export class ArenaWorld {
       ctx.stroke();
     }
 
-    ctx.strokeStyle = 'rgba(55, 62, 74, 0.34)';
+    ctx.strokeStyle = 'rgba(48, 58, 74, 0.5)';
     ctx.lineWidth = 4;
     ctx.strokeRect(0, 0, size, size);
 
