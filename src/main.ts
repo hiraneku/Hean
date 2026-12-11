@@ -156,6 +156,9 @@ const RETICLE_CIRCUMFERENCE = 138.2;
 const GATE_RING_CIRCUMFERENCE = 2 * Math.PI * 27;
 reticleGateEl.setAttribute('stroke-dasharray', GATE_RING_CIRCUMFERENCE.toFixed(1));
 let lastEpicNoticeId = 0;
+// The menu is reachable from a finished duel (Esc unlocks the pointer), so
+// remember the last result to restart instead of resuming a defeated run.
+let lastMatchStatus: HudState['matchStatus'] = 'playing';
 
 function syncTouchUiVisibility(playing: boolean): void {
   const show = playing && engine.sandbox.showTouchControls;
@@ -163,8 +166,10 @@ function syncTouchUiVisibility(playing: boolean): void {
 }
 
 function updateHud(state: HudState): void {
+  lastMatchStatus = state.matchStatus;
   const bossPct = Math.max(0, Math.min(100, (state.bossHp / state.bossMaxHp) * 100));
-  bossHpFill.style.width = `${bossPct.toFixed(1)}%`;
+  const bossWidth = `${bossPct.toFixed(1)}%`;
+  if (bossHpFill.style.width !== bossWidth) bossHpFill.style.width = bossWidth;
   bossPhaseEl.textContent = PHASE_ROMAN[state.bossPhase];
   const bossLabel = state.speech.binding ? SPEECH_COMMANDS[state.speech.binding].state : state.bossStateLabel;
   if (bossStateEl.textContent !== bossLabel) bossStateEl.textContent = bossLabel;
@@ -231,20 +236,27 @@ function updateHud(state: HudState): void {
   );
   if (state.beamClashActive) {
     const pct = Math.max(0, Math.min(100, state.beamClashProgress * 100));
-    clashFillPlayerEl.style.width = `${pct.toFixed(1)}%`;
+    const width = `${pct.toFixed(1)}%`;
+    if (clashFillPlayerEl.style.width !== width) clashFillPlayerEl.style.width = width;
   }
 
   const hpPct = Math.max(0, Math.min(100, (state.playerHp / state.playerMaxHp) * 100));
-  playerHpFill.style.width = `${hpPct.toFixed(1)}%`;
-  playerHpText.textContent = `${Math.ceil(state.playerHp)}`;
+  const hpWidth = `${hpPct.toFixed(1)}%`;
+  if (playerHpFill.style.width !== hpWidth) playerHpFill.style.width = hpWidth;
+  const hpText = `${Math.ceil(state.playerHp)}`;
+  if (playerHpText.textContent !== hpText) playerHpText.textContent = hpText;
 
   const manaPct = Math.max(0, Math.min(100, (state.playerMana / state.playerMaxMana) * 100));
-  playerManaFill.style.width = `${manaPct.toFixed(1)}%`;
-  playerManaText.textContent = `${Math.round(state.playerMana)}`;
+  const manaWidth = `${manaPct.toFixed(1)}%`;
+  if (playerManaFill.style.width !== manaWidth) playerManaFill.style.width = manaWidth;
+  const manaText = `${Math.round(state.playerMana)}`;
+  if (playerManaText.textContent !== manaText) playerManaText.textContent = manaText;
 
   // Reticle charge ring
-  const dashOff = RETICLE_CIRCUMFERENCE * (1 - state.beamChargeRatio);
-  reticleChargeEl.setAttribute('stroke-dashoffset', dashOff.toFixed(1));
+  const dashOff = (RETICLE_CIRCUMFERENCE * (1 - state.beamChargeRatio)).toFixed(1);
+  if (reticleChargeEl.getAttribute('stroke-dashoffset') !== dashOff) {
+    reticleChargeEl.setAttribute('stroke-dashoffset', dashOff);
+  }
 
   const gateEquipped = state.grimoire.slots.primary.spellId === 'gate_of_babylon';
   const delugeEquipped = state.grimoire.slots.heavy.spellId === 'royal_deluge';
@@ -708,6 +720,9 @@ tabBtnControls.addEventListener('click', () => setMenuTab('controls'));
 // ==================== MENU & TOP-CHIP ACTIONS ====================
 btnPlay.addEventListener('click', () => {
   closeJugonEditor(false);
+  // "Lanjutkan" after victory/defeat must start a fresh duel; resuming with
+  // zero HP would only replay the defeat.
+  if (lastMatchStatus !== 'playing') engine.resetMatch();
   engine.startPlay();
 });
 
@@ -719,6 +734,8 @@ btnReset.addEventListener('click', () => {
 
 btnRematch.addEventListener('click', () => {
   engine.resetMatch();
+  // Relock the pointer / reactivate the touch session after the result screen.
+  engine.startPlay();
 });
 
 btnFullscreen.addEventListener('click', () => {

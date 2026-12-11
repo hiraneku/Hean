@@ -135,6 +135,19 @@ export class GameEngine {
   private readonly fpShakeQuat = new THREE.Quaternion();
   private readonly fpRagdollQuat = new THREE.Quaternion();
   private readonly fpEulerTmp = new THREE.Euler(0, 0, 0, 'YXZ');
+  // Per-frame camera scratch vectors: the camera runs every frame, so it must
+  // not hand the GC a new dozen Vector3s at 60-120 fps.
+  private readonly fpEyePos = new THREE.Vector3();
+  private readonly fpFinalPos = new THREE.Vector3();
+  private readonly camPivot = new THREE.Vector3();
+  private readonly camBackDir = new THREE.Vector3();
+  private readonly camFinalPos = new THREE.Vector3();
+  private readonly prevFreezeCenter = new THREE.Vector3();
+  private hadFreezeZone = false;
+  private resizeRaf = 0;
+  private viewportWidth = 0;
+  private viewportHeight = 0;
+  private viewportDpr = 0;
   private matchStatus: 'playing' | 'victory' | 'defeat' = 'playing';
   private duelTime = 0;
   private beamClashWins = 0;
@@ -565,6 +578,9 @@ export class GameEngine {
 
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height);
+    this.viewportWidth = width;
+    this.viewportHeight = height;
+    this.viewportDpr = dpr;
     this.renderer.shadowMap.enabled = quality !== 'lite';
     this.renderer.shadowMap.needsUpdate = true;
 
@@ -1565,16 +1581,30 @@ export class GameEngine {
     this.epicNoticeTimer = duration;
   }
 
+  /**
+   * Window drags fire `resize` dozens of times. Every call reallocates the
+   * drawing buffer and every post-processing render target, so coalesce the
+   * burst into one rAF and ignore no-op sizes (mobile URL-bar jitter).
+   */
   private handleResize = (): void => {
-    const parent = this.renderer.domElement.parentElement;
-    const width = parent?.clientWidth || window.innerWidth;
-    const height = parent?.clientHeight || window.innerHeight;
-    const dpr = this.getEffectiveDpr(this.sandbox.graphicsQuality);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(width, height);
-    this.post.resize(Math.floor(width * dpr), Math.floor(height * dpr));
+    if (this.resizeRaf) return;
+    this.resizeRaf = requestAnimationFrame(() => {
+      this.resizeRaf = 0;
+      const parent = this.renderer.domElement.parentElement;
+      const width = parent?.clientWidth || window.innerWidth;
+      const height = parent?.clientHeight || window.innerHeight;
+      if (width <= 0 || height <= 0) return;
+      const dpr = this.getEffectiveDpr(this.sandbox.graphicsQuality);
+      if (width === this.viewportWidth && height === this.viewportHeight && dpr === this.viewportDpr) return;
+      this.viewportWidth = width;
+      this.viewportHeight = height;
+      this.viewportDpr = dpr;
+      this.camera.aspect = width / height;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setPixelRatio(dpr);
+      this.renderer.setSize(width, height);
+      this.post.resize(Math.floor(width * dpr), Math.floor(height * dpr));
+    });
   };
 
   private speechEquipped(): boolean { return this.grimoire.getActiveSlotSpellId('signature') === 'cursed_speech'; }
@@ -2196,12 +2226,14 @@ export class GameEngine {
         const motion = this.boss.speechMotion;
         const silenced = this.boss.speechSilenceLeft > 0;
         const weakened = this.boss.isWeakened;
-        const prevFreezeCenter = this.speech.freezeZone?.center.clone() ?? null;
+        const freezeBefore = this.speech.freezeZone;
+        this.hadFreezeZone = freezeBefore !== null;
+        if (freezeBefore) this.prevFreezeCenter.copy(freezeBefore.center);
         this.speech.tick(simDt, speechDt, motion, this.player.getSpellCooldownRate(), silenced, weakened);
         if (!this.speechEquipped()) this.speech.cancelWindups();
-        if (prevFreezeCenter && !this.speech.freezeZone) {
-          this.speechVfx.echo(prevFreezeCenter, SPEECH_UP, 'freeze_time', CURSED_SPEECH.freezeRadius * .42, .48);
-          this.audio.playCursedSpeech('chronos_thaw', 'freeze_time', ...this.speechAudibility(prevFreezeCenter));
+        if (this.hadFreezeZone && !this.speech.freezeZone) {
+          this.speechVfx.echo(this.prevFreezeCenter, SPEECH_UP, 'freeze_time', CURSED_SPEECH.freezeRadius * .42, .48);
+          this.audio.playCursedSpeech('chronos_thaw', 'freeze_time', ...this.speechAudibility(this.prevFreezeCenter));
         }
         const word = this.boss.speechBinding;
         const wasLanded = word?.landed;
@@ -2619,10 +2651,9 @@ export class GameEngine {
       // Drop eye slightly toward body center during full ragdoll tumble, plus crisp run head-bob / slide dip / landing thud!
       const fpGroundOffset = this.player.getFirstPersonCameraOffsetY() * (1 - ragBlend);
       const eyeHeight = THREE.MathUtils.lerp(0.85, 0.28, ragBlend) + fpGroundOffset;
-      const eyePos = this.player.pos
-        .clone()
-        .add(new THREE.Vector3(0, eyeHeight + bobY, 0))
-        .addScaledVector(right, bobX);
+      const eyePos = this.fpEyePos.copy(this.player.pos);
+      eyePos.y += eyeHeight + bobY;
+      eyePos.addScaledVector(right, bobX);
 
       // Aerodynamic banking roll while strafing (+ gentle dutch-tilt ONLY when Ragdoll Camera is OFF)
       const localRightVel = this.player.vel.dot(right);
@@ -2640,7 +2671,7 @@ export class GameEngine {
       this.currentCamPos.copy(eyePos);
       this.currentLookTarget.copy(eyePos).addScaledVector(forward, 58);
 
-      const finalPos = eyePos.clone();
+      const finalPos = this.fpFinalPos.copy(eyePos);
       let shakeYaw = 0;
       let shakePitch = 0;
       let shakeRoll = 0;
@@ -2696,8 +2727,10 @@ export class GameEngine {
       : THREE.MathUtils.lerp(this.currentCamDist, targetDist, 1 - Math.exp(-(launched ? 4.2 : 5.4) * dt));
 
     const pivotHeight = launched ? 4.8 + (1 - launchProgress) * 4.2 : 4.4;
-    const pivot = this.player.pos.clone().add(new THREE.Vector3(0, pivotHeight, 0)).addScaledVector(right, 0.35);
-    const backDir = forward.clone().negate();
+    const pivot = this.camPivot.copy(this.player.pos);
+    pivot.y += pivotHeight;
+    pivot.addScaledVector(right, 0.35);
+    const backDir = this.camBackDir.copy(forward).negate();
 
     let desiredCamPos: THREE.Vector3;
     let desiredLook: THREE.Vector3;
@@ -2806,7 +2839,7 @@ export class GameEngine {
     // Resolve the actual smoothed eye, not just its destination: during a
     // launch the interpolated camera can otherwise pass through a monolith.
     if (!clashActive) constrainCameraBoom(this.world, pivot, this.player.pos, this.currentCamPos);
-    const finalPos = this.currentCamPos.clone();
+    const finalPos = this.camFinalPos.copy(this.currentCamPos);
     if (applyShake && this.cameraShake > 0.005) {
       const s = this.cameraShake * this.cameraShake * 0.48;
       finalPos.x += rumble(1) * s;
@@ -2821,6 +2854,10 @@ export class GameEngine {
 
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
+    if (this.resizeRaf) {
+      cancelAnimationFrame(this.resizeRaf);
+      this.resizeRaf = 0;
+    }
     window.removeEventListener('resize', this.handleResize);
     this.input.dispose();
     this.enkidu.reset();
