@@ -696,6 +696,9 @@ const setMenuTab = (tab: 'visual' | 'grimoire' | 'controls') => {
   tabBtnControls.setAttribute('aria-selected', String(isControls));
   tabPanelControls.classList.toggle('active', isControls);
 
+  // The menu card owns scrolling; hidden tabs can otherwise retain an offset
+  // that opens the newly selected panel partway down and hides its first content.
+  menuCard.scrollTop = 0;
   menuCard.classList.toggle('grimoire-wide', isGrimoire);
   if (isGrimoire) {
     grimoireUi.syncEditingDeckToActive();

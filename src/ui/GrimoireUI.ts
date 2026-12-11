@@ -1,4 +1,4 @@
-import { SPEECH_ORDER } from '../spells/CursedSpeechConfig';
+import { SPEECH_ORDER } from '../spells/CursedSpeechConfig.ts';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import {
   SPELL_CATALOG,
@@ -6,14 +6,21 @@ import {
   SPELL_SLOT_META,
   SPELL_SLOT_ORDER,
   renderSpellSigilSvg,
-} from '../spells/SpellRegistry';
+} from '../spells/SpellRegistry.ts';
 import type { DeckId, SpellDefinition, SpellId, SpellSlot } from '../spells/SpellTypes';
+
+const GOJO_SPELLS: SpellDefinition[] = [
+  SPELL_CATALOG.lapse_blue,
+  SPELL_CATALOG.reversal_red,
+  SPELL_CATALOG.hollow_purple,
+];
 
 export class GrimoireUI {
   private container: HTMLElement;
   private grimoire: GrimoireManager;
   private onActivateDeck: (deckId: DeckId) => void;
   private onPlaySfx: (toDeckB: boolean) => void;
+  private onOpenJugon: (entry: HTMLElement) => void;
 
   private editingDeck: DeckId = 'A';
   private filterSlot: SpellSlot | 'all' | 'gojo' = 'all';
@@ -24,12 +31,13 @@ export class GrimoireUI {
     grimoire: GrimoireManager,
     onActivateDeck: (deckId: DeckId) => void,
     onPlaySfx: (toDeckB: boolean) => void,
-    private readonly onOpenJugon: (entry: HTMLElement) => void,
+    onOpenJugon: (entry: HTMLElement) => void,
   ) {
     this.container = container;
     this.grimoire = grimoire;
     this.onActivateDeck = onActivateDeck;
     this.onPlaySfx = onPlaySfx;
+    this.onOpenJugon = onOpenJugon;
     this.editingDeck = grimoire.getActiveDeckId();
 
     this.grimoire.subscribe(() => this.render());
@@ -76,12 +84,6 @@ export class GrimoireUI {
 
     if (action === 'reset-deck') {
       this.grimoire.resetDeck(this.editingDeck);
-      this.onPlaySfx(this.editingDeck === 'B');
-      return;
-    }
-
-    if (action === 'equip-gojo-kit') {
-      this.grimoire.equipGojoKit(this.editingDeck);
       this.onPlaySfx(this.editingDeck === 'B');
       return;
     }
@@ -142,9 +144,7 @@ export class GrimoireUI {
 
   private getFilteredSpells(): SpellDefinition[] {
     if (this.filterSlot === 'all') return SPELL_LIST;
-    if (this.filterSlot === 'gojo') {
-      return [SPELL_CATALOG.lapse_blue, SPELL_CATALOG.reversal_red, SPELL_CATALOG.hollow_purple];
-    }
+    if (this.filterSlot === 'gojo') return GOJO_SPELLS;
     return SPELL_LIST.filter((s) => s.slot === this.filterSlot);
   }
 
@@ -316,8 +316,53 @@ export class GrimoireUI {
       .map((m) => `<li><span class="g-rune-bullet">✦</span><span>${m}</span></li>`)
       .join('');
 
+    const gojoCardsHtml = GOJO_SPELLS.map((spell) => {
+      const meta = SPELL_SLOT_META[spell.slot];
+      const isSelected = selected.id === spell.id;
+      const inA = deckA.slots[spell.slot] === spell.id;
+      const inB = deckB.slots[spell.slot] === spell.id;
+      const deckPresence = [inA ? 'A' : '', inB ? 'B' : '']
+        .filter(Boolean)
+        .join(' · ') || 'BELUM DIPASANG';
+      return `
+        <button
+          type="button"
+          class="g-gojo-technique ${isSelected ? 'selected' : ''}"
+          style="--spell-col:${spell.colorHex}"
+          data-g-action="select-spell"
+          data-spell="${spell.id}"
+          aria-pressed="${isSelected}"
+        >
+          <span class="g-gojo-technique-sigil">
+            ${renderSpellSigilSvg(spell.sigilVariant, spell.colorHex, spell.accentHex)}
+          </span>
+          <span class="g-gojo-technique-copy">
+            <span class="g-gojo-technique-slot">${meta.roman} · ${meta.label}</span>
+            <strong class="g-gojo-technique-name">${spell.name}</strong>
+            <span class="g-gojo-technique-equipped">${deckPresence}</span>
+          </span>
+          <span class="g-gojo-technique-arrow" aria-hidden="true">↗</span>
+        </button>
+      `;
+    }).join('');
+
+    const gojoSectionHtml = `
+      <section class="g-gojo-feature" aria-labelledby="g-gojo-feature-title">
+        <div class="g-gojo-feature-head">
+          <div>
+            <span class="g-gojo-feature-kicker">GOJO SATORU · LIMITLESS</span>
+            <h2 id="g-gojo-feature-title" class="g-gojo-feature-title">TEKNIK GOJO</h2>
+          </div>
+          <span class="g-gojo-feature-count">3 TEKNIK</span>
+        </div>
+        <div class="g-gojo-technique-list">${gojoCardsHtml}</div>
+      </section>
+    `;
+
     this.container.innerHTML = `
       <div class="grimoire-shell">
+        ${gojoSectionHtml}
+
         <!-- Header Dual-Deck Bar -->
         <div class="g-topbar">
           <div class="g-deck-tabs">${deckCardsHtml}</div>
@@ -327,7 +372,6 @@ export class GrimoireUI {
                 ? `<button type="button" class="g-tool-btn primary" data-g-action="activate-deck" data-deck="${this.editingDeck}">AKTIFKAN DECK ${this.editingDeck}</button>`
                 : `<span class="g-quickswap-chip">QUICK-SWAP: Z / 1 / SCROLL · HP: DECK</span>`
             }
-            <button type="button" class="g-tool-btn primary gojo-kit" data-g-action="equip-gojo-kit" title="Pasang Blue, Red, dan Hollow Purple pada slot Primary, Heavy, dan Signature deck ini">GOJO KIT · PASANG</button>
             <button type="button" class="g-tool-btn" data-g-action="copy-deck">SALIN → DECK ${otherDeckId}</button>
             <button type="button" class="g-tool-btn" data-g-action="reset-deck">RESET</button>
           </div>

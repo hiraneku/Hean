@@ -135,25 +135,6 @@ export class GrimoireManager {
     return true;
   }
 
-  /** Installs the three-spell Blue/Red/Purple combo without changing Utility or the other deck. */
-  public equipGojoKit(deckId: DeckId): boolean {
-    const deck = this.state.decks[deckId];
-    const next = {
-      ...deck.slots,
-      primary: 'lapse_blue' as const,
-      heavy: 'reversal_red' as const,
-      signature: 'hollow_purple' as const,
-    };
-    if (
-      deck.slots.primary === next.primary &&
-      deck.slots.heavy === next.heavy &&
-      deck.slots.signature === next.signature
-    ) return false;
-    deck.slots = next;
-    this.emit();
-    return true;
-  }
-
   public clearSlot(deckId: DeckId, slot: SpellSlot): boolean {
     const deck = this.state.decks[deckId];
     if (deck.slots[slot] === null) return false;

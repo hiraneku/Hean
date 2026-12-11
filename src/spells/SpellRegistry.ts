@@ -740,7 +740,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
 };
 
 export const SPELL_LIST: SpellDefinition[] = [
-  // Keep the opt-in Gojo kit at the top of the Codex so it is discoverable without scrolling.
+  // Keep all Gojo techniques at the top of the Codex for immediate discovery.
   SPELL_CATALOG.lapse_blue,
   SPELL_CATALOG.reversal_red,
   SPELL_CATALOG.hollow_purple,
