@@ -740,6 +740,10 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
 };
 
 export const SPELL_LIST: SpellDefinition[] = [
+  // Keep the opt-in Gojo kit at the top of the Codex so it is discoverable without scrolling.
+  SPELL_CATALOG.lapse_blue,
+  SPELL_CATALOG.reversal_red,
+  SPELL_CATALOG.hollow_purple,
   SPELL_CATALOG.zoltraak_rapid,
   SPELL_CATALOG.gate_of_babylon,
   SPELL_CATALOG.cleave,
@@ -757,9 +761,6 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.rct_domain_amp,
   SPELL_CATALOG.cursed_air_step,
   SPELL_CATALOG.malevolent_shrine,
-  SPELL_CATALOG.lapse_blue,
-  SPELL_CATALOG.reversal_red,
-  SPELL_CATALOG.hollow_purple,
 ];
 
 export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {

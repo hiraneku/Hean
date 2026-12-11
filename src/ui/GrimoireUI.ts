@@ -16,8 +16,8 @@ export class GrimoireUI {
   private onPlaySfx: (toDeckB: boolean) => void;
 
   private editingDeck: DeckId = 'A';
-  private filterSlot: SpellSlot | 'all' = 'all';
-  private selectedSpellId: SpellId = 'gate_of_babylon';
+  private filterSlot: SpellSlot | 'all' | 'gojo' = 'all';
+  private selectedSpellId: SpellId = 'lapse_blue';
 
   constructor(
     container: HTMLElement,
@@ -112,7 +112,7 @@ export class GrimoireUI {
     }
 
     if (action === 'filter-slot') {
-      const val = target.dataset.slot as SpellSlot | 'all' | undefined;
+      const val = target.dataset.slot as SpellSlot | 'all' | 'gojo' | undefined;
       if (!val) return;
       this.filterSlot = val;
       const visible = this.getFilteredSpells();
@@ -142,6 +142,9 @@ export class GrimoireUI {
 
   private getFilteredSpells(): SpellDefinition[] {
     if (this.filterSlot === 'all') return SPELL_LIST;
+    if (this.filterSlot === 'gojo') {
+      return [SPELL_CATALOG.lapse_blue, SPELL_CATALOG.reversal_red, SPELL_CATALOG.hollow_purple];
+    }
     return SPELL_LIST.filter((s) => s.slot === this.filterSlot);
   }
 
@@ -234,6 +237,7 @@ export class GrimoireUI {
     // 3. Codex Filter Pills
     const filterButtonsHtml = [
       { id: 'all', label: 'SEMUA' },
+      { id: 'gojo', label: 'GOJO' },
       ...SPELL_SLOT_ORDER.map((sl) => ({ id: sl, label: SPELL_SLOT_META[sl].label })),
     ]
       .map(
@@ -323,7 +327,7 @@ export class GrimoireUI {
                 ? `<button type="button" class="g-tool-btn primary" data-g-action="activate-deck" data-deck="${this.editingDeck}">AKTIFKAN DECK ${this.editingDeck}</button>`
                 : `<span class="g-quickswap-chip">QUICK-SWAP: Z / 1 / SCROLL · HP: DECK</span>`
             }
-            <button type="button" class="g-tool-btn gojo-kit" data-g-action="equip-gojo-kit" title="Pasang Blue, Red, dan Hollow Purple pada slot Primary, Heavy, dan Signature deck ini">PASANG GOJO KIT</button>
+            <button type="button" class="g-tool-btn primary gojo-kit" data-g-action="equip-gojo-kit" title="Pasang Blue, Red, dan Hollow Purple pada slot Primary, Heavy, dan Signature deck ini">GOJO KIT · PASANG</button>
             <button type="button" class="g-tool-btn" data-g-action="copy-deck">SALIN → DECK ${otherDeckId}</button>
             <button type="button" class="g-tool-btn" data-g-action="reset-deck">RESET</button>
           </div>

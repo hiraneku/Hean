@@ -85,6 +85,14 @@ test('Ea is opt-in Utility and round-trips without replacing either default Util
   assert.equal(reopened.getDeck('A').slots.utility, 'arcane_blink');
 }));
 
+test('the Gojo kit leads the Grimoire catalog in its intended slots', () => {
+  assert.deepEqual(SPELL_LIST.slice(0, 3).map(spell => [spell.id, spell.slot]), [
+    ['lapse_blue', 'primary'],
+    ['reversal_red', 'heavy'],
+    ['hollow_purple', 'signature'],
+  ]);
+});
+
 test('the Gojo quick kit equips Blue, Red and Purple atomically without changing utility or the other deck', () => withStorage(null, storage => {
   const grimoire = new GrimoireManager();
   const originalA = { ...grimoire.getDeck('A').slots };
