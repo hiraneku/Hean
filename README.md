@@ -2,7 +2,7 @@
 
 Prototipe game **3D High-Speed Anime Magic Combat** berbasis WebGL (TypeScript + Three.js + Custom GLSL Shaders + Web Audio API) yang bisa dimainkan langsung di browser dan dideploy ke **GitHub Pages**.
 
-Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga fase, dan menyusun sendiri loadout dari **17 spell** di **2 deck** dengan **4 slot**. Hampir seluruh isi game dibuat secara prosedural: model, pedang, portal, ledakan, dan efek memakai geometri Three.js + shader kustom, sedangkan semua suara disintesis real-time lewat Web Audio API. Tidak ada file model, tekstur, atau audio eksternal — satu-satunya aset biner adalah font `ResonanceKana.woff2`.
+Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga fase, dan menyusun sendiri loadout dari **20 spell** di **3 deck** dengan **4 slot**. Hampir seluruh isi game dibuat secara prosedural: model, pedang, portal, ledakan, dan efek memakai geometri Three.js + shader kustom, sedangkan semua suara disintesis real-time lewat Web Audio API. Tidak ada file model, tekstur, atau audio eksternal — satu-satunya aset biner adalah font `ResonanceKana.woff2`.
 
 - **Stack:** TypeScript strict, Three.js 0.172, GLSL, Web Audio, Vite 6.
 - **Target:** desktop dan HP (kontrol sentuh otomatis aktif di perangkat layar sentuh).
@@ -12,7 +12,7 @@ Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga f
 
 - **High-Speed 3D Free Flight & Air-Dash (`Shift`)**: terbang 360°, dash sonik, wall-kick, slide tanah, *white ribbon trail*, *sonic boom air-break shockwave ring*, *dynamic FOV kick*, *anime speed lines*, dan *ground-skim debris trench*.
 - **Auto-Defense Hexagonal Magic Shield**: klaster perisai heksagonal cyan (*custom GLSL honeycomb shader*) otomatis mencegat serangan yang hampir mengenaimu. Empat ancaman berbeda dalam 1,2 detik membuat perisai **OVERCHARGED / PRISM**, dan shield kembali siap setelah jeda singkat. Boss juga punya **Hex Guard** yang bisa memblokir relik dan beam pemain.
-- **17 spell, 2 deck, 4 slot**: Primary (klik kiri), Heavy (RMB / `F` / `Q`), Signature (`E` / `3`), Utility (`X` / `2` / `B`). Kombinasi bebas lewat **Grimoire**.
+- **20 spell, 3 deck, 4 slot**: Primary (klik kiri), Heavy (RMB / `F` / `Q`), Signature (`E` / `3`), Utility (`X` / `2` / `B`). Kombinasi bebas lewat **Grimoire**.
 - **Gate of Babylon · Royal Armory**: Primary 0 mana, portal riak emas, relik HOMING/FREE, formasi **Cascade** dan **Fan**, mark **Treasury**, dan bonus *surround* dari portal yang sudah terbuka.
 - **Gate of Babylon · Royal Deluge**: Heavy 40 mana — 100 portal, 699 relik, tujuh lintasan, lalu pedang langit **Royal Treasure** setinggi 312 m yang menghantam arena.
 - **Enkidu — Chains of Heaven**: Signature pengikat Boss di tanah, atap, atau udara; rantai emas 3D, tanpa damage, patah oleh benturan berat.
@@ -43,13 +43,13 @@ Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga f
 | `SPACE` | Naik / lompat; tekan **dua kali** untuk masuk mode terbang |
 | `CTRL` / `C` | Turun / slide saat di tanah |
 | `SHIFT` | Sonic Air-Dash (dash saat mendekati serangan memicu **Perfect Dodge**) |
-| `Klik Kiri` | Primary: tembak Zoltraak, tembak relik Gate, atau tahan Cleave |
-| `RMB` / `F` / `Q` | Heavy: tekan sekali untuk Royal Deluge; tahan untuk Beam / Dismantle |
-| `E` / `3` | Signature terpasang (Enkidu, Jugon, Fuga, WCS, Octa-Halo) |
+| `Klik Kiri` | Primary: Zoltraak, relik Gate, tahan Cleave, atau tanam/sapu **Blue** |
+| `RMB` / `F` / `Q` | Heavy: tekan sekali untuk Royal Deluge; tahan untuk Beam / Dismantle / **Red charge** |
+| `E` / `3` | Signature terpasang (Enkidu, Jugon, Fuga, WCS, Octa-Halo, **Purple**) |
 | `X` / `2` / `B` | Utility terpasang (Ea, Blink, Boogie, RCT, Air-Step, Shrine) |
 | `4`–`7` | Ucapkan titah Jugon dari slot preset aktif |
 | `J` | Ganti preset Jugon J1/J2 tanpa merapal |
-| `Z` / `1` / Scroll | Tukar Deck A ↔ B |
+| `Z` / `1` / Scroll | Tukar Deck A → B → C → A |
 | `V` | Ganti kamera orang pertama / ketiga |
 | `TAB` | Toggle Target Lock-On (CAM LOCK / CAM FREE) |
 | `T` | Toggle Slow-Mo |
@@ -63,14 +63,14 @@ Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga f
 
 - **Floating Joystick (kiri)**: terbang 3D ke segala arah.
 - **Geser sisi kanan**: putar kamera 360°. Mode **LOCK** aktif otomatis di HP.
-- **FIRE**: tahan untuk Primary; geser jempol sambil menahan untuk membidik.
+- **FIRE**: tahan untuk Primary; untuk **Blue**, ketuk sekali untuk menanam, ketuk lagi lalu geser untuk sweep.
 - **DASH**: dash / Perfect Dodge.
-- **BEAM / DELUGE / SLICE**: Heavy sesuai spell terpasang.
-- **SALVO / ENKIDU / JUGON / FUGA / WCS / SHRINE**: Signature.
+- **BEAM / DELUGE / SLICE / RED**: Heavy sesuai spell terpasang; tahan lalu lepas untuk launch.
+- **SALVO / ENKIDU / JUGON / FUGA / WCS / SHRINE / 茈**: Signature.
 - **BLINK / CLAP / RCT·DA / AIRSTEP / EA**: Utility.
 - **Kartu titah di bawah tengah**: ketuk untuk merapal; **J1 / J2** untuk ganti preset; **JUGON** untuk mengulang titah terakhir.
 - **▲ NAIK / ▼ TURUN**: rocker tipis di tepi kanan; label berubah menjadi JUMP / SLIDE saat di tanah.
-- **DECK A/B**: tombol kecil di atas joystick kiri untuk tukar loadout, jauh dari jempol penembak.
+- **DECK A/B/C**: tombol kecil di atas joystick kiri untuk memutar loadout, jauh dari jempol penembak.
 - **Tombol cepat atas**: `3RD/1ST` (kamera), `LOCK`, dan `☰` (menu & sandbox). Reset arena ada di menu.
 - Panel kontrol sentuh bisa dimatikan lewat **Menu → Kontrol & Sandbox** pada perangkat hybrid; di HP/tablet tanpa pointer presisi, kontrol sentuh dikunci aktif agar kamera tetap bisa digerakkan.
 - **Enter / R** juga berfungsi sebagai rematch saat layar hasil tampil.
@@ -87,15 +87,15 @@ Menu punya tiga tab: **DUEL & VISUAL**, **GRIMOIRE**, dan **KONTROL & SANDBOX**.
 - **Sandbox:** auto defense, infinite mana, god mode, boss aktif/nonaktif, impact frames, slow-mo, gate debug ring, mute audio.
 - **Reset Arena** memulihkan HP, monolit, puing, kawah, bekas Ea/WCS, dan cooldown.
 
-## Grimoire: Build 17 Spell
+## Grimoire: Build 20 Spell
 
 Setiap deck punya empat slot bertipe tetap. Spell hanya bisa dipasang pada slot asalnya.
 
 | Slot | Tombol | Isi |
 | --- | --- | --- |
-| **PRIMARY** | Klik kiri / FIRE | Zoltraak: Rapid Lance · Gate of Babylon · Cleave |
-| **HEAVY** | RMB / F / Q · BEAM | Grand Zoltraak Beam · Dismantle · Royal Deluge |
-| **SIGNATURE** | E / 3 · SALVO | Octa-Halo Barrage · Enkidu · Cursed Speech · Fuga · World-Cutting Slash |
+| **PRIMARY** | Klik kiri / FIRE | Zoltraak: Rapid Lance · Gate of Babylon · Cleave · **Blue Lapse** |
+| **HEAVY** | RMB / F / Q · BEAM | Grand Zoltraak Beam · Dismantle · Royal Deluge · **Red Reversal** |
+| **SIGNATURE** | E / 3 · SALVO | Octa-Halo Barrage · Enkidu · Cursed Speech · Fuga · World-Cutting Slash · **Hollow Purple** |
 | **UTILITY** | X / 2 / B · BLINK | Ea · Arcane Blink · Boogie Woogie · RCT Domain Amp · Air-Step · Malevolent Shrine |
 
 **Daftar lengkap:**
@@ -119,13 +119,16 @@ Setiap deck punya empat slot bertipe tetap. Spell hanya bisa dipasang pada slot 
 | RCT · Domain Amplification | Utility | 16 (+45 saat Black Flash) | 5,5 dtk | Heal, parry, penawar serangan |
 | Air-Step · Chainsaw | Utility | 8 (+7 saat shred) | 3 charge · 0,95 dtk | Rantai lompatan udara |
 | Malevolent Shrine | Utility | 30 | 18 dtk per deck | Domain 14 detik |
+| **Blue · Lapse** | Primary | 16 | 4,2 dtk setelah collapse | Tarikan gravitasi + sweep 360° |
+| **Red · Reversal** | Heavy | 18 / 32 | 5,6 / 9,0 dtk | Tolakan; charged = launch |
+| **Hollow Purple** | Signature | 46 | 23 dtk | Fusion beam penghapus + kavitas dinding |
 
 **Cara memasang:**
 
 1. Buka **GRIMOIRE** dari menu utama atau pause.
-2. Pilih **Deck A** atau **Deck B**, lalu klik kartu slot untuk memfilter spell yang cocok.
+2. Pilih **Deck A**, **Deck B**, atau **Deck C**, lalu klik kartu slot untuk memfilter spell yang cocok.
 3. Pilih spell di daftar, lalu tekan tombol **PASANG / LEPAS** untuk deck yang sedang diedit.
-4. Gunakan **SALIN → DECK A/B** untuk menyalin loadout, **RESET** untuk mengembalikan default, atau tombol **×** pada slot untuk mengosongkannya.
+4. Gunakan **SALIN → DECK berikutnya** (A→B→C→A) untuk menyalin loadout, **RESET** untuk mengembalikan default, atau tombol **×** pada slot untuk mengosongkannya.
 
 Susunan deck dan preset Jugon disimpan di perangkat (`localStorage`). Pengaturan visual/sandbox tidak disimpan dan kembali ke default setelah reload.
 
@@ -133,6 +136,34 @@ Susunan deck dan preset Jugon disimpan di perangkat (`localStorage`). Pengaturan
 
 - **DECK A · AETHER** — Rapid Lance · Grand Beam · Octa-Halo Barrage · Arcane Blink.
 - **DECK B · SHRINE** — Cleave · Dismantle · World-Cutting Slash · Malevolent Shrine.
+- **DECK C · LIMITLESS** — Blue · Lapse · Red · Reversal · Hollow Purple · Arcane Blink.
+
+## Limitless · Deck C (Gojo Satoru)
+
+Deck C memakai satu keluarga spell yang saling mengunci: **Blue** menahan ruang, **Red** menolak materi, dan **Purple** menghapus koridor di antara keduanya.
+
+### Alur combo
+
+1. **BLUE · 蒼** — ketuk Primary untuk menanam bola biru di titik bidik. Bola menarik Boss, proyektil musuh, dan puing dalam radius 54 m; proyektil yang menyentuh inti diserap (maksimal 14).
+2. Ketuk Primary lagi untuk masuk **SWEEP 360°**. Selama 3,8 detik bola mengikuti bidik, menyapu target, dan menyeret tubuh besar yang tersentuh.
+3. **RED · 赫** — ketuk Heavy untuk shove 96 knockback. Tahan sampai cincin penuh, lalu lepas untuk launch 330 selama 1,85 detik dengan wind-up 0,36 detik yang masih bisa dihindari.
+4. Tembakkan Red **ke dalam medan Blue**. Red tidak meledak; keduanya berfusi menjadi inti **茈**.
+5. Setelah inti menyala (±0,86 detik), tekan Signature untuk melepas **HOLLOW PURPLE**. Jika tidak dilepas, inti menembak otomatis ke arah bidik terakhir setelah 7,5 detik (dan tetap membayar 46 MP; bila mana belum cukup, inti menahan sampai cukup).
+
+### Aturan damage
+
+- Purple menghapus **48% max HP** Boss dalam satu hit dan selalu menembus hingga 5 lapis dinding.
+- Dari HP penuh, satu Purple **tidak pernah** membunuh; eksekusi hanya mungkin jika HP Boss sudah di bawah 50%.
+- Dinding yang ditembus mendapat **kavitas bulat** saat beam mengenai permukaan, atau **sabit** saat hanya menyayat tepinya. Kavitas bertahan 16 detik dan ikut dibersihkan saat Reset Arena.
+- Blue tidak memberi damage. Nilainya adalah kontrol, pengalihan barrage, dan penyiapan fusion.
+- Cooldown Purple 23 detik; Blue 4,2 detik setelah collapse; Red 5,6 detik (tap) atau 9 detik (charged).
+
+### Visual & audio
+
+- Blue: inti cyan-white dengan rongga hitam, cincin lensa, partikel yang bergerak ke dalam, dan drone hisap kontinu.
+- Red: inti merah dengan pusat hitam, busur listrik, spike kompresi, lalu gelombang kejut dan ember saat meledak.
+- Purple: orb fusi violet dengan ribbon berputar, beam putih-violet dengan negative space hitam, flare ujung, dan gema shimmer panjang.
+- Fusion memicu slow-motion singkat, hitstop, chromatic punch, dan flash; semua efek menghormati slider intensitas serta preset grafis.
 
 ## Panduan Spell
 
@@ -179,9 +210,9 @@ Signature 26 mana, cooldown 3 detik, jangkauan 180 m.
 Signature dengan 16 titah di **Deck Jugon**; pilih empat untuk tiap preset J1/J2. Gelombang merambat hingga **190 m**, tidak menembus medan, dan bidikan mengikuti arah kamera.
 
 1. Buka **GRIMOIRE → Deck Jugon → Atur Deck** dari menu utama atau pause. Pilih J1/J2, pilih slot, lalu pilih titah. Titah yang sudah terpasang akan bertukar posisi bila bentrok.
-2. Pasang **Cursed Speech · Jugon** di slot Signature Deck A/B. Palet empat titah hanya muncul saat deck aktif memakai Jugon.
+2. Pasang **Cursed Speech · Jugon** di slot Signature Deck A/B/C. Palet empat titah hanya muncul saat deck aktif memakai Jugon.
 3. Tekan **4–7** atau ketuk kartu untuk merapal. **E / 3** atau **JUGON** mengulang titah terakhir di preset aktif (slot pertama jika belum ada). **J** mengganti preset tanpa merapal.
-4. Cooldown tiap titah mulai setelah gelombang dan efeknya selesai, serta dibagi antar preset dan Deck A/B. Titah fisik terakhir yang mengenai Boss menggantikan kendali gerak sebelumnya; **Silence** berjalan terpisah.
+4. Cooldown tiap titah mulai setelah gelombang dan efeknya selesai, serta dibagi antar preset dan Deck A/B/C. Titah fisik terakhir yang mengenai Boss menggantikan kendali gerak sebelumnya; **Silence** berjalan terpisah.
 
 | Titah | Efek saat gelombang mengenai Boss | Mana / cooldown |
 | --- | --- | --- |
@@ -311,7 +342,7 @@ Utility 16 mana, cooldown 5,5 detik.
 ```bash
 npm install
 npm run dev      # Dev server Vite (0.0.0.0:5173)
-npm test         # 258 tes regresi combat, geometri, input, dan Grimoire (Node 22+)
+npm test         # 263 tes regresi combat, geometri, input, Limitless, dan Grimoire (Node 22+)
 npm run build    # Typecheck + build produksi ke dist/
 npm run preview  # Preview build produksi (0.0.0.0:4173)
 ```
@@ -327,20 +358,20 @@ Build memecah Three.js ke chunk `three-*.js` yang bisa di-cache terpisah dari ko
 | Folder | Isi |
 | --- | --- |
 | `src/engine/` | `GameEngine` (loop, state, kamera, hitstop), `InputManager`, `AudioSystem`, `PostProcessor`, `CameraBoom` |
-| `src/combat/` | `PlayerController`, `BossAI`, `ProjectileSystem`, `Enkidu`, `Ea`, `CursedSpeech`, `RoyalDeluge`, `BoogieWoogie`, serta modul matematika peluru/gerak |
-| `src/spells/` | Katalog 17 spell, config tuning, `GrimoireManager`, `JugonDeck`, geometri Gate of Babylon |
-| `src/vfx/` | 30+ modul visual: shader, partikel, trail, impact frame, monumen Shrine, kawah, decal |
+| `src/combat/` | `PlayerController`, `BossAI`, `ProjectileSystem`, `LimitlessSystem`, `Enkidu`, `Ea`, `CursedSpeech`, `RoyalDeluge`, `BoogieWoogie`, serta modul matematika peluru/gerak |
+| `src/spells/` | Katalog 20 spell, config tuning, `GrimoireManager`, `JugonDeck`, geometri Gate of Babylon |
+| `src/vfx/` | 35 modul visual: shader, partikel, trail, impact frame, monumen Shrine, kawah, decal |
 | `src/world/` | `ArenaWorld`, `DestructionSystem`, `MonolithSlicer` |
 | `src/ui/` | `GrimoireUI`, `JugonDeckUI`, `SpeechHud` |
 | `src/types/` | `HudState`, `SandboxConfig`, `BoxObstacle`, dan tipe bersama |
-| `tools/` | 22 file tes Node (`node --experimental-strip-types --test`) |
+| `tools/` | 23 file tes Node (`node --experimental-strip-types --test`) |
 | `docs/` | Build produksi untuk GitHub Pages |
 | `references/` | Video referensi visual & catatan desain (tidak ikut build) |
 
 ## Catatan Pengembangan
 
 - Katalog spell bersifat modular: tambahkan ID baru di `SpellTypes.ts`, definisi visual/teks di `SpellRegistry.ts`, lalu perilaku cast di `PlayerController`/`GameEngine`.
-- Semua angka balance utama berada di file config: `GateOfBabylonConfig.ts`, `RoyalDelugePlan.ts`, `EaConfig.ts`, `EnkiduConfig.ts`, `CursedSpeechConfig.ts`, `BoogieWoogieConfig.ts`.
+- Semua angka balance utama berada di file config: `GateOfBabylonConfig.ts`, `RoyalDelugePlan.ts`, `EaConfig.ts`, `EnkiduConfig.ts`, `CursedSpeechConfig.ts`, `BoogieWoogieConfig.ts`, `LimitlessConfig.ts`.
 - Modul matematika murni (`GateOrbitMath`, `HomingFlight`, `FlightContact`, `EaSweep`, `TargetSight`, `SpeechBinding`) bebas DOM sehingga bisa dites di Node.
 - Referensi visual tambahan dapat diletakkan di `references/`; lihat [catatan Cursed Speech](references/cursed-speech.md) dan [Ea](references/ea-enuma-elish.md).
 - Pengaturan visual/sandbox belum disimpan ke perangkat; hanya deck Grimoire dan preset Jugon yang persisten.

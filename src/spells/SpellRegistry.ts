@@ -331,7 +331,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
         'Weaken memangkas seluruh serangan fisik, proyektil, beam, dan clash Boss sebesar 50% selama 10 detik sekaligus melemahkan ketahanan Hex Shield Boss, namun proyektil yang dipantulkan via Return tetap memulihkan 100% damage aslinya ke Boss.',
         'Die memberi kematian instan tanpa syarat pada sasaran yang tersapu gelombang — langsung menghancurkan Funnel di jalur suara dan membunuh Boss seketika berapa pun sisa HP maupun perisainya.',
         'Erase benar-benar mencabut target, proyektil, beam, maupun rintangan arena dari eksistensi tanpa puing ledakan. Freeze Time menghentikan seluruh aktivitas musuh, proyektil, dan objek fisik di kubah 46 m selama 7 detik sementara kamu bergerak bebas dan menumpuk impuls serangan.',
-        'Cooldown mengikuti titah lintas preset dan Deck A/B, serta mulai setelah gelombang dan efek titah itu berakhir.',
+        'Cooldown mengikuti titah lintas preset dan Deck A/B/C, serta mulai setelah gelombang dan efek titah itu berakhir.',
       ],
       proTip: 'Gunakan Freeze Time untuk membekukan pergerakan Boss di dalam kubah stasis 7 detik agar gelombang Die pasti mengeksekusi sasaran tanpa meleset, atau ucapkan Erase untuk melenyapkan rintangan dan ancaman beserta eksistensinya.',
     },
@@ -646,6 +646,96 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
         'Buka Malevolent Shrine (X) untuk mengunci Boss di dalam blender sayatan 260m, lalu segera lepas Fuga · Divine Flame (E) atau spam World-Cutting Slash dengan Cooldown 2× lebih cepat untuk menghapus Boss dalam hitungan detik!',
     },
   },
+
+  blue_lapse: {
+    id: 'blue_lapse',
+    name: 'BLUE · LAPSE',
+    arcaneTitle: 'Cursed Technique Lapse: Blue',
+    shortLabel: 'BLUE',
+    slot: 'primary',
+    element: 'Limitless · Lapse',
+    castType: 'Tap · Anchor / Tap · Sweep',
+    manaCostLabel: '16 MP',
+    cooldownLabel: '4.2 dtk',
+    colorHex: '#2f9dff',
+    accentHex: '#d9f8ff',
+    sigilPalette: 'cyan',
+    sigilVariant: 'blue',
+    stats: { power: 58, speed: 72, control: 100, impact: 74 },
+    summary:
+      'Ciptakan gravitasi negatif: bola biru yang menahan ruang dan menyeret semua yang ada di dekatnya ke satu titik.',
+    guide: {
+      pc: 'Klik kiri untuk menaruh BLUE di titik bidik. Klik kiri lagi untuk masuk SWEEP, lalu gerakkan kursor 360° selama 3.8 detik.',
+      mobile: 'Ketuk FIRE untuk menaruh BLUE. Ketuk FIRE lagi, lalu geser layar untuk menyapu bola ke mana pun.',
+      mechanics: [
+        'TARIKAN NEGATIF: Bola menarik Boss, proyektil musuh, dan puing dalam radius 54m. Proyektil yang menyentuh inti diserap dan menambah daya tampung (maksimal 14).',
+        'SWEEP 360°: Setelah ditanam, ketuk lagi untuk mengendalikan posisi bola. Saat menyapu, bola ikut menyeret target besar yang bersentuhan dan menahan laju mereka.',
+        'BUKAN DAMAGE SPELL: BLUE tidak melukai. Nilainya adalah mengunci posisi, membelokkan barrage, dan menyiapkan bahan bakar untuk 茈.',
+      ],
+      proTip:
+        'Tanam BLUE di jalur serangan Boss, biarkan proyektilnya tersedot, lalu tembak RED tepat ke inti biru. Jangan buang SWEEP terlalu cepat — durasi penuhnya adalah jendela fusion terbaik.',
+    },
+  },
+
+  red_reversal: {
+    id: 'red_reversal',
+    name: 'RED · REVERSAL',
+    arcaneTitle: 'Cursed Technique Reversal: Red',
+    shortLabel: 'RED',
+    slot: 'heavy',
+    element: 'Limitless · Reversal',
+    castType: 'Tap · Shove / Hold · Launch',
+    manaCostLabel: '18–32 MP',
+    cooldownLabel: '5.6–9.0 dtk',
+    colorHex: '#ff355d',
+    accentHex: '#ffd7de',
+    sigilPalette: 'crimson',
+    sigilVariant: 'red',
+    stats: { power: 92, speed: 82, control: 64, impact: 100 },
+    summary:
+      'Balikkan kutukan menjadi tolakan: bola merah padat yang meledak menjadi gelombang kejut. Tahan untuk meluncurkan musuh jauh melampaui cakrawala.',
+    guide: {
+      pc: 'Klik kanan / F untuk menembak RED. Tahan hingga cincin penuh, lalu lepaskan untuk tembakan maksimal.',
+      mobile: 'Ketuk HEAVY untuk tembakan cepat. Tahan tombol sampai reticle penuh, lalu lepaskan untuk launch besar.',
+      mechanics: [
+        'TAP · SHOVE: RED meledak dengan knockback 96 dan damage 58. Cukup untuk mematahkan ritme, bukan untuk membunuh.',
+        'HOLD · LAUNCH: Charged penuh melepaskan proyektil yang lebih besar, damage 128, dan launch 330 selama 1.85 detik. Ada wind-up 0.36 detik — lawan masih bisa menghindar.',
+        'FUSION FUEL: Jika RED masuk ke medan BLUE, keduanya tidak meledak. Mereka berfusi menjadi HOLLOW PURPLE dan menunggu input signature.',
+      ],
+      proTip:
+        'Jangan langsung lepas saat charge penuh. Bidik sedikit di depan gerakan Boss: proyektil RED lurus dan tidak homing, jadi tembakan yang terlalu mepet justru bisa meleset.',
+    },
+  },
+
+  hollow_purple: {
+    id: 'hollow_purple',
+    name: 'HOLLOW PURPLE',
+    arcaneTitle: 'Hollow Technique: Purple',
+    shortLabel: 'PURPLE',
+    slot: 'signature',
+    element: 'Limitless · Imaginary Mass',
+    castType: 'Fusion · Fire',
+    manaCostLabel: '46 MP',
+    cooldownLabel: '23 dtk',
+    colorHex: '#b06bff',
+    accentHex: '#ffe6ff',
+    sigilPalette: 'violet',
+    sigilVariant: 'purple',
+    stats: { power: 100, speed: 96, control: 58, impact: 100 },
+    summary:
+      'Satukan biru dan merah menjadi massa imajiner. Satu koridor ungu yang menghapus materi di jalurnya — menembus dinding, tidak pernah menghapus Boss sehat dalam satu tembakan.',
+    guide: {
+      pc: 'Tembakkan RED ke dalam BLUE. Saat inti 茈 menyala, tekan E untuk melepaskan koridor ungu.',
+      mobile: 'Taruh BLUE, tembakkan RED ke intinya, lalu ketuk SIGNATURE saat label berubah menjadi FIRE.',
+      mechanics: [
+        'FUSION: RED yang menyentuh medan BLUE berubah menjadi inti 茈. Inti menyala 0.86 detik, lalu menunggu input hingga 7.5 detik. Jika tidak dilepas, inti melepaskan tembakan otomatis ke arah bidik terakhir.',
+        'KORIDOR PENGHAPUS: Beam menembus hingga 5 lapis dinding. Dinding yang ditembus mendapat kavitas bulat saat tembakan mengenai permukaan, atau sabit saat hanya menyayat tepinya.',
+        'BATAS DAMAGE: 48% max HP Boss dalam satu hit. Damage ini hanya bisa membunuh jika HP Boss sudah di bawah 50%, sehingga tidak pernah menjadi one-shot dari kondisi penuh.',
+      ],
+      proTip:
+        'Fusion tidak butuh jarak dekat. Tanam BLUE di depan, tembak RED dari jauh, lalu biarkan tarikan BLUE yang menangkap RED. Gunakan jeda slow-motion untuk mengarahkan ulang beam sebelum melepas E.',
+    },
+  },
 };
 
 export const SPELL_LIST: SpellDefinition[] = [
@@ -666,6 +756,9 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.rct_domain_amp,
   SPELL_CATALOG.cursed_air_step,
   SPELL_CATALOG.malevolent_shrine,
+  SPELL_CATALOG.blue_lapse,
+  SPELL_CATALOG.red_reversal,
+  SPELL_CATALOG.hollow_purple,
 ];
 
 export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
@@ -694,6 +787,19 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
         heavy: 'dismantle',
         signature: 'world_cutting_slash',
         utility: 'malevolent_shrine',
+      },
+    },
+    C: {
+      id: 'C',
+      name: 'DECK C · LIMITLESS',
+      subtitle: 'Mata Enam · Blue Lapse + Red Reversal + Hollow Purple (Gojo Satoru)',
+      accentHex: '#a78bfa',
+      sigilPalette: 'violet',
+      slots: {
+        primary: 'blue_lapse',
+        heavy: 'red_reversal',
+        signature: 'hollow_purple',
+        utility: 'arcane_blink',
       },
     },
   };
@@ -953,6 +1059,62 @@ export function renderSpellSigilSvg(
       <line x1="16" y1="80" x2="84" y2="80" stroke="${accentHex}" stroke-width="2.0"/>
       <line x1="12" y1="22" x2="88" y2="78" stroke="#ffffff" stroke-width="1.1" opacity="0.62"/>
       <line x1="88" y1="22" x2="12" y2="78" stroke="${colorHex}" stroke-width="1.1" opacity="0.72"/>
+    </svg>`;
+  }
+
+  if (variant === 'blue') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="rgba(3,18,44,0.72)" stroke="${colorHex}" stroke-width="1.7"/>
+      <circle cx="50" cy="50" r="38" fill="none" stroke="${accentHex}" stroke-width="1" stroke-dasharray="2 5" opacity=".8"/>
+      <circle cx="50" cy="50" r="30" fill="none" stroke="${colorHex}" stroke-width="1.3" opacity=".72"/>
+      <circle cx="50" cy="50" r="22" fill="none" stroke="${accentHex}" stroke-width=".8" opacity=".5"/>
+      <circle cx="50" cy="50" r="12" fill="rgba(0,0,0,.92)" stroke="${accentHex}" stroke-width="1.5"/>
+      <circle cx="50" cy="50" r="5.5" fill="${colorHex}"/>
+      <g fill="none" stroke="${accentHex}" stroke-width="1.6" stroke-linecap="round">
+        <path d="M50 5v9M50 86v9M5 50h9M86 50h9"/>
+        <path d="M21 21l6 6M73 73l6 6M79 21l-6 6M27 73l-6 6"/>
+        <path d="M50 14l-4 6h8zM50 86l-4-6h8zM14 50l6-4v8zM86 50l-6-4v8z"/>
+      </g>
+      <path d="M28 50a22 22 0 0 1 44 0" fill="none" stroke="${colorHex}" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M72 50a22 22 0 0 1-44 0" fill="none" stroke="${colorHex}" stroke-width="2.2" stroke-linecap="round" opacity=".55"/>
+      <circle cx="50" cy="50" r="33" fill="none" stroke="#ffffff" stroke-width=".7" opacity=".38"/>
+    </svg>`;
+  }
+
+  if (variant === 'red') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="rgba(30,3,8,0.76)" stroke="${colorHex}" stroke-width="1.8"/>
+      <circle cx="50" cy="50" r="37" fill="none" stroke="${accentHex}" stroke-width="1.1" stroke-dasharray="10 4" opacity=".8"/>
+      <circle cx="50" cy="50" r="26" fill="none" stroke="${colorHex}" stroke-width="1.6"/>
+      <circle cx="50" cy="50" r="14" fill="#000000" stroke="${colorHex}" stroke-width="2.2"/>
+      <circle cx="50" cy="50" r="4.6" fill="${accentHex}"/>
+      <g fill="${colorHex}" opacity=".9">
+        <path d="M50 6l5 18-5-3-5 3z"/>
+        <path d="M50 94l5-18-5 3-5-3z"/>
+        <path d="M6 50l18-5-3 5 3 5z"/>
+        <path d="M94 50l-18-5 3 5-3 5z"/>
+        <path d="M19 19l13 9-2 4-4 2z"/>
+        <path d="M81 81l-13-9 2-4 4-2z"/>
+        <path d="M81 19l-13 9 2 4 4 2z"/>
+        <path d="M19 81l13-9-2-4-4-2z"/>
+      </g>
+      <path d="M22 50h12M66 50h12M50 22v12M50 66v12" stroke="${accentHex}" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M31 31l7 7M69 69l-7-7M69 31l-7 7M31 69l7-7" stroke="${accentHex}" stroke-width="1.4" opacity=".8"/>
+    </svg>`;
+  }
+
+  if (variant === 'purple') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="rgba(15,5,30,0.82)" stroke="${colorHex}" stroke-width="1.8"/>
+      <circle cx="50" cy="50" r="38" fill="none" stroke="${accentHex}" stroke-width=".9" stroke-dasharray="1 4" opacity=".8"/>
+      <circle cx="41" cy="50" r="23" fill="none" stroke="#2f9dff" stroke-width="1.6" opacity=".92"/>
+      <circle cx="59" cy="50" r="23" fill="none" stroke="#ff355d" stroke-width="1.6" opacity=".92"/>
+      <path d="M50 21a23 23 0 0 1 0 58 23 23 0 0 1 0-58z" fill="rgba(176,107,255,.17)" stroke="${colorHex}" stroke-width="1.2"/>
+      <ellipse cx="50" cy="50" rx="14" ry="26" fill="rgba(0,0,0,.94)" stroke="${accentHex}" stroke-width="1.4"/>
+      <path d="M50 10v17M50 73v17" stroke="${accentHex}" stroke-width="2" stroke-linecap="round"/>
+      <path d="M50 14l-4 7h8zM50 86l-4-7h8z" fill="${accentHex}"/>
+      <path d="M24 50h8M68 50h8" stroke="${colorHex}" stroke-width="1.6" opacity=".8"/>
+      <circle cx="50" cy="50" r="31" fill="none" stroke="#ffffff" stroke-width=".65" opacity=".3"/>
     </svg>`;
   }
 

@@ -4,6 +4,7 @@ import {
   SPELL_SLOT_ORDER,
   createDefaultDecks,
 } from './SpellRegistry.ts';
+import { DECK_ORDER } from './SpellTypes.ts';
 import type {
   ActiveDeckSlotHud,
   ActiveGrimoireHud,
@@ -15,7 +16,7 @@ import type {
   SpellSlot,
 } from './SpellTypes';
 
-const STORAGE_KEY = 'hean_grimoire_v8';
+const STORAGE_KEY = 'hean_grimoire_v9';
 
 type GrimoireListener = (state: GrimoireState) => void;
 
@@ -36,13 +37,15 @@ export class GrimoireManager {
     };
 
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem('hean_grimoire_v8');
       if (!raw) return defaults;
       const parsed = JSON.parse(raw) as Partial<GrimoireState>;
-      const activeDeck: DeckId = parsed.activeDeck === 'B' ? 'B' : 'A';
+      const activeDeck: DeckId = DECK_ORDER.includes(parsed.activeDeck as DeckId)
+        ? (parsed.activeDeck as DeckId)
+        : 'A';
       const decks = createDefaultDecks();
 
-      for (const deckId of ['A', 'B'] as const) {
+      for (const deckId of DECK_ORDER) {
         const savedDeck = parsed.decks?.[deckId];
         if (!savedDeck || !savedDeck.slots) continue;
         for (const slot of SPELL_SLOT_ORDER) {
@@ -119,7 +122,8 @@ export class GrimoireManager {
   }
 
   public swapActiveDeck(): DeckId {
-    this.state.activeDeck = this.state.activeDeck === 'A' ? 'B' : 'A';
+    const index = DECK_ORDER.indexOf(this.state.activeDeck);
+    this.state.activeDeck = DECK_ORDER[(index + 1) % DECK_ORDER.length];
     this.emit();
     return this.state.activeDeck;
   }

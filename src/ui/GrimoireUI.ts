@@ -7,6 +7,7 @@ import {
   SPELL_SLOT_ORDER,
   renderSpellSigilSvg,
 } from '../spells/SpellRegistry';
+import { DECK_ORDER } from '../spells/SpellTypes';
 import type { DeckId, SpellDefinition, SpellId, SpellSlot } from '../spells/SpellTypes';
 
 export class GrimoireUI {
@@ -52,15 +53,15 @@ export class GrimoireUI {
       return;
     }
     if (action === 'select-deck') {
-      const deckId = target.dataset.deck === 'B' ? 'B' : 'A';
+      const deckId = this.readDeck(target.dataset.deck);
       this.editingDeck = deckId;
-      this.onPlaySfx(deckId === 'B');
+      this.onPlaySfx(deckId !== 'A');
       this.render();
       return;
     }
 
     if (action === 'activate-deck') {
-      const deckId = target.dataset.deck === 'B' ? 'B' : 'A';
+      const deckId = this.readDeck(target.dataset.deck);
       this.editingDeck = deckId;
       this.onActivateDeck(deckId);
       this.render();
@@ -68,15 +69,16 @@ export class GrimoireUI {
     }
 
     if (action === 'copy-deck') {
-      const other: DeckId = this.editingDeck === 'A' ? 'B' : 'A';
+      const index = DECK_ORDER.indexOf(this.editingDeck);
+      const other = DECK_ORDER[(index + 1) % DECK_ORDER.length];
       this.grimoire.copyDeck(this.editingDeck, other);
-      this.onPlaySfx(other === 'B');
+      this.onPlaySfx(other !== 'A');
       return;
     }
 
     if (action === 'reset-deck') {
       this.grimoire.resetDeck(this.editingDeck);
-      this.onPlaySfx(this.editingDeck === 'B');
+      this.onPlaySfx(this.editingDeck !== 'A');
       return;
     }
 
@@ -101,7 +103,7 @@ export class GrimoireUI {
       const slot = target.dataset.slot as SpellSlot | undefined;
       if (!slot) return;
       this.grimoire.clearSlot(this.editingDeck, slot);
-      this.onPlaySfx(this.editingDeck === 'B');
+      this.onPlaySfx(this.editingDeck !== 'A');
       return;
     }
 
@@ -126,13 +128,17 @@ export class GrimoireUI {
     }
 
     if (action === 'toggle-equip') {
-      const deckId = target.dataset.deck === 'B' ? 'B' : 'A';
+      const deckId = this.readDeck(target.dataset.deck);
       const spellId = target.dataset.spell as SpellId | undefined;
       if (!spellId || !(spellId in SPELL_CATALOG)) return;
       this.grimoire.toggleSpellInDeck(deckId, spellId);
-      this.onPlaySfx(deckId === 'B');
+      this.onPlaySfx(deckId !== 'A');
     }
   };
+
+  private readDeck(value: string | undefined): DeckId {
+    return DECK_ORDER.includes(value as DeckId) ? (value as DeckId) : 'A';
+  }
 
   private getFilteredSpells(): SpellDefinition[] {
     if (this.filterSlot === 'all') return SPELL_LIST;
@@ -142,18 +148,19 @@ export class GrimoireUI {
   public render(): void {
     const state = this.grimoire.getState();
     const editingDeckObj = state.decks[this.editingDeck];
-    const otherDeckId: DeckId = this.editingDeck === 'A' ? 'B' : 'A';
+    const otherDeckId: DeckId =
+      DECK_ORDER[(DECK_ORDER.indexOf(this.editingDeck) + 1) % DECK_ORDER.length];
     const isEditingActive = state.activeDeck === this.editingDeck;
     const filteredSpells = this.getFilteredSpells();
     const selected = SPELL_CATALOG[this.selectedSpellId] ?? SPELL_LIST[0];
 
-    const deckA = state.decks.A;
-    const deckB = state.decks.B;
-    const equippedInA = deckA.slots[selected.slot] === selected.id;
-    const equippedInB = deckB.slots[selected.slot] === selected.id;
+    const equippedByDeck = DECK_ORDER.map((deckId) => ({
+      deckId,
+      equipped: state.decks[deckId].slots[selected.slot] === selected.id,
+    }));
 
-    // 1. Dual-Deck Header Switcher
-    const deckCardsHtml = (['A', 'B'] as const)
+    // 1. Tri-Deck Header Switcher
+    const deckCardsHtml = DECK_ORDER
       .map((deckId) => {
         const d = state.decks[deckId];
         const filledCount = SPELL_SLOT_ORDER.filter((sl) => d.slots[sl] !== null).length;
@@ -162,7 +169,7 @@ export class GrimoireUI {
         return `
           <button
             type="button"
-            class="g-deck-tab ${isEdit ? 'editing' : ''} ${deckId === 'B' ? 'deck-b' : 'deck-a'}"
+            class="g-deck-tab deck-${deckId.toLowerCase()} ${isEdit ? 'editing' : ''}"
             data-g-action="select-deck"
             data-deck="${deckId}"
           >
@@ -176,7 +183,7 @@ export class GrimoireUI {
             </div>
             <div class="g-deck-tab-sub">
               <span>${filledCount}/4 Slot Terisi</span>
-              <span class="g-deck-swap-hint">${deckId === 'A' ? 'Cyan Resonance' : 'Eclipse Resonance'}</span>
+              <span class="g-deck-swap-hint">${deckId === 'A' ? 'Cyan Resonance' : deckId === 'B' ? 'Eclipse Resonance' : 'Limitless Void'}</span>
             </div>
           </button>
         `;
@@ -245,8 +252,7 @@ export class GrimoireUI {
     const spellListHtml = filteredSpells
       .map((s) => {
         const meta = SPELL_SLOT_META[s.slot];
-        const inA = deckA.slots[s.slot] === s.id;
-        const inB = deckB.slots[s.slot] === s.id;
+        const equippedDecks = DECK_ORDER.filter((deckId) => state.decks[deckId].slots[s.slot] === s.id);
         const isSelected = s.id === selected.id;
         return `
           <button
@@ -270,9 +276,8 @@ export class GrimoireUI {
                 <span>${s.castType}</span>
               </div>
               <div class="g-spell-item-badges">
-                ${inA ? '<span class="g-deck-pip pip-a">DECK A</span>' : ''}
-                ${inB ? '<span class="g-deck-pip pip-b">DECK B</span>' : ''}
-                ${!inA && !inB ? '<span class="g-deck-pip pip-none">TERBUKA</span>' : ''}
+                ${equippedDecks.map((deckId) => `<span class="g-deck-pip pip-${deckId.toLowerCase()}">DECK ${deckId}</span>`).join('')}
+                ${equippedDecks.length === 0 ? '<span class="g-deck-pip pip-none">TERBUKA</span>' : ''}
               </div>
             </div>
           </button>
@@ -308,7 +313,7 @@ export class GrimoireUI {
 
     this.container.innerHTML = `
       <div class="grimoire-shell">
-        <!-- Header Dual-Deck Bar -->
+        <!-- Header Tri-Deck Bar -->
         <div class="g-topbar">
           <div class="g-deck-tabs">${deckCardsHtml}</div>
           <div class="g-deck-tools">
@@ -400,24 +405,20 @@ export class GrimoireUI {
             </div>
 
             <div class="g-equip-bar">
-              <button
-                type="button"
-                class="g-equip-btn deck-a ${equippedInA ? 'equipped' : ''}"
-                data-g-action="toggle-equip"
-                data-deck="A"
-                data-spell="${selected.id}"
-              >
-                ${equippedInA ? '✓ TERPASANG DI DECK A (LEPAS)' : '+ PASANG KE DECK A'}
-              </button>
-              <button
-                type="button"
-                class="g-equip-btn deck-b ${equippedInB ? 'equipped' : ''}"
-                data-g-action="toggle-equip"
-                data-deck="B"
-                data-spell="${selected.id}"
-              >
-                ${equippedInB ? '✓ TERPASANG DI DECK B (LEPAS)' : '+ PASANG KE DECK B'}
-              </button>
+              ${equippedByDeck
+                .map(
+                  ({ deckId, equipped }) => `
+                <button
+                  type="button"
+                  class="g-equip-btn deck-${deckId.toLowerCase()} ${equipped ? 'equipped' : ''}"
+                  data-g-action="toggle-equip"
+                  data-deck="${deckId}"
+                  data-spell="${selected.id}"
+                >
+                  ${equipped ? `✓ TERPASANG DI DECK ${deckId} (LEPAS)` : `+ PASANG KE DECK ${deckId}`}
+                </button>`
+                )
+                .join('')}
             </div>
           </div>
         </div>

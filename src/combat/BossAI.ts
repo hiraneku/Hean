@@ -3017,6 +3017,115 @@ export class BossAI implements EnkiduTarget {
   }
 
   /**
+   * Limitless BLUE: a continuous spatial sink. BossAI normally overwrites its
+   * steering velocity every frame, so the pull is applied as a collision-safe
+   * displacement after the AI step and the orbit target is nudged with it.
+   * Returns the distance actually travelled this frame.
+   */
+  public applyLimitlessPull(
+    core: THREE.Vector3,
+    radius: number,
+    strength: number,
+    dt: number,
+  ): number {
+    if (this.hp <= 0 || this.erasedFromArena || this.restrained || this.eaPinned || this.isTimeFrozen) return 0;
+    const toCore = core.clone().sub(this.pos);
+    const dist = toCore.length();
+    const body = Math.max(3.2, this.radius * 0.42);
+    if (dist <= body || dist > radius) return 0;
+    toCore.divideScalar(dist);
+
+    const phaseWeight = this.phase === 3 ? 0.66 : this.phase === 2 ? 0.84 : 1;
+    const launchWeight = this.launchTimer > 0 ? 0.28 : 1;
+    const falloff = Math.pow(1 - dist / radius, 1.55);
+    const step = Math.min(dist - body, strength * phaseWeight * launchWeight * falloff * dt);
+    if (step <= 0.0001) return 0;
+
+    this.pos.addScaledVector(toCore, step);
+    this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
+    // Keep the AI's orbit from immediately snapping the Boss back.
+    this.targetPos.addScaledVector(toCore, step * 0.38);
+    this.smoothTarget.addScaledVector(toCore, step * 0.34);
+    this.group.position.copy(this.pos);
+    if (this.attackMode !== 'idle' && step > 0.2 && Math.random() < dt * 1.4) {
+      this.stateLabel = 'TERTARIK · BLUE';
+    }
+    return step;
+  }
+
+  /** Blue's steering mode drags a body caught in its core along with it. */
+  public applyLimitlessDrag(delta: THREE.Vector3): void {
+    if (this.hp <= 0 || this.erasedFromArena || this.restrained || this.eaPinned || this.isTimeFrozen) return;
+    const move = delta.clone();
+    const max = Math.max(1.25, 7.5 * Math.min(1, delta.length()));
+    if (move.length() > max) move.setLength(max);
+    this.pos.add(move);
+    this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
+    this.targetPos.add(move);
+    this.smoothTarget.add(move);
+    this.group.position.copy(this.pos);
+    if (this.launchTimer > 0) this.launchTimer = Math.min(this.launchTimer, 0.24);
+  }
+
+  /** Red's repulsion. Tap shoves; a full charge is a deliberate, dodgeable launch. */
+  public takeLimitlessRedHit(
+    damage: number,
+    direction: THREE.Vector3,
+    charged: boolean,
+    point = this.pos,
+  ): boolean {
+    if (this.hp <= 0 || this.erasedFromArena) return false;
+    if (this.suppressSpeechHit(damage, charged ? 'heavy' : 'direct')) return false;
+    this.applyDamage(damage, charged);
+    this.explosions.spawn(point, charged ? 15.5 : 9.5, charged ? 1.03 : 0.82, 'energy_clash');
+    this.staggerMeter = Math.min(100, this.staggerMeter + (charged ? 38 : 14));
+    if (this.hp <= 0) {
+      this.hideDefeatedVisuals();
+      return true;
+    }
+    this.releaseSpeech();
+    this.speechBlastLaunch = false;
+    this.breakEnkiduOnImpact(direction, point);
+    const knock = direction.clone().normalize().multiplyScalar(charged ? 330 : 96);
+    knock.y += charged ? 42 : 14;
+    this.launchBoss(knock, charged ? 1.85 : 0.72, true, point);
+    this.stateLabel = charged ? 'RED · TERPENTAL!' : 'RED · TERDORONG';
+    return true;
+  }
+
+  /**
+   * Hollow Purple erases the volume it crosses. The damage ratio is capped by
+   * LimitlessConfig so a healthy Boss can never be deleted from one cast.
+   */
+  public takeHollowPurpleHit(
+    damage: number,
+    direction: THREE.Vector3,
+    point = this.pos,
+  ): { hit: boolean; finalDamage: number; lethal: boolean } {
+    if (this.hp <= 0 || this.erasedFromArena) return { hit: false, finalDamage: 0, lethal: false };
+    // Absolute one-shot guard: even a full-health Boss keeps a sliver.
+    const guarded = this.hp > this.maxHp * 0.5 ? Math.min(damage, Math.max(1, this.hp - 1)) : damage;
+    const finalDamage = Math.max(1, Math.round(guarded));
+    if (this.suppressSpeechHit(finalDamage, 'heavy')) return { hit: false, finalDamage: 0, lethal: false };
+
+    this.applyDamage(finalDamage, true);
+    this.staggerMeter = 0;
+    this.launchTimer = 0;
+    this.pendingLaunchVel = null;
+    this.releaseSpeech();
+    this.breakEnkiduOnImpact(direction, point);
+    this.interruptAttack(true);
+    this.explosions.spawn(point, 22, 1.45, 'energy_clash');
+    this.vel.set(0, 0, 0);
+    this.targetPos.copy(this.pos);
+    this.smoothTarget.copy(this.pos);
+    this.stateLabel = 'HOLLOW PURPLE · TERHAPUS';
+    const lethal = this.hp <= 0;
+    if (lethal) this.hideDefeatedVisuals();
+    return { hit: true, finalDamage, lethal };
+  }
+
+  /**
    * Handles Sukuna's FUGA · DIVINE FLAME direct thermobaric detonation & pillar burn ticks!
    */
   public takeFugaHit(

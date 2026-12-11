@@ -57,6 +57,8 @@ import { BossAI } from '../combat/BossAI';
 import { GrimoireManager } from '../spells/GrimoireManager';
 import { JugonDeck, jugonRepeat } from '../spells/JugonDeck';
 import type { DeckId } from '../spells/SpellTypes';
+import { LimitlessSystem } from '../combat/LimitlessSystem';
+import { LimitlessVFX } from '../vfx/LimitlessVFX';
 
 const SPEECH_UP = new THREE.Vector3(0, 1, 0);
 const SPEECH_DOWN = new THREE.Vector3(0, -1, 0);
@@ -105,6 +107,8 @@ export class GameEngine {
   private projectiles: ProjectileSystem;
   private player: PlayerController;
   private boss: BossAI;
+  private limitlessVfx: LimitlessVFX;
+  public readonly limitless: LimitlessSystem;
 
   public readonly isMobile: boolean;
 
@@ -114,6 +118,8 @@ export class GameEngine {
   private lastTime = 0;
   private hitstopTimer = 0;
   private perfectDodgeSlowTimer = 0;
+  private limitlessSlowMoTimer = 0;
+  private limitlessSlowMoScale = .34;
   private blinkFovPunch = 0;
   private cameraShake = 0;
   /** Priority layer: small gate spam must never out-shake a boss hit. */
@@ -415,6 +421,13 @@ export class GameEngine {
           // A rare seal, local to the aperture. Save freeze frames for confirmed breaks / marks.
           this.projectiles.spawnRoyalImpact(worldPos, direction.clone().negate(), 0.78, 'royal');
         },
+        onLimitlessBlue: (payload) => this.limitless.tryBlue(payload),
+        onLimitlessRedFire: (payload) => this.limitless.tryRed(payload),
+        canLimitlessRed: () => this.limitless.canStartRed(),
+        onLimitlessRedCharge: (visible, anchorPos, direction, ratio, _fp, dt) => {
+          this.limitless.updateRedCharge(visible ? anchorPos : null, direction, ratio, this.camera, dt);
+        },
+        onLimitlessPurple: (payload) => this.limitless.tryPurple(payload),
       }
     );
 
@@ -447,6 +460,26 @@ export class GameEngine {
       this.audio.playEnkidu(cue, pan, 1 / (1 + distance * .007), rank);
     });
     this.bossFlight = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), radius: this.boss.radius };
+    this.limitlessVfx = new LimitlessVFX(this.scene, this.isMobile);
+    this.limitless = new LimitlessSystem(
+      this.world, this.projectiles, this.destruction, this.boss, this.limitlessVfx, this.audio,
+      {
+        onNotice: (text, tone, seconds) => this.pushEpicNotice(text, tone, seconds),
+        onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
+        onHitstop: (dur) => this.triggerHitstop(dur),
+        onCameraShake: (amount) => this.addCameraShake(amount),
+        onChroma: (amount) => this.post.addChromaPunch(amount),
+        onFlash: (amount) => this.post.addFlash(amount * this.effectFlashScale),
+        onFovPunch: (degrees) => {
+          this.blinkFovPunch = Math.max(this.blinkFovPunch, degrees * this.effectFovScale);
+        },
+        onSlowMo: (seconds, scale) => {
+          this.limitlessSlowMoTimer = Math.max(this.limitlessSlowMoTimer, seconds);
+          this.limitlessSlowMoScale = scale;
+        },
+        onSpendMana: (amount) => this.player.trySpendLimitlessMana(amount, this.sandbox),
+      },
+    );
     this.projectiles.bossTarget = () => this.matchStatus === 'playing' && !this.boss.isDefeated() ? this.boss : null;
     this.projectiles.aegisFunnelTargets = () =>
       this.matchStatus === 'playing' ? this.boss.collectAegisCounterFunnels() : [];
@@ -473,6 +506,7 @@ export class GameEngine {
   public pausePlay(): void {
     this.input.pauseSession();
     this.audio.setEaLoop(null);
+    this.audio.setLimitlessBlueLoop(false, 0);
   }
 
   public resetMatch(): void {
@@ -482,6 +516,7 @@ export class GameEngine {
     this.beamClashWins = 0;
     this.hitstopTimer = 0;
     this.perfectDodgeSlowTimer = 0;
+    this.limitlessSlowMoTimer = 0;
     this.cameraShake = 0;
     this.cameraShakeImpact = 0;
     this.epicNotice = null;
@@ -495,6 +530,8 @@ export class GameEngine {
     this.rctAmpVfx.reset();
     this.airStepVfx.reset();
     this.shrineVfx.reset();
+    this.limitless.reset();
+    this.audio.setLimitlessBlueLoop(false, 0);
     this.enkidu.reset();
     this.enkiduVfx.reset();
     this.speech.reset();
@@ -602,6 +639,7 @@ export class GameEngine {
     this.enkiduVfx.setQuality(quality);
     this.speechVfx.setQuality(quality);
     this.eaVfx.setQuality(quality);
+    this.limitlessVfx.setQuality(quality);
     const qScale = quality === 'high' ? 1.0 : quality === 'balanced' ? 0.72 : 0.45;
     this.destruction.setQualityScale(qScale);
     this.world.setQualityScale(qScale);
@@ -635,10 +673,11 @@ export class GameEngine {
   public swapGrimoireDeck(): DeckId {
     const next = this.grimoire.swapActiveDeck();
     const deck = this.grimoire.getDeck(next);
+    this.limitless.onDeckChanged();
     this.player.triggerGrimoireSwapVfx(next);
-    this.audio.playGrimoireSwap(next === 'B');
+    this.audio.playGrimoireSwap(next !== 'A');
     this.post.addChromaPunch(0.45);
-    this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, next === 'B' ? 'violet' : 'cyan', 1.35);
+    this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, next === 'A' ? 'cyan' : next === 'B' ? 'crimson' : 'violet', 1.35);
     return next;
   }
 
@@ -646,10 +685,11 @@ export class GameEngine {
     const changed = this.grimoire.setActiveDeck(deckId);
     if (!changed) return;
     const deck = this.grimoire.getDeck(deckId);
+    this.limitless.onDeckChanged();
     this.player.triggerGrimoireSwapVfx(deckId);
-    this.audio.playGrimoireSwap(deckId === 'B');
+    this.audio.playGrimoireSwap(deckId !== 'A');
     this.post.addChromaPunch(0.45);
-    this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, deckId === 'B' ? 'violet' : 'cyan', 1.35);
+    this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, deckId === 'A' ? 'cyan' : deckId === 'B' ? 'crimson' : 'violet', 1.35);
   }
 
   private resolveDelugeSwordImpact(impact: DelugeSwordImpact): void {
@@ -2204,6 +2244,9 @@ export class GameEngine {
     } else if (this.shrineSlowMoTimer > 0) {
       this.shrineSlowMoTimer = Math.max(0, this.shrineSlowMoTimer - rawDt);
       simDt = rawDt * 0.32;
+    } else if (this.limitlessSlowMoTimer > 0) {
+      this.limitlessSlowMoTimer = Math.max(0, this.limitlessSlowMoTimer - rawDt);
+      simDt = rawDt * this.limitlessSlowMoScale;
     } else if (this.perfectDodgeSlowTimer > 0) {
       this.perfectDodgeSlowTimer = Math.max(0, this.perfectDodgeSlowTimer - rawDt);
       simDt = rawDt * 0.28;
@@ -2258,7 +2301,7 @@ export class GameEngine {
         // Switching decks is harmless; removing the spell from both isn't.
         if (this.enkidu.active && (
           (simDt <= 0 && this.grimoire.getActiveSlotSpellId('signature') === 'enkidu' && this.input.wasSalvoPressed()) ||
-          (this.grimoire.getDeck('A').slots.signature !== 'enkidu' && this.grimoire.getDeck('B').slots.signature !== 'enkidu')
+          (this.grimoire.getDeck('A').slots.signature !== 'enkidu' && this.grimoire.getDeck('B').slots.signature !== 'enkidu' && this.grimoire.getDeck('C').slots.signature !== 'enkidu')
         )) this.enkidu.deactivate();
         if (simDt > 0) {
           this.stepMalevolentShrine(simDt);
@@ -2277,6 +2320,7 @@ export class GameEngine {
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox, speechDt);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
+          this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos);
           this.stepSpeech(simDt);
           const postZone = this.speech.freezeZone;
           this.boss.setTimeFreezeZone(postZone);
@@ -2412,6 +2456,7 @@ export class GameEngine {
           this.monolithSlicer.setTimeFreezeZone(null);
           this.speech.clearCast();
           this.speechVfx.reset();
+          this.audio.setLimitlessBlueLoop(false, 0);
           if (this.ea.frame?.phase === 'beam') this.ea.frame.bossLocked = false;
         }
       } else if (simDt > 0) {
@@ -2419,6 +2464,8 @@ export class GameEngine {
         const eaBeam = this.stepEa(simDt, false);
         this.projectiles.update(eaBeam ? simDt : simDt * .45, this.camera.position, this.player.pos, null, undefined, undefined, eaBeam?.volume);
         this.player.settleRoyalDeluge(simDt);
+        this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos);
+        this.audio.setLimitlessBlueLoop(false, 0);
         this.enkidu.update(simDt);
         this.boss.settleEnkiduSeal(simDt);
         this.audio.updateWind(0);
@@ -2608,6 +2655,12 @@ export class GameEngine {
       autoDefense: this.sandbox.autoDefense,
       epicNotice: this.epicNotice,
       grimoire: this.grimoire.buildActiveHudSnapshot(),
+      limitless: this.limitless.getHud(
+        (['primary', 'heavy', 'signature'] as const).some((slot) => {
+          const id = this.grimoire.getActiveSlotSpellId(slot);
+          return id === 'blue_lapse' || id === 'red_reversal' || id === 'hollow_purple';
+        }),
+      ),
     });
   };
 
@@ -2892,6 +2945,7 @@ export class GameEngine {
     this.boss.clearSpeechEffects();
     this.speechVfx.dispose();
     this.eaVfx.dispose();
+    this.limitlessVfx.dispose();
     this.audio.setEaLoop(null);
     this.player.disposeGateOfBabylon();
     this.projectiles.disposeRoyalEffects();

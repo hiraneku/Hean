@@ -1,6 +1,9 @@
 export type SpellSlot = 'primary' | 'heavy' | 'signature' | 'utility';
 
-export type DeckId = 'A' | 'B';
+export type DeckId = 'A' | 'B' | 'C';
+
+/** Cycle order for the grimoire quick-swap and deck tabs. */
+export const DECK_ORDER: readonly DeckId[] = ['A', 'B', 'C'] as const;
 
 /**
  * Modular registry of implemented spell IDs.
@@ -23,7 +26,10 @@ export type SpellId =
   | 'boogie_woogie'
   | 'rct_domain_amp'
   | 'cursed_air_step'
-  | 'malevolent_shrine';
+  | 'malevolent_shrine'
+  | 'blue_lapse'
+  | 'red_reversal'
+  | 'hollow_purple';
 
 export interface SpellStats {
   power: number; // 0..100
@@ -69,7 +75,10 @@ export interface SpellDefinition {
     | 'boogie'
     | 'rct_amp'
     | 'air_step'
-    | 'shrine';
+    | 'shrine'
+    | 'blue'
+    | 'red'
+    | 'purple';
   stats: SpellStats;
   summary: string;
   guide: SpellGuide;

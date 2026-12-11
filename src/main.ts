@@ -34,6 +34,18 @@ const clashFillPlayerEl = document.getElementById('clash-fill-player')!;
 const reticleChargeEl = document.getElementById('reticle-charge')!;
 const reticleEl = document.getElementById('reticle')!;
 const reticleGateEl = document.getElementById('reticle-gate')!;
+const limitlessHudEl = document.getElementById('limitless-hud')!;
+const lmNodeBlue = document.getElementById('lm-node-blue')!;
+const lmNodeRed = document.getElementById('lm-node-red')!;
+const lmNodePurple = document.getElementById('lm-node-purple')!;
+const lmBlueState = document.getElementById('lm-blue-state')!;
+const lmRedState = document.getElementById('lm-red-state')!;
+const lmPurpleState = document.getElementById('lm-purple-state')!;
+const lmBlueFill = document.getElementById('lm-blue-fill')! as HTMLElement;
+const lmRedFill = document.getElementById('lm-red-fill')! as HTMLElement;
+const lmPurpleFill = document.getElementById('lm-purple-fill')! as HTMLElement;
+const lmLinkA = document.getElementById('lm-link-a')!;
+const lmLinkB = document.getElementById('lm-link-b')!;
 const sliderShake = document.getElementById('slider-shake') as HTMLInputElement;
 const valShake = document.getElementById('val-shake')!;
 const sliderFlash = document.getElementById('slider-flash') as HTMLInputElement;
@@ -165,6 +177,70 @@ function syncTouchUiVisibility(playing: boolean): void {
   touchUi.classList.toggle('hidden', !show);
 }
 
+function setFill(el: HTMLElement, ratio: number): void {
+  const clamped = Math.max(0, Math.min(1, ratio));
+  const value = `scaleX(${clamped.toFixed(3)})`;
+  if (el.style.transform !== value) el.style.transform = value;
+}
+
+function setText(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+/** Compact Limitless readout only while Deck C's family is actually carried. */
+function syncLimitlessHud(state: HudState): void {
+  const lm = state.limitless;
+  const show = lm.visible && state.locked && state.matchStatus === 'playing';
+  limitlessHudEl.classList.toggle('hidden', !show);
+  if (!show) return;
+
+  const blueCooling = lm.blue.cooldownRatio > .01;
+  const redCooling = lm.red.cooldownRatio > .01;
+  const purpleCooling = lm.purple.cooldownRatio > .01;
+  const redCharging = lm.red.chargeRatio > .01;
+
+  lmNodeBlue.classList.toggle('active', lm.blue.active);
+  lmNodeBlue.classList.toggle('cooling', !lm.blue.active && blueCooling);
+  lmNodeRed.classList.toggle('active', redCharging);
+  lmNodeRed.classList.toggle('ready', lm.red.charged);
+  lmNodeRed.classList.toggle('cooling', !redCharging && redCooling);
+  lmNodePurple.classList.toggle('active', lm.purple.fused);
+  lmNodePurple.classList.toggle('ready', lm.purple.armed);
+  lmNodePurple.classList.toggle('cooling', !lm.purple.fused && purpleCooling);
+
+  setText(
+    lmBlueState,
+    lm.blue.steering ? 'SWEEP 360°'
+      : lm.blue.active ? 'AKTIF'
+      : lm.blue.canPlace ? 'SIAP'
+      : `${Math.ceil(lm.blue.cooldownRatio * lm.blue.cooldown)}s`,
+  );
+  setText(
+    lmRedState,
+    redCharging ? `${Math.round(lm.red.chargeRatio * 100)}% ${lm.red.charged ? 'MAX' : 'CHARGE'}`
+      : redCooling ? `${Math.ceil(lm.red.cooldownRatio * lm.red.cooldown)}s`
+      : 'TAP / HOLD',
+  );
+  setText(
+    lmPurpleState,
+    lm.purple.armed ? `FIRE · ${lm.purple.autoFireIn.toFixed(1)}s`
+      : lm.purple.fused ? `FUSING ${Math.round(lm.purple.chargeRatio * 100)}%`
+      : purpleCooling ? `${Math.ceil(lm.purple.cooldownRatio * lm.purple.cooldown)}s`
+      : 'BUTUH 蒼＋赫',
+  );
+
+  setFill(lmBlueFill, lm.blue.active ? 1 : 1 - lm.blue.cooldownRatio);
+  setFill(lmRedFill, redCharging ? lm.red.chargeRatio : 1 - lm.red.cooldownRatio);
+  setFill(
+    lmPurpleFill,
+    lm.purple.armed ? 1
+      : lm.purple.fused ? lm.purple.chargeRatio
+      : 1 - lm.purple.cooldownRatio,
+  );
+  lmLinkA.classList.toggle('lit', lm.chain.blue || lm.chain.red);
+  lmLinkB.classList.toggle('lit', lm.chain.purple);
+}
+
 function updateHud(state: HudState): void {
   lastMatchStatus = state.matchStatus;
   const bossPct = Math.max(0, Math.min(100, (state.bossHp / state.bossMaxHp) * 100));
@@ -282,6 +358,17 @@ function updateHud(state: HudState): void {
   tbtnBeam.classList.toggle('deluge-cooling', cooling);
   tbtnBeamHint.classList.toggle('hidden', !cooling);
   if (tbtnBeamHint.textContent !== seconds) tbtnBeamHint.textContent = seconds;
+  if (state.grimoire.slots.heavy.spellId === 'red_reversal') {
+    const red = state.limitless.red;
+    const redHint = red.chargeRatio > 0
+      ? `${Math.round(red.chargeRatio * 100)}%`
+      : red.cooldownRatio > 0 ? `${Math.ceil(red.cooldownRatio * red.cooldown)}s` : 'HOLD';
+    tbtnBeamHint.classList.remove('hidden');
+    if (tbtnBeamHint.textContent !== redHint) tbtnBeamHint.textContent = redHint;
+    tbtnBeam.classList.toggle('charged', red.chargeRatio >= .55);
+  } else {
+    tbtnBeam.classList.remove('charged');
+  }
 
   // Minimal Status Pills (Mode + Auto-Hex only)
   if (state.isFlying) {
@@ -324,16 +411,16 @@ function updateHud(state: HudState): void {
   if (btnHudLock.textContent !== cameraMode) btnHudLock.textContent = cameraMode;
   optLock.checked = state.targetLock;
 
-  // Active Grimoire 2-Deck HUD Synchronization (Unified Desktop Dock & Mobile Action Buttons!)
+  syncLimitlessHud(state);
+
+  // Active Grimoire 3-Deck HUD Synchronization (Unified Desktop Dock & Mobile Action Buttons!)
   const gHud = state.grimoire;
-  const isDeckB = gHud.activeDeck === 'B';
-
-  hudDockDeckBtn.classList.toggle('deck-a', !isDeckB);
-  hudDockDeckBtn.classList.toggle('deck-b', isDeckB);
+  const deckKey = gHud.activeDeck.toLowerCase();
+  for (const key of ['a', 'b', 'c']) {
+    hudDockDeckBtn.classList.toggle(`deck-${key}`, deckKey === key);
+    tbtnDeck.classList.toggle(`deck-${key}`, deckKey === key);
+  }
   hudDockDeckLabel.textContent = `DECK ${gHud.activeDeck}`;
-
-  tbtnDeck.classList.toggle('deck-a', !isDeckB);
-  tbtnDeck.classList.toggle('deck-b', isDeckB);
   tbtnDeckSub.textContent = gHud.activeDeck;
 
   const syncDockSlot = (
@@ -352,12 +439,17 @@ function updateHud(state: HudState): void {
 
   tbtnFire.classList.toggle('sealed', !gHud.slots.primary.equipped);
   tbtnFire.classList.toggle('cleave-mode', gHud.slots.primary.spellId === 'cleave');
+  tbtnFire.classList.toggle('limitless-mode', gHud.slots.primary.spellId === 'blue_lapse');
   tbtnFire.classList.toggle('gate-ready', gateEquipped && state.gateReadyRatio >= 0.999);
   tbtnFireLabel.textContent = gHud.slots.primary.shortLabel;
-  const fireHint = homing ? 'AUTO' : 'AIM';
+  const bluePrimary = gHud.slots.primary.spellId === 'blue_lapse';
+  const fireHint = bluePrimary
+    ? state.limitless.blue.steering ? 'SWEEP' : state.limitless.blue.active ? 'TAP' : 'PLACE'
+    : homing ? 'AUTO' : 'AIM';
   if (tbtnFireHint.textContent !== fireHint) tbtnFireHint.textContent = fireHint;
   tbtnBeam.classList.toggle('sealed', !gHud.slots.heavy.equipped);
   tbtnBeam.classList.toggle('dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');
+  tbtnBeam.classList.toggle('limitless-mode', gHud.slots.heavy.spellId === 'red_reversal');
   tbtnBeamLabel.textContent = gHud.slots.heavy.shortLabel;
 
   // Integrated Cooldown Badges in Unified Grimoire Dock + Mobile Touch Buttons
@@ -369,10 +461,12 @@ function updateHud(state: HudState): void {
   const isFugaSig = gHud.slots.signature.spellId === 'fuga';
   const isWcsSig = gHud.slots.signature.spellId === 'world_cutting_slash';
   const isEnkiduSig = gHud.slots.signature.spellId === 'enkidu';
+  const isPurpleSig = gHud.slots.signature.spellId === 'hollow_purple';
   tbtnSalvo.classList.toggle('sealed', !sigEquipped);
   tbtnSalvo.classList.toggle('fuga-mode', isFugaSig);
   tbtnSalvo.classList.toggle('wcs-mode', isWcsSig);
   tbtnSalvo.classList.toggle('enkidu-mode', isEnkiduSig);
+  tbtnSalvo.classList.toggle('limitless-mode', isPurpleSig);
   tbtnSalvo.classList.toggle('speech-mode', isSpeechSig);
   const enkidu = state.enkiduStatus;
   const reject = isEnkiduSig && state.enkiduHint ? enkiduHints[state.enkiduHint] : '';
@@ -411,6 +505,16 @@ function updateHud(state: HudState): void {
     tbtnSalvo.classList.toggle('active-salvo', state.salvoActive);
     tbtnSalvo.classList.toggle('cooldown', !accent && Boolean(enkiduCd));
     tbtnSalvoLabel.textContent = 'ENKIDU';
+  } else if (isPurpleSig) {
+    const purple = state.limitless.purple;
+    const cooled = purple.cooldownRatio > .01;
+    gdockStatSalvo.textContent = purple.armed ? 'FIRE' : purple.fused
+      ? `${Math.round(purple.chargeRatio * 100)}%` : cooled ? `${Math.ceil(purple.cooldownRatio * purple.cooldown)}s` : 'FUSE';
+    gdockStatSalvo.className = purple.armed || purple.fused ? 'gdock-badge active-hot'
+      : cooled ? 'gdock-badge on-cd' : 'gdock-badge';
+    tbtnSalvo.classList.toggle('active-salvo', purple.fused);
+    tbtnSalvo.classList.toggle('cooldown', !purple.fused && cooled);
+    tbtnSalvoLabel.textContent = purple.armed ? 'FIRE!' : purple.fused ? 'FUSING' : cooled ? `${Math.ceil(purple.cooldownRatio * purple.cooldown)}s` : 'FUSE';
   } else if (state.salvoActive) {
     const wcsBadge =
       state.wcsChantStage === 3 ? 'METEOR' : state.wcsChantStage === 2 ? 'RECOIL' : 'SCALES';
@@ -686,7 +790,7 @@ if (touchOnlyDevice) {
   }
 }
 
-// Initialize Grimoire Codex & 2-Deck Builder UI
+// Initialize Grimoire Codex & 3-Deck Builder UI
 const grimoireUi = new GrimoireUI(
   grimoireRoot,
   engine.grimoire,

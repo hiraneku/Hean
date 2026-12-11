@@ -32,6 +32,7 @@ export class AudioSystem {
     gain: GainNode; motor: GainNode; bass: GainNode; chorus: GainNode; filter: BiquadFilterNode;
   } | null = null;
   private lastEaRubble = -Infinity;
+  private limitlessBlueLoop: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
 
   private muted = false;
   private deflectPitchIndex = 0;
@@ -67,7 +68,10 @@ export class AudioSystem {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    if (muted) this.stopEaLoop();
+    if (muted) {
+      this.stopEaLoop();
+      this.setLimitlessBlueLoop(false, 0);
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.45, this.ctx.currentTime, 0.04);
     }
@@ -1545,7 +1549,7 @@ export class AudioSystem {
   }
 
   /**
-   * Grimoire 2-Deck Quick-Swap SFX: crisp arcane folio flutter + crystalline harmonic shift!
+   * Grimoire 3-Deck Quick-Swap SFX: crisp arcane folio flutter + crystalline harmonic shift!
    */
   public playGrimoireSwap(toDeckB: boolean): void {
     if (!this.ctx || !this.masterGain) return;
@@ -2755,6 +2759,350 @@ export class AudioSystem {
       chime.start(t + 0.016);
       chime.stop(t + 0.12);
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* LIMITLESS — Blue suction, Red repulsion, Purple erasure             */
+  /* ------------------------------------------------------------------ */
+
+  /** Continuous cold drone while a Blue orb is anchored. */
+  public setLimitlessBlueLoop(active: boolean, level: number): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const t = this.ctx.currentTime;
+    if (active) {
+      if (!this.limitlessBlueLoop) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        src.loop = true;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 260;
+        filter.Q.value = 5.2;
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0.0001;
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        src.start();
+        this.limitlessBlueLoop = { src, filter, gain };
+      }
+      this.limitlessBlueLoop.gain.gain.setTargetAtTime(0.085 * Math.max(0, Math.min(1, level)), t, 0.12);
+      this.limitlessBlueLoop.filter.frequency.setTargetAtTime(220 + level * 420, t, 0.2);
+      return;
+    }
+    if (this.limitlessBlueLoop) {
+      const loop = this.limitlessBlueLoop;
+      this.limitlessBlueLoop = null;
+      loop.gain.gain.setTargetAtTime(0.0001, t, 0.09);
+      try { loop.src.stop(t + 0.42); } catch { /* already stopped */ }
+    }
+  }
+
+  public playLimitlessBlue(cue: 'place' | 'sweep' | 'collapse'): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    // Inward suction: a band-passed noise curtain swept upward, then swallowed.
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = cue === 'collapse' ? 2.4 : 4.2;
+    const ng = ctx.createGain();
+    noise.connect(bp); bp.connect(ng); ng.connect(this.masterGain);
+    if (cue === 'place') {
+      bp.frequency.setValueAtTime(190, t);
+      bp.frequency.exponentialRampToValueAtTime(2150, t + 0.48);
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.exponentialRampToValueAtTime(0.17, t + 0.2);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+      noise.start(t); noise.stop(t + 0.64);
+    } else if (cue === 'sweep') {
+      bp.frequency.setValueAtTime(520, t);
+      bp.frequency.exponentialRampToValueAtTime(1480, t + 0.26);
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.exponentialRampToValueAtTime(0.1, t + 0.05);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      noise.start(t); noise.stop(t + 0.32);
+    } else {
+      bp.frequency.setValueAtTime(1800, t);
+      bp.frequency.exponentialRampToValueAtTime(130, t + 0.5);
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.exponentialRampToValueAtTime(0.24, t + 0.04);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.58);
+      noise.start(t); noise.stop(t + 0.62);
+    }
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(cue === 'collapse' ? 168 : 92, t);
+    sub.frequency.exponentialRampToValueAtTime(cue === 'collapse' ? 38 : 56, t + (cue === 'collapse' ? 0.46 : 0.3));
+    sg.gain.setValueAtTime(0.0001, t);
+    sg.gain.exponentialRampToValueAtTime(cue === 'collapse' ? 0.3 : 0.16, t + 0.03);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + (cue === 'collapse' ? 0.54 : 0.4));
+    sub.connect(sg); sg.connect(this.masterGain);
+    sub.start(t); sub.stop(t + 0.56);
+    if (cue === 'place') {
+      // Reverse-cymbal shimmer: quiet at first, then a cold glass tail.
+      const shimmer = ctx.createOscillator();
+      const shg = ctx.createGain();
+      shimmer.type = 'triangle';
+      shimmer.frequency.setValueAtTime(1760, t + 0.04);
+      shimmer.frequency.exponentialRampToValueAtTime(2640, t + 0.4);
+      shg.gain.setValueAtTime(0.0001, t + 0.04);
+      shg.gain.exponentialRampToValueAtTime(0.05, t + 0.34);
+      shg.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+      shimmer.connect(shg); shg.connect(this.masterGain);
+      shimmer.start(t + 0.04); shimmer.stop(t + 0.64);
+    }
+  }
+
+  /** Short compression whine when RED starts holding. */
+  public playLimitlessRedCharge(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    const gain = ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(58, t);
+    sub.frequency.exponentialRampToValueAtTime(148, t + 0.62);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(180, t);
+    filter.frequency.exponentialRampToValueAtTime(780, t + 0.62);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.055, t + 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+    sub.connect(filter); filter.connect(gain); gain.connect(this.masterGain);
+    sub.start(t); sub.stop(t + 0.72);
+    const air = ctx.createBufferSource();
+    air.buffer = this.noiseBuffer;
+    const af = ctx.createBiquadFilter();
+    af.type = 'bandpass';
+    af.Q.value = 3.4;
+    af.frequency.setValueAtTime(320, t);
+    af.frequency.exponentialRampToValueAtTime(1600, t + 0.6);
+    const ag = ctx.createGain();
+    ag.gain.setValueAtTime(0.0001, t);
+    ag.gain.exponentialRampToValueAtTime(0.045, t + 0.22);
+    ag.gain.exponentialRampToValueAtTime(0.0001, t + 0.64);
+    air.connect(af); af.connect(ag); ag.connect(this.masterGain);
+    air.start(t); air.stop(t + 0.66);
+  }
+
+  /** A glassy lock when RED reaches maximum compression. */
+  public playLimitlessRedCharged(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    for (const [freq, decay] of [[1480, .28], [2220, .22], [2960, .16]] as const) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.038, t + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+      osc.connect(gain); gain.connect(this.masterGain);
+      osc.start(t); osc.stop(t + decay + .02);
+    }
+  }
+
+  public playLimitlessRedFire(charged: boolean): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    // Crack: a very short high transient.
+    const crack = ctx.createOscillator();
+    const cg = ctx.createGain();
+    crack.type = 'square';
+    crack.frequency.setValueAtTime(charged ? 1900 : 2400, t);
+    crack.frequency.exponentialRampToValueAtTime(260, t + 0.035);
+    cg.gain.setValueAtTime(0.0001, t);
+    cg.gain.exponentialRampToValueAtTime(0.23, t + 0.004);
+    cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+    crack.connect(cg); cg.connect(this.masterGain);
+    crack.start(t); crack.stop(t + 0.05);
+    // Sub thump; charged output gets a deeper, longer body.
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(charged ? 96 : 128, t);
+    sub.frequency.exponentialRampToValueAtTime(charged ? 30 : 48, t + (charged ? 0.42 : 0.24));
+    sg.gain.setValueAtTime(0.0001, t);
+    sg.gain.exponentialRampToValueAtTime(charged ? 0.44 : 0.26, t + 0.02);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + (charged ? 0.5 : 0.3));
+    sub.connect(sg); sg.connect(this.masterGain);
+    sub.start(t); sub.stop(t + 0.52);
+    // Air tear.
+    const tear = ctx.createBufferSource();
+    tear.buffer = this.noiseBuffer;
+    const tf = ctx.createBiquadFilter();
+    tf.type = 'bandpass';
+    tf.Q.value = 1.3;
+    tf.frequency.setValueAtTime(charged ? 1500 : 2200, t);
+    tf.frequency.exponentialRampToValueAtTime(320, t + 0.2);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.0001, t);
+    tg.gain.exponentialRampToValueAtTime(charged ? 0.14 : 0.08, t + 0.015);
+    tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    tear.connect(tf); tf.connect(tg); tg.connect(this.masterGain);
+    tear.start(t); tear.stop(t + 0.26);
+  }
+
+  public playLimitlessRedBlast(charged: boolean, distanceToBoss = 0): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const near = 1 - Math.max(0, Math.min(1, (distanceToBoss - 12) / 180));
+    const level = near * (charged ? 1 : 0.62);
+    const boom = ctx.createOscillator();
+    const bg = ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(charged ? 82 : 118, t);
+    boom.frequency.exponentialRampToValueAtTime(charged ? 26 : 44, t + 0.45);
+    bg.gain.setValueAtTime(0.0001, t);
+    bg.gain.exponentialRampToValueAtTime(0.32 * level, t + 0.01);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+    boom.connect(bg); bg.connect(this.masterGain);
+    boom.start(t); boom.stop(t + 0.58);
+    const debris = ctx.createBufferSource();
+    debris.buffer = this.noiseBuffer;
+    const df = ctx.createBiquadFilter();
+    df.type = 'lowpass';
+    df.frequency.setValueAtTime(2200, t);
+    df.frequency.exponentialRampToValueAtTime(240, t + 0.35);
+    const dg = ctx.createGain();
+    dg.gain.setValueAtTime(0.0001, t);
+    dg.gain.exponentialRampToValueAtTime(0.16 * level, t + 0.01);
+    dg.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    debris.connect(df); df.connect(dg); dg.connect(this.masterGain);
+    debris.start(t); debris.stop(t + 0.44);
+  }
+
+  /** Two opposed tones collapse into one violet core. */
+  public playLimitlessFusion(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    for (const [freq, pan, delay] of [[640, -0.55, 0], [960, 0.55, 0.02]] as const) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = pan;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t + delay);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.5, t + delay + 0.2);
+      osc.frequency.exponentialRampToValueAtTime(120, t + delay + 0.52);
+      gain.gain.setValueAtTime(0.0001, t + delay);
+      gain.gain.exponentialRampToValueAtTime(0.1, t + delay + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.56);
+      osc.connect(gain); gain.connect(panner); panner.connect(this.masterGain);
+      osc.start(t + delay); osc.stop(t + delay + 0.6);
+    }
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(90, t + 0.18);
+    sub.frequency.exponentialRampToValueAtTime(34, t + 0.72);
+    sg.gain.setValueAtTime(0.0001, t + 0.18);
+    sg.gain.exponentialRampToValueAtTime(0.34, t + 0.24);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+    sub.connect(sg); sg.connect(this.masterGain);
+    sub.start(t + 0.18); sub.stop(t + 0.84);
+    this.playLimitlessBlue('collapse');
+  }
+
+  /** A beat of impossible silence, then the corridor opens. */
+  public playLimitlessPurpleFire(): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    // The hush before release.
+    const hush = ctx.createBufferSource();
+    hush.buffer = this.noiseBuffer;
+    const hf = ctx.createBiquadFilter();
+    hf.type = 'highpass';
+    hf.frequency.value = 2200;
+    const hg = ctx.createGain();
+    hg.gain.setValueAtTime(0.0001, t);
+    hg.gain.exponentialRampToValueAtTime(0.035, t + 0.03);
+    hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    hush.connect(hf); hf.connect(hg); hg.connect(this.masterGain);
+    hush.start(t); hush.stop(t + 0.14);
+
+    const drop = 0.1;
+    const boom = ctx.createOscillator();
+    const bg = ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(110, t + drop);
+    boom.frequency.exponentialRampToValueAtTime(18, t + drop + 0.9);
+    bg.gain.setValueAtTime(0.0001, t + drop);
+    bg.gain.exponentialRampToValueAtTime(0.5, t + drop + 0.025);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t + drop + 0.96);
+    boom.connect(bg); bg.connect(this.masterGain);
+    boom.start(t + drop); boom.stop(t + drop + 1);
+
+    const tear = ctx.createBufferSource();
+    tear.buffer = this.noiseBuffer;
+    const tf = ctx.createBiquadFilter();
+    tf.type = 'bandpass';
+    tf.Q.value = 0.8;
+    tf.frequency.setValueAtTime(2600, t + drop);
+    tf.frequency.exponentialRampToValueAtTime(180, t + drop + 0.6);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.0001, t + drop);
+    tg.gain.exponentialRampToValueAtTime(0.22, t + drop + 0.02);
+    tg.gain.exponentialRampToValueAtTime(0.0001, t + drop + 0.7);
+    tear.connect(tf); tf.connect(tg); tg.connect(this.masterGain);
+    tear.start(t + drop); tear.stop(t + drop + 0.72);
+
+    // Long harmonic shimmer: the corridor keeps ringing after the boom.
+    for (const [freq, delay] of [[1320, 0.16], [1980, 0.22], [2640, 0.3]] as const) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t + delay);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.04, t + delay + 1.6);
+      gain.gain.setValueAtTime(0.0001, t + delay);
+      gain.gain.exponentialRampToValueAtTime(0.028, t + delay + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + 1.8);
+      osc.connect(gain); gain.connect(this.masterGain);
+      osc.start(t + delay); osc.stop(t + delay + 1.85);
+    }
+  }
+
+  public playLimitlessPurpleImpact(pan: number, level = 1): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+    panner.connect(this.masterGain);
+    const thud = ctx.createOscillator();
+    const tg = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(74, t);
+    thud.frequency.exponentialRampToValueAtTime(28, t + 0.3);
+    tg.gain.setValueAtTime(0.0001, t);
+    tg.gain.exponentialRampToValueAtTime(0.25 * level, t + 0.01);
+    tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+    thud.connect(tg); tg.connect(panner);
+    thud.start(t); thud.stop(t + 0.38);
+    const shard = ctx.createBufferSource();
+    shard.buffer = this.noiseBuffer;
+    const sf = ctx.createBiquadFilter();
+    sf.type = 'bandpass';
+    sf.frequency.setValueAtTime(3200, t);
+    sf.frequency.exponentialRampToValueAtTime(900, t + 0.18);
+    sf.Q.value = 2.2;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.0001, t);
+    sg.gain.exponentialRampToValueAtTime(0.08 * level, t + 0.008);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    shard.connect(sf); sf.connect(sg); sg.connect(panner);
+    shard.start(t); shard.stop(t + 0.24);
   }
 
   /** Subtle cobalt cursed-energy focus hum when holding CLAP for Tactical Pair selection. */

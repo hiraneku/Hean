@@ -6,6 +6,7 @@ import type { EaStatus } from '../spells/EaConfig';
 import type { BoogieStatus } from '../spells/BoogieWoogieConfig';
 import type { RoyalAimMode } from '../spells/gateOfBabylon/RoyalGuidance';
 import type { JugonPreset } from '../spells/JugonDeck';
+import type { LimitlessHud } from '../spells/LimitlessConfig';
 
 export type Team = 'player' | 'boss';
 
@@ -159,4 +160,5 @@ export interface HudState {
   autoDefense: boolean;
   epicNotice: EpicNotice | null;
   grimoire: ActiveGrimoireHud;
+  limitless: LimitlessHud;
 }

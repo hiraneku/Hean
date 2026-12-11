@@ -10,9 +10,9 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
-    <script type="module" crossorigin src="./assets/index-KfMhN8jO.js"></script>
+    <script type="module" crossorigin src="./assets/index-ZQO7_6qY.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/three-B9x1PXSn.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-Bjk6HrNi.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-BPsOnGsK.css">
   </head>
   <body>
     <div id="game-root"></div>
@@ -73,6 +73,35 @@
           <span id="pill-autodef" class="pill pill-cyan" title="Autonomous Hex Aegis · 4 impacts charge a Prism Counter">HEX ON</span>
         </div>
       </div>
+
+      <!-- Limitless family readout (Deck C): Blue → Red → Purple fusion chain -->
+      <section id="limitless-hud" class="limitless-hud hidden" aria-label="Limitless · Blue Red Purple">
+        <div class="lm-head">
+          <span class="lm-seal" lang="ja">無限</span>
+          <span class="lm-title">LIMITLESS</span>
+          <span class="lm-sub">蒼 ＋ 赫 → 茈</span>
+        </div>
+        <div class="lm-node lm-blue" id="lm-node-blue">
+          <span class="lm-orb" aria-hidden="true"></span>
+          <span class="lm-copy"><b lang="ja">蒼</b><small id="lm-blue-state">SIAP</small></span>
+          <span class="lm-key">LMB</span>
+          <i class="lm-fill" id="lm-blue-fill"></i>
+        </div>
+        <div class="lm-link" id="lm-link-a"><span>＋</span></div>
+        <div class="lm-node lm-red" id="lm-node-red">
+          <span class="lm-orb" aria-hidden="true"></span>
+          <span class="lm-copy"><b lang="ja">赫</b><small id="lm-red-state">TAP</small></span>
+          <span class="lm-key">F</span>
+          <i class="lm-fill" id="lm-red-fill"></i>
+        </div>
+        <div class="lm-link lm-link-arrow" id="lm-link-b"><span>→</span></div>
+        <div class="lm-node lm-purple" id="lm-node-purple">
+          <span class="lm-orb" aria-hidden="true"></span>
+          <span class="lm-copy"><b lang="ja">茈</b><small id="lm-purple-state">LOCKED</small></span>
+          <span class="lm-key">E</span>
+          <i class="lm-fill" id="lm-purple-fill"></i>
+        </div>
+      </section>
 
       <!-- Top-Right Clean Quick Actions (4 Essential Chips Only!) -->
       <div class="hud-top-actions">
@@ -390,7 +419,8 @@
             <h3>KONTROL HP (TOUCH) &amp; PC</h3>
             <ul class="controls-list">
               <li><kbd>GROUND ↔ FLY</kbd> <span>Jalan/Lari <strong>WASD</strong> (tahan <strong>Shift</strong> = Super-Sprint), <strong>Space</strong> = Lompat / Wall-Jump, <strong>Double-Tap Space</strong> (atau tahan ▲ di udara) = <strong>Terbang 360°</strong>, <strong>C / Ctrl</strong> = Power Slide / Mendarat!</span></li>
-              <li><kbd>DECK A/B</kbd> <span><strong>Quick-Swap 2 Deck Grimoire</strong> di tengah duel (PC: Z / 1 / Scroll)</span></li>
+              <li><kbd>DECK A/B/C</kbd> <span><strong>Quick-Swap 3 Deck Grimoire · A → B → C</strong> di tengah duel (PC: Z / 1 / Scroll)</span></li>
+              <li><kbd>LIMITLESS</kbd> <span><strong>Deck C</strong> · <strong>FIRE</strong> tanam/sapu Blue, tahan <strong>HEAVY</strong> lalu lepas untuk Red, tembak Red ke Blue lalu <strong>SALVO</strong> untuk Hollow Purple.</span></li>
               <li><kbd>1ST / 3RD</kbd> <span>Toggle kamera <strong>First-Person</strong> ↔ <strong>Third-Person</strong> (PC: V)</span></li>
               <li><kbd>FIRE / HEAVY</kbd> <span>Tembak Primary (LMB) · Heavy (RMB / F / Q): tahan atau tekan sekali sesuai spell di Grimoire</span></li>
               <li><kbd>SALVO</kbd> <span><strong>Homing Zoltraak Barrage</strong> — 8 lingkaran sihir + 12 tombak pelacak (PC: E / 3)</span></li>

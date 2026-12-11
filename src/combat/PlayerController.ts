@@ -47,6 +47,8 @@ import { RoyalDeluge } from './RoyalDeluge';
 import { ENKIDU } from '../spells/EnkiduConfig';
 import type { DelugeSwordImpact, DelugeSwordTargetMotion } from './DelugeSwordFall';
 import type { FlightTarget } from './HomingFlight';
+import type { LimitlessPayload, RedPayload } from './LimitlessSystem';
+import type { LimitlessCastResult } from '../spells/LimitlessConfig';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
 
@@ -187,6 +189,19 @@ export interface PlayerCombatHooks {
     rawDt: number
   ) => void;
   onExecuteMalevolentShrine: (anchorPos: THREE.Vector3, facingYaw: number) => void;
+  /** Gojo Limitless family: the system owns cooldowns, fusion and mana spend. */
+  onLimitlessBlue: (payload: LimitlessPayload) => LimitlessCastResult;
+  onLimitlessRedFire: (payload: RedPayload) => LimitlessCastResult;
+  canLimitlessRed: () => boolean;
+  onLimitlessRedCharge: (
+    visible: boolean,
+    anchorPos: THREE.Vector3,
+    direction: THREE.Vector3,
+    ratio: number,
+    isFirstPerson: boolean,
+    dt: number
+  ) => void;
+  onLimitlessPurple: (payload: LimitlessPayload) => LimitlessCastResult;
 }
 
 interface DeckCooldownState {
@@ -266,6 +281,18 @@ export class PlayerController {
       shrineCurrentMaxCd: 16.0,
     },
     B: {
+      salvoCooldown: 0,
+      salvoCurrentMaxCd: 5.0,
+      blinkCharges: 2,
+      blinkRechargeTimer: 0,
+      rctCooldown: 0,
+      rctCurrentMaxCd: 5.5,
+      airStepCharges: 3,
+      airStepRechargeTimer: 0,
+      shrineCooldown: 0,
+      shrineCurrentMaxCd: 16.0,
+    },
+    C: {
       salvoCooldown: 0,
       salvoCurrentMaxCd: 5.0,
       blinkCharges: 2,
@@ -395,6 +422,13 @@ export class PlayerController {
   private dismantleTiltRad = 0.05;
   private readonly dismantleChargeTime = 0.45;
 
+  // Limitless RED compression (Slot II · HEAVY on Deck C)
+  private isChargingRed = false;
+  private redCharge = 0;
+  private redChargeFullyCued = false;
+  /** Shared crosshair solution for Limitless steering / Purple aim; updated once per frame. */
+  public readonly limitlessAimPoint = new THREE.Vector3();
+
   // Anime Knockback / Launch ("Terhempas") State + Queued Snap-Launch after Hitstop Freeze!
   public launchTimer = 0;
   public launchElapsed = 0;
@@ -428,7 +462,7 @@ export class PlayerController {
   private fpVisualActive = false;
   private fpRightFocusSigil: ArcaneSigil;
   private fpLeftFocusSigil: ArcaneSigil;
-  // 3D Grimoire 2-Deck Quick-Swap Resonance Ring VFX (3RD & 1ST Person!)
+  // 3D Grimoire 3-Deck Quick-Swap Resonance Ring VFX (3RD & 1ST Person!)
   private grimoireSwapSigil: ArcaneSigil;
   private grimoireSwapTimer = 0;
   private readonly grimoireSwapDur = 0.46;
@@ -608,7 +642,7 @@ export class PlayerController {
     this.gateReadyRatio = 1;
     this.gateOfBabylonVfx.reset();
     this.royalDeluge.reset();
-    for (const id of ['A', 'B'] as const) {
+    for (const id of ['A', 'B', 'C'] as const) {
       this.deckCd[id].salvoCooldown = 0;
       this.deckCd[id].salvoCurrentMaxCd = this.salvoMaxCooldown;
       this.deckCd[id].blinkCharges = this.blinkMaxCharges;
@@ -698,6 +732,9 @@ export class PlayerController {
     this.isChargingDismantle = false;
     this.dismantleCharge = 0;
     this.dismantleChargeSoundPlayed = false;
+    this.isChargingRed = false;
+    this.redCharge = 0;
+    this.redChargeFullyCued = false;
     this.dismantleTiltRad = 0.06;
     this.fpRightFocusSigil.setOpacity(0);
     this.fpRightFocusSigil.mesh.visible = false;
@@ -731,7 +768,7 @@ export class PlayerController {
   public triggerGrimoireSwapVfx(deckId: DeckId): void {
     this.grimoireSwapDeck = deckId;
     this.grimoireSwapTimer = this.grimoireSwapDur;
-    this.grimoireSwapSigil.setPalette(deckId === 'B' ? 'violet' : 'cyan');
+    this.grimoireSwapSigil.setPalette(deckId === 'A' ? 'cyan' : deckId === 'B' ? 'crimson' : 'violet');
     this.grimoireSwapSigil.mesh.visible = true;
     this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.72);
     // Cancel active heavy charge cleanly if the newly active deck changes heavy spell
@@ -746,10 +783,35 @@ export class PlayerController {
       this.dismantleChargeSoundPlayed = false;
       this.hooks.onDismantlePreview(false, this.pos, new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), 0, false);
     }
+    if (this.isChargingRed && newHeavy !== 'red_reversal') {
+      this.isChargingRed = false;
+      this.redCharge = 0;
+      this.redChargeFullyCued = false;
+      this.hooks.onLimitlessRedCharge(false, this.pos, new THREE.Vector3(0, 0, -1), 0, this.fpVisualActive, 0);
+    }
   }
 
   public getHeavyChargeRatio(): number {
-    return Math.max(this.beamCharge, this.dismantleCharge);
+    return Math.max(this.beamCharge, this.dismantleCharge, this.redCharge);
+  }
+
+  /** Auto-fire path for Hollow Purple pays the same mana cost as a manual cast. */
+  public trySpendLimitlessMana(amount: number, sandbox: SandboxConfig): boolean {
+    if (sandbox.infiniteMana) return true;
+    if (this.mana < amount) return false;
+    this.mana = Math.max(0, this.mana - amount);
+    this.energyStripFlash = Math.max(this.energyStripFlash, .7);
+    return true;
+  }
+
+  /** Limitless steering and Purple's final aim need the exact crosshair solution. */
+  public getAimPointForLimitless(
+    camera: THREE.PerspectiveCamera,
+    bossPos: THREE.Vector3,
+    targetLock: boolean,
+    input?: InputManager,
+  ): THREE.Vector3 {
+    return this.computeAimPoint(camera, bossPos, targetLock, input);
   }
 
   public getRoyalDelugeStatus(): RoyalDelugeStatus {
@@ -1186,7 +1248,7 @@ export class PlayerController {
     }
 
     // INDEPENDENT PER-DECK COOLDOWN & CHARGE TICKING (Deck A & Deck B tick simultaneously in background!)
-    for (const id of ['A', 'B'] as const) {
+    for (const id of ['A', 'B', 'C'] as const) {
       const cd = this.deckCd[id];
       cd.salvoCooldown = Math.max(0, cd.salvoCooldown - dt * cdMult);
       cd.rctCooldown = Math.max(0, cd.rctCooldown - dt * cdMult);
@@ -2283,6 +2345,7 @@ export class PlayerController {
     const upDir = new THREE.Vector3().crossVectors(right, forward).normalize();
     const eyePos = this.pos.clone().add(new THREE.Vector3(0, 0.85, 0));
     const aimPoint = this.computeAimPoint(camera, bossPos, sandbox.targetLock, input);
+    this.limitlessAimPoint.copy(aimPoint);
     const castOrigin = this.fpVisualActive
       ? eyePos
           .clone()
@@ -2304,6 +2367,30 @@ export class PlayerController {
       if (this.hooks.onToggleEnkidu(camera, canActivate)) {
         if (!sandbox.infiniteMana) this.mana -= ENKIDU.manaCost;
         this.energyStripFlash = Math.max(this.energyStripFlash, .76);
+      }
+    }
+
+    // LIMITLESS · HOLLOW PURPLE (茈) — only fires after BLUE + RED have fused.
+    if (signatureSpell === 'hollow_purple' && canCast && input.wasSalvoPressed()) {
+      const result = this.hooks.onLimitlessPurple({
+        origin: castOrigin,
+        direction: aimDir,
+        aimPoint: aimPoint.clone(),
+        mana: this.mana,
+        infiniteMana: sandbox.infiniteMana,
+      });
+      if (result.accepted) {
+        if (!sandbox.infiniteMana && result.manaCost > 0) {
+          this.mana = Math.max(0, this.mana - result.manaCost);
+        }
+        this.energyStripFlash = 1;
+        this.fpRightRecoil = 1.9;
+        this.fpPitchKick = Math.min(.1, this.fpPitchKick + .065);
+        this.vel.addScaledVector(aimDir, -28);
+        this.castSigil.setPalette('violet');
+        this.castSigil.setOpacity(1);
+        this.castSigil.setCharge(1);
+        this.castSigil.mesh.scale.setScalar(1.55);
       }
     }
 
@@ -2594,6 +2681,28 @@ export class PlayerController {
       }
     }
 
+    // LIMITLESS · BLUE (蒼) — anchor, then tap again to steer the sink 360°.
+    if (primarySpell === 'blue_lapse' && canCast && input.wasFirePressed() && !holdsHeavyCharge) {
+      const result = this.hooks.onLimitlessBlue({
+        origin: castOrigin,
+        direction: aimDir,
+        aimPoint: aimPoint.clone(),
+        mana: this.mana,
+        infiniteMana: sandbox.infiniteMana,
+      });
+      if (result.accepted) {
+        if (!sandbox.infiniteMana && result.manaCost > 0) {
+          this.mana = Math.max(0, this.mana - result.manaCost);
+        }
+        this.castSigil.setPalette('cyan');
+        this.castSigil.setOpacity(.9);
+        this.castSigil.setCharge(.48);
+        this.castSigil.mesh.scale.setScalar(.62);
+        this.fpRightRecoil = 1.05;
+        this.fpPitchKick = Math.min(.04, this.fpPitchKick + .018);
+      }
+    }
+
     const royalGateEquipped = primarySpell === 'gate_of_babylon';
 
     // Rapid Zoltraak Bolts OR Hybrid Adaptive CLEAVE (LMB / Mobile FIRE) — data-driven via Grimoire Primary slot!
@@ -2824,6 +2933,62 @@ export class PlayerController {
       this.hooks.onDismantlePreview(false, this.pos, forward, slicePlaneNormal, 0, false);
     }
 
+    // LIMITLESS · RED (赫) — hold to compress, release to launch. The tap is a
+    // quick shove; the full charge is a slower wind-up so it stays dodgeable.
+    const wantsRedCharge =
+      heavySpell === 'red_reversal' && canCast && input.isBeamChargeHeld() &&
+      (this.isChargingRed || this.hooks.canLimitlessRed());
+    if (wantsRedCharge) {
+      if (!this.isChargingRed) {
+        this.isChargingRed = true;
+        this.redCharge = 0;
+        this.redChargeFullyCued = false;
+        this.audio.playLimitlessRedCharge();
+      }
+      this.redCharge = Math.min(1, this.redCharge + dt / .92);
+      if (this.redCharge >= 1 && !this.redChargeFullyCued) {
+        this.redChargeFullyCued = true;
+        this.audio.playLimitlessRedCharged();
+      }
+      const anchor = this.fpVisualActive
+        ? eyePos.clone().addScaledVector(forward, 1.95).addScaledVector(right, .48).addScaledVector(upDir, -.32)
+        : this.pos.clone().addScaledVector(forward, 2.2).addScaledVector(right, .9).add(new THREE.Vector3(0, .3, 0));
+      this.hooks.onLimitlessRedCharge(true, anchor, aimDir, this.redCharge, this.fpVisualActive, dt);
+      this.castSigil.setPalette('crimson');
+      this.castSigil.setOpacity(.72 + this.redCharge * .28);
+      this.castSigil.setCharge(this.redCharge);
+      this.castSigil.mesh.scale.setScalar(.58 + this.redCharge * 1.15);
+    } else if (this.isChargingRed) {
+      const ratio = this.redCharge;
+      this.isChargingRed = false;
+      this.redCharge = 0;
+      this.redChargeFullyCued = false;
+      this.hooks.onLimitlessRedCharge(false, this.pos, aimDir, 0, this.fpVisualActive, dt);
+      if (canCast && heavySpell === 'red_reversal') {
+        const result = this.hooks.onLimitlessRedFire({
+          origin: castOrigin,
+          direction: aimDir,
+          aimPoint: aimPoint.clone(),
+          mana: this.mana,
+          infiniteMana: sandbox.infiniteMana,
+          ratio,
+        });
+        if (result.accepted) {
+          if (!sandbox.infiniteMana && result.manaCost > 0) {
+            this.mana = Math.max(0, this.mana - result.manaCost);
+          }
+          const charged = ratio >= .55;
+          this.fpRightRecoil = charged ? 1.7 : .7;
+          this.fpPitchKick = Math.min(.09, this.fpPitchKick + (charged ? .055 : .022));
+          if (!this.isGrounded) this.vel.addScaledVector(aimDir, charged ? -16 : -5);
+          else this.vel.addScaledVector(aimDir, charged ? -7 : -2.2);
+          this.energyStripFlash = Math.max(this.energyStripFlash, charged ? .82 : .36);
+        }
+      }
+    } else {
+      this.hooks.onLimitlessRedCharge(false, this.pos, aimDir, 0, this.fpVisualActive, dt);
+    }
+
     // HEAVY: One fresh press commits the score in world space. The shower keeps
     // firing while the caster moves, lets go, swaps decks, or uses Primary.
     const startedDeluge = this.royalDeluge.update(
@@ -3014,7 +3179,7 @@ export class PlayerController {
       this.castSigil.mesh.visible = false;
 
       const chargeT = this.getHeavyChargeRatio();
-      const isAnyHeavyCharge = this.isChargingBeam || this.isChargingDismantle;
+      const isAnyHeavyCharge = this.isChargingBeam || this.isChargingDismantle || this.isChargingRed;
       const handClearance = isAnyHeavyCharge ? 0 : this.royalDeluge.viewmodelClearance;
       const handSpan = Math.min(1, camera.aspect / .90);
       const idleBobY = Math.sin(this.energyPulseTime * 3.2) * 0.032;
@@ -3032,7 +3197,7 @@ export class PlayerController {
         .addScaledVector(right, rRight)
         .addScaledVector(upDir, rUp);
 
-      const fpActivePalette = this.isChargingDismantle
+      const fpActivePalette = this.isChargingDismantle || this.isChargingRed
         ? 'crimson'
         : this.perfectDodgeTimer > 0
           ? 'gold'

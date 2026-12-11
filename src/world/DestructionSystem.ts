@@ -1040,6 +1040,50 @@ export class DestructionSystem {
     this.timeFreezeZone = zone;
   }
 
+  /**
+   * BLUE's inward field: flying concrete and edge slabs bend toward the core.
+   * The pull is velocity-based so debris still tumbles and collides naturally.
+   */
+  public applyLimitlessPull(core: THREE.Vector3, radius: number, strength: number, dt: number): void {
+    const pull = (pos: THREE.Vector3, vel: THREE.Vector3, mass: number): void => {
+      const dx = core.x - pos.x;
+      const dy = core.y - pos.y;
+      const dz = core.z - pos.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (distSq < 0.35 || distSq > radius * radius) return;
+      const dist = Math.sqrt(distSq);
+      const falloff = 1 - dist / radius;
+      const accel = strength * falloff * falloff * mass * dt;
+      vel.x += (dx / dist) * accel;
+      vel.y += (dy / dist) * accel;
+      vel.z += (dz / dist) * accel;
+      // A little tangential swirl keeps the rubble orbit readable.
+      vel.x += (-dz / dist) * accel * 0.24;
+      vel.z += (dx / dist) * accel * 0.24;
+    };
+    for (const c of this.flyingChunks) {
+      if (!c.active || isInsideFreezeZone(this.timeFreezeZone, c.pos)) continue;
+      pull(c.pos, c.vel, 0.9 + 1.8 / (1 + c.scale.length()));
+    }
+    for (const b of this.edgeBlocks) {
+      if (!b.active || isInsideFreezeZone(this.timeFreezeZone, b.pos)) continue;
+      pull(b.pos, b.vel, 0.45);
+    }
+    for (const s of this.staticSlabs) {
+      if (isInsideFreezeZone(this.timeFreezeZone, s.pos)) continue;
+      const dx = core.x - s.pos.x;
+      const dy = core.y - s.pos.y;
+      const dz = core.z - s.pos.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > radius * radius || d2 < 1) continue;
+      const d = Math.sqrt(d2);
+      const pullStep = Math.min(d * 0.5, strength * 0.055 * (1 - d / radius) * dt);
+      s.pos.x += (dx / d) * pullStep;
+      s.pos.y += (dy / d) * pullStep * 0.72;
+      s.pos.z += (dz / d) * pullStep;
+    }
+  }
+
   public update(dt: number, eye: THREE.Vector3): void {
     // 1. Static crater / trench boulders
     let staticDirty = false;

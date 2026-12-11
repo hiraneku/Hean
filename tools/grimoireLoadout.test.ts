@@ -4,7 +4,7 @@ import { GrimoireManager } from '../src/spells/GrimoireManager.ts';
 import { SPELL_LIST } from '../src/spells/SpellRegistry.ts';
 import type { DeckId, GrimoireState, SpellSlot, SpellId } from '../src/spells/SpellTypes';
 
-const KEY = 'hean_grimoire_v8';
+const KEY = 'hean_grimoire_v9';
 
 function withStorage(saved: string | null, check: (storage: Map<string, string>) => void): void {
   const storage = new Map<string, string>();
@@ -33,7 +33,7 @@ test('a fresh deck keeps the Beam; Royal Deluge is a manual Heavy choice', () =>
 }));
 
 test('saved Beam and empty slots are kept; Grimoire equip only changes the chosen Heavy', () => {
-  const decks: Record<DeckId, { slots: Record<SpellSlot, SpellId | null> }> = {
+  const decks: Record<'A' | 'B', { slots: Record<SpellSlot, SpellId | null> }> = {
     A: { slots: { primary: 'gate_of_babylon', heavy: 'giant_zoltraak_beam', signature: 'homing_zoltraak_barrage', utility: null } },
     B: { slots: { primary: 'cleave', heavy: null, signature: 'world_cutting_slash', utility: 'malevolent_shrine' } },
   };
@@ -111,3 +111,32 @@ test('HUD snapshot is cached between frames and rebuilt after any deck edit', ()
   assert.equal(grimoire.buildActiveHudSnapshot().activeDeck, 'B');
   assert.notEqual(grimoire.buildActiveHudSnapshot(), second);
 }));
+
+test('Deck C carries the full Limitless family and quick-swap cycles A → B → C → A', () => withStorage(null, () => {
+  const grimoire = new GrimoireManager();
+  const c = grimoire.getDeck('C');
+  assert.equal(c.slots.primary, 'blue_lapse');
+  assert.equal(c.slots.heavy, 'red_reversal');
+  assert.equal(c.slots.signature, 'hollow_purple');
+  assert.equal(c.slots.utility, 'arcane_blink');
+  assert.equal(c.name, 'DECK C · LIMITLESS');
+  assert.equal(grimoire.getActiveDeckId(), 'A');
+  assert.equal(grimoire.swapActiveDeck(), 'B');
+  assert.equal(grimoire.swapActiveDeck(), 'C');
+  assert.equal(grimoire.swapActiveDeck(), 'A');
+  assert.equal(grimoire.getDeck('B').slots.primary, 'cleave');
+}));
+
+test('the catalog exposes Blue, Red and Purple in their signature slots', () => {
+  assert.equal(SPELL_LIST.length, 20);
+  for (const [id, slot] of [
+    ['blue_lapse', 'primary'],
+    ['red_reversal', 'heavy'],
+    ['hollow_purple', 'signature'],
+  ] as const) {
+    const spell = SPELL_LIST.find((entry) => entry.id === id);
+    assert.ok(spell, `${id} missing from SPELL_LIST`);
+    assert.equal(spell!.slot, slot);
+    assert.equal(spell!.guide.mechanics.length >= 3, true);
+  }
+});

@@ -9,7 +9,7 @@ import {
   type BoogieTargetCandidate,
   type BoogieTrapZone,
 } from '../spells/BoogieWoogieConfig.ts';
-import type { DeckId } from '../spells/SpellTypes.ts';
+import { DECK_ORDER, type DeckId } from '../spells/SpellTypes.ts';
 import type { BoxObstacle } from '../types/game.ts';
 
 export interface CursedPebble {
@@ -98,6 +98,7 @@ export class BoogieWoogie {
   private readonly decks: Record<DeckId, DeckBoogieState> = {
     A: { charges: BW.maxCharges, rechargeTimer: 0 },
     B: { charges: BW.maxCharges, rechargeTimer: 0 },
+    C: { charges: BW.maxCharges, rechargeTimer: 0 },
   };
 
   public readonly pebbles: CursedPebble[] = [];
@@ -158,7 +159,7 @@ export class BoogieWoogie {
   }
 
   public reset(): void {
-    for (const id of ['A', 'B'] as const) {
+    for (const id of DECK_ORDER) {
       this.decks[id].charges = BW.maxCharges;
       this.decks[id].rechargeTimer = 0;
     }
@@ -583,7 +584,7 @@ export class BoogieWoogie {
 
     // 1. Recharge all 7 deck charges independently (accelerated by Polyrhythm stacks!)
     const rhythmMult = 1 + this.rhythmStacks * BW.rhythmRechargeBonusPerStack;
-    for (const id of ['A', 'B'] as const) {
+    for (const id of DECK_ORDER) {
       const st = this.decks[id];
       if (st.charges < BW.maxCharges) {
         st.rechargeTimer -= simDt * cooldownRate * rhythmMult;
