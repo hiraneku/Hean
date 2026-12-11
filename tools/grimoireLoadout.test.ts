@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GrimoireManager } from '../src/spells/GrimoireManager.ts';
 import { SPELL_LIST } from '../src/spells/SpellRegistry.ts';
-import { GrimoireUI } from '../src/ui/GrimoireUI.ts';
 import type { DeckId, GrimoireState, SpellSlot, SpellId } from '../src/spells/SpellTypes';
 
 const KEY = 'hean_grimoire_v8';
@@ -84,30 +83,6 @@ test('Ea is opt-in Utility and round-trips without replacing either default Util
   assert.equal(hud.slots.utility.spellId, 'ea_enuma_elish');
   assert.deepEqual(reopened.getDeck('B').slots, { ...b, utility: 'ea_enuma_elish' });
   assert.equal(reopened.getDeck('A').slots.utility, 'arcane_blink');
-}));
-
-test('Gojo techniques lead the Grimoire catalog in their intended slots', () => {
-  assert.deepEqual(SPELL_LIST.slice(0, 3).map(spell => [spell.id, spell.slot]), [
-    ['lapse_blue', 'primary'],
-    ['reversal_red', 'heavy'],
-    ['hollow_purple', 'signature'],
-  ]);
-});
-
-test('the Grimoire renders all Gojo techniques in a featured section before deck setup, with no kit button', () => withStorage(null, () => {
-  const container = {
-    innerHTML: '',
-    addEventListener: () => undefined,
-  } as unknown as HTMLElement;
-  new GrimoireUI(container, new GrimoireManager(), () => {}, () => {}, () => {});
-
-  const gojoSection = container.innerHTML.indexOf('class="g-gojo-feature"');
-  const deckSetup = container.innerHTML.indexOf('class="g-topbar"');
-  assert.ok(gojoSection >= 0 && gojoSection < deckSetup, 'Gojo techniques should appear before the deck controls');
-  for (const spellId of ['lapse_blue', 'reversal_red', 'hollow_purple']) {
-    assert.match(container.innerHTML, new RegExp(`class="g-gojo-technique[^\"]*"[^>]*data-spell="${spellId}"`));
-  }
-  assert.doesNotMatch(container.innerHTML, /GOJO KIT|equip-gojo-kit/);
 }));
 
 test('one opt-in Jugon Signature persists, without replacing the other deck or other slots', () => withStorage(null, () => {

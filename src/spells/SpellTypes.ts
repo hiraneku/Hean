@@ -23,10 +23,7 @@ export type SpellId =
   | 'boogie_woogie'
   | 'rct_domain_amp'
   | 'cursed_air_step'
-  | 'malevolent_shrine'
-  | 'lapse_blue'
-  | 'reversal_red'
-  | 'hollow_purple';
+  | 'malevolent_shrine';
 
 export interface SpellStats {
   power: number; // 0..100
@@ -72,10 +69,7 @@ export interface SpellDefinition {
     | 'boogie'
     | 'rct_amp'
     | 'air_step'
-    | 'shrine'
-    | 'gojo_blue'
-    | 'gojo_red'
-    | 'gojo_purple';
+    | 'shrine';
   stats: SpellStats;
   summary: string;
   guide: SpellGuide;

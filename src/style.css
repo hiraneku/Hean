@@ -1083,120 +1083,6 @@ body,
   gap: 12px;
 }
 
-/* Keep Gojo techniques immediately visible when the Grimoire tab opens. */
-.g-gojo-feature {
-  padding: 11px;
-  border: 1px solid rgba(173, 132, 255, 0.46);
-  border-radius: 11px;
-  background: linear-gradient(125deg, rgba(20, 46, 76, 0.76), rgba(48, 23, 56, 0.64) 52%, rgba(22, 18, 42, 0.82));
-  box-shadow: inset 0 1px rgba(255, 255, 255, 0.06), 0 8px 24px rgba(7, 8, 22, 0.2);
-}
-
-.g-gojo-feature-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.g-gojo-feature-kicker {
-  color: #d6bdff;
-  font-size: 8.5px;
-  font-weight: 900;
-  letter-spacing: 0.16em;
-}
-
-.g-gojo-feature-title {
-  margin: 2px 0 0;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-}
-
-.g-gojo-feature-count {
-  padding: 4px 8px;
-  border: 1px solid rgba(215, 191, 255, 0.38);
-  border-radius: 999px;
-  color: #eadbff;
-  background: rgba(175, 116, 255, 0.12);
-  font-size: 8px;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  white-space: nowrap;
-}
-
-.g-gojo-technique-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.g-gojo-technique {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 9px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-left: 3px solid var(--spell-col, #a76bff);
-  border-radius: 8px;
-  background: rgba(10, 15, 30, 0.68);
-  color: #f4f1ff;
-  cursor: pointer;
-  text-align: left;
-  touch-action: manipulation;
-  transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
-}
-
-.g-gojo-technique:hover,
-.g-gojo-technique.selected {
-  border-color: var(--spell-col, #a76bff);
-  background: color-mix(in srgb, var(--spell-col, #a76bff) 16%, rgba(11, 15, 31, 0.94));
-  box-shadow: 0 0 14px color-mix(in srgb, var(--spell-col, #a76bff) 24%, transparent);
-}
-
-.g-gojo-technique-sigil {
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-}
-
-.g-gojo-technique-copy {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.g-gojo-technique-slot {
-  color: var(--spell-col, #d5bdff);
-  font-size: 8px;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-}
-
-.g-gojo-technique-name {
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 850;
-  line-height: 1.25;
-}
-
-.g-gojo-technique-equipped {
-  color: rgba(223, 229, 245, 0.66);
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-}
-
-.g-gojo-technique-arrow {
-  margin-left: auto;
-  color: var(--spell-col, #d5bdff);
-  font-size: 14px;
-  opacity: 0.78;
-}
-
 .g-topbar {
   display: flex;
   flex-wrap: wrap;
@@ -1523,17 +1409,6 @@ body,
   background: rgba(84, 224, 255, 0.2);
   border-color: rgba(114, 240, 255, 0.68);
   color: #ecfdff;
-}
-
-.g-filter-pill[data-slot="gojo"] {
-  border-color: rgba(184, 126, 255, 0.56);
-  color: #f0dcff;
-}
-
-.g-filter-pill[data-slot="gojo"].active {
-  background: linear-gradient(110deg, rgba(35, 150, 255, 0.26), rgba(255, 55, 98, 0.2), rgba(162, 96, 255, 0.36));
-  border-color: rgba(221, 188, 255, 0.9);
-  color: #ffffff;
 }
 
 .g-spell-list {
@@ -1921,10 +1796,6 @@ body,
   .g-slot-rack,
   .g-deck-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .g-gojo-technique-list {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .g-codex-grid,

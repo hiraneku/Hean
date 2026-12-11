@@ -1472,45 +1472,6 @@ export class HexShieldSystem {
    * Only intercepts bolts that genuinely contact the visible glowing hex core (`b.radius * 0.80 + boltRadius * 0.25`) —
    * NEVER absorbing projectiles in empty space past the visual corners!
    */
-  /** Side-effect-free shield query used to order compound contacts (e.g. Blue/Red fusion). */
-  public findBoltIntercept(
-    prevPos: THREE.Vector3,
-    nextPos: THREE.Vector3,
-    boltRadius: number,
-    defenderTeam: Team,
-    maxContactDistance = Infinity,
-  ): ShieldInterceptHit | null {
-    const seg = nextPos.clone().sub(prevPos);
-    const segLen = seg.length();
-    if (segLen < 1e-5) return null;
-    const dir = seg.divideScalar(segLen);
-
-    let bestHit: ShieldInterceptHit | null = null;
-    let bestT = Infinity;
-    for (let i = 0; i < this.barriers.length; i++) {
-      const barrier = this.barriers[i];
-      if (barrier.shatter || barrier.quenched || barrier.suspended || barrier.team !== defenderTeam) continue;
-      if (barrier.maxAge - barrier.age < 0.04) continue;
-
-      const denom = dir.dot(barrier.normal);
-      if (Math.abs(denom) < 0.08) continue;
-      const t = barrier.pos.clone().sub(prevPos).dot(barrier.normal) / denom;
-      if (t < -boltRadius * 1.1 || t > segLen + boltRadius * 1.1 || Math.max(0, t) > maxContactDistance) continue;
-
-      const hitPoint = prevPos.clone().addScaledVector(dir, THREE.MathUtils.clamp(t, 0, segLen));
-      if (hitPoint.distanceTo(barrier.pos) > barrier.radius * 0.80 + boltRadius * 0.25 || t >= bestT) continue;
-      bestT = t;
-      bestHit = {
-        point: hitPoint,
-        normal: barrier.normal.clone(),
-        panelPos: barrier.pos.clone(),
-        distance: Math.max(0, t),
-        barrierIndex: i,
-      };
-    }
-    return bestHit;
-  }
-
   public interceptBolt(
     prevPos: THREE.Vector3,
     nextPos: THREE.Vector3,
@@ -1520,14 +1481,52 @@ export class HexShieldSystem {
     maxContactDistance = Infinity,
     attackId?: string | number,
   ): ShieldInterceptHit | null {
-    const hit = this.findBoltIntercept(prevPos, nextPos, boltRadius, defenderTeam, maxContactDistance);
-    const barrier = hit ? this.barriers[hit.barrierIndex] : null;
-    if (!hit || !barrier) return null;
-    const impact = this.markBarrierImpact(barrier, attackId);
-    hit.resonanceCount = impact.resonanceCount;
-    hit.overcharged = impact.overcharged;
-    this.spawnShieldHitVfx(hit.point, hit.normal, hitKind);
-    return hit;
+    const seg = nextPos.clone().sub(prevPos);
+    const segLen = seg.length();
+    if (segLen < 1e-5) return null;
+    const dir = seg.clone().divideScalar(segLen);
+
+    let bestHit: ShieldInterceptHit | null = null;
+    let bestT = Infinity;
+    let hitBarrier: HexBarrier | null = null;
+
+    for (let i = 0; i < this.barriers.length; i++) {
+      const b = this.barriers[i];
+      if (b.shatter || b.quenched || b.suspended || b.team !== defenderTeam) continue;
+      if (b.maxAge - b.age < 0.04) continue;
+
+      const denom = dir.dot(b.normal);
+      if (Math.abs(denom) < 0.08) continue;
+
+      const t = b.pos.clone().sub(prevPos).dot(b.normal) / denom;
+      if (t < -boltRadius * 1.1 || t > segLen + boltRadius * 1.1 || Math.max(0, t) > maxContactDistance) continue;
+
+      const hitPt = prevPos.clone().addScaledVector(dir, THREE.MathUtils.clamp(t, 0, segLen));
+      const radialDist = hitPt.distanceTo(b.pos);
+
+      // Tight visual-faithful hex boundary so bolts NEVER vanish in empty air off the extreme corner!
+      if (radialDist <= b.radius * 0.80 + boltRadius * 0.25 && t < bestT) {
+        bestT = t;
+        hitBarrier = b;
+        bestHit = {
+          point: hitPt,
+          normal: b.normal.clone(),
+          panelPos: b.pos.clone(),
+          distance: Math.max(0, t),
+          barrierIndex: i,
+        };
+      }
+    }
+
+    if (hitBarrier && bestHit) {
+      const impact = this.markBarrierImpact(hitBarrier, attackId);
+      bestHit.resonanceCount = impact.resonanceCount;
+      bestHit.overcharged = impact.overcharged;
+      this.spawnShieldHitVfx(bestHit.point, bestHit.normal, hitKind);
+      return bestHit;
+    }
+
+    return null;
   }
 
   public spawnCluster(
