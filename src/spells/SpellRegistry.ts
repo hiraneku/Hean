@@ -5,6 +5,7 @@ import { ENKIDU as enkidu } from './EnkiduConfig.ts';
 import { EA as ea, EA_RITUAL_TIME, EA_TIMES } from './EaConfig.ts';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig.ts';
 import { DELUGE_FINALE, DELUGE_PASSES, DELUGE_RELIC_COUNTS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan.ts';
+import { GOJO_BLUE, GOJO_PURPLE, GOJO_RED } from './GojoTechniquesConfig.ts';
 
 export const SPELL_SLOT_ORDER: readonly SpellSlot[] = [
   'primary',
@@ -646,6 +647,96 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
         'Buka Malevolent Shrine (X) untuk mengunci Boss di dalam blender sayatan 260m, lalu segera lepas Fuga · Divine Flame (E) atau spam World-Cutting Slash dengan Cooldown 2× lebih cepat untuk menghapus Boss dalam hitungan detik!',
     },
   },
+
+  lapse_blue: {
+    id: 'lapse_blue',
+    name: 'Lapse Blue · Cursed Technique',
+    arcaneTitle: '術式順転 · 蒼 — COLLAPSING SPATIAL SINGULARITY',
+    shortLabel: 'BLUE',
+    slot: 'primary',
+    element: 'Cobalt Space',
+    castType: 'TAP · SINGULARITY / HOLD · 360° SWEEP',
+    manaCostLabel: `${GOJO_BLUE.manaCost} MANA (+${GOJO_BLUE.sweepManaCost} SWEEP)`,
+    cooldownLabel: `${GOJO_BLUE.cooldown}s · ${GOJO_BLUE.sweepCooldown}s SWEEP`,
+    colorHex: '#2aaaff',
+    accentHex: '#d9fbff',
+    sigilPalette: 'cyan',
+    sigilVariant: 'gojo_blue',
+    stats: { power: 70, speed: 88, control: 100, impact: 68 },
+    summary:
+      'Melesatkan inti biru terang ke titik bidik. Saat berhenti, ruang terlipat menjadi pusat tarikan kuat yang mengumpulkan Boss, proyektil, dan puing di sekitarnya. Tahan FIRE untuk mengendalikan titik Blue sambil menyapu pandangan penuh 360°.',
+    guide: {
+      pc: 'TAP KLIK KIRI untuk menembakkan Blue lurus ke titik bidik; orb berhenti saat mencapai titik itu atau membentur dinding. TAHAN KLIK KIRI setidaknya 0,22 dtk untuk mengubahnya menjadi sweep, lalu putar mouse sampai 360°.',
+      mobile: 'Ketuk FIRE untuk Blue biasa. Tahan FIRE untuk mengaktifkan sweep, lalu geser jempol di tombol sambil memutar kamera ke arah mana pun. Lepas untuk mengakhiri sapuan.',
+      mechanics: [
+        'SINGULARITY: Setelah orb menempuh lintasan lurus, tarikan radius 28 m berlangsung 2,6 dtk; Boss dan proyektil musuh terseret ke inti, sementara pilar rapuh di dekatnya menerima tekanan berulang.',
+        '360° SWEEP: Tahan FIRE untuk membayar biaya tambahan dan mengarahkan pusat Blue mengikuti bidikan tanpa batas sudut; efek bergerak melalui ruang yang terlihat dan memudar cepat setelah FIRE dilepas, dengan batas 2,8 dtk.',
+        'KOMBO: Dengan Hollow Purple terpasang di Signature dan cooldown siap, tembak Red melewati inti/field Blue. Kontak keduanya melebur menjadi Hollow Purple yang meluncur ke arah Red.',
+      ],
+      proTip:
+        'Lempar Blue sedikit melewati lawan untuk menariknya dari belakang, atau tahan FIRE dan sapu dari samping. Arahkan Red melewati inti Blue untuk membuka Hollow Purple.',
+    },
+  },
+
+  reversal_red: {
+    id: 'reversal_red',
+    name: 'Reversal Red · Cursed Technique',
+    arcaneTitle: '術式反転 · 赫 — POSITIVE-ENERGY REPULSION',
+    shortLabel: 'RED',
+    slot: 'heavy',
+    element: 'Crimson Reversal',
+    castType: 'TAP · KNOCKBACK / HOLD · CHARGE & RELEASE',
+    manaCostLabel: `${GOJO_RED.tapManaCost}–${GOJO_RED.fullChargeManaCost} MANA`,
+    cooldownLabel: `${GOJO_RED.tapCooldown.toFixed(1)}–${GOJO_RED.fullChargeCooldown.toFixed(1)}s`,
+    colorHex: '#ff304a',
+    accentHex: '#fff0f3',
+    sigilPalette: 'crimson',
+    sigilVariant: 'gojo_red',
+    stats: { power: 84, speed: 100, control: 82, impact: 94 },
+    summary:
+      'Melepas orb merah-putih yang memantulkan sasaran. Tap memberi knockback sedang; tahan tombol Heavy untuk memampatkan inti dan mempercepat tembakan, lalu lepaskan untuk dorongan jauh lebih kuat.',
+    guide: {
+      pc: 'TAP KLIK KANAN / F / Q untuk Red cepat dengan knockback sedang. TAHAN tombol yang sama untuk mengisi inti merah, lalu LEPAS sebelum atau saat penuh untuk meluncurkan Red lebih cepat dan jauh lebih kuat.',
+      mobile: 'Ketuk BEAM untuk Red tap. Tahan BEAM untuk charge; lepaskan jari untuk menembak. Charge penuh tercapai sekitar 0,86 dtk.',
+      mechanics: [
+        'TAP RED: Proyektil cepat memberi damage dan knockback sedang; tumbukan mengikuti collision dunia dan terhenti oleh perlindungan Boss normal.',
+        'CHARGED RED: Ukuran, denyut, damage, kecepatan, dan knockback meningkat saat ditahan. Pelepasan charge penuh dapat melontarkan Boss dan memecahkan pilar cover rapuh.',
+        'KOMBO PURPLE: Jika Hollow Purple terpasang di Signature, lintasan Red yang menyentuh pusat Blue akan memicu fusi otomatis—tidak perlu menekan Signature.',
+      ],
+      proTip:
+        'Gunakan tap untuk menyela serangan dan charge penuh saat punya ruang. Untuk Purple, siapkan Blue terlebih dahulu lalu lepaskan Red melewati pusatnya.',
+    },
+  },
+
+  hollow_purple: {
+    id: 'hollow_purple',
+    name: 'Hollow Purple · Imaginary Technique',
+    arcaneTitle: '虚式 · 茈 — BLUE × RED SPATIAL ERASURE',
+    shortLabel: 'PURPLE',
+    slot: 'signature',
+    element: 'Violet Imaginary Mass',
+    castType: 'PASSIVE FUSION · BLUE + RED',
+    manaCostLabel: `${GOJO_PURPLE.manaCost} MANA ON FUSION`,
+    cooldownLabel: `${GOJO_PURPLE.cooldown.toFixed(1)}s · FUSION`,
+    colorHex: '#a76bff',
+    accentHex: '#fff1ff',
+    sigilPalette: 'violet',
+    sigilVariant: 'gojo_purple',
+    stats: { power: 100, speed: 95, control: 91, impact: 100 },
+    summary:
+      'Bukan tembakan Signature terpisah: Signature ini mempersenjatai kombo. Saat proyektil Red benar-benar menyentuh inti atau field Blue, keduanya menyatu menjadi bola ungu-putih yang menerjang hingga menabrak Boss atau medan.',
+    guide: {
+      pc: 'Pasang Hollow Purple di Signature. Tembakkan Blue dengan KLIK KIRI; setelah pusat Blue muncul, arahkan dan tembak Red dengan KLIK KANAN / F / Q agar lintasannya bertemu. Purple terbentuk otomatis pada kontak.',
+      mobile: 'Pasang Purple di Signature, ketuk/tahan FIRE untuk Blue, lalu ketuk/tahan BEAM untuk Red. Pertemukan dua orb; tombol SALVO tidak perlu ditekan.',
+      mechanics: [
+        'FUSI NYATA: Hanya tumbukan lintasan Red dengan inti/field Blue yang melahirkan Purple. Fusi memakai mana dan cooldown Signature; tanpa signature siap atau mana cukup, kedua teknik tetap berfungsi sendiri.',
+        'DAMPAK: Purple memakai collision proyektil dan medan yang sama dengan mantra lain, mengabaikan pertahanan biasa Boss, menghancurkan cover rapuh, dan menorehkan bekas bulat atau sabit pada permukaan sesuai sudut benturan.',
+        'BALANCE: Satu hantaman memberi damage sangat besar tetapi dibatasi agar tidak mengalahkan Boss dari satu hit; target tetap dapat dikalahkan oleh serangan berikutnya.',
+      ],
+      proTip:
+        'Buat Blue berhenti di posisi yang bisa dilintasi Red. Tembakan head-on memberi bekas bulat; benturan menyudut meninggalkan sabit ungu yang memudar setelah beberapa detik.',
+    },
+  },
 };
 
 export const SPELL_LIST: SpellDefinition[] = [
@@ -666,6 +757,9 @@ export const SPELL_LIST: SpellDefinition[] = [
   SPELL_CATALOG.rct_domain_amp,
   SPELL_CATALOG.cursed_air_step,
   SPELL_CATALOG.malevolent_shrine,
+  SPELL_CATALOG.lapse_blue,
+  SPELL_CATALOG.reversal_red,
+  SPELL_CATALOG.hollow_purple,
 ];
 
 export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
@@ -929,6 +1023,46 @@ export function renderSpellSigilSvg(
       <line x1="22" y1="78" x2="80" y2="20" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
       <polygon points="86,14 63,22 73,27 78,37" fill="${colorHex}"/>
       <polygon points="84,16 68,23 74,26 77,32" fill="#ffffff"/>
+    </svg>`;
+  }
+
+  if (variant === 'gojo_blue') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="#061225" fill-opacity=".46" stroke="${colorHex}" stroke-width="1.8"/>
+      <circle cx="50" cy="50" r="37" fill="none" stroke="${accentHex}" stroke-width="1.1" stroke-dasharray="2 4"/>
+      <ellipse cx="50" cy="50" rx="39" ry="14" fill="none" stroke="${colorHex}" stroke-width="1.5" transform="rotate(38 50 50)"/>
+      <ellipse cx="50" cy="50" rx="39" ry="14" fill="none" stroke="${accentHex}" stroke-width="1.4" transform="rotate(-38 50 50)"/>
+      <path d="M12 50h22m32 0h22M50 12v22m0 32v22M20 20l17 17m26 26 17 17M80 20 63 37M37 63 20 80" stroke="${colorHex}" stroke-width="1.2" opacity=".8"/>
+      <circle cx="50" cy="50" r="15" fill="#0a2c59" stroke="${colorHex}" stroke-width="2.2"/>
+      <circle cx="50" cy="50" r="8" fill="${colorHex}" opacity=".9"/>
+      <circle cx="50" cy="50" r="4" fill="#ffffff"/>
+      <path d="m43 49 7-7 7 7-7 9z" fill="${accentHex}" opacity=".84"/>
+    </svg>`;
+  }
+
+  if (variant === 'gojo_red') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="#20070f" fill-opacity=".52" stroke="${colorHex}" stroke-width="1.8"/>
+      <circle cx="50" cy="50" r="34" fill="none" stroke="${accentHex}" stroke-width="1.2" stroke-dasharray="7 3"/>
+      <path d="M50 9v25m0 32v25M9 50h25m32 0h25M21 21l18 18m22 22 18 18M79 21 61 39M39 61 21 79" stroke="${colorHex}" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="50" cy="50" r="20" fill="${colorHex}" fill-opacity=".34" stroke="${accentHex}" stroke-width="2.2"/>
+      <circle cx="50" cy="50" r="11" fill="${colorHex}"/>
+      <circle cx="50" cy="50" r="5.4" fill="#ffffff"/>
+      <path d="m50 22 5 18 18 10-18 5-5 18-5-18-18-5 18-10z" fill="none" stroke="${accentHex}" stroke-width="1.5"/>
+    </svg>`;
+  }
+
+  if (variant === 'gojo_purple') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="#160d28" fill-opacity=".72" stroke="${colorHex}" stroke-width="2"/>
+      <circle cx="50" cy="50" r="37" fill="none" stroke="${accentHex}" stroke-width="1.2" stroke-dasharray="3 4"/>
+      <ellipse cx="50" cy="50" rx="39" ry="14" fill="none" stroke="${colorHex}" stroke-width="1.7" transform="rotate(34 50 50)"/>
+      <ellipse cx="50" cy="50" rx="39" ry="14" fill="none" stroke="${accentHex}" stroke-width="1.5" transform="rotate(-34 50 50)"/>
+      <path d="M8 50h29l8-5 5 5-5 5-8-5H8zm84 0H63l-8-5-5 5 5 5 8-5h29z" fill="${colorHex}"/>
+      <circle cx="50" cy="50" r="21" fill="${colorHex}" fill-opacity=".36" stroke="${accentHex}" stroke-width="1.8"/>
+      <circle cx="50" cy="50" r="13" fill="${colorHex}"/>
+      <circle cx="50" cy="50" r="6.5" fill="#ffffff"/>
+      <path d="m50 25 4 18 17 7-17 6-4 19-5-19-17-6 17-7z" fill="none" stroke="#ffffff" stroke-width="1.35"/>
     </svg>`;
   }
 

@@ -31,6 +31,7 @@ import { isInsideFreezeZone, type FreezeTimeZone } from './CursedSpeech';
 import type { BoogieTargetCandidate } from '../spells/BoogieWoogieConfig.ts';
 import type { BoxObstacle } from '../types/game.ts';
 import { speechSteeringTime, traceSpeechFlight, type SpeechProjectile, type SpeechTurnProbe } from './SpeechProjectile';
+import { GOJO_PURPLE } from '../spells/GojoTechniquesConfig.ts';
 
 export type { RoyalWeaponVariant };
 
@@ -46,6 +47,8 @@ export type BoltStyle =
   | 'curved_arc'
   | 'cataclysm_orb'
   | 'sky_meteor'
+  | 'gojo_red'
+  | 'hollow_purple'
   | 'royal_weapon';
 
 export interface RoyalWeaponRevealOptions {
@@ -81,7 +84,7 @@ interface StagedRoyalWeaponReveal extends RoyalWeaponRevealOptions {
 }
 
 export interface BoltSweepContact {
-  kind: 'body' | 'shield' | 'nullify';
+  kind: 'body' | 'shield' | 'nullify' | 'fusion';
   point: THREE.Vector3;
 }
 
@@ -114,6 +117,9 @@ export interface MagicBolt extends SpeechProjectile {
   weaponVariant?: RoyalWeaponVariant;
   /** A Deluge relic uses the same sweep, but never builds Armory Treasury. */
   royalDeluge?: boolean;
+  /** Tagged Gojo techniques keep their combat-specific fusion and impact rules. */
+  gojoTechnique?: 'red' | 'purple';
+  gojoCharge?: number;
   stagedReveal: StagedRoyalWeaponReveal | null;
   royalModel?: ForgedRelic;
   /** First trace includes the short exit from the aperture so it can't hop over cover. */
@@ -221,6 +227,8 @@ export interface BoltSpawnOptions {
   style?: BoltStyle;
   weaponVariant?: RoyalWeaponVariant;
   royalDeluge?: boolean;
+  gojoTechnique?: 'red' | 'purple';
+  gojoCharge?: number;
   royalReveal?: RoyalWeaponRevealOptions;
   royalGuided?: boolean;
   maxAge?: number;
@@ -609,6 +617,12 @@ export class ProjectileSystem {
   private matOrbShell: THREE.ShaderMaterial;
   private matMeteorRock: THREE.ShaderMaterial;
   private matMeteorRing: THREE.MeshBasicMaterial;
+  private matGojoRedCore: THREE.MeshBasicMaterial;
+  private matGojoRedAura: THREE.ShaderMaterial;
+  private matGojoRedRing: THREE.MeshBasicMaterial;
+  private matPurpleCore: THREE.MeshBasicMaterial;
+  private matPurpleAura: THREE.ShaderMaterial;
+  private matPurpleRing: THREE.MeshBasicMaterial;
   private royalImpactEffects: RoyalImpactEffect[] = [];
 
   public resolvePlayerContact?: PlayerSweepResolver;
@@ -616,6 +630,7 @@ export class ProjectileSystem {
   /** Active Funnel target used by Passive Barrier's Prism counter; returns the nearest valid Funnel. */
   public aegisFunnelTargets?: () => FlightTarget[];
   public onPlayerBoltHitObstacle?: (obstacle: BoxObstacle, point: THREE.Vector3) => void;
+  public onGojoPurpleImpact?: (bolt: MagicBolt, point: THREE.Vector3, normal: THREE.Vector3, obstacle?: BoxObstacle) => void;
   private onBeamImpact?: BeamHitCallback['onExplosion'];
   private hexShields?: HexShieldSystem;
 
@@ -757,6 +772,25 @@ export class ProjectileSystem {
       color: 0xffd27a,
       transparent: true,
       opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    this.matGojoRedCore = new THREE.MeshBasicMaterial({ color: 0xfff6f8 });
+    this.matGojoRedAura = this.makePlasmaMat(0xffffff, 0xff3152, 0xa80726, 31.0);
+    this.matGojoRedRing = new THREE.MeshBasicMaterial({
+      color: 0xff7892,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.matPurpleCore = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.matPurpleAura = this.makePlasmaMat(0xffffff, 0xc974ff, 0x5717d7, 36.0);
+    this.matPurpleRing = new THREE.MeshBasicMaterial({
+      color: 0xe7c6ff,
+      transparent: true,
+      opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -1259,6 +1293,43 @@ export class ProjectileSystem {
       trailWidth = radius * 0.72;
       trailAge = 0.45;
       trailPoints = 32;
+    } else if (style === 'gojo_red') {
+      // White-hot reversal core, crimson plasma shell, and a sharp repulsion ring.
+      group.add(new THREE.Mesh(this.pinkOrbCoreGeo, this.matGojoRedCore));
+      const redAura = new THREE.Mesh(this.pinkOrbHaloGeo, this.matGojoRedAura);
+      redAura.scale.setScalar(1.08);
+      group.add(redAura);
+      const redRing = new THREE.Mesh(this.collarRingGeo, this.matGojoRedRing);
+      redRing.scale.setScalar(1.45);
+      redRing.rotation.x = Math.PI * 0.43;
+      const redRing2 = new THREE.Mesh(this.collarRingGeo, this.matGojoRedRing);
+      redRing2.scale.setScalar(1.13);
+      redRing2.rotation.y = Math.PI * 0.37;
+      group.add(redRing, redRing2);
+      trailColor = 0xff365b;
+      trailWidth = radius * 0.96;
+      trailAge = 0.52;
+      trailPoints = 36;
+    } else if (style === 'hollow_purple') {
+      // An unmistakable imaginary-mass core: violet plasma, white center, and three orbital planes.
+      group.add(new THREE.Mesh(this.pinkOrbCoreGeo, this.matPurpleCore));
+      const purpleAura = new THREE.Mesh(this.pinkOrbHaloGeo, this.matPurpleAura);
+      purpleAura.scale.setScalar(1.34);
+      group.add(purpleAura);
+      const purpleRing1 = new THREE.Mesh(this.collarRingGeo, this.matPurpleRing);
+      purpleRing1.scale.setScalar(2.45);
+      purpleRing1.rotation.set(0.22, 0.42, 0.18);
+      const purpleRing2 = new THREE.Mesh(this.collarRingGeo, this.matPurpleRing);
+      purpleRing2.scale.setScalar(2.05);
+      purpleRing2.rotation.set(1.17, 0.1, 0.62);
+      const purpleRing3 = new THREE.Mesh(this.collarRingGeo, this.matPurpleRing);
+      purpleRing3.scale.setScalar(1.76);
+      purpleRing3.rotation.set(0.52, 1.2, 1.03);
+      group.add(purpleRing1, purpleRing2, purpleRing3);
+      trailColor = 0xb970ff;
+      trailWidth = radius * 1.18;
+      trailAge = 0.82;
+      trailPoints = 48;
     } else if (style === 'curved_arc') {
       // High-Contrast Sweeping Cel Crimson-Gold Curved Homing Teardrop Bolt (reference.mp4 f19-f20!)
       group.add(new THREE.Mesh(this.teardropCoreGeo, this.matCurvedCore));
@@ -1344,6 +1415,8 @@ export class ProjectileSystem {
       style,
       weaponVariant: variant,
       royalDeluge: opts.royalDeluge,
+      gojoTechnique: opts.gojoTechnique,
+      gojoCharge: opts.gojoCharge,
       royalModel,
       royalTracking: variant && opts.team === 'player' && opts.royalGuided ? 'tracking' : 'manual',
       royalDustToNext: 0,
@@ -2076,9 +2149,10 @@ export class ProjectileSystem {
 
       b.mesh.position.copy(b.pos);
 
-      if (b.style === 'pink_orb') {
-        b.mesh.rotation.y += dt * 7.0;
-        b.mesh.rotation.x += dt * 4.5;
+      if (b.style === 'pink_orb' || b.style === 'gojo_red' || b.style === 'hollow_purple') {
+        const rate = b.style === 'hollow_purple' ? 9.5 : b.style === 'gojo_red' ? 6.8 : 7.0;
+        b.mesh.rotation.y += dt * rate;
+        b.mesh.rotation.x += dt * (b.style === 'hollow_purple' ? 6.2 : 4.5);
       } else if (b.style === 'sky_meteor') {
         b.mesh.lookAt(b.pos.clone().add(b.vel));
         const rock = b.mesh.children[0];
@@ -2281,11 +2355,12 @@ export class ProjectileSystem {
           this.audio.playGateOfBabylonImpact(b.weaponVariant ?? 'sword', 'stone');
         }
       }
+      const gojoPurple = b.gojoTechnique === 'purple';
       if (!b.royalDeluge) this.explosions.spawn(envHit.point, b.explosiveScale, b.heavyOrb ? 1.0 : .4);
       const broken = this.world.damageBreakableNear(
         envHit.point,
-        b.heavyOrb ? 10.5 : 3.2,
-        b.heavyOrb ? 140 : b.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(b.weaponVariant)].stone : 28
+        gojoPurple ? GOJO_PURPLE.impactRadius : b.heavyOrb ? 10.5 : 3.2,
+        gojoPurple ? GOJO_PURPLE.terrainDamage : b.heavyOrb ? 140 : b.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(b.weaponVariant)].stone : 28
       );
       for (const p of broken) {
         this.destruction.shatterPillar(p.center, p.size);
@@ -2293,8 +2368,12 @@ export class ProjectileSystem {
         this.audio.playExplosion(1.4);
       }
       if (b.heavyOrb) {
-        this.destruction.spawnCrater(envHit.point, envHit.normal, 10.5);
-        this.audio.playExplosion(1.85);
+        this.destruction.spawnCrater(
+          envHit.point,
+          envHit.normal,
+          gojoPurple ? GOJO_PURPLE.impactRadius : 10.5,
+        );
+        this.audio.playExplosion(gojoPurple ? 2.15 : 1.85);
         this.onBeamImpact?.(envHit.point, envHit.normal, b.explosiveScale, true);
       } else if (b.explosiveScale >= 1.8) {
         this.destruction.spawnCrater(envHit.point, envHit.normal, b.explosiveScale * 1.55);
@@ -2307,6 +2386,9 @@ export class ProjectileSystem {
           4.2,
           0.65
         );
+      }
+      if (b.gojoTechnique === 'purple') {
+        this.onGojoPurpleImpact?.(b, envHit.point, envHit.normal, envHit.obstacle);
       }
       return 'spend';
     }

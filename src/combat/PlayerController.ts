@@ -47,6 +47,8 @@ import { RoyalDeluge } from './RoyalDeluge';
 import { ENKIDU } from '../spells/EnkiduConfig';
 import type { DelugeSwordImpact, DelugeSwordTargetMotion } from './DelugeSwordFall';
 import type { FlightTarget } from './HomingFlight';
+import type { GojoTechniques } from './GojoTechniques';
+import { GOJO_BLUE, GOJO_PURPLE, GOJO_RED, redShotStats } from '../spells/GojoTechniquesConfig.ts';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
 
@@ -189,6 +191,12 @@ export interface PlayerCombatHooks {
   onExecuteMalevolentShrine: (anchorPos: THREE.Vector3, facingYaw: number) => void;
 }
 
+interface GojoDeckCooldownState {
+  blueCooldown: number;
+  redCooldown: number;
+  purpleCooldown: number;
+}
+
 interface DeckCooldownState {
   salvoCooldown: number;
   salvoCurrentMaxCd: number;
@@ -278,9 +286,17 @@ export class PlayerController {
       shrineCurrentMaxCd: 16.0,
     },
   };
+  private readonly gojoCooldowns: Record<DeckId, GojoDeckCooldownState> = {
+    A: { blueCooldown: 0, redCooldown: 0, purpleCooldown: 0 },
+    B: { blueCooldown: 0, redCooldown: 0, purpleCooldown: 0 },
+  };
 
   private get activeCd(): DeckCooldownState {
     return this.deckCd[this.grimoire.getActiveDeckId()];
+  }
+
+  private get activeGojoCooldowns(): GojoDeckCooldownState {
+    return this.gojoCooldowns[this.grimoire.getActiveDeckId()];
   }
 
   // Arcane Blink hold state
@@ -382,6 +398,19 @@ export class PlayerController {
   // Section 2.3A: Wall-Kick Proximity State
   public nearWallForKick = false;
 
+  // Gojo's Primary uses a quick singularity cast; holding the same FIRE press
+  // past the threshold pays for and steers a 360-degree Blue sweep.
+  private gojoBluePressActive = false;
+  private gojoBluePressDeck: DeckId | null = null;
+  private gojoBlueHoldTime = 0;
+  private gojoBlueSweepAttempted = false;
+  private gojoBlueSweepActive = false;
+
+  // Reversal Red shares Heavy's RMB/F/Q/BEAM controls, with an independent charge.
+  private isChargingGojoRed = false;
+  private gojoRedCharge = 0;
+  private gojoRedChargeDeck: DeckId | null = null;
+
   // Charged Beam state (F / Q / Mobile BEAM)
   private isChargingBeam = false;
   public beamCharge = 0;
@@ -452,6 +481,7 @@ export class PlayerController {
   private sonicBooms: SonicBoomSystem;
   private explosions: ExplosionSystem;
   private projectiles: ProjectileSystem;
+  private gojo: GojoTechniques;
   private grimoire: GrimoireManager;
   private hooks: PlayerCombatHooks;
 
@@ -464,6 +494,7 @@ export class PlayerController {
     sonicBooms: SonicBoomSystem,
     explosions: ExplosionSystem,
     projectiles: ProjectileSystem,
+    gojo: GojoTechniques,
     grimoire: GrimoireManager,
     hooks: PlayerCombatHooks
   ) {
@@ -474,6 +505,7 @@ export class PlayerController {
     this.sonicBooms = sonicBooms;
     this.explosions = explosions;
     this.projectiles = projectiles;
+    this.gojo = gojo;
     this.grimoire = grimoire;
     this.hooks = hooks;
     this.hexShields.setOnResonanceOvercharge((position) => this.onAegisResonanceOvercharge(position));
@@ -619,7 +651,20 @@ export class PlayerController {
       this.deckCd[id].airStepRechargeTimer = 0;
       this.deckCd[id].shrineCooldown = 0;
       this.deckCd[id].shrineCurrentMaxCd = 16.0;
+      this.gojoCooldowns[id].blueCooldown = 0;
+      this.gojoCooldowns[id].redCooldown = 0;
+      this.gojoCooldowns[id].purpleCooldown = 0;
     }
+    this.gojoBluePressActive = false;
+    this.gojoBluePressDeck = null;
+    this.gojoBlueHoldTime = 0;
+    this.gojoBlueSweepAttempted = false;
+    this.gojoBlueSweepActive = false;
+    this.gojo?.cancelBlueSweep();
+    this.gojo?.setRedCharge(false, this.pos, new THREE.Vector3(0, 0, -1), 0);
+    this.isChargingGojoRed = false;
+    this.gojoRedCharge = 0;
+    this.gojoRedChargeDeck = null;
     this.salvoShotsLeft = 0;
     this.salvoShotIndex = 0;
     this.salvoFireTimer = 0;
@@ -734,6 +779,16 @@ export class PlayerController {
     this.grimoireSwapSigil.setPalette(deckId === 'B' ? 'violet' : 'cyan');
     this.grimoireSwapSigil.mesh.visible = true;
     this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.72);
+    this.gojo?.cancelBlueSweep();
+    this.gojoBluePressActive = false;
+    this.gojoBluePressDeck = null;
+    this.gojoBlueHoldTime = 0;
+    this.gojoBlueSweepAttempted = false;
+    this.gojoBlueSweepActive = false;
+    this.gojo?.setRedCharge(false, this.pos, new THREE.Vector3(0, 0, -1), 0);
+    this.isChargingGojoRed = false;
+    this.gojoRedCharge = 0;
+    this.gojoRedChargeDeck = null;
     // Cancel active heavy charge cleanly if the newly active deck changes heavy spell
     const newHeavy = this.grimoire.getActiveSlotSpellId('heavy');
     if (this.isChargingBeam && newHeavy !== 'giant_zoltraak_beam') {
@@ -749,7 +804,7 @@ export class PlayerController {
   }
 
   public getHeavyChargeRatio(): number {
-    return Math.max(this.beamCharge, this.dismantleCharge);
+    return Math.max(this.beamCharge, this.dismantleCharge, this.gojoRedCharge);
   }
 
   public getRoyalDelugeStatus(): RoyalDelugeStatus {
@@ -859,8 +914,32 @@ export class PlayerController {
   }
 
   public getSalvoCooldownRatio(): number {
+    if (this.grimoire.getActiveSlotSpellId('signature') === 'hollow_purple') {
+      return Math.max(0, Math.min(1, this.activeGojoCooldowns.purpleCooldown / GOJO_PURPLE.cooldown));
+    }
     const cd = this.activeCd;
     return Math.max(0, Math.min(1, cd.salvoCooldown / Math.max(0.1, cd.salvoCurrentMaxCd)));
+  }
+
+  public canFuseGojoPurple(infiniteMana = false): boolean {
+    return this.hp > 0 &&
+      this.grimoire.getActiveSlotSpellId('signature') === 'hollow_purple' &&
+      this.activeGojoCooldowns.purpleCooldown <= 0 &&
+      (infiniteMana || this.mana >= GOJO_PURPLE.manaCost);
+  }
+
+  /** Called only after a real Red/Blue swept collision has been confirmed. */
+  public commitGojoPurpleFusion(infiniteMana = false): boolean {
+    if (!this.canFuseGojoPurple(infiniteMana)) return false;
+    this.activeGojoCooldowns.purpleCooldown = GOJO_PURPLE.cooldown;
+    if (!infiniteMana) this.mana = Math.max(0, this.mana - GOJO_PURPLE.manaCost);
+    this.energyStripFlash = 1;
+    this.fpRightRecoil = Math.max(this.fpRightRecoil, 1.75);
+    this.fpPitchKick = Math.min(0.095, this.fpPitchKick + 0.052);
+    this.hooks.onCameraShake(0.82);
+    this.hooks.onChroma(0.86);
+    this.hooks.onFlash(0.18);
+    return true;
   }
 
   public getBlinkCooldownRatio(): number {
@@ -1191,6 +1270,10 @@ export class PlayerController {
       cd.salvoCooldown = Math.max(0, cd.salvoCooldown - dt * cdMult);
       cd.rctCooldown = Math.max(0, cd.rctCooldown - dt * cdMult);
       cd.shrineCooldown = Math.max(0, cd.shrineCooldown - dt * cdMult);
+      const gojoCd = this.gojoCooldowns[id];
+      gojoCd.blueCooldown = Math.max(0, gojoCd.blueCooldown - dt * cdMult);
+      gojoCd.redCooldown = Math.max(0, gojoCd.redCooldown - dt * cdMult);
+      gojoCd.purpleCooldown = Math.max(0, gojoCd.purpleCooldown - dt * cdMult);
       if (cd.blinkCharges < this.blinkMaxCharges) {
         cd.blinkRechargeTimer -= dt * cdMult;
         if (cd.blinkRechargeTimer <= 0) {
@@ -2297,6 +2380,71 @@ export class PlayerController {
     const heavySpell = this.grimoire.getActiveSlotSpellId('heavy');
     const holdsHeavyCharge = heavySpell !== 'royal_deluge' && input.isBeamChargeHeld();
     const signatureSpell = this.grimoire.getActiveSlotSpellId('signature');
+    const activeDeckId = this.grimoire.getActiveDeckId();
+    const gojoCd = this.gojoCooldowns[activeDeckId];
+
+    // Lapse Blue fires on press. If FIRE stays down, convert the same singularity
+    // into a steerable 360-degree sweep once its short hold threshold is reached.
+    if (
+      primarySpell === 'lapse_blue' &&
+      canCast &&
+      input.wasFirePressed() &&
+      gojoCd.blueCooldown <= 0 &&
+      !this.isChargingBeam &&
+      !this.isChargingDismantle &&
+      !this.isChargingGojoRed &&
+      (sandbox.infiniteMana || this.mana >= GOJO_BLUE.manaCost)
+    ) {
+      this.gojo?.castBlue(castOrigin, aimDir, aimPoint);
+      if (!sandbox.infiniteMana) this.mana = Math.max(0, this.mana - GOJO_BLUE.manaCost);
+      gojoCd.blueCooldown = GOJO_BLUE.cooldown;
+      this.gojoBluePressActive = input.isFireHeld();
+      this.gojoBluePressDeck = this.gojoBluePressActive ? activeDeckId : null;
+      this.gojoBlueHoldTime = 0;
+      this.gojoBlueSweepAttempted = false;
+      this.gojoBlueSweepActive = false;
+      this.energyStripFlash = Math.max(this.energyStripFlash, 0.68);
+      this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.72);
+      this.hooks.onCameraShake(0.12, 'spam');
+    }
+
+    if (this.gojoBluePressActive) {
+      if (
+        primarySpell !== 'lapse_blue' ||
+        !canCast ||
+        this.gojoBluePressDeck !== activeDeckId ||
+        !input.isFireHeld()
+      ) {
+        this.gojo?.cancelBlueSweep();
+        this.gojoBluePressActive = false;
+        this.gojoBluePressDeck = null;
+        this.gojoBlueHoldTime = 0;
+        this.gojoBlueSweepAttempted = false;
+        this.gojoBlueSweepActive = false;
+      } else {
+        this.gojoBlueHoldTime += dt;
+        if (!this.gojoBlueSweepAttempted && this.gojoBlueHoldTime >= GOJO_BLUE.sweepHoldThreshold) {
+          this.gojoBlueSweepAttempted = true;
+          if (sandbox.infiniteMana || this.mana >= GOJO_BLUE.sweepManaCost) {
+            if (!sandbox.infiniteMana) this.mana = Math.max(0, this.mana - GOJO_BLUE.sweepManaCost);
+            gojoCd.blueCooldown = Math.max(gojoCd.blueCooldown, GOJO_BLUE.sweepCooldown);
+            this.gojoBlueSweepActive = true;
+            this.energyStripFlash = Math.max(this.energyStripFlash, 0.92);
+            this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.96);
+            this.hooks.onCameraShake(0.22, 'spam');
+          }
+        }
+        if (this.gojoBlueSweepActive && this.gojoBlueHoldTime >= GOJO_BLUE.sweepHoldThreshold + GOJO_BLUE.sweepDuration) {
+          this.gojo?.cancelBlueSweep();
+          this.gojoBlueSweepActive = false;
+        }
+        if (this.gojoBlueSweepActive) {
+          this.gojo?.setBlueSweep(true, castOrigin, aimDir, aimPoint);
+        }
+      }
+    } else if (primarySpell !== 'lapse_blue') {
+      this.gojo?.cancelBlueSweep();
+    }
 
     // The same press can dismiss a restraint even while launched or out of mana.
     if (signatureSpell === 'enkidu' && this.hp > 0 && input.wasSalvoPressed()) {
@@ -2603,6 +2751,7 @@ export class PlayerController {
       input.isFireHeld() &&
       !this.isChargingBeam &&
       !this.isChargingDismantle &&
+      !this.isChargingGojoRed &&
       this.boltFireTimer <= 0
     ) {
       const cleaveOver =
@@ -2629,6 +2778,7 @@ export class PlayerController {
       (input.wasFirePressed() || input.isFireHeld()) &&
       !this.isChargingBeam &&
       !this.isChargingDismantle &&
+      !this.isChargingGojoRed &&
       !holdsHeavyCharge &&
       this.gateFireTimer <= 0
     ) {
@@ -2642,6 +2792,7 @@ export class PlayerController {
       input.isFireHeld() &&
       !this.isChargingBeam &&
       !this.isChargingDismantle &&
+      !this.isChargingGojoRed &&
       this.boltFireTimer <= 0
     ) {
       this.projectiles.spawnBolt({
@@ -2667,6 +2818,84 @@ export class PlayerController {
       this.castSigil.setOpacity(0.84);
       this.castSigil.setCharge(0.35);
       this.castSigil.mesh.scale.setScalar(0.56);
+    }
+
+    // Reversal Red: a clean Heavy press fires a tap; holding RMB/F/Q/BEAM charges
+    // its projectile until release. Charge is capped to the mana the player can pay.
+    const redHeld = input.isBeamChargeHeld();
+    const redPressed = input.wasHeavyPressed();
+    const fireGojoRed = (requestedCharge: number): boolean => {
+      let charge = requestedCharge >= GOJO_RED.minimumCharge ? THREE.MathUtils.clamp(requestedCharge, 0, 1) : 0;
+      if (!sandbox.infiniteMana) {
+        if (this.mana < GOJO_RED.tapManaCost) return false;
+        const affordableCharge = THREE.MathUtils.clamp(
+          (this.mana - GOJO_RED.tapManaCost) / (GOJO_RED.fullChargeManaCost - GOJO_RED.tapManaCost),
+          0,
+          1,
+        );
+        charge = Math.min(charge, affordableCharge);
+        if (charge < GOJO_RED.minimumCharge) charge = 0;
+      }
+      const stats = redShotStats(charge);
+      if (!sandbox.infiniteMana && this.mana < stats.manaCost) return false;
+      if (!sandbox.infiniteMana) this.mana = Math.max(0, this.mana - stats.manaCost);
+      this.gojo?.fireRed(castOrigin, aimDir, stats.charge);
+      this.gojoCooldowns[activeDeckId].redCooldown = stats.cooldown;
+      this.energyStripFlash = Math.max(this.energyStripFlash, 0.88);
+      this.fpRightRecoil = Math.max(this.fpRightRecoil, stats.charged ? 1.55 : 0.9);
+      this.fpPitchKick = Math.min(0.09, this.fpPitchKick + (stats.charged ? 0.048 : 0.022));
+      this.hooks.onCameraShake(stats.charged ? 0.48 : 0.24, 'spam');
+      if (stats.charged) this.hooks.onFlash(0.08 + charge * 0.08);
+      return true;
+    };
+
+    if (this.isChargingGojoRed && (
+      heavySpell !== 'reversal_red' ||
+      !canCast ||
+      this.gojoRedChargeDeck !== activeDeckId
+    )) {
+      this.isChargingGojoRed = false;
+      this.gojoRedCharge = 0;
+      this.gojoRedChargeDeck = null;
+      this.gojo?.setRedCharge(false, castOrigin, aimDir, 0);
+    }
+    if (
+      heavySpell === 'reversal_red' &&
+      !this.isChargingGojoRed &&
+      canCast &&
+      redPressed &&
+      gojoCd.redCooldown <= 0 &&
+      !this.isChargingBeam &&
+      !this.isChargingDismantle
+    ) {
+      if (redHeld) {
+        if (sandbox.infiniteMana || this.mana >= GOJO_RED.tapManaCost) {
+          this.isChargingGojoRed = true;
+          this.gojoRedCharge = 0;
+          this.gojoRedChargeDeck = activeDeckId;
+          this.audio.playBeamCharge();
+        }
+      } else {
+        fireGojoRed(0);
+      }
+    }
+    if (this.isChargingGojoRed && this.gojoRedChargeDeck === activeDeckId) {
+      if (redHeld && canCast) {
+        this.gojoRedCharge = Math.min(1, this.gojoRedCharge + dt / GOJO_RED.chargeTime);
+        this.gojo?.setRedCharge(true, castOrigin, aimDir, this.gojoRedCharge);
+        this.castSigil.setPalette('crimson');
+        this.castSigil.setOpacity(0.92);
+        this.castSigil.setCharge(this.gojoRedCharge);
+        this.castSigil.mesh.scale.setScalar(0.7 + this.gojoRedCharge * 0.9);
+      } else {
+        fireGojoRed(this.gojoRedCharge);
+        this.gojo?.setRedCharge(false, castOrigin, aimDir, 0);
+        this.isChargingGojoRed = false;
+        this.gojoRedCharge = 0;
+        this.gojoRedChargeDeck = null;
+      }
+    } else if (heavySpell !== 'reversal_red') {
+      this.gojo?.setRedCharge(false, castOrigin, aimDir, 0);
     }
 
     // Charged Giant Piercing Beam (F / Q / Mobile BEAM) — data-driven via Grimoire Heavy slot!
@@ -2845,7 +3074,7 @@ export class PlayerController {
       this.hooks.onFovPunch(1.25);
       this.hooks.onFlash(.055);
     }
-    const delugeGesture = this.isChargingBeam || this.isChargingDismantle ? 0 : this.royalDeluge.opening;
+    const delugeGesture = this.isChargingBeam || this.isChargingDismantle || this.isChargingGojoRed ? 0 : this.royalDeluge.opening;
 
     // 6. Update Visuals (Silky Continuous Sine Run-Bob / Elastic Jump Stretch & Land Squash / Flight Banking!)
     const horizSpdNow = Math.hypot(this.vel.x, this.vel.z);
@@ -2942,7 +3171,8 @@ export class PlayerController {
     const targetBarY = Math.max(0.03, manaRatio);
     const barSmooth = 1 - Math.exp(-16 * dt);
     this.energyBarMesh.scale.y = THREE.MathUtils.lerp(this.energyBarMesh.scale.y, targetBarY, barSmooth);
-    this.energyBarMesh.scale.x = 1 + this.energyStripFlash * 0.28 + (this.isChargingBeam ? this.beamCharge * 0.22 : 0);
+    this.energyBarMesh.scale.x = 1 + this.energyStripFlash * 0.28 +
+      (this.isChargingBeam ? this.beamCharge * 0.22 : this.isChargingGojoRed ? this.gojoRedCharge * 0.22 : 0);
 
     if (this.perfectDodgeTimer > 0) {
       const pulse = 0.5 + 0.5 * Math.sin(this.energyPulseTime * 22);
@@ -2950,6 +3180,9 @@ export class PlayerController {
     } else if (this.isChargingBeam) {
       const pulse = 0.5 + 0.5 * Math.sin(this.energyPulseTime * 28);
       this.energyBarMat.color.setRGB(0.68 + 0.32 * pulse, 0.96, 1.0);
+    } else if (this.isChargingGojoRed) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.energyPulseTime * 30);
+      this.energyBarMat.color.setRGB(1.0, 0.36 + 0.32 * pulse, 0.47 + 0.42 * pulse);
     } else if (this.energyStripFlash > 0.05) {
       this.energyBarMat.color.setRGB(0.76 + 0.24 * (1 - this.energyStripFlash), 0.96, 1.0);
     } else if (!sandbox.infiniteMana && manaRatio < 0.25) {
@@ -2972,7 +3205,7 @@ export class PlayerController {
         this.treasuryStacks = 0;
       }
     }
-    this.gateReadyRatio = canCast && !this.isChargingBeam && !this.isChargingDismantle && !holdsHeavyCharge
+    this.gateReadyRatio = canCast && !this.isChargingBeam && !this.isChargingDismantle && !this.isChargingGojoRed && !holdsHeavyCharge
       ? 1 - this.gateFireTimer / ROYAL_GATE_FIRE_INTERVAL
       : 0;
     // 3D Grimoire Quick-Swap Resonance Ring animation (works in both 3RD & 1ST Person!)
@@ -3014,7 +3247,7 @@ export class PlayerController {
       this.castSigil.mesh.visible = false;
 
       const chargeT = this.getHeavyChargeRatio();
-      const isAnyHeavyCharge = this.isChargingBeam || this.isChargingDismantle;
+      const isAnyHeavyCharge = this.isChargingBeam || this.isChargingDismantle || this.isChargingGojoRed;
       const handClearance = isAnyHeavyCharge ? 0 : this.royalDeluge.viewmodelClearance;
       const handSpan = Math.min(1, camera.aspect / .90);
       const idleBobY = Math.sin(this.energyPulseTime * 3.2) * 0.032;
@@ -3032,7 +3265,7 @@ export class PlayerController {
         .addScaledVector(right, rRight)
         .addScaledVector(upDir, rUp);
 
-      const fpActivePalette = this.isChargingDismantle
+      const fpActivePalette = this.isChargingDismantle || this.isChargingGojoRed
         ? 'crimson'
         : this.perfectDodgeTimer > 0
           ? 'gold'
@@ -3086,7 +3319,7 @@ export class PlayerController {
       const sigilPos = this.pos
         .clone()
         .addScaledVector(forward, 2.5)
-        .addScaledVector(right, this.isChargingBeam || this.isChargingDismantle ? 0 : 0.9);
+        .addScaledVector(right, this.isChargingBeam || this.isChargingDismantle || this.isChargingGojoRed ? 0 : 0.9);
       this.castSigil.mesh.position.copy(sigilPos);
       this.castSigil.mesh.lookAt(aimPoint);
       if (delugeGesture > 0 && this.boltFireTimer <= 0 && this.gateFireTimer <= 0) {
@@ -3096,6 +3329,7 @@ export class PlayerController {
       } else if (
         !this.isChargingBeam &&
         !this.isChargingDismantle &&
+        !this.isChargingGojoRed &&
         this.boltFireTimer <= 0 &&
         this.gateFireTimer <= 0
       ) {
@@ -3601,7 +3835,7 @@ export class PlayerController {
   }
 
   private isPrioritizingManaForCast(): boolean {
-    return this.isChargingBeam || this.isDrawingFuga || this.isChantingWcs;
+    return this.isChargingBeam || this.isChargingGojoRed || this.isDrawingFuga || this.isChantingWcs;
   }
 
   /** Reserve mana for committed casts and ignore harmless chip threats when critically low. */
@@ -3889,6 +4123,16 @@ export class PlayerController {
     this.wasWallSlammed = false;
     this.isChargingBeam = false;
     this.beamCharge = 0;
+    this.gojo?.setRedCharge(false, this.pos, new THREE.Vector3(0, 0, -1), 0);
+    this.isChargingGojoRed = false;
+    this.gojoRedCharge = 0;
+    this.gojoRedChargeDeck = null;
+    this.gojo?.cancelBlueSweep();
+    this.gojoBluePressActive = false;
+    this.gojoBluePressDeck = null;
+    this.gojoBlueHoldTime = 0;
+    this.gojoBlueSweepAttempted = false;
+    this.gojoBlueSweepActive = false;
 
     if (waitForHitstop) {
       // Lock player dead still during impact-frame hit-pause, then SNAP-ROCKET instantly on release!

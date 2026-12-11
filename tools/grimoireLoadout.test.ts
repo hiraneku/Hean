@@ -85,6 +85,25 @@ test('Ea is opt-in Utility and round-trips without replacing either default Util
   assert.equal(reopened.getDeck('A').slots.utility, 'arcane_blink');
 }));
 
+test('the Gojo quick kit equips Blue, Red and Purple atomically without changing utility or the other deck', () => withStorage(null, storage => {
+  const grimoire = new GrimoireManager();
+  const originalA = { ...grimoire.getDeck('A').slots };
+  const originalB = { ...grimoire.getDeck('B').slots };
+  assert.ok(grimoire.equipGojoKit('B'));
+  assert.deepEqual(grimoire.getDeck('B').slots, {
+    primary: 'lapse_blue',
+    heavy: 'reversal_red',
+    signature: 'hollow_purple',
+    utility: originalB.utility,
+  });
+  assert.deepEqual(grimoire.getDeck('A').slots, originalA);
+  assert.equal(grimoire.equipGojoKit('B'), false);
+  const reopened = new GrimoireManager();
+  assert.deepEqual(reopened.getDeck('B').slots, grimoire.getDeck('B').slots);
+  assert.deepEqual(reopened.getDeck('A').slots, originalA);
+  assert.ok(storage.has(KEY));
+}));
+
 test('one opt-in Jugon Signature persists, without replacing the other deck or other slots', () => withStorage(null, () => {
   const g = new GrimoireManager();
   const a = { ...g.getDeck('A').slots }, b = { ...g.getDeck('B').slots };

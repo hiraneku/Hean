@@ -41,6 +41,7 @@ import { BoogieWoogie } from '../combat/BoogieWoogie';
 import { BOOGIE_WOOGIE, type BoogieTargetCandidate, type BoogieTrapZone } from '../spells/BoogieWoogieConfig';
 import { BoogieWoogieVFX } from '../vfx/BoogieWoogieVFX';
 import { ProjectileSystem } from '../combat/ProjectileSystem';
+import { GojoTechniques } from '../combat/GojoTechniques';
 import type { FlightTarget } from '../combat/HomingFlight';
 import { FUGA_WALL_REACH, resolveFugaImpact } from '../combat/FugaFlight';
 import { targetInSight } from '../combat/TargetSight';
@@ -103,6 +104,7 @@ export class GameEngine {
   private shrineSlowMoTimer = 0;
   private shrineAftershockTimer = 0;
   private projectiles: ProjectileSystem;
+  private gojo: GojoTechniques;
   private player: PlayerController;
   private boss: BossAI;
 
@@ -255,6 +257,28 @@ export class GameEngine {
       this.boogie.imbueObstacle(obs, point);
     };
 
+    this.gojo = new GojoTechniques(
+      this.scene,
+      this.world,
+      this.destruction,
+      this.projectiles,
+      this.audio,
+      () => this.matchStatus === 'playing' && this.player.canFuseGojoPurple(this.sandbox.infiniteMana),
+      (point, _direction) => {
+        if (!this.player.commitGojoPurpleFusion(this.sandbox.infiniteMana)) return false;
+        this.triggerImpactFrame('halftone', 0.09, point);
+        this.triggerHitstop(0.045);
+        this.addCameraShake(1.0, 'impact');
+        this.post.addChromaPunch(0.95);
+        this.post.addFlash(0.22 * this.effectFlashScale);
+        this.pushEpicNotice('虚式 · 茈 HOLLOW PURPLE!', 'violet', 1.9);
+        return true;
+      },
+    );
+    this.projectiles.onGojoPurpleImpact = (bolt, point, normal) => {
+      this.gojo.onPurpleTerrainImpact(bolt, point, normal);
+    };
+
     this.player = new PlayerController(
       this.scene,
       this.world,
@@ -264,6 +288,7 @@ export class GameEngine {
       this.sonicBooms,
       this.explosions,
       this.projectiles,
+      this.gojo,
       this.grimoire,
       {
         onCameraShake: (a, priority) => this.addCameraShake(a, priority),
@@ -430,7 +455,10 @@ export class GameEngine {
       if (this.matchStatus !== 'playing') return null;
       const center = stepStart > 0 ? this.bossFlight.pos.clone().lerp(this.boss.pos, stepStart) : this.bossFlight.pos;
       const endCenter = stepEnd < 1 ? this.bossFlight.pos.clone().lerp(this.boss.pos, stepEnd) : this.boss.pos;
-      return this.boss.resolvePlayerBoltSweep(bolt, end, wallDistance, center, endCenter);
+      const fusionResolver = bolt.gojoTechnique === 'red'
+        ? (maxFraction: number) => this.gojo.resolveBoltContact(bolt, end, wallDistance, maxFraction)
+        : undefined;
+      return this.boss.resolvePlayerBoltSweep(bolt, end, wallDistance, center, endCenter, fusionResolver);
     };
 
     this.resetMatch();
@@ -507,6 +535,7 @@ export class GameEngine {
     this.explosions.reset();
     this.sonicBooms.reset();
     this.projectiles.reset();
+    this.gojo.reset();
     this.player.reset();
     this.boss.reset();
     this.bossFlight.pos.copy(this.boss.pos);
@@ -2234,6 +2263,7 @@ export class GameEngine {
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox, speechDt);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
+          this.gojo.update(simDt, this.boss, this.camera.position);
           this.stepSpeech(simDt);
           const postZone = this.speech.freezeZone;
           this.boss.setTimeFreezeZone(postZone);
@@ -2374,6 +2404,7 @@ export class GameEngine {
       } else if (simDt > 0) {
         // Keep VFX/projectiles settling smoothly after victory or defeat
         const eaBeam = this.stepEa(simDt, false);
+        this.gojo.update(simDt, this.boss, this.camera.position);
         this.projectiles.update(eaBeam ? simDt : simDt * .45, this.camera.position, this.player.pos, null, undefined, undefined, eaBeam?.volume);
         this.player.settleRoyalDeluge(simDt);
         this.enkidu.update(simDt);
@@ -2830,6 +2861,7 @@ export class GameEngine {
     this.eaVfx.dispose();
     this.audio.setEaLoop(null);
     this.player.disposeGateOfBabylon();
+    this.gojo.dispose();
     this.projectiles.disposeRoyalEffects();
     this.projectiles.disposeBossShaderClocks();
     this.boss.disposeDelugeReaction();

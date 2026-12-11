@@ -80,6 +80,12 @@ export class GrimoireUI {
       return;
     }
 
+    if (action === 'equip-gojo-kit') {
+      this.grimoire.equipGojoKit(this.editingDeck);
+      this.onPlaySfx(this.editingDeck === 'B');
+      return;
+    }
+
     if (action === 'focus-slot') {
       const slot = target.dataset.slot as SpellSlot | undefined;
       if (!slot) return;
@@ -317,6 +323,7 @@ export class GrimoireUI {
                 ? `<button type="button" class="g-tool-btn primary" data-g-action="activate-deck" data-deck="${this.editingDeck}">AKTIFKAN DECK ${this.editingDeck}</button>`
                 : `<span class="g-quickswap-chip">QUICK-SWAP: Z / 1 / SCROLL · HP: DECK</span>`
             }
+            <button type="button" class="g-tool-btn gojo-kit" data-g-action="equip-gojo-kit" title="Pasang Blue, Red, dan Hollow Purple pada slot Primary, Heavy, dan Signature deck ini">PASANG GOJO KIT</button>
             <button type="button" class="g-tool-btn" data-g-action="copy-deck">SALIN → DECK ${otherDeckId}</button>
             <button type="button" class="g-tool-btn" data-g-action="reset-deck">RESET</button>
           </div>

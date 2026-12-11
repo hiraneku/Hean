@@ -1210,6 +1210,18 @@ body,
   color: #ffffff;
 }
 
+.g-tool-btn.gojo-kit {
+  border-color: rgba(184, 126, 255, 0.62);
+  background: linear-gradient(115deg, rgba(35, 150, 255, 0.2), rgba(255, 55, 98, 0.17) 48%, rgba(162, 96, 255, 0.3));
+  color: #f4e8ff;
+  text-shadow: 0 0 12px rgba(191, 139, 255, 0.42);
+}
+
+.g-tool-btn.gojo-kit:hover {
+  border-color: rgba(221, 188, 255, 0.9);
+  background: linear-gradient(115deg, rgba(35, 150, 255, 0.28), rgba(255, 55, 98, 0.24) 48%, rgba(162, 96, 255, 0.4));
+}
+
 /* 4-Slot Interactive Deck Rack */
 .g-rack-wrap {
   background: rgba(8, 13, 24, 0.72);

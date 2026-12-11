@@ -2106,3 +2106,41 @@ test('Freeze Time halts Boss, projectiles, beams, and physical rubble inside the
   void world;
 });
 
+test('Purple reports the HP it actually removes when Stop suppresses its heavy-impact reaction', () => {
+  const { boss, player, forward } = fixture();
+  assert.equal(boss.trySpeechBind('stop', player, forward), true);
+  const before = boss.hp;
+  const dealt = boss.takeGojoPurpleHit(620, forward, boss.pos.clone());
+  assert.equal(dealt, before - boss.hp);
+  assert.equal(dealt, 620);
+  assert.equal(boss.speechBinding?.command, 'stop', 'the quiet hit does not break Stop');
+});
+
+test('a charged Reversal Red wakes a sleeping Boss; an ordinary tap stays a light hit', () => {
+  const { boss, player, forward, projectiles } = fixture();
+  assert.equal(boss.trySpeechBind('sleep', player, forward), true);
+  const hp = boss.hp;
+  const red = projectiles.spawnBolt({
+    team: 'player', style: 'gojo_red', gojoTechnique: 'red', gojoCharge: .8,
+    origin: player, direction: forward, speed: 182, damage: 108, knockbackForce: 178,
+    radius: 1.2, maxAge: 2,
+  });
+  const end = player.clone().addScaledVector(forward, 80);
+  const contact = boss.resolvePlayerBoltSweep(red, end, Infinity, boss.pos);
+  assert.equal(contact?.kind, 'body');
+  assert.equal(boss.hp, hp - 108);
+  assert.equal(boss.speechBinding, null, 'the charged heavy impact wakes Sleep');
+
+  const tapFight = fixture();
+  assert.equal(tapFight.boss.trySpeechBind('sleep', tapFight.player, tapFight.forward), true);
+  const tap = tapFight.projectiles.spawnBolt({
+    team: 'player', style: 'gojo_red', gojoTechnique: 'red', gojoCharge: 0,
+    origin: tapFight.player, direction: tapFight.forward, speed: 94, damage: 46, knockbackForce: 78,
+    radius: 1.02, maxAge: 2,
+  });
+  const tapEnd = tapFight.player.clone().addScaledVector(tapFight.forward, 80);
+  assert.equal(tapFight.boss.resolvePlayerBoltSweep(tap, tapEnd, Infinity, tapFight.boss.pos), null);
+  assert.equal(tapFight.boss.hp, tapFight.boss.maxHp);
+  assert.equal(tapFight.boss.speechBinding?.command, 'sleep', 'tap Red does not count as a heavy wake-up');
+});
+

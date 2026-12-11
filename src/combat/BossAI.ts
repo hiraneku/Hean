@@ -7,6 +7,7 @@ import type { HexShieldSystem } from '../vfx/HexShieldSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { BeamSpawnOptions, BoltSpawnOptions, BoltSweepContact, MagicBeam, MagicBolt, ProjectileSystem } from './ProjectileSystem';
 import { GATE_OF_BABYLON, gateVariantSpec } from '../spells/gateOfBabylon/GateOfBabylonConfig';
+import { GOJO_PURPLE, cappedPurpleDamage } from '../spells/GojoTechniquesConfig.ts';
 import { DELUGE_FINALE, DELUGE_PRESSURE, DELUGE_RELICS, delugeRelicVariant } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import type { DelugeRelic } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { isWithinDelugeImpact } from './DelugeSwordFall';
@@ -2523,24 +2524,53 @@ export class BossAI implements EnkiduTarget {
     wallDistance: number,
     startCenter: THREE.Vector3,
     endCenter = this.pos,
+    resolveGojoFusion?: (maxContactFraction: number) => BoltSweepContact | null,
   ): BoltSweepContact | null {
     if (this.hp <= 0 || wallDistance <= 0) return null;
     if (bolt.aegisCounterShot) {
       const funnelHit = this.resolveAegisFunnelSweep(bolt, end, wallDistance);
       if (funnelHit) return funnelHit;
     }
-    if (this.isSleeping && !bolt.heavyOrb && !bolt.speechReturned) return null;
+
+    const segmentLength = bolt.pos.distanceTo(end);
+    const wallFraction = segmentLength > 1e-6 && Number.isFinite(wallDistance)
+      ? THREE.MathUtils.clamp(wallDistance / segmentLength, 0, 1)
+      : 1;
+    const heavyImpact = bolt.heavyOrb || bolt.speechReturned || (bolt.gojoCharge ?? 0) >= 0.45;
+    if (this.isSleeping && !heavyImpact) {
+      return bolt.gojoTechnique === 'red' ? resolveGojoFusion?.(wallFraction) ?? null : null;
+    }
+
     const { bodyFraction, shieldDistance } = sweptContactWindow(
       bolt.pos, end, startCenter, endCenter, playerBoltContactRadius(this.radius, bolt.radius), wallDistance
     );
+    let shieldPreview: ReturnType<HexShieldSystem['findBoltIntercept']> = null;
     if (!bolt.piercesDefense) {
       if (!this.isSilenced && !this.isBoogieConfused && !this.restrained && !Number.isFinite(wallDistance) && this.launchTimer <= 0 && this.delugeFlinch <= 0 && this.shieldCooldown <= 0 && this.attackMode === 'idle') {
         const color = bolt.style === 'royal_weapon' ? 0xffd066 : 0x76e8ff;
         this.hexShields.planDefenseForThreat(this.pos, bolt.id, bolt.pos, bolt.vel, 'boss', color);
       }
-      // No panel behind a wall or the would-be body contact can consume a hit.
+      // Query without side effects so a nearer Blue core wins before a shield;
+      // the actual shield impact is committed only if it is the first contact.
+      shieldPreview = this.hexShields.findBoltIntercept(bolt.pos, end, bolt.radius, 'boss', shieldDistance);
+    }
+
+    if (bolt.gojoTechnique === 'red' && resolveGojoFusion) {
+      const firstContactDistance = Math.min(
+        segmentLength,
+        Number.isFinite(wallDistance) ? wallDistance : segmentLength,
+        bodyFraction === null ? segmentLength : bodyFraction * segmentLength,
+        shieldPreview?.distance ?? segmentLength,
+      );
+      const fusion = resolveGojoFusion(segmentLength > 1e-6 ? firstContactDistance / segmentLength : 0);
+      if (fusion) return fusion;
+    }
+
+    if (shieldPreview) {
       const hitKind = bolt.style === 'curved_arc' ? 'heavy' : 'bolt';
-      const shield = this.hexShields.interceptBolt(bolt.pos, end, bolt.radius, 'boss', hitKind, shieldDistance, `bolt:${bolt.id}`);
+      const shield = this.hexShields.interceptBolt(
+        bolt.pos, end, bolt.radius, 'boss', hitKind, shieldDistance, `bolt:${bolt.id}`
+      );
       if (shield) {
         const relic = bolt.royalDeluge ? DELUGE_RELICS[delugeRelicVariant(bolt.weaponVariant)] : null;
         const guardStress = this.isWeakened ? S.weakenGuardStress : 1;
@@ -2562,8 +2592,38 @@ export class BossAI implements EnkiduTarget {
 
     const hitPoint = bolt.pos.clone().lerp(end, bodyFraction);
     const hitDir = bolt.vel.clone().normalize();
-    if (this.suppressSpeechHit(bolt.damage, bolt.heavyOrb || bolt.speechReturned ? 'heavy' : 'direct')) return { kind: 'body', point: hitPoint };
+    if (bolt.gojoTechnique === 'purple') {
+      const dealt = this.takeGojoPurpleHit(bolt.damage, hitDir, hitPoint);
+      if (dealt > 0) {
+        const bossCenter = startCenter.clone().lerp(endCenter, bodyFraction);
+        const surfaceNormal = hitPoint.clone().sub(bossCenter).normalize();
+        this.projectiles.onGojoPurpleImpact?.(bolt, hitPoint, surfaceNormal);
+      }
+      return { kind: 'body', point: hitPoint };
+    }
+    if (this.suppressSpeechHit(bolt.damage, heavyImpact ? 'heavy' : 'direct')) return { kind: 'body', point: hitPoint };
     if (bolt.style !== 'royal_weapon') {
+      if (bolt.gojoTechnique === 'red') {
+        const charge = bolt.gojoCharge ?? 0;
+        this.applyDamage(bolt.damage, charge >= 0.45);
+        this.staggerMeter += charge >= 0.45 ? 25 : 16;
+        if (!this.restrained && this.hp > 0) {
+          const launch = hitDir.clone().multiplyScalar(bolt.knockbackForce);
+          launch.y += charge >= 0.45 ? 20 + charge * 16 : 5;
+          if (charge >= 0.45) this.launchBoss(launch, 0.88 + charge * 0.62, true, hitPoint);
+          else this.vel.add(launch);
+        } else if (this.isTimeFrozen) {
+          this.storeTemporalHitImpulse(hitDir.clone().multiplyScalar(bolt.knockbackForce));
+        }
+        this.explosions.spawn(hitPoint, charge >= 0.45 ? 7.2 : 4.4, charge >= 0.45 ? 0.68 : 0.5, 'energy_clash');
+        this.audio.playExplosion(charge >= 0.45 ? 1.25 : 0.7);
+        this.hooks.onCameraShake(charge >= 0.45 ? 0.8 : 0.36);
+        if (charge >= 0.45) {
+          this.hooks.onImpactFrame('halftone', 0.09, hitPoint);
+          this.hooks.onHitstop(0.045);
+        }
+        return { kind: 'body', point: hitPoint };
+      }
       if (bolt.heavyOrb) {
         this.applyDamage(bolt.damage, true);
         this.staggerMeter = 0;
@@ -2962,6 +3022,57 @@ export class BossAI implements EnkiduTarget {
       this.attackMode = 'idle';
       this.attackTimer = 0.7;
     }
+  }
+
+  /** Blue applies a bounded inward impulse; time-stop, sleep, and restraint still win. */
+  public applyGojoBluePull(center: THREE.Vector3, dt: number, radius: number, acceleration: number): void {
+    if (this.hp <= 0 || dt <= 0 || this.restrained || this.isSleeping) return;
+    const inward = center.clone().sub(this.pos);
+    const distance = inward.length();
+    if (distance < 0.01 || distance >= radius) return;
+    const falloff = 1 - distance / radius;
+    inward.multiplyScalar(1 / distance);
+    this.vel.addScaledVector(inward, acceleration * falloff * dt);
+    this.vel.clampLength(0, this.launchTimer > 0 ? 190 : 72);
+  }
+
+  /** Purple's one impact is deliberately capped so the Signature cannot one-shot the Boss. */
+  public takeGojoPurpleHit(
+    damage: number,
+    travelDirection: THREE.Vector3,
+    hitPoint = this.pos,
+  ): number {
+    if (this.hp <= 1) return 0;
+
+    let critMultiplier = 1;
+    if (this.boogieMindgameCritReady && this.boogieDisorientTimer > 0) {
+      critMultiplier = BW.mindgameDamageMult;
+    } else if (this.boogieBlindspotReady && this.boogieDisorientTimer > 0) {
+      critMultiplier = BW.blindspotDamageMult;
+    }
+    const safeDamage = Math.min(
+      cappedPurpleDamage(this.hp, Math.min(damage, GOJO_PURPLE.damage)),
+      Math.floor((this.hp - 1) / critMultiplier),
+    );
+    if (safeDamage <= 0) return 0;
+    const previousHp = this.hp;
+    if (this.suppressSpeechHit(safeDamage, 'heavy')) return Math.max(0, previousHp - this.hp);
+    this.applyDamage(safeDamage, true);
+    const dealt = previousHp - this.hp;
+    this.explosions.spawn(hitPoint, 14.0, 0.98, 'energy_clash');
+    this.audio.playExplosion(1.7);
+    this.staggerMeter = 0;
+    this.hooks.onImpactFrame('halftone', 0.16, hitPoint);
+    this.hooks.onHitstop(0.085);
+    this.hooks.onCameraShake(1.35);
+    this.hooks.onFlash(0.22);
+
+    if (this.hp > 0 && !this.restrained) {
+      const launch = travelDirection.clone().normalize().multiplyScalar(196);
+      launch.y += 22;
+      this.launchBoss(launch, 1.55, true, hitPoint);
+    }
+    return dealt;
   }
 
   /**
