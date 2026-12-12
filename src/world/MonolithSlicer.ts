@@ -4,6 +4,7 @@ import { BOOGIE_WOOGIE, type BoogieTargetCandidate } from '../spells/BoogieWoogi
 import type { BoxObstacle } from '../types/game';
 import type { DestructionSystem } from './DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
+import { applyBeamHoleShader } from './BeamHoleShader';
 
 interface SlicedBuildingChunk {
   mesh: THREE.Mesh;
@@ -227,7 +228,7 @@ export class MonolithSlicer {
 
   private createMoltenCutMaterial(): THREE.MeshStandardMaterial {
     // DoubleSide guarantees zero backface transparency from any camera or slice angle!
-    return new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       color: 0xffd24a,
       emissive: 0xff9e1c,
       emissiveIntensity: 2.45,
@@ -235,6 +236,10 @@ export class MonolithSlicer {
       metalness: 0.08,
       side: THREE.DoubleSide,
     });
+    // A Hollow Purple tunnel must survive Dismantle / World Cut: without this
+    // the fresh cross-section cap seals the opening and the wall looks solid.
+    applyBeamHoleShader(mat);
+    return mat;
   }
 
   /**

@@ -144,6 +144,9 @@ export class BossAI implements EnkiduTarget {
 
   // Boss Knockback / Launch ("Terhempas") State + Queued Snap-Launch after Hitstop Freeze!
   private launchTimer = 0;
+  private purpleCarryTimer = 0;
+  private purpleCarrySpeed = 0;
+  private readonly purpleCarryDir = new THREE.Vector3();
   private staggerMeter = 0;
   private delugePressure = 0;
   private delugeFlinch = 0;
@@ -564,6 +567,7 @@ export class BossAI implements EnkiduTarget {
     this.hurtFlash = 0;
     this.shieldCooldown = 0;
     this.launchTimer = 0;
+    this.purpleCarryTimer = 0;
     this.staggerMeter = 0;
     this.delugePressure = this.delugeFlinch = this.delugeStaggerRecovery = this.delugeSigilCut = 0;
     this.delugeReaction.reset();
@@ -1373,6 +1377,38 @@ export class BossAI implements EnkiduTarget {
       this.telegraphLine.visible = false;
       this.isTelegraphingBigAttack = false;
       this.stateLabel = 'BEAM CLASH!';
+    } else if (this.purpleCarryTimer > 0 && this.hp > 0) {
+      this.purpleCarryTimer = Math.max(0, this.purpleCarryTimer - dt);
+      this.stateLabel = 'HOLLOW PURPLE · TERDORONG';
+      this.telegraphLine.visible = false;
+      this.isTelegraphingBigAttack = false;
+      const speed = this.purpleCarrySpeed * (0.72 + this.purpleCarryTimer * 0.28);
+      this.vel.copy(this.purpleCarryDir).multiplyScalar(speed);
+      const stepDist = speed * dt;
+      const steps = Math.max(1, Math.ceil(stepDist / Math.max(.6, this.radius * .45)));
+      const hitNormal = new THREE.Vector3();
+      let blocked = false;
+      for (let i = 0; i < steps; i++) {
+        this.pos.addScaledVector(this.purpleCarryDir, stepDist / steps);
+        if (this.world.resolveSphereCollision(this.pos, this.vel, this.radius, hitNormal)
+          && hitNormal.dot(this.purpleCarryDir) < -.25) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) {
+        this.purpleCarryTimer = 0;
+        this.vel.set(0, 0, 0);
+        this.explosions.spawn(this.pos, 16, .9, 'energy_clash');
+        this.hooks.onCameraShake?.(1.4);
+        this.stateLabel = 'HOLLOW PURPLE · TERBENTUR';
+      } else if (this.purpleCarryTimer <= 0) {
+        this.vel.set(0, 0, 0);
+        this.targetPos.copy(this.pos);
+        this.smoothTarget.copy(this.pos);
+      }
+      this.bodyMesh.rotation.x += this.purpleCarryDir.z * dt * .6;
+      this.bodyMesh.rotation.z -= this.purpleCarryDir.x * dt * .6;
     } else if (this.launchTimer > 0) {
       const blast = this.speechBlastLaunch;
       const travelDt = blast ? Math.min(dt, this.launchTimer) : dt;
@@ -3138,10 +3174,17 @@ export class BossAI implements EnkiduTarget {
     this.breakEnkiduOnImpact(direction, point);
     this.interruptAttack(true);
     this.explosions.spawn(point, 22, 1.45, 'energy_clash');
-    this.vel.set(0, 0, 0);
+    // The corridor carries the Boss along the beam until a solid surface
+    // stops it; it does not just freeze in place after the hit.
+    this.purpleCarryDir.copy(direction).normalize();
+    this.purpleCarryTimer = 1.45;
+    this.purpleCarrySpeed = 250;
+    this.launchTimer = 0;
+    this.pendingLaunchVel = null;
+    this.vel.copy(this.purpleCarryDir).multiplyScalar(this.purpleCarrySpeed);
     this.targetPos.copy(this.pos);
     this.smoothTarget.copy(this.pos);
-    this.stateLabel = 'HOLLOW PURPLE · TERHAPUS';
+    this.stateLabel = 'HOLLOW PURPLE · TERDORONG';
     const lethal = this.hp <= 0;
     if (lethal) this.hideDefeatedVisuals();
     return { hit: true, finalDamage, lethal };

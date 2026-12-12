@@ -1,5 +1,14 @@
 import * as THREE from 'three';
 import type { ArenaTheme, BoxObstacle, RayHit } from '../types/game';
+import { beamHoleState } from './BeamHoleShader';
+
+interface BeamHoleSegment {
+  obstacle: BoxObstacle;
+  origin: THREE.Vector3;
+  dir: THREE.Vector3;
+  radius: number;
+  length: number;
+}
 
 export class ArenaWorld {
   // Vast 1,120m x 1,120m Titanic Monolith Arena (over 4.6x larger area!)
@@ -12,23 +21,20 @@ export class ArenaWorld {
   private sunLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
   private readonly rockMats: THREE.MeshStandardMaterial[] = [];
-  private readonly maxBeamHoles = 10;
-  private readonly beamHoleOrigin = Array.from({ length: 10 }, () => new THREE.Vector3());
-  private readonly beamHoleDir = Array.from({ length: 10 }, () => new THREE.Vector3(0, 0, -1));
-  private readonly beamHoleRadius = new Float32Array(10);
-  private readonly beamHoleRange = new Float32Array(10);
+  private readonly maxBeamHoles = beamHoleState.max;
+  private readonly beamHoleOrigin = beamHoleState.origins;
+  private readonly beamHoleDir = beamHoleState.dirs;
+  private readonly beamHoleRadius = beamHoleState.radii;
+  private readonly beamHoleRange = beamHoleState.ranges;
   private beamHoleCount = 0;
   private beamHoleCursor = 0;
   private beamSleeveGroup: THREE.Group | null = null;
   private readonly beamSleeves: THREE.Mesh[] = [];
+  private readonly beamHoleSegments: BeamHoleSegment[] = [];
+  private readonly tmpHoleRel = new THREE.Vector3();
+  private readonly tmpHolePerp = new THREE.Vector3();
   private beamSleeveMat!: THREE.ShaderMaterial;
-  private readonly beamHoleUniforms = {
-    uBeamHoleCount: { value: 0 },
-    uBeamHoleOrigin: { value: this.beamHoleOrigin },
-    uBeamHoleDir: { value: this.beamHoleDir },
-    uBeamHoleRadius: { value: this.beamHoleRadius },
-    uBeamHoleRange: { value: this.beamHoleRange },
-  };
+  private readonly beamHoleUniforms = beamHoleState.uniforms;
   private sigilMat: THREE.MeshBasicMaterial | null = null;
   private fog: THREE.FogExp2;
   private floorMat: THREE.MeshStandardMaterial;
@@ -1202,6 +1208,48 @@ export class ArenaWorld {
    * Solid Sphere-vs-World collision with exact Convex-Triangle resolution for sliced Dismantle chunks
    * and exact OBB local-space resolution for rotated megaliths — ZERO ghost blocks, ZERO pass-through!
    */
+  /** True when a point sits in the open corridor of one carved wall tunnel. */
+  private pointInHoleCorridor(point: THREE.Vector3, seg: BeamHoleSegment, pad: number): boolean {
+    this.tmpHoleRel.copy(point).sub(seg.origin);
+    const along = this.tmpHoleRel.dot(seg.dir);
+    if (along < -pad || along > seg.length + pad) return false;
+    const radialSq = this.tmpHoleRel.lengthSq() - along * along;
+    return radialSq < seg.radius * seg.radius;
+  }
+
+  /** Keeps a body inside the cylindrical rock wall of a carved tunnel. */
+  private resolveTunnelConstraint(
+    pos: THREE.Vector3,
+    vel: THREE.Vector3,
+    radius: number,
+    seg: BeamHoleSegment,
+  ): boolean {
+    this.tmpHoleRel.copy(pos).sub(seg.origin);
+    const along = this.tmpHoleRel.dot(seg.dir);
+    if (along < 0 || along > seg.length) return false;
+    const radialSq = this.tmpHoleRel.lengthSq() - along * along;
+    if (radialSq >= seg.radius * seg.radius) return false;
+    const maxRad = Math.max(.001, seg.radius - radius);
+    if (radialSq <= maxRad * maxRad - 1e-4) return false;
+    this.tmpHolePerp.copy(this.tmpHoleRel).addScaledVector(seg.dir, -along);
+    const radial = this.tmpHolePerp.length();
+    if (radial < 1e-5) return false;
+    this.tmpHolePerp.divideScalar(radial);
+    pos.addScaledVector(this.tmpHolePerp, maxRad - radial);
+    const vn = vel.dot(this.tmpHolePerp);
+    if (vn > 0) vel.addScaledVector(this.tmpHolePerp, -vn);
+    return true;
+  }
+
+  /** Returns the carved tunnel segment belonging to an obstacle, if any. */
+  private holeSegmentFor(obs: BoxObstacle): BeamHoleSegment | null {
+    if (!this.beamHoleSegments) return null;
+    for (let i = 0; i < this.beamHoleSegments.length; i++) {
+      if (this.beamHoleSegments[i].obstacle === obs) return this.beamHoleSegments[i];
+    }
+    return null;
+  }
+
   public resolveSphereCollision(
     pos: THREE.Vector3,
     vel: THREE.Vector3,
@@ -1250,12 +1298,10 @@ export class ArenaWorld {
     const diff = new THREE.Vector3();
     const rSq = radius * radius;
     const meshHitNorm = new THREE.Vector3();
-    const centerInsideBeamHole = this.pointInsideBeamHole(pos);
 
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
       if (obs.intact === false || !obs.mesh.visible) continue;
-      if (centerInsideBeamHole) continue;
       const b = obs.box;
 
       // Fast broadphase AABB reject
@@ -1267,6 +1313,18 @@ export class ArenaWorld {
         pos.z + radius < b.min.z ||
         pos.z - radius > b.max.z
       ) {
+        continue;
+      }
+
+      // Carved Hollow Purple tunnels are real empty space: the body is free to
+      // walk/lie on the cylindrical rock wall instead of being teleported by
+      // the intact AABB that still spans the opening.
+      const segment = this.holeSegmentFor(obs);
+      if (segment && this.pointInHoleCorridor(pos, segment, radius * .5)) {
+        if (this.resolveTunnelConstraint(pos, vel, radius, segment)) {
+          hitNormal.copy(this.tmpHolePerp);
+          collided = true;
+        }
         continue;
       }
 
@@ -1291,6 +1349,16 @@ export class ArenaWorld {
         const lb = obs.mesh.geometry.boundingBox;
         lb.clampPoint(this.tmpLocalPos, this.tmpLocalClosest);
         this.tmpLocalDiff.subVectors(this.tmpLocalPos, this.tmpLocalClosest);
+        if (segment) {
+          this.tmpWorldDiff.copy(this.tmpLocalClosest).applyMatrix4(obs.mesh.matrixWorld);
+          if (this.pointInHoleCorridor(this.tmpWorldDiff, segment, 0)) {
+            if (this.resolveTunnelConstraint(pos, vel, radius, segment)) {
+              hitNormal.copy(this.tmpHolePerp);
+              collided = true;
+            }
+            continue;
+          }
+        }
         const dSq = this.tmpLocalDiff.lengthSq();
         if (dSq < rSq) {
           if (dSq > 1e-6) {
@@ -1339,6 +1407,15 @@ export class ArenaWorld {
 
       // Axis-aligned solid box resolution
       b.clampPoint(pos, closest);
+      if (segment && this.pointInHoleCorridor(closest, segment, 0)) {
+        // This face has been vaporised by the beam; let the body enter the
+        // opening, then the cylindrical tunnel wall takes over.
+        if (this.resolveTunnelConstraint(pos, vel, radius, segment)) {
+          hitNormal.copy(this.tmpHolePerp);
+          collided = true;
+        }
+        continue;
+      }
       diff.subVectors(pos, closest);
       const distSq = diff.lengthSq();
       if (distSq < rSq) {
@@ -1712,6 +1789,14 @@ export class ArenaWorld {
       sleeve.renderOrder = 3;
       this.beamSleeveGroup?.add(sleeve);
       this.beamSleeves.push(sleeve);
+      this.beamHoleSegments.push({
+        obstacle: obs,
+        origin: origin.clone().addScaledVector(this.beamHoleDir[idx], t0),
+        dir: this.beamHoleDir[idx].clone(),
+        radius,
+        length: len,
+      });
+      if (this.beamHoleSegments.length > 32) this.beamHoleSegments.shift();
     }
     while (this.beamSleeves.length > 24) {
       const old = this.beamSleeves.shift();
@@ -1735,6 +1820,7 @@ export class ArenaWorld {
       s.geometry.dispose();
     }
     if (this.beamSleeves) this.beamSleeves.length = 0;
+    if (this.beamHoleSegments) this.beamHoleSegments.length = 0;
     this.beamHoleCount = 0;
     this.beamHoleCursor = 0;
     this.beamHoleRadius?.fill(0);
