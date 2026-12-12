@@ -60,9 +60,10 @@ export const LIMITLESS = {
     /** How long the fused orb waits for the signature input. */
     holdWindow: 8.0,
     beamLength: 520,
-    beamRadius: 3.85,
+    /** Thick anime-scale corridor; every wall it crosses is cut at this width. */
+    beamRadius: 6.0,
     beamDuration: 1.45,
-    cavityRadius: 7.4,
+    cavityRadius: 14.0,
     cavityLife: 26,
     maxCavities: 8,
   },

@@ -32,4 +32,6 @@ test('Blue is a control field with a bounded sweep and generous fusion envelope'
   assert.ok(LIMITLESS.purple.holdWindow > LIMITLESS.purple.chargeTime);
   assert.ok(LIMITLESS.purple.cooldown <= 16, 'Purple cooldown stays in the new fast-cast band');
   assert.ok(LIMITLESS.purple.cooldown > 8, 'Purple still cannot be spammed every second');
+  assert.ok(LIMITLESS.purple.beamRadius >= 5.5, 'Hollow Purple fires as a thick anime-scale corridor');
+  assert.ok(LIMITLESS.purple.cavityRadius >= LIMITLESS.purple.beamRadius * 2, 'the wall opening matches the Purple beam width');
 });

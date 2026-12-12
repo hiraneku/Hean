@@ -162,7 +162,7 @@ Deck C memakai satu keluarga spell yang saling mengunci: **Blue** menahan ruang,
 
 - Blue: inti cyan-white dengan rongga hitam, cincin lensa, pusaran dan partikel yang bergerak ke dalam, glow biru, dan drone hisap kontinu. Boss tertahan di dalam medan sampai orb lenyap.
 - Red: inti merah menyala dengan pusat hitam, busur listrik, spike kompresi, glow merah, lalu gelombang kejut dan ember saat meledak. Charged knockback melempar Boss jauh melintasi arena.
-- Purple: orb fusi violet dengan ribbon berputar, beam putih-violet menyala sampai batas dunia, dan **lubang dinding sungguhan**: shader membuang fragmen batu di sepanjang sumbu beam lalu memasang sleeve batu gelap, jadi rongganya bisa dilihat dari samping dan ditembus proyektil — bukan decal yang ditempel.
+- Purple: orb fusi violet dengan ribbon berputar, beam putih-violet **radius 6 m** yang menyala sampai batas dunia, dan **lubang dinding sungguhan radius 14 m** (selaras lebar beam): shader membuang fragmen batu di sepanjang sumbu beam lalu memasang sleeve batu gelap, jadi rongganya bisa dilihat dari samping dan ditembus proyektil — bukan decal yang ditempel.
 - Fusion memicu slow-motion singkat, hitstop, chromatic punch, dan flash; semua efek menghormati slider intensitas serta preset grafis.
 
 ## Panduan Spell

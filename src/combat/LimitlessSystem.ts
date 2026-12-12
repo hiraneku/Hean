@@ -378,7 +378,7 @@ export class LimitlessSystem {
       if (duplicate) break;
       seen.push(hit.point.clone());
       const grazing = Math.abs(hit.normal.dot(dir)) < .32;
-      const radius = LIMITLESS.purple.cavityRadius * (grazing ? .9 : 1);
+      const radius = LIMITLESS.purple.cavityRadius;
       this.destruction.spawnWallScrape(hit.point, hit.normal, dir, grazing ? 1.05 : 1.45);
       if (hit.isGround) {
         this.destruction.spawnCrater(hit.point, hit.normal, 8.5);
@@ -391,7 +391,7 @@ export class LimitlessSystem {
     }
     // The beam leaves a real empty tunnel; wall shaders discard every fragment
     // inside this world-space cylinder so the opening is see-through from any angle.
-    this.world.carveBeamHole(origin, dir, LIMITLESS.purple.cavityRadius * .82, beamLength);
+    this.world.carveBeamHole(origin, dir, LIMITLESS.purple.cavityRadius, beamLength);
   }
 
   private mobileMaxCavities(): number {

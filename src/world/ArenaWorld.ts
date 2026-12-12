@@ -1705,7 +1705,7 @@ export class ArenaWorld {
       }
       const len = t1 - t0;
       if (!isFinite(len) || len < .35) continue;
-      const geo = new THREE.CylinderGeometry(radius * .80, radius * .80, len, 28, 1, true);
+      const geo = new THREE.CylinderGeometry(radius * .90, radius * .90, len, 40, 1, true);
       const sleeve = new THREE.Mesh(geo, this.beamSleeveMat);
       sleeve.position.copy(origin).addScaledVector(this.beamHoleDir[idx], (t0 + t1) * .5);
       sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), this.beamHoleDir[idx]);
