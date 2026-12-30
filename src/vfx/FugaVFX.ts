@@ -420,6 +420,15 @@ export class FugaVFX {
 
   private readonly tmpUp = new THREE.Vector3(0, 1, 0);
   private readonly tmpZ = new THREE.Vector3(0, 0, 1);
+  private readonly arrowDirection = new THREE.Vector3();
+  private readonly emberPositionJitter = new THREE.Vector3();
+  private readonly emberVelocityJitter = new THREE.Vector3();
+  private readonly bowForward = new THREE.Vector3();
+  private readonly bowXAxis = new THREE.Vector3();
+  private readonly bowYAxis = new THREE.Vector3();
+  private readonly bowBasis = new THREE.Matrix4();
+  private readonly bowTipWorld = new THREE.Vector3();
+  private readonly bowInward = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, isMobile = false) {
     this.scene = scene;
@@ -718,15 +727,15 @@ export class FugaVFX {
       return;
     }
 
-    const fwd = forwardDir.clone().normalize();
+    const fwd = this.bowForward.copy(forwardDir).normalize();
     // STRICT RIGHT-HANDED BASIS (det = +1): X = up × fwd, Y = fwd × X, Z = fwd!
-    const xAxis = new THREE.Vector3().crossVectors(this.tmpUp, fwd);
+    const xAxis = this.bowXAxis.crossVectors(this.tmpUp, fwd);
     if (xAxis.lengthSq() < 1e-4) xAxis.set(1, 0, 0);
     xAxis.normalize();
-    const yAxis = new THREE.Vector3().crossVectors(fwd, xAxis).normalize();
+    const yAxis = this.bowYAxis.crossVectors(fwd, xAxis).normalize();
 
     this.bowGroup.position.copy(anchorPos);
-    const basis = new THREE.Matrix4().makeBasis(xAxis, yAxis, fwd);
+    const basis = this.bowBasis.makeBasis(xAxis, yAxis, fwd);
     this.bowGroup.quaternion.setFromRotationMatrix(basis);
 
     const baseScale = isFirstPerson ? 0.48 : 1.35;
@@ -774,7 +783,7 @@ export class FugaVFX {
     this.bowVortexTimer -= dt;
     if (this.bowVortexTimer <= 0) {
       this.bowVortexTimer = 0.018;
-      const tipWorld = anchorPos.clone().addScaledVector(fwd, isFirstPerson ? 1.05 : 2.6);
+      const tipWorld = this.bowTipWorld.copy(anchorPos).addScaledVector(fwd, isFirstPerson ? 1.05 : 2.6);
       for (let k = 0; k < 3; k++) {
         const e = this.embers[this.emberPoolIdx];
         this.emberPoolIdx = (this.emberPoolIdx + 1) % this.embers.length;
@@ -785,7 +794,7 @@ export class FugaVFX {
           .addScaledVector(xAxis, Math.cos(theta) * rad)
           .addScaledVector(yAxis, Math.sin(theta) * rad * 0.85)
           .addScaledVector(fwd, (Math.random() - 0.5) * 2.5);
-        const inward = tipWorld.clone().sub(e.mesh.position).normalize();
+        const inward = this.bowInward.copy(tipWorld).sub(e.mesh.position).normalize();
         e.vel.copy(inward).multiplyScalar(15 + drawProgress * 18);
         e.angVel.set(9, 11, 7);
         const s = isFirstPerson ? 0.1 + Math.random() * 0.12 : 0.24 + Math.random() * 0.28;
@@ -1268,7 +1277,7 @@ export class FugaVFX {
             for (const m of a.fletchMats) m.dispose();
             this.arrows.splice(i, 1);
           } else if (a.vel.lengthSq() > 1e-6) {
-            a.group.quaternion.setFromUnitVectors(this.tmpZ, a.vel.clone().normalize());
+            a.group.quaternion.setFromUnitVectors(this.tmpZ, this.arrowDirection.copy(a.vel).normalize());
           }
         }
         continue;
@@ -1299,7 +1308,7 @@ export class FugaVFX {
       }
 
       a.group.position.copy(a.pos);
-      const dir = a.vel.clone().normalize();
+      const dir = this.arrowDirection.copy(a.vel).normalize();
       a.group.quaternion.setFromUnitVectors(this.tmpZ, dir);
       a.group.rotateZ(a.age * 14);
 
@@ -1313,11 +1322,11 @@ export class FugaVFX {
           e.mesh.position
             .copy(a.pos)
             .addScaledVector(dir, -4.0)
-            .add(new THREE.Vector3((Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 3.2));
+            .add(this.emberPositionJitter.set((Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 3.2));
           e.vel
             .copy(dir)
             .multiplyScalar(-22)
-            .add(new THREE.Vector3((Math.random() - 0.5) * 16, Math.random() * 9, (Math.random() - 0.5) * 16));
+            .add(this.emberVelocityJitter.set((Math.random() - 0.5) * 16, Math.random() * 9, (Math.random() - 0.5) * 16));
           e.angVel.set(9, 9, 9);
           const s = 0.5 + Math.random() * 0.8;
           e.baseScale.set(s, s, s);

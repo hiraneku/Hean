@@ -580,6 +580,11 @@ export class ProjectileSystem {
   private readonly delugeStrikes: DelugeStrikeFX;
   private readonly delugeIncoming = new THREE.Vector3();
   private readonly royalWakeStart = new THREE.Vector3();
+  // These scratch vectors are consumed synchronously; callback endpoints stay owned by their callers.
+  private readonly boltNextPos = new THREE.Vector3();
+  private readonly boltMoveDir = new THREE.Vector3();
+  private readonly boltLookTarget = new THREE.Vector3();
+  private readonly bossHomingDesired = new THREE.Vector3();
   private readonly royalTrailPool: RoyalArtifactTrail[] = [];
   private readonly fadingRoyalTrails: { trail: RoyalArtifactTrail; remaining: number }[] = [];
   // Trails belong to in-flight weapons, not the entire multi-pass score.
@@ -1924,7 +1929,7 @@ export class ProjectileSystem {
     const n = shieldNormal.clone().normalize();
     bolt.pos.copy(shieldPos).addScaledVector(n, 0.14);
     bolt.mesh.position.copy(bolt.pos);
-    bolt.mesh.lookAt(bolt.pos.clone().add(n));
+    bolt.mesh.lookAt(this.boltLookTarget.copy(bolt.pos).add(n));
     bolt.disperseBaseScale.copy(bolt.mesh.scale);
   }
 
@@ -1974,7 +1979,7 @@ export class ProjectileSystem {
             continue;
           }
           if (turned && b.style !== 'pink_orb' && !b.heavyOrb) {
-            b.mesh.lookAt(b.pos.clone().add(b.vel));
+            b.mesh.lookAt(this.boltLookTarget.copy(b.pos).add(b.vel));
           }
           if (!zoneFrozen && (b.team as Team) !== 'boss') frozenTurnStart = start;
         }
@@ -2040,7 +2045,7 @@ export class ProjectileSystem {
         } else if (b.homingStrength > 0 && b.team === 'boss') {
           // Enemy patterns and Astral Afterimage bait intentionally keep their old handling.
           const bait = decoyPos && b.pos.distanceToSquared(decoyPos) < 125 * 125 ? decoyPos : playerPos;
-          const desired = bait.clone().sub(b.pos).normalize();
+          const desired = this.bossHomingDesired.copy(bait).sub(b.pos).normalize();
           b.vel.normalize().lerp(desired, 1 - Math.exp(-b.homingStrength * steerDt)).setLength(b.speed);
         }
       }
@@ -2059,8 +2064,12 @@ export class ProjectileSystem {
         continue;
       }
 
-      const nextPos = (b.royalExit ?? b.pos).clone().addScaledVector(b.vel, flightDt);
       const start = 1 - flightDt / Math.max(dt, 1e-6);
+      // Speech probes can retain their offered endpoint, so keep that path fresh.
+      // Non-speech endpoints are internal scratch unless a public resolver needs ownership.
+      const nextPos = speech
+        ? (b.royalExit ?? b.pos).clone().addScaledVector(b.vel, flightDt)
+        : this.boltNextPos.copy(b.royalExit ?? b.pos).addScaledVector(b.vel, flightDt);
       const contact = speech && start < 1
         ? traceSpeechFlight(b, nextPos, b.radius, dt, start, speech.probe,
           (to, fromTime, toTime) => b.erased || !b.active ? 'spend' : this.traceBoltSegment(b, to, fromTime, toTime, frame))
@@ -2080,7 +2089,7 @@ export class ProjectileSystem {
         b.mesh.rotation.y += dt * 7.0;
         b.mesh.rotation.x += dt * 4.5;
       } else if (b.style === 'sky_meteor') {
-        b.mesh.lookAt(b.pos.clone().add(b.vel));
+        b.mesh.lookAt(this.boltLookTarget.copy(b.pos).add(b.vel));
         const rock = b.mesh.children[0];
         if (rock) {
           rock.rotation.x += dt * 5.2;
@@ -2089,7 +2098,7 @@ export class ProjectileSystem {
         const pulse = 1 + Math.sin(b.age * 34) * 0.06;
         b.mesh.scale.setScalar(b.radius * pulse);
       } else if (b.style === 'royal_weapon') {
-        b.mesh.lookAt(b.pos.clone().add(b.vel));
+        b.mesh.lookAt(this.boltLookTarget.copy(b.pos).add(b.vel));
         if (model) {
           const u = model.mesh.material.uniforms;
           u.uForgeHeat.value = (b.royalDeluge ? .91 : .72) * Math.exp(-b.age * 10);
@@ -2106,7 +2115,7 @@ export class ProjectileSystem {
           model.mesh.rotation.set(0, 0, b.age * axialRollRate);
         }
       } else if (!b.heavyOrb) {
-        b.mesh.lookAt(b.pos.clone().add(b.vel));
+        b.mesh.lookAt(this.boltLookTarget.copy(b.pos).add(b.vel));
       } else {
         const pulse = 1 + Math.sin(b.age * 38) * 0.08;
         b.mesh.scale.setScalar(b.radius * pulse);
@@ -2232,7 +2241,7 @@ export class ProjectileSystem {
   ): 'spend' | 'shield' | null {
     const { eaVolume, cameraPos } = frame;
     const flightDt = frame.dt * (stepEnd - stepStart);
-    const moveDir = nextPos.clone().sub(b.pos);
+    const moveDir = this.boltMoveDir.subVectors(nextPos, b.pos);
     const stepDist = moveDir.length();
     if (stepDist < 1e-7) {
       if (eaVolume && b.team === 'boss' && eaSphereContact(eaVolume, b.pos, b.pos, b.radius) !== null) return 'spend';
@@ -2263,7 +2272,8 @@ export class ProjectileSystem {
     // A shield can reposition the absorbed bolt, so keep the true trail origin.
     const traceStart = b.trail instanceof RoyalArtifactTrail ? this.royalWakeStart.copy(b.pos) : b.pos;
     const resolveContact = b.team === 'player' ? this.resolvePlayerContact : frame.speech?.resolveBossContact;
-    const contact = resolveContact?.(b, nextPos, wallDistance, stepStart, stepEnd);
+    // Speech traces already supply fresh segment vectors; never leak non-speech scratch to a resolver.
+    const contact = resolveContact?.(b, frame.speech ? nextPos : nextPos.clone(), wallDistance, stepStart, stepEnd);
     if (contact) {
       this.traceBoltTrail(b, traceStart, contact.point, flightDt, cameraPos);
       return contact.kind === 'shield' ? 'shield' : 'spend';
@@ -2474,7 +2484,7 @@ export class ProjectileSystem {
             }
           }
           if (!b.heavyOrb && b.vel.lengthSq() > 0.01) {
-            b.mesh.lookAt(b.pos.clone().add(b.vel));
+            b.mesh.lookAt(this.boltLookTarget.copy(b.pos).add(b.vel));
           }
         },
       });

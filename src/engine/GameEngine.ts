@@ -94,6 +94,7 @@ export class GameEngine {
   private readonly speech = new CursedSpeech();
   private readonly speechVfx: CursedSpeechVFX;
   private readonly speechRay: SpeechRay = (origin, dir, length) => this.world.raycast(origin, dir, length);
+  private jugonCastCommands: SpeechCommand[] = [];
   private readonly ea = new Ea();
   private readonly eaVfx: EaVFX;
   private readonly boogie = new BoogieWoogie();
@@ -1706,7 +1707,10 @@ export class GameEngine {
     const pressed = this.input.speechSlotsPressed();
     if (!pressed.size && !this.input.wasSalvoPressed()) return;
     const preset = this.jugonDeck.getActivePreset();
-    const commands = pressed.size ? Array.from(pressed, slot => preset.slots[slot]) : [jugonRepeat(preset)];
+    const commands = this.jugonCastCommands ??= [];
+    commands.length = 0;
+    if (pressed.size) for (const slot of pressed) commands.push(preset.slots[slot]);
+    else commands.push(jugonRepeat(preset));
     let lastCast: SpeechCommand | null = null;
     for (const command of commands) {
       if (!this.speech.canCast(command) || !this.canAffordSpeech(command)) continue;

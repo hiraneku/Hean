@@ -1592,6 +1592,30 @@ function speechFlight(f: ReturnType<typeof fixture>, command: SpeechProjectileCo
   return { speech, step, pulse, events, aim };
 }
 
+test('non-speech projectile endpoints remain owned by resolvers across scratch reuse', () => {
+  const { projectiles: q, player, forward } = fixture();
+  const endpoints: THREE.Vector3[] = [];
+  q.resolvePlayerContact = (_bolt, end) => {
+    endpoints.push(end);
+    return null;
+  };
+  const spawn = (x: number) => q.spawnBolt({
+    team: 'player', origin: player.clone().setX(x), direction: forward.clone(),
+    speed: 100, damage: 1, radius: 1, withTrail: false,
+  });
+  spawn(-5);
+  spawn(5);
+  q.update(.02, player, player, null);
+  assert.equal(endpoints.length, 2);
+  assert.notEqual(endpoints[0], endpoints[1]);
+
+  const retained = endpoints.slice(), snapshots = retained.map(end => end.toArray());
+  q.update(.02, player, player, null);
+  assert.equal(endpoints.length, 4);
+  assert.deepEqual(retained.map(end => end.toArray()), snapshots, 'retained endpoints are not overwritten');
+  assert.ok(endpoints.slice(2).every(end => !retained.includes(end)), 'each resolver call gets a fresh vector');
+});
+
 test('Break shatters exposed pillars, solid monolith rocks, and sliced slabs on arrival, while bedrock and cover hold', () => {
   const f = fixture(), { scene, boss, player, world, projectiles, forward, audio } = f;
   const size = (w: number, h: number, d: number) => new THREE.Vector3(w, h, d);
@@ -1896,6 +1920,24 @@ test('the real Fuga arrow turns onto the off-axis Boss on Return and keeps its d
   assert.equal(traced[0][4], traced[1][3]);
   assert.equal(traced[1][4], 1);
   assert.ok(traced[0][1] > traced[0][0] && traced[1][1] < traced[1][0]);
+  vfx.reset();
+});
+
+test('Fuga bow animation keeps caller aim and anchor unchanged across reused scratch frames', () => {
+  const scene = new THREE.Scene();
+  const vfx = new FugaVFX(scene, true);
+  const anchor = new THREE.Vector3(4, 8, -12);
+  const forward = new THREE.Vector3(1, 2, -3).normalize();
+  const anchorBefore = anchor.clone(), forwardBefore = forward.clone();
+  vfx.setBowDraw(true, anchor, forward, .55, false, 1 / 60);
+  assert.deepEqual(anchor.toArray(), anchorBefore.toArray());
+  assert.deepEqual(forward.toArray(), forwardBefore.toArray());
+  const bow = (vfx as unknown as { bowGroup: THREE.Group }).bowGroup;
+  assert.equal(bow.visible, true);
+  assert.ok(bow.quaternion.toArray().every(Number.isFinite));
+  const firstQuaternion = bow.quaternion.clone();
+  vfx.setBowDraw(true, anchor, new THREE.Vector3(0, 0, -1), .55, false, 1 / 60);
+  assert.notDeepEqual(bow.quaternion.toArray(), firstQuaternion.toArray());
   vfx.reset();
 });
 
