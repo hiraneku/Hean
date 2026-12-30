@@ -6,6 +6,32 @@ const COMBAT_TAP_KEYS = new Set([
   'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7',
 ]);
 
+const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable]';
+const UI_SELECTOR = '.menu-overlay:not(.hidden), .jugon-editor:not(.hidden), .speech-palette:not(.hidden), .touch-ui:not(.hidden), .hud-top-actions';
+
+function eventElement(target: EventTarget | null): HTMLElement | null {
+  return target && typeof (target as HTMLElement).closest === 'function' ? target as HTMLElement : null;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  const element = eventElement(target);
+  return element !== null && element.closest(EDITABLE_SELECTOR) !== null;
+}
+
+function isUiTarget(target: EventTarget | null): boolean {
+  const element = eventElement(target);
+  return element !== null && element.closest(UI_SELECTOR) !== null;
+}
+
+function isMenuVisible(): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    return document.querySelector?.('.menu-overlay:not(.hidden)') != null;
+  } catch {
+    return false;
+  }
+}
+
 export function detectTouchDevice(): boolean {
   return (
     'ontouchstart' in window ||
@@ -78,6 +104,14 @@ export class InputManager {
     const useTouch = preferTouch ?? this.isTouchMode;
     this.lastClientX = null;
     this.lastClientY = null;
+    this.lastWheelSwapMs = 0;
+    // Do not replay a menu click or a held shortcut as a combat cast on resume.
+    this.keys.clear();
+    this.mouseButtons.clear();
+    this.justPressedKeys.clear();
+    this.justPressedButtons.clear();
+    this.clearHeavyPress();
+    this.resetVirtualInputs();
 
     if (useTouch) {
       // Mobile / Touch: activate immediately without blocking on desktop Pointer Lock
@@ -135,6 +169,8 @@ export class InputManager {
     this.isPlayActive = false;
     this.keys.clear();
     this.mouseButtons.clear();
+    this.justPressedKeys.clear();
+    this.justPressedButtons.clear();
     this.clearHeavyPress();
     this.resetVirtualInputs();
     if (document.pointerLockElement === this.canvas) {
@@ -404,12 +440,14 @@ export class InputManager {
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
-    // Typing a preset name must not hit a global duel shortcut (e.g. R resets).
-    if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) return;
+    // Typing in any menu field must not hit a global duel shortcut.
+    if (isEditableTarget(e.target)) return;
     if (e.code === 'Escape' && this.isPlayActive && !this.isPointerLocked) {
       this.exitPointerLock();
       return;
     }
+    // Gameplay input is inert while the title/pause menu or another UI layer is open.
+    if (!this.isPlayActive || isMenuVisible() || isUiTarget(e.target)) return;
     if (e.code === 'Space' || e.code === 'Tab') {
       if (this.isPlayActive) {
         e.preventDefault();
@@ -432,11 +470,8 @@ export class InputManager {
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
-    if (!this.isPlayActive || this.isTouchMode) return;
-    // Ignore clicks on UI buttons/overlays
-    if ((e.target as HTMLElement | null)?.closest('.touch-ui, .hud-top-actions, .menu-overlay, .speech-palette')) {
-      return;
-    }
+    if (!this.isPlayActive || this.isTouchMode || isMenuVisible() || isUiTarget(e.target)) return;
+    // Ignore clicks on UI buttons/overlays without treating the hidden menu as gameplay input.
     if (!this.mouseButtons.has(e.button)) {
       this.justPressedButtons.add(e.button);
       if (e.button === 2) this.heavyPressed = true;
@@ -449,7 +484,7 @@ export class InputManager {
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
-    if (!this.isPlayActive || this.isTouchMode) return;
+    if (!this.isPlayActive || this.isTouchMode || isMenuVisible() || isUiTarget(e.target)) return;
     if (this.isPointerLocked) {
       const mx = Math.max(-180, Math.min(180, e.movementX));
       const my = Math.max(-180, Math.min(180, e.movementY));
@@ -468,7 +503,7 @@ export class InputManager {
   };
 
   private handleWheel = (e: WheelEvent): void => {
-    if (!this.isPlayActive || this.isTouchMode) return;
+    if (!this.isPlayActive || this.isTouchMode || isMenuVisible() || isUiTarget(e.target)) return;
     if (Math.abs(e.deltaY) < 4) return;
     const now = performance.now();
     if (now - this.lastWheelSwapMs < 180) return;
@@ -477,7 +512,7 @@ export class InputManager {
   };
 
   private handleContextMenu = (e: MouseEvent): void => {
-    if (this.isPlayActive) {
+    if (this.isPlayActive && !isMenuVisible() && !isUiTarget(e.target)) {
       e.preventDefault();
     }
   };
@@ -507,6 +542,8 @@ export class InputManager {
       this.isPlayActive = false;
       this.keys.clear();
       this.mouseButtons.clear();
+      this.justPressedKeys.clear();
+      this.justPressedButtons.clear();
     }
     this.onActiveChange?.(this.isPlayActive);
   };
@@ -521,6 +558,7 @@ export class InputManager {
     window.removeEventListener('mousedown', this.handleMouseDown);
     window.removeEventListener('mouseup', this.handleMouseUp);
     window.removeEventListener('mousemove', this.handleMouseMove);
+    window.removeEventListener('wheel', this.handleWheel);
     window.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('blur', this.handleBlur);
     document.removeEventListener('pointerlockchange', this.handlePointerLockChange);

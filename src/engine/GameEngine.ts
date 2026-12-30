@@ -55,7 +55,10 @@ import {
 } from '../combat/PlayerController';
 import { BossAI } from '../combat/BossAI';
 import { GrimoireManager } from '../spells/GrimoireManager';
+import { getSpellBehavior, hasSpellBehavior } from '../spells/SpellBehavior.ts';
+import type { SpellBehavior } from '../spells/SpellBehavior.ts';
 import { JugonDeck, jugonRepeat } from '../spells/JugonDeck';
+import { DECK_ORDER } from '../spells/SpellTypes.ts';
 import type { DeckId } from '../spells/SpellTypes';
 import { LimitlessSystem } from '../combat/LimitlessSystem';
 import { LimitlessVFX } from '../vfx/LimitlessVFX';
@@ -63,6 +66,7 @@ import { LimitlessVFX } from '../vfx/LimitlessVFX';
 const SPEECH_UP = new THREE.Vector3(0, 1, 0);
 const SPEECH_DOWN = new THREE.Vector3(0, -1, 0);
 const NO_SPEECH_TURN: SpeechTurnProbe = () => null;
+const LIMITLESS_SLOTS = ['primary', 'heavy', 'signature'] as const;
 
 export class GameEngine {
   private readonly bossFlight: FlightTarget;
@@ -1673,16 +1677,27 @@ export class GameEngine {
     });
   };
 
-  private showBluePreview(): boolean {
-    return this.grimoire.getActiveSlotSpellId('primary') === 'blue_lapse' &&
-      !this.player.isLimitlessRedCharging() &&
-      (['primary', 'heavy', 'signature'] as const).some((slot) => {
-        const id = this.grimoire.getActiveSlotSpellId(slot);
-        return id === 'blue_lapse' || id === 'red_reversal' || id === 'hollow_purple';
-      });
+  private hasActiveLimitlessSpell(): boolean {
+    return LIMITLESS_SLOTS.some(slot => {
+      const behavior = getSpellBehavior(this.grimoire.getActiveSlotSpellId(slot));
+      return behavior === 'limitless_blue' || behavior === 'limitless_red' || behavior === 'limitless_purple';
+    });
   }
 
-  private speechEquipped(): boolean { return this.grimoire.getActiveSlotSpellId('signature') === 'cursed_speech'; }
+  private hasBehaviorInAnyDeck(behavior: SpellBehavior): boolean {
+    return DECK_ORDER.some(deckId =>
+      (['primary', 'heavy', 'signature', 'utility'] as const).some(slot =>
+        hasSpellBehavior(this.grimoire.getDeck(deckId).slots[slot], behavior)));
+  }
+
+  private showBluePreview(): boolean {
+    return hasSpellBehavior(this.grimoire.getActiveSlotSpellId('primary'), 'limitless_blue') &&
+      !this.player.isLimitlessRedCharging() && this.hasActiveLimitlessSpell();
+  }
+
+  private speechEquipped(): boolean {
+    return hasSpellBehavior(this.grimoire.getActiveSlotSpellId('signature'), 'jugon');
+  }
 
   private canAffordSpeech(command: SpeechCommand): boolean {
     return this.sandbox.infiniteMana || this.player.mana >= SPEECH_COMMANDS[command].mana;
@@ -1925,7 +1940,7 @@ export class GameEngine {
   }
 
   private stepBoogie(rawDt: number, simDt: number, inDuel: boolean): void {
-    const equipped = this.grimoire.getActiveSlotSpellId('utility') === 'boogie_woogie';
+    const equipped = hasSpellBehavior(this.grimoire.getActiveSlotSpellId('utility'), 'smart_clap');
     const deckId = this.grimoire.getActiveDeckId();
     const canAct = inDuel && equipped && this.player.hp > 0 && !this.projectiles.isBeamClashActive();
     const aimDir = this.player.getCameraForward();
@@ -2085,7 +2100,7 @@ export class GameEngine {
   }
 
   private stepEa(dt: number, inDuel: boolean): EaBeamFrame | null {
-    const equipped = this.grimoire.getActiveSlotSpellId('utility') === 'ea_enuma_elish';
+    const equipped = hasSpellBehavior(this.grimoire.getActiveSlotSpellId('utility'), 'ea_beam');
     const canRitual = inDuel && equipped && this.player.hp > 0 && !this.boss.isDefeated() &&
       !this.player.isLaunched() && !this.projectiles.isBeamClashActive();
     if (!canRitual) this.ea.cancelRitual();
@@ -2352,8 +2367,8 @@ export class GameEngine {
         // The off switch still works when other inputs are paused by hitstop.
         // Switching decks is harmless; removing the spell from both isn't.
         if (this.enkidu.active && (
-          (simDt <= 0 && this.grimoire.getActiveSlotSpellId('signature') === 'enkidu' && this.input.wasSalvoPressed()) ||
-          (this.grimoire.getDeck('A').slots.signature !== 'enkidu' && this.grimoire.getDeck('B').slots.signature !== 'enkidu' && this.grimoire.getDeck('C').slots.signature !== 'enkidu')
+          (simDt <= 0 && hasSpellBehavior(this.grimoire.getActiveSlotSpellId('signature'), 'binding') && this.input.wasSalvoPressed()) ||
+          !this.hasBehaviorInAnyDeck('binding')
         )) this.enkidu.deactivate();
         if (simDt > 0) {
           this.stepMalevolentShrine(simDt);
@@ -2637,7 +2652,7 @@ export class GameEngine {
     if (!this.input.isPlayActive) return;
 
     // Emit HUD state
-    const enkiduEquipped = this.grimoire.getActiveSlotSpellId('signature') === 'enkidu';
+    const enkiduEquipped = hasSpellBehavior(this.grimoire.getActiveSlotSpellId('signature'), 'binding');
     const jugonPreset = this.jugonDeck.getActivePreset();
     const repeatWord = jugonRepeat(jugonPreset);
     const aegisStatus = this.hexShields.getResonanceStatus('player');
@@ -2709,12 +2724,7 @@ export class GameEngine {
       autoDefense: this.sandbox.autoDefense,
       epicNotice: this.epicNotice,
       grimoire: this.grimoire.buildActiveHudSnapshot(),
-      limitless: this.limitless.getHud(
-        (['primary', 'heavy', 'signature'] as const).some((slot) => {
-          const id = this.grimoire.getActiveSlotSpellId(slot);
-          return id === 'blue_lapse' || id === 'red_reversal' || id === 'hollow_purple';
-        }),
-      ),
+      limitless: this.limitless.getHud(this.hasActiveLimitlessSpell()),
     });
   };
 

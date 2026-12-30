@@ -140,3 +140,56 @@ test('the catalog exposes Blue, Red and Purple in their signature slots', () => 
     assert.equal(spell!.guide.mechanics.length >= 3, true);
   }
 });
+
+function memoryStorage(seed: Record<string, string> = {}) {
+  const values = new Map(Object.entries(seed));
+  return {
+    values,
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  };
+}
+
+test('legacy v8 loadouts migrate to v9 without deleting the legacy save', () => {
+  const legacy = JSON.stringify({
+    activeDeck: 'B',
+    decks: {
+      A: { slots: { primary: 'gate_of_babylon', heavy: null } },
+      B: { slots: { signature: 'enkidu' } },
+    },
+  });
+  const storage = memoryStorage({ hean_grimoire_v8: legacy });
+  const grimoire = new GrimoireManager(storage);
+  assert.equal(grimoire.getActiveDeckId(), 'B');
+  assert.equal(grimoire.getDeck('A').slots.primary, 'gate_of_babylon');
+  assert.equal(grimoire.getDeck('A').slots.heavy, null);
+  assert.equal(grimoire.getDeck('B').slots.signature, 'enkidu');
+  assert.equal(grimoire.getDeck('C').slots.primary, 'blue_lapse');
+  assert.equal(storage.values.get('hean_grimoire_v8'), legacy);
+  assert.equal(JSON.parse(storage.values.get(KEY)!).activeDeck, 'B');
+});
+
+test('a corrupt current save falls back to a valid legacy save', () => {
+  const legacy = JSON.stringify({ activeDeck: 'C', decks: { A: { slots: { utility: null } } } });
+  const storage = memoryStorage({ [KEY]: '{broken', hean_grimoire_v8: legacy });
+  const grimoire = new GrimoireManager(storage);
+  assert.equal(grimoire.getActiveDeckId(), 'C');
+  assert.equal(grimoire.getDeck('A').slots.utility, null);
+  assert.ok(storage.values.has(KEY));
+});
+
+test('invalid slot targets and blocked storage cannot corrupt or prevent editing', () => {
+  const storage = memoryStorage();
+  const grimoire = new GrimoireManager(storage);
+  const before = { ...grimoire.getDeck('A').slots };
+  assert.equal(grimoire.equipSpell('A', 'royal_deluge', 'primary'), false);
+  assert.equal(grimoire.clearSlot('A', 'invalid' as SpellSlot), false);
+  assert.deepEqual(grimoire.getDeck('A').slots, before);
+
+  const blocked = new GrimoireManager({
+    getItem: () => { throw new Error('blocked'); },
+    setItem: () => { throw new Error('blocked'); },
+  });
+  assert.doesNotThrow(() => blocked.equipSpell('A', 'royal_deluge'));
+  assert.equal(blocked.getDeck('A').slots.heavy, 'royal_deluge');
+});

@@ -1,17 +1,14 @@
+import { SPELL_ORDER } from './SpellTypes.ts';
+export { SPELL_ORDER, SPELL_SLOT_ORDER } from './SpellTypes.ts';
 import type { DeckId, GrimoireDeck, SpellDefinition, SpellId, SpellSlot } from './SpellTypes';
+export { getSpellBehavior, hasSpellBehavior, SPELL_BEHAVIORS } from './SpellBehavior.ts';
+export type { SpellBehavior } from './SpellBehavior.ts';
 import { CURSED_SPEECH as speech, SPEECH_COMMANDS, SPEECH_ORDER } from './CursedSpeechConfig.ts';
 import { BOOGIE_WOOGIE as boogie } from './BoogieWoogieConfig.ts';
 import { ENKIDU as enkidu } from './EnkiduConfig.ts';
 import { EA as ea, EA_RITUAL_TIME, EA_TIMES } from './EaConfig.ts';
 import { GATE_OF_BABYLON as gate, ROYAL_VARIANT_SPECS } from './gateOfBabylon/GateOfBabylonConfig.ts';
 import { DELUGE_FINALE, DELUGE_PASSES, DELUGE_RELIC_COUNTS, DELUGE_SHOT_COUNT, DELUGE_SITES, ROYAL_DELUGE as deluge } from './gateOfBabylon/RoyalDelugePlan.ts';
-
-export const SPELL_SLOT_ORDER: readonly SpellSlot[] = [
-  'primary',
-  'heavy',
-  'signature',
-  'utility',
-];
 
 export const SPELL_SLOT_META: Record<
   SpellSlot,
@@ -738,28 +735,19 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
   },
 };
 
-export const SPELL_LIST: SpellDefinition[] = [
-  SPELL_CATALOG.zoltraak_rapid,
-  SPELL_CATALOG.gate_of_babylon,
-  SPELL_CATALOG.cleave,
-  SPELL_CATALOG.giant_zoltraak_beam,
-  SPELL_CATALOG.royal_deluge,
-  SPELL_CATALOG.dismantle,
-  SPELL_CATALOG.homing_zoltraak_barrage,
-  SPELL_CATALOG.enkidu,
-  SPELL_CATALOG.cursed_speech,
-  SPELL_CATALOG.fuga,
-  SPELL_CATALOG.world_cutting_slash,
-  SPELL_CATALOG.ea_enuma_elish,
-  SPELL_CATALOG.arcane_blink,
-  SPELL_CATALOG.boogie_woogie,
-  SPELL_CATALOG.rct_domain_amp,
-  SPELL_CATALOG.cursed_air_step,
-  SPELL_CATALOG.malevolent_shrine,
-  SPELL_CATALOG.blue_lapse,
-  SPELL_CATALOG.red_reversal,
-  SPELL_CATALOG.hollow_purple,
-];
+/** Catalog order is derived once, so adding a spell cannot desynchronize the list. */
+export const SPELL_LIST: SpellDefinition[] = SPELL_ORDER.map(id => SPELL_CATALOG[id]);
+
+export const SPELLS_BY_SLOT: Record<SpellSlot, readonly SpellDefinition[]> = {
+  primary: SPELL_LIST.filter(spell => spell.slot === 'primary'),
+  heavy: SPELL_LIST.filter(spell => spell.slot === 'heavy'),
+  signature: SPELL_LIST.filter(spell => spell.slot === 'signature'),
+  utility: SPELL_LIST.filter(spell => spell.slot === 'utility'),
+};
+
+export function getSpellsForSlot(slot: SpellSlot): readonly SpellDefinition[] {
+  return SPELLS_BY_SLOT[slot];
+}
 
 export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
   return {

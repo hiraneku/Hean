@@ -41,6 +41,7 @@ import type { RoyalAimMode, RoyalLaunchPlan } from '../spells/gateOfBabylon/Roya
 import { targetInSight } from './TargetSight';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
+import { getSpellBehavior, hasSpellBehavior } from '../spells/SpellBehavior.ts';
 import type { DeckId } from '../spells/SpellTypes';
 import { DELUGE_SITES, ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { RoyalDeluge } from './RoyalDeluge';
@@ -785,17 +786,18 @@ export class PlayerController {
     this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.72);
     // Cancel active heavy charge cleanly if the newly active deck changes heavy spell
     const newHeavy = this.grimoire.getActiveSlotSpellId('heavy');
-    if (this.isChargingBeam && newHeavy !== 'giant_zoltraak_beam') {
+    const newHeavyBehavior = getSpellBehavior(newHeavy);
+    if (this.isChargingBeam && newHeavyBehavior !== 'beam_charge') {
       this.isChargingBeam = false;
       this.beamCharge = 0;
     }
-    if (this.isChargingDismantle && newHeavy !== 'dismantle') {
+    if (this.isChargingDismantle && newHeavyBehavior !== 'dismantle') {
       this.isChargingDismantle = false;
       this.dismantleCharge = 0;
       this.dismantleChargeSoundPlayed = false;
       this.hooks.onDismantlePreview(false, this.pos, new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), 0, false);
     }
-    if (this.isChargingRed && newHeavy !== 'red_reversal') {
+    if (this.isChargingRed && newHeavyBehavior !== 'limitless_red') {
       this.isChargingRed = false;
       this.redCharge = 0;
       this.redChargeFullyCued = false;
@@ -1045,7 +1047,7 @@ export class PlayerController {
 
   /** Both HUD and staged releases read the same live acquisition state. */
   public refreshGateTargeting(camera: THREE.PerspectiveCamera): void {
-    const needsSight = this.grimoire.getActiveSlotSpellId('primary') === 'gate_of_babylon' ||
+    const needsSight = hasSpellBehavior(this.grimoire.getActiveSlotSpellId('primary'), 'royal_armory') ||
       this.projectiles.bolts.some((bolt) => bolt.stagedReveal !== null && !bolt.royalDeluge);
     const target = needsSight ? this.projectiles.bossTarget?.() : null;
     this.gateAimMode = target && targetInSight(camera, target.pos, target.radius, this.world) ? 'homing' : 'free';
@@ -1321,9 +1323,10 @@ export class PlayerController {
     // - 105m Phase-Through Solid Monoliths + Boss Blind-Spot Ambush + Arrival Spatial Parry + 5-Ghost Chain!
     // =========================================================================
     const utilitySpell = this.grimoire.getActiveSlotSpellId('utility');
+    const utilityBehavior = getSpellBehavior(utilitySpell);
     const blinkCost = 10;
     const canStartBlink =
-      utilitySpell === 'arcane_blink' &&
+      utilityBehavior === 'arcane_blink' &&
       !inBeamClash &&
       cd.blinkCharges > 0 &&
       (this.mana >= blinkCost || sandbox.infiniteMana);
@@ -1438,7 +1441,7 @@ export class PlayerController {
     }
 
     if (this.isHoldingBlink) {
-      if (utilitySpell !== 'arcane_blink' || inBeamClash) {
+      if (utilityBehavior !== 'arcane_blink' || inBeamClash) {
         this.isHoldingBlink = false;
         this.blinkHoldTime = 0;
         this.hooks.onBlinkPreview(false, this.pos, this.pos, 'warp');
@@ -1478,7 +1481,7 @@ export class PlayerController {
     // =========================================================================
     const rctManaCost = this.hp < 35 ? 8 : 16;
     const canStartRctAmp =
-      utilitySpell === 'rct_domain_amp' &&
+      utilityBehavior === 'domain_amp' &&
       !inBeamClash &&
       cd.rctCooldown <= 0 &&
       (this.mana >= rctManaCost || sandbox.infiniteMana);
@@ -1530,7 +1533,7 @@ export class PlayerController {
     }
 
     if (this.isHoldingDomainAmp) {
-      if (utilitySpell !== 'rct_domain_amp' || inBeamClash) {
+      if (utilityBehavior !== 'domain_amp' || inBeamClash) {
         this.isHoldingDomainAmp = false;
         this.domainAmpHoldTime = 0;
         this.domainAmpActiveTimer = 0;
@@ -1597,7 +1600,7 @@ export class PlayerController {
     // =========================================================================
     const airStepCost = 8;
     const canAirStep =
-      utilitySpell === 'cursed_air_step' &&
+      utilityBehavior === 'air_step' &&
       !inBeamClash &&
       cd.airStepCharges > 0 &&
       (this.mana >= airStepCost || sandbox.infiniteMana);
@@ -1739,7 +1742,7 @@ export class PlayerController {
     }
 
     // Hold Utility briefly while Chainsaw is spinning -> extend Dismantle Chainsaw Overdrive up to 1.15s!
-    if (utilitySpell === 'cursed_air_step' && blinkHeld && this.chainsawTimer > 0 && this.chainsawHoldElapsed < 0.98) {
+    if (utilityBehavior === 'air_step' && blinkHeld && this.chainsawTimer > 0 && this.chainsawHoldElapsed < 0.98) {
       this.chainsawHoldElapsed += rawDt;
       if (this.chainsawHoldElapsed > 0.16 && (this.mana >= 1 || sandbox.infiniteMana)) {
         this.chainsawOverdrive = true;
@@ -1790,7 +1793,7 @@ export class PlayerController {
     // =========================================================================
     const shrineManaCost = 30;
     const canStartShrine =
-      utilitySpell === 'malevolent_shrine' &&
+      utilityBehavior === 'shrine_domain' &&
       !inBeamClash &&
       !this.isExpandingShrine &&
       cd.shrineCooldown <= 0 &&
@@ -1818,7 +1821,7 @@ export class PlayerController {
       this.hooks.onChroma(0.75);
       this.hooks.onEpicNotice('「領域展開」 DOMAIN EXPANSION...', 'crimson');
     } else if (this.isExpandingShrine) {
-      if (utilitySpell !== 'malevolent_shrine' || inBeamClash) {
+      if (utilityBehavior !== 'shrine_domain' || inBeamClash) {
         this.isExpandingShrine = false;
         this.shrineRitualTimer = 0;
       } else {
@@ -2374,11 +2377,14 @@ export class PlayerController {
     const canCast = this.launchTimer <= 0.15 && !inBeamClash;
     const primarySpell = this.grimoire.getActiveSlotSpellId('primary');
     const heavySpell = this.grimoire.getActiveSlotSpellId('heavy');
-    const holdsHeavyCharge = heavySpell !== 'royal_deluge' && input.isBeamChargeHeld();
     const signatureSpell = this.grimoire.getActiveSlotSpellId('signature');
+    const primaryBehavior = getSpellBehavior(primarySpell);
+    const heavyBehavior = getSpellBehavior(heavySpell);
+    const signatureBehavior = getSpellBehavior(signatureSpell);
+    const holdsHeavyCharge = heavyBehavior !== 'royal_deluge' && input.isBeamChargeHeld();
 
     // The same press can dismiss a restraint even while launched or out of mana.
-    if (signatureSpell === 'enkidu' && this.hp > 0 && input.wasSalvoPressed()) {
+    if (signatureBehavior === 'binding' && this.hp > 0 && input.wasSalvoPressed()) {
       const canActivate = canCast && bossAlive && (sandbox.infiniteMana || this.mana >= ENKIDU.manaCost);
       if (this.hooks.onToggleEnkidu(camera, canActivate)) {
         if (!sandbox.infiniteMana) this.mana -= ENKIDU.manaCost;
@@ -2387,7 +2393,7 @@ export class PlayerController {
     }
 
     // LIMITLESS · HOLLOW PURPLE (茈) — only fires after BLUE + RED have fused.
-    if (signatureSpell === 'hollow_purple' && canCast && input.wasSalvoPressed()) {
+    if (signatureBehavior === 'limitless_purple' && canCast && input.wasSalvoPressed()) {
       const result = this.hooks.onLimitlessPurple({
         origin: castOrigin,
         direction: aimDir,
@@ -2412,7 +2418,7 @@ export class PlayerController {
 
     // 2A: SIGNATURE SLOT (Key E / 3 or mobile)
     const fugaManaCost = this.perfectDodgeTimer > 0 ? 18 : 34;
-    if (signatureSpell === 'fuga') {
+    if (signatureBehavior === 'fuga_arrow') {
       if (
         canCast &&
         input.wasSalvoPressed() &&
@@ -2478,7 +2484,7 @@ export class PlayerController {
     // 2A-WCS: SUKUNA'S WORLD-CUTTING SLASH (世界を断つ斬撃) — 3-Stage Shinjuku Chant -> Reality Bisect!
     const wcsManaCost = this.perfectDodgeTimer > 0 ? 18 : 38;
     const wcsTiltPattern = [0.0, -0.24, 0.24, -0.08];
-    if (signatureSpell === 'world_cutting_slash') {
+    if (signatureBehavior === 'world_slash') {
       if (
         canCast &&
         input.wasSalvoPressed() &&
@@ -2584,7 +2590,7 @@ export class PlayerController {
 
     const salvoManaCost = this.perfectDodgeTimer > 0 ? 12 : 24;
     if (
-      signatureSpell === 'homing_zoltraak_barrage' &&
+      signatureBehavior === 'homing_barrage' &&
       canCast &&
       input.wasSalvoPressed() &&
       cd.salvoCooldown <= 0 &&
@@ -2698,7 +2704,7 @@ export class PlayerController {
     }
 
     // LIMITLESS · BLUE (蒼) — anchor, then tap again to steer the sink 360°.
-    if (primarySpell === 'blue_lapse' && canCast && input.wasFirePressed() && !holdsHeavyCharge) {
+    if (primaryBehavior === 'limitless_blue' && canCast && input.wasFirePressed() && !holdsHeavyCharge) {
       const result = this.hooks.onLimitlessBlue({
         origin: castOrigin,
         direction: aimDir,
@@ -2719,11 +2725,11 @@ export class PlayerController {
       }
     }
 
-    const royalGateEquipped = primarySpell === 'gate_of_babylon';
+    const royalGateEquipped = primaryBehavior === 'royal_armory';
 
     // Rapid Zoltraak Bolts OR Hybrid Adaptive CLEAVE (LMB / Mobile FIRE) — data-driven via Grimoire Primary slot!
     if (
-      primarySpell === 'cleave' &&
+      primaryBehavior === 'cleave' &&
       canCast &&
       input.isFireHeld() &&
       !this.isChargingBeam &&
@@ -2762,7 +2768,7 @@ export class PlayerController {
       this.refreshGateTargeting(camera);
       this.fireRoyalVolley(camera, forward, this.snapshotRoyalRay(camera, bossPos, bossAlive));
     } else if (
-      primarySpell === 'zoltraak_rapid' &&
+      primaryBehavior === 'rapid_lance' &&
       canCast &&
       input.isFireHeld() &&
       !this.isChargingBeam &&
@@ -2795,7 +2801,7 @@ export class PlayerController {
     }
 
     // Charged Giant Piercing Beam (F / Q / Mobile BEAM) — data-driven via Grimoire Heavy slot!
-    const wantsCharge = heavySpell === 'giant_zoltraak_beam' && canCast && input.isBeamChargeHeld();
+    const wantsCharge = heavyBehavior === 'beam_charge' && canCast && input.isBeamChargeHeld();
     const isInstantOvercharge = this.perfectDodgeTimer > 0;
     const manaCost = isInstantOvercharge ? 12 : 30;
     if (wantsCharge && (this.mana >= (isInstantOvercharge ? 10 : 24) || sandbox.infiniteMana || this.isChargingBeam)) {
@@ -2854,7 +2860,7 @@ export class PlayerController {
     }
 
     // HEAVY SPELL II: DISMANTLE — Hold to aim Spatial Severance Line + Cyan Surge, Release (or Full Overcharge) to Slice World!
-    const wantsDismantle = heavySpell === 'dismantle' && canCast && input.isBeamChargeHeld();
+    const wantsDismantle = heavyBehavior === 'dismantle' && canCast && input.isBeamChargeHeld();
     const dismantleManaCost = isInstantOvercharge ? 12 : 28;
     const canAffordDismantle =
       this.mana >= (isInstantOvercharge ? 10 : 22) || sandbox.infiniteMana || this.isChargingDismantle;
@@ -2952,7 +2958,7 @@ export class PlayerController {
     // LIMITLESS · RED (赫) — hold to compress, release to launch. The tap is a
     // quick shove; the full charge is a slower wind-up so it stays dodgeable.
     const wantsRedCharge =
-      heavySpell === 'red_reversal' && canCast && input.isBeamChargeHeld() &&
+      heavyBehavior === 'limitless_red' && canCast && input.isBeamChargeHeld() &&
       (this.isChargingRed || this.hooks.canLimitlessRed());
     if (wantsRedCharge) {
       if (!this.isChargingRed) {
@@ -2980,7 +2986,7 @@ export class PlayerController {
       this.redCharge = 0;
       this.redChargeFullyCued = false;
       this.hooks.onLimitlessRedCharge(false, this.pos, aimDir, 0, this.fpVisualActive, dt);
-      if (canCast && heavySpell === 'red_reversal') {
+      if (canCast && heavyBehavior === 'limitless_red') {
         const result = this.hooks.onLimitlessRedFire({
           origin: castOrigin,
           direction: aimDir,
@@ -3008,7 +3014,7 @@ export class PlayerController {
     // HEAVY: One fresh press commits the score in world space. The shower keeps
     // firing while the caster moves, lets go, swaps decks, or uses Primary.
     const startedDeluge = this.royalDeluge.update(
-      dt, cdMult, input.wasHeavyPressed(), heavySpell === 'royal_deluge' && canCast && bossAlive && this.hp > 0,
+      dt, cdMult, input.wasHeavyPressed(), heavyBehavior === 'royal_deluge' && canCast && bossAlive && this.hp > 0,
       sandbox.infiniteMana || this.mana >= ROYAL_DELUGE.manaCost, camera, this.pos,
       () => {
         const target = this.projectiles.bossTarget?.();
@@ -3182,9 +3188,9 @@ export class PlayerController {
     }
 
     const deckSigilPalette =
-      primarySpell === 'gate_of_babylon' || delugeGesture > 0
+      primaryBehavior === 'royal_armory' || delugeGesture > 0
         ? 'gold'
-        : primarySpell === 'cleave'
+        : primaryBehavior === 'cleave'
           ? 'crimson'
           : this.grimoire.getActiveDeckId() === 'B'
             ? 'violet'

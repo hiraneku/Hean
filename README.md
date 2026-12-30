@@ -127,8 +127,9 @@ Setiap deck punya empat slot bertipe tetap. Spell hanya bisa dipasang pada slot 
 
 1. Buka **GRIMOIRE** dari menu utama atau pause.
 2. Pilih **Deck A**, **Deck B**, atau **Deck C**, lalu klik kartu slot untuk memfilter spell yang cocok.
-3. Pilih spell di daftar, lalu tekan tombol **PASANG / LEPAS** untuk deck yang sedang diedit.
-4. Gunakan **SALIN → DECK berikutnya** (A→B→C→A) untuk menyalin loadout, **RESET** untuk mengembalikan default, atau tombol **×** pada slot untuk mengosongkannya.
+3. Cari spell berdasarkan nama, elemen, atau gaya cast; filter slot juga tersedia di katalog.
+4. Pilih spell di daftar, lalu gunakan tombol **+ PASANG / LEPAS** untuk deck yang sedang diedit. Di PC, kartu juga bisa ditarik langsung ke slot yang cocok; mengganti tab membatalkan drag tanpa mengubah loadout.
+5. Gunakan **SALIN → DECK berikutnya** (A→B→C→A) untuk menyalin loadout, **RESET** untuk mengembalikan default, atau tombol **×** pada slot untuk mengosongkannya.
 
 Susunan deck dan preset Jugon disimpan di perangkat (`localStorage`). Pengaturan visual/sandbox tidak disimpan dan kembali ke default setelah reload.
 
@@ -343,7 +344,7 @@ Utility 16 mana, cooldown 5,5 detik.
 ```bash
 npm install
 npm run dev      # Dev server Vite (0.0.0.0:5173)
-npm test         # 263 tes regresi combat, geometri, input, Limitless, dan Grimoire (Node 22+)
+npm test         # 278 tes regresi combat, geometri, input, Limitless, dan Grimoire (Node 22+)
 npm run build    # Typecheck + build produksi ke dist/
 npm run preview  # Preview build produksi (0.0.0.0:4173)
 ```
@@ -360,18 +361,18 @@ Build memecah Three.js ke chunk `three-*.js` yang bisa di-cache terpisah dari ko
 | --- | --- |
 | `src/engine/` | `GameEngine` (loop, state, kamera, hitstop), `InputManager`, `AudioSystem`, `PostProcessor`, `CameraBoom` |
 | `src/combat/` | `PlayerController`, `BossAI`, `ProjectileSystem`, `LimitlessSystem`, `Enkidu`, `Ea`, `CursedSpeech`, `RoyalDeluge`, `BoogieWoogie`, serta modul matematika peluru/gerak |
-| `src/spells/` | Katalog 20 spell, config tuning, `GrimoireManager`, `JugonDeck`, geometri Gate of Babylon |
+| `src/spells/` | Katalog 20 spell, registry perilaku `SpellBehavior`, config tuning, `GrimoireManager`, `JugonDeck`, geometri Gate of Babylon |
 | `src/vfx/` | 35 modul visual: shader, partikel, trail, impact frame, monumen Shrine, kawah, decal |
 | `src/world/` | `ArenaWorld`, `DestructionSystem`, `MonolithSlicer` |
 | `src/ui/` | `GrimoireUI`, `JugonDeckUI`, `SpeechHud`, helper DOM dirty-check (`dom.ts`) |
 | `src/types/` | `HudState`, `SandboxConfig`, `BoxObstacle`, dan tipe bersama |
-| `tools/` | 23 file tes Node (`node --experimental-strip-types --test`) |
+| `tools/` | 25 file tes Node (`node --experimental-strip-types --test`) |
 | `docs/` | Build produksi untuk GitHub Pages |
 | `references/` | Video referensi visual & catatan desain (tidak ikut build) |
 
 ## Catatan Pengembangan
 
-- Katalog spell bersifat modular: tambahkan ID baru di `SpellTypes.ts`, definisi visual/teks di `SpellRegistry.ts`, lalu perilaku cast di `PlayerController`/`GameEngine`.
+- Katalog spell bersifat modular: tambahkan ID baru di `SPELL_ORDER` (`SpellTypes.ts`), definisi visual/teks di `SpellRegistry.ts`, dan perilaku cast di `SpellBehavior.ts`. Dispatch combat/HUD memakai behavior tersebut, bukan lagi perbandingan ID hard-coded.
 - Semua angka balance utama berada di file config: `GateOfBabylonConfig.ts`, `RoyalDelugePlan.ts`, `EaConfig.ts`, `EnkiduConfig.ts`, `CursedSpeechConfig.ts`, `BoogieWoogieConfig.ts`, `LimitlessConfig.ts`.
 - Modul matematika murni (`GateOrbitMath`, `HomingFlight`, `FlightContact`, `EaSweep`, `TargetSight`, `SpeechBinding`) bebas DOM sehingga bisa dites di Node.
 - Referensi visual tambahan dapat diletakkan di `references/`; lihat [catatan Cursed Speech](references/cursed-speech.md) dan [Ea](references/ea-enuma-elish.md).

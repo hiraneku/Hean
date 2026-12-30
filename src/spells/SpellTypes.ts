@@ -1,35 +1,51 @@
-export type SpellSlot = 'primary' | 'heavy' | 'signature' | 'utility';
+export const SPELL_SLOT_ORDER = ['primary', 'heavy', 'signature', 'utility'] as const;
+export type SpellSlot = typeof SPELL_SLOT_ORDER[number];
 
 export type DeckId = 'A' | 'B' | 'C';
 
 /** Cycle order for the grimoire quick-swap and deck tabs. */
 export const DECK_ORDER: readonly DeckId[] = ['A', 'B', 'C'] as const;
 
+export function isDeckId(value: unknown): value is DeckId {
+  return typeof value === 'string' && (DECK_ORDER as readonly string[]).includes(value);
+}
+
+export function isSpellSlot(value: unknown): value is SpellSlot {
+  return typeof value === 'string' && (SPELL_SLOT_ORDER as readonly string[]).includes(value);
+}
+
 /**
- * Modular registry of implemented spell IDs.
- * Adding future spells only requires registering a new ID here + in SpellRegistry + its cast behavior!
+ * The single ordered source of truth for implemented spell IDs.
+ * Keep this list in catalog order; SpellRegistry derives its type and list from it.
  */
-export type SpellId =
-  | 'zoltraak_rapid'
-  | 'gate_of_babylon'
-  | 'cleave'
-  | 'giant_zoltraak_beam'
-  | 'dismantle'
-  | 'royal_deluge'
-  | 'enkidu'
-  | 'cursed_speech'
-  | 'homing_zoltraak_barrage'
-  | 'fuga'
-  | 'world_cutting_slash'
-  | 'ea_enuma_elish'
-  | 'arcane_blink'
-  | 'boogie_woogie'
-  | 'rct_domain_amp'
-  | 'cursed_air_step'
-  | 'malevolent_shrine'
-  | 'blue_lapse'
-  | 'red_reversal'
-  | 'hollow_purple';
+export const SPELL_ORDER = [
+  'zoltraak_rapid',
+  'gate_of_babylon',
+  'cleave',
+  'giant_zoltraak_beam',
+  'royal_deluge',
+  'dismantle',
+  'homing_zoltraak_barrage',
+  'enkidu',
+  'cursed_speech',
+  'fuga',
+  'world_cutting_slash',
+  'ea_enuma_elish',
+  'arcane_blink',
+  'boogie_woogie',
+  'rct_domain_amp',
+  'cursed_air_step',
+  'malevolent_shrine',
+  'blue_lapse',
+  'red_reversal',
+  'hollow_purple',
+] as const;
+
+export type SpellId = typeof SPELL_ORDER[number];
+
+export function isSpellId(value: unknown): value is SpellId {
+  return typeof value === 'string' && (SPELL_ORDER as readonly string[]).includes(value);
+}
 
 export interface SpellStats {
   power: number; // 0..100

@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { InputManager } from '../src/engine/InputManager.ts';
 
-function withInput(check: (input: InputManager, win: EventTarget) => void): void {
+function withInput(check: (input: InputManager, win: EventTarget, doc: EventTarget & { querySelector: (selector: string) => unknown }) => void): void {
   // Minimal DOM event targets exercise the same listeners as manual play.
   const win = Object.assign(new EventTarget(), { closest: () => null });
-  const doc = Object.assign(new EventTarget(), { pointerLockElement: null });
+  const doc = Object.assign(new EventTarget(), { pointerLockElement: null, querySelector: () => null });
   const originals = ['window', 'document'].map(key => Object.getOwnPropertyDescriptor(globalThis, key));
   Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   const input = new InputManager({} as HTMLCanvasElement);
   try {
-    check(input, win);
+    check(input, win, doc);
   } finally {
     input.dispose();
     for (const [index, key] of ['window', 'document'].entries()) {
@@ -147,4 +147,29 @@ test('hitstop keeps combat tap edges for the resumed frame but drops meta shortc
   input.endFrame();
   assert.equal(input.wasSalvoPressed(), false);
   assert.equal(input.wasFirePressed(), false);
+}));
+
+test('visible menu, editable fields, and wheel events cannot leak duel shortcuts', () => withInput((input, win, doc) => {
+  let menuOpen = true;
+  doc.querySelector = () => menuOpen ? {} : null;
+  input.startSession(true);
+  key(win, 'keydown', 'KeyQ');
+  assert.equal(input.wasHeavyPressed(), false, 'menu keyboard input is inert');
+  win.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 100 }));
+  assert.equal(input.wasDeckSwapPressed(), false, 'menu wheel input is inert');
+
+  menuOpen = false;
+  key(win, 'keyup', 'KeyQ');
+  key(win, 'keydown', 'KeyQ');
+  assert.equal(input.wasHeavyPressed(), true, 'gameplay resumes after the menu closes');
+  input.endFrame();
+  key(win, 'keyup', 'KeyQ');
+
+  win.closest = (selector: string) => selector === 'input, textarea, select, [contenteditable]' ? {} : null;
+  key(win, 'keydown', 'KeyF');
+  assert.equal(input.wasHeavyPressed(), false, 'typing in a field is not a cast');
+  win.closest = () => null;
+  key(win, 'keyup', 'KeyF');
+  key(win, 'keydown', 'KeyF');
+  assert.equal(input.wasHeavyPressed(), true);
 }));

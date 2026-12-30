@@ -5,6 +5,7 @@ import { SpeechHud } from './ui/SpeechHud';
 import { setText, setClass, addClasses, removeClasses, setClassName, setChecked, setAttribute, setStyleProperty } from './ui/dom';
 import { EA, EA_LABEL } from './spells/EaConfig';
 import { GameEngine } from './engine/GameEngine';
+import { getSpellBehavior } from './spells/SpellBehavior.ts';
 import { GrimoireUI } from './ui/GrimoireUI';
 import { JugonDeckUI } from './ui/JugonDeckUI';
 import type { ArenaTheme, BossDifficulty, GraphicsQuality, HudState } from './types/game';
@@ -340,8 +341,12 @@ function updateHud(state: HudState): void {
     reticleChargeEl.setAttribute('stroke-dashoffset', dashOff);
   }
 
-  const gateEquipped = state.grimoire.slots.primary.spellId === 'gate_of_babylon';
-  const delugeEquipped = state.grimoire.slots.heavy.spellId === 'royal_deluge';
+  const primaryBehavior = getSpellBehavior(state.grimoire.slots.primary.spellId);
+  const heavyBehavior = getSpellBehavior(state.grimoire.slots.heavy.spellId);
+  const signatureBehavior = getSpellBehavior(state.grimoire.slots.signature.spellId);
+  const utilityBehavior = getSpellBehavior(state.grimoire.slots.utility.spellId);
+  const gateEquipped = primaryBehavior === 'royal_armory';
+  const delugeEquipped = heavyBehavior === 'royal_deluge';
   const showGate = gateEquipped && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
   const homing = gateEquipped && state.gateAimMode === 'homing';
   setClass(reticleEl, 'gate-equipped', showGate);
@@ -364,7 +369,7 @@ function updateHud(state: HudState): void {
   setClass(tbtnBeam, 'deluge-cooling', cooling);
   setClass(tbtnBeamHint, 'hidden', !cooling);
   if (tbtnBeamHint.textContent !== seconds) setText(tbtnBeamHint, seconds);
-  if (state.grimoire.slots.heavy.spellId === 'red_reversal') {
+  if (heavyBehavior === 'limitless_red') {
     const red = state.limitless.red;
     const redHint = red.chargeRatio > 0
       ? `${Math.round(red.chargeRatio * 100)}%`
@@ -444,30 +449,30 @@ function updateHud(state: HudState): void {
   syncDockSlot(gdockSlotUtility, gdockLabelUtility, gHud.slots.utility);
 
   setClass(tbtnFire, 'sealed', !gHud.slots.primary.equipped);
-  setClass(tbtnFire, 'cleave-mode', gHud.slots.primary.spellId === 'cleave');
-  setClass(tbtnFire, 'limitless-mode', gHud.slots.primary.spellId === 'blue_lapse');
+  setClass(tbtnFire, 'cleave-mode', primaryBehavior === 'cleave');
+  setClass(tbtnFire, 'limitless-mode', primaryBehavior === 'limitless_blue');
   setClass(tbtnFire, 'gate-ready', gateEquipped && state.gateReadyRatio >= 0.999);
   setText(tbtnFireLabel, gHud.slots.primary.shortLabel);
-  const bluePrimary = gHud.slots.primary.spellId === 'blue_lapse';
+  const bluePrimary = primaryBehavior === 'limitless_blue';
   const fireHint = bluePrimary
     ? state.limitless.blue.steering ? 'SWEEP' : state.limitless.blue.active ? 'TAP' : 'PLACE'
     : homing ? 'AUTO' : 'AIM';
   if (tbtnFireHint.textContent !== fireHint) setText(tbtnFireHint, fireHint);
   setClass(tbtnBeam, 'sealed', !gHud.slots.heavy.equipped);
-  setClass(tbtnBeam, 'dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');
-  setClass(tbtnBeam, 'limitless-mode', gHud.slots.heavy.spellId === 'red_reversal');
+  setClass(tbtnBeam, 'dismantle-mode', heavyBehavior === 'dismantle');
+  setClass(tbtnBeam, 'limitless-mode', heavyBehavior === 'limitless_red');
   setText(tbtnBeamLabel, gHud.slots.heavy.shortLabel);
 
   // Integrated Cooldown Badges in Unified Grimoire Dock + Mobile Touch Buttons
   const sigEquipped = gHud.slots.signature.equipped;
-  const isSpeechSig = gHud.slots.signature.spellId === 'cursed_speech';
+  const isSpeechSig = signatureBehavior === 'jugon';
   const inDuel = engine.input.isPlayActive && state.matchStatus === 'playing';
   speechHud.update(state.speech, state.jugonPreset, isSpeechSig && inDuel, inDuel,
     engine.sandbox.infiniteMana ? Infinity : state.playerMana, engine.sandbox.effectIntensity.screenFlash < .05);
-  const isFugaSig = gHud.slots.signature.spellId === 'fuga';
-  const isWcsSig = gHud.slots.signature.spellId === 'world_cutting_slash';
-  const isEnkiduSig = gHud.slots.signature.spellId === 'enkidu';
-  const isPurpleSig = gHud.slots.signature.spellId === 'hollow_purple';
+  const isFugaSig = signatureBehavior === 'fuga_arrow';
+  const isWcsSig = signatureBehavior === 'world_slash';
+  const isEnkiduSig = signatureBehavior === 'binding';
+  const isPurpleSig = signatureBehavior === 'limitless_purple';
   setClass(tbtnSalvo, 'sealed', !sigEquipped);
   setClass(tbtnSalvo, 'fuga-mode', isFugaSig);
   setClass(tbtnSalvo, 'wcs-mode', isWcsSig);
@@ -544,11 +549,11 @@ function updateHud(state: HudState): void {
   }
 
   const utilEquipped = gHud.slots.utility.equipped;
-  const isRctUtil = gHud.slots.utility.spellId === 'rct_domain_amp';
-  const isAirStepUtil = gHud.slots.utility.spellId === 'cursed_air_step';
-  const isShrineUtil = gHud.slots.utility.spellId === 'malevolent_shrine';
-  const isEaUtil = gHud.slots.utility.spellId === 'ea_enuma_elish';
-  const isBoogieUtil = gHud.slots.utility.spellId === 'boogie_woogie';
+  const isRctUtil = utilityBehavior === 'domain_amp';
+  const isAirStepUtil = utilityBehavior === 'air_step';
+  const isShrineUtil = utilityBehavior === 'shrine_domain';
+  const isEaUtil = utilityBehavior === 'ea_beam';
+  const isBoogieUtil = utilityBehavior === 'smart_clap';
   const utilLabel = gHud.slots.utility.name;
   if (tbtnBlink.getAttribute('aria-label') !== utilLabel) tbtnBlink.setAttribute('aria-label', utilLabel);
   setClass(tbtnBlink, 'ea-mode', isEaUtil);
@@ -818,6 +823,7 @@ const grimoireUi = new GrimoireUI(
 // 3-Tab Menu Switcher (Duel & Visual | Grimoire Codex | Kontrol & Sandbox)
 const setMenuTab = (tab: 'visual' | 'grimoire' | 'controls') => {
   closeJugonEditor(false);
+  if (tab !== 'grimoire') grimoireUi.cancelInteraction();
   const isVisual = tab === 'visual';
   const isGrimoire = tab === 'grimoire';
   const isControls = tab === 'controls';
@@ -846,6 +852,7 @@ tabBtnControls.addEventListener('click', () => setMenuTab('controls'));
 // ==================== MENU & TOP-CHIP ACTIONS ====================
 const restartDuel = (): void => {
   closeJugonEditor(false);
+  grimoireUi.cancelInteraction();
   engine.resetMatch();
   // Relock the pointer / reactivate the touch session after the result screen.
   engine.startPlay();
@@ -853,6 +860,7 @@ const restartDuel = (): void => {
 
 btnPlay.addEventListener('click', () => {
   closeJugonEditor(false);
+  grimoireUi.cancelInteraction();
   // "Lanjutkan" after victory/defeat must start a fresh duel; resuming with
   // zero HP would only replay the defeat.
   if (lastMatchStatus !== 'playing') engine.resetMatch();
@@ -861,6 +869,7 @@ btnPlay.addEventListener('click', () => {
 
 btnReset.addEventListener('click', () => {
   closeJugonEditor(false);
+  grimoireUi.cancelInteraction();
   engine.resetMatch();
   engine.startPlay();
 });
@@ -908,11 +917,13 @@ btnHudLock.addEventListener('click', (e) => {
 
 btnHudReset.addEventListener('click', (e) => {
   e.stopPropagation();
+  grimoireUi.cancelInteraction();
   engine.resetMatch();
 });
 
 btnHudMenu.addEventListener('click', (e) => {
   e.stopPropagation();
+  grimoireUi.cancelInteraction();
   engine.pausePlay();
 });
 
