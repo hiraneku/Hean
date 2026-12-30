@@ -363,7 +363,7 @@ Build memecah Three.js ke chunk `three-*.js` yang bisa di-cache terpisah dari ko
 | `src/spells/` | Katalog 20 spell, config tuning, `GrimoireManager`, `JugonDeck`, geometri Gate of Babylon |
 | `src/vfx/` | 35 modul visual: shader, partikel, trail, impact frame, monumen Shrine, kawah, decal |
 | `src/world/` | `ArenaWorld`, `DestructionSystem`, `MonolithSlicer` |
-| `src/ui/` | `GrimoireUI`, `JugonDeckUI`, `SpeechHud` |
+| `src/ui/` | `GrimoireUI`, `JugonDeckUI`, `SpeechHud`, helper DOM dirty-check (`dom.ts`) |
 | `src/types/` | `HudState`, `SandboxConfig`, `BoxObstacle`, dan tipe bersama |
 | `tools/` | 23 file tes Node (`node --experimental-strip-types --test`) |
 | `docs/` | Build produksi untuk GitHub Pages |

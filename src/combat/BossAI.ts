@@ -200,6 +200,15 @@ export class BossAI implements EnkiduTarget {
   private lookMatrix = new THREE.Matrix4();
   private targetQuat = new THREE.Quaternion();
   private readonly upVec = new THREE.Vector3(0, 1, 0);
+  // Scratch for per-frame movement/attack math (zero-GC on HP).
+  private readonly tmpGoal = new THREE.Vector3();
+  private readonly tmpDesiredVel = new THREE.Vector3();
+  private readonly tmpLookTarget = new THREE.Vector3();
+  private readonly tmpToPlayer = new THREE.Vector3();
+  private readonly tmpSigilDir = new THREE.Vector3();
+  private readonly tmpVelBefore = new THREE.Vector3();
+  private readonly tmpHitNormal = new THREE.Vector3();
+  private readonly unitScale = new THREE.Vector3(1, 1, 1);
 
   // Visuals
   public readonly group: THREE.Group;
@@ -1386,7 +1395,7 @@ export class BossAI implements EnkiduTarget {
       this.vel.copy(this.purpleCarryDir).multiplyScalar(speed);
       const stepDist = speed * dt;
       const steps = Math.max(1, Math.ceil(stepDist / Math.max(.6, this.radius * .45)));
-      const hitNormal = new THREE.Vector3();
+      const hitNormal = this.tmpHitNormal;
       let blocked = false;
       for (let i = 0; i < steps; i++) {
         this.pos.addScaledVector(this.purpleCarryDir, stepDist / steps);
@@ -1423,8 +1432,8 @@ export class BossAI implements EnkiduTarget {
       // The blade and supersonic voice shove use body-sized substeps so
       // thin walls and sliced roofs stay solid even at low FPS.
       if (this.delugeSwordDrop) this.vel.set(0, Math.min(0, this.vel.y), 0);
-      const velBefore = this.vel.clone();
-      const hitNormal = new THREE.Vector3();
+      const velBefore = this.tmpVelBefore.copy(this.vel);
+      const hitNormal = this.tmpHitNormal;
       const steps = this.delugeSwordDrop ? Math.max(1, Math.ceil(-this.vel.y * dt / this.radius)) :
         blast ? Math.max(1, Math.ceil(this.vel.length() * travelDt / (this.radius * .5))) : 1;
       const slamThreshold = blast ? 53 : 18;
@@ -1509,7 +1518,7 @@ export class BossAI implements EnkiduTarget {
       // Framerate-independent critically-damped smooth steering (zero stuttering or jerky waypoint snaps!)
       const hoverX = Math.cos(this.elapsedTime * 0.85) * 3.6;
       const hoverY = Math.sin(this.elapsedTime * 1.45) * 2.2;
-      const goal = new THREE.Vector3(
+      const goal = this.tmpGoal.set(
         this.targetPos.x + hoverX,
         this.targetPos.y + hoverY,
         this.targetPos.z
@@ -1527,7 +1536,7 @@ export class BossAI implements EnkiduTarget {
       const moveMult =
         (sandbox.bossDifficulty === 'hyper' ? 1.24 : sandbox.bossDifficulty === 'zen' ? 0.82 : 1.0) *
         phaseMove;
-      const desiredVel = this.smoothTarget.clone().sub(this.pos).multiplyScalar(2.35 * moveMult);
+      const desiredVel = this.tmpDesiredVel.subVectors(this.smoothTarget, this.pos).multiplyScalar(2.35 * moveMult);
       const maxSpeed = (this.phase === 3 ? 44 : this.phase === 2 ? 38 : 32) * moveMult;
       if (desiredVel.length() > maxSpeed) desiredVel.setLength(maxSpeed);
 
@@ -1550,7 +1559,7 @@ export class BossAI implements EnkiduTarget {
 
     // 4. Update Visuals with silky-smooth quaternion slerp (zero rotation snap!)
     const lookTarget = this.isBoogieConfused
-      ? this.pos.clone().addScaledVector(this.boogieMisleadDir, 32)
+      ? this.tmpLookTarget.copy(this.pos).addScaledVector(this.boogieMisleadDir, 32)
       : playerPos;
     this.group.position.copy(this.pos);
     if (this.launchTimer <= 0 && !this.restrained) {
@@ -1596,7 +1605,7 @@ export class BossAI implements EnkiduTarget {
       this.phase3Wings.rotation.z = Math.sin(this.elapsedTime * 3.1) * 0.14;
     }
 
-    const toPlayerDir = lookTarget.clone().sub(this.pos).normalize();
+    const toPlayerDir = this.tmpSigilDir.subVectors(lookTarget, this.pos).normalize();
     this.mainSigil.update(dt);
     this.mainSigil.mesh.position.copy(this.pos).addScaledVector(toPlayerDir, 3.3);
     this.mainSigil.mesh.lookAt(lookTarget);
@@ -1679,7 +1688,7 @@ export class BossAI implements EnkiduTarget {
    * - Colossal Cataclysm Blast Orbs (reference2.mp4)
    */
   private updateAttacks(dt: number, playerPos: THREE.Vector3, playerVel: THREE.Vector3): void {
-    const toPlayer = playerPos.clone().sub(this.pos);
+    const toPlayer = this.tmpToPlayer.subVectors(playerPos, this.pos);
     const dist = Math.max(1, toPlayer.length());
 
     if (this.attackMode === 'idle') {
@@ -1687,7 +1696,7 @@ export class BossAI implements EnkiduTarget {
       this.telegraphLine.visible = false;
       this.mainSigil.setCharge(0.25);
       const scaleSmooth = 1 - Math.exp(-7 * dt);
-      this.mainSigil.mesh.scale.lerp(new THREE.Vector3(1, 1, 1), scaleSmooth);
+      this.mainSigil.mesh.scale.lerp(this.unitScale, scaleSmooth);
 
       this.attackTimer -= dt;
       if (this.attackTimer <= 0) {

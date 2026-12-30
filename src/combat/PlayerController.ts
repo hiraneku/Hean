@@ -478,6 +478,18 @@ export class PlayerController {
   public ragdollBlend = 0;
   private readonly ragdollDeltaQuat = new THREE.Quaternion();
   private readonly ragdollAxisTmp = new THREE.Vector3();
+  private readonly cameraEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  // Per-frame locomotion scratch. Event/cast code may still allocate its own
+  // vectors when it needs to retain them past this update.
+  private readonly tmpForward = new THREE.Vector3();
+  private readonly tmpRight = new THREE.Vector3();
+  private readonly tmpMoveInput = new THREE.Vector3();
+  private readonly tmpToBoss = new THREE.Vector3();
+  private readonly tmpHorizontalVel = new THREE.Vector3();
+  private readonly tmpCurrentDir = new THREE.Vector3();
+  private readonly tmpDesiredVel = new THREE.Vector3();
+  private readonly tmpVelBeforeHit = new THREE.Vector3();
+  private readonly tmpHitNormal = new THREE.Vector3();
 
   private world: ArenaWorld;
   private destruction: DestructionSystem;
@@ -903,15 +915,14 @@ export class PlayerController {
     this.pendingLaunchVel = null;
   }
 
-  public getCameraForward(): THREE.Vector3 {
-    const dir = new THREE.Vector3(0, 0, -1);
-    const euler = new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ');
-    dir.applyEuler(euler).normalize();
-    return dir;
+  public getCameraForward(target = new THREE.Vector3()): THREE.Vector3 {
+    const euler = this.cameraEuler ?? new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ');
+    euler.set(this.pitch, this.yaw, 0, 'YXZ');
+    return target.set(0, 0, -1).applyEuler(euler).normalize();
   }
 
-  public getCameraRight(): THREE.Vector3 {
-    return new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).normalize();
+  public getCameraRight(target = new THREE.Vector3()): THREE.Vector3 {
+    return target.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).normalize();
   }
 
   public getDashCooldownRatio(): number {
@@ -1210,7 +1221,7 @@ export class PlayerController {
     this.fpPitchKick *= Math.exp(-14.0 * dt);
 
     if (autoLook && sandbox.targetLock && this.manualLookCooldown <= 0) {
-      const toBoss = bossPos.clone().sub(this.pos);
+      const toBoss = this.tmpToBoss.subVectors(bossPos, this.pos);
       const horiz = Math.hypot(toBoss.x, toBoss.z);
       if (horiz > 1.5) {
         const desiredYaw = Math.atan2(-toBoss.x, -toBoss.z);
@@ -1287,10 +1298,10 @@ export class PlayerController {
     this.squashTimer = Math.max(0, this.squashTimer - dt * 4.5);
     this.jumpStretchTimer = Math.max(0, this.jumpStretchTimer - dt * 5.0);
 
-    const forward = this.getCameraForward();
-    const right = this.getCameraRight();
+    const forward = this.getCameraForward(this.tmpForward);
+    const right = this.getCameraRight(this.tmpRight);
     const axes = input.getMoveAxes();
-    const moveInput = new THREE.Vector3();
+    const moveInput = this.tmpMoveInput.set(0, 0, 0);
     moveInput.addScaledVector(forward, axes.forward);
     moveInput.addScaledVector(right, axes.x);
     moveInput.y += axes.vertical;
@@ -2051,7 +2062,7 @@ export class PlayerController {
 
       if (this.movementMode === 'ground') {
         // 2. Smooth Walk / Super-Sprint & Power Slide (C / Ctrl / DOWN while sprinting!)
-        const horizVel = new THREE.Vector3(this.vel.x, 0, this.vel.z);
+        const horizVel = this.tmpHorizontalVel.set(this.vel.x, 0, this.vel.z);
         const horizSpd = horizVel.length();
         const wantsSprint =
           groundInputMag > 0.2 &&
@@ -2142,7 +2153,7 @@ export class PlayerController {
           if (inputMag > 0.06) {
             const curSpd = this.vel.length();
             if (curSpd > 8) {
-              const curDir = this.vel.clone().divideScalar(curSpd);
+              const curDir = this.tmpCurrentDir.copy(this.vel).divideScalar(curSpd);
               const curveAlpha = 1 - Math.exp(-3.8 * dt);
               curDir.lerp(moveInput, curveAlpha).normalize();
               this.vel.copy(curDir).multiplyScalar(curSpd);
@@ -2152,14 +2163,14 @@ export class PlayerController {
           const curSpd = this.vel.length();
           const targetSpd = cruiseSpeed * inputMag;
           if (curSpd > 14) {
-            const curDir = this.vel.clone().divideScalar(curSpd);
+            const curDir = this.tmpCurrentDir.copy(this.vel).divideScalar(curSpd);
             const turnAlpha = 1 - Math.exp(-7.4 * dt);
             const newDir = curDir.lerp(moveInput, turnAlpha).normalize();
             const spdAlpha = 1 - Math.exp(-6.2 * dt);
             const newSpd = THREE.MathUtils.lerp(curSpd, Math.max(targetSpd, curSpd * 0.94), spdAlpha);
             this.vel.copy(newDir).multiplyScalar(newSpd);
           } else {
-            const desiredVel = moveInput.clone().multiplyScalar(targetSpd);
+            const desiredVel = this.tmpDesiredVel.copy(moveInput).multiplyScalar(targetSpd);
             this.vel.lerp(desiredVel, 1 - Math.exp(-9.0 * dt));
           }
         } else {
@@ -2178,10 +2189,10 @@ export class PlayerController {
 
     // Integrate & collide against arena floor & monoliths
     const speedBeforeHit = this.vel.length();
-    const velBeforeHit = this.vel.clone();
+    const velBeforeHit = this.tmpVelBeforeHit.copy(this.vel);
     const wasGroundedBefore = this.isGrounded;
     this.pos.addScaledVector(this.vel, dt);
-    const hitNormal = new THREE.Vector3();
+    const hitNormal = this.tmpHitNormal;
     const hitSurface = this.world.resolveSphereCollision(this.pos, this.vel, this.radius, hitNormal);
 
     // Smooth Automatic Landing & Slope-Stick Detection (Flight -> Ground, plus silky walking down sliced slopes!)

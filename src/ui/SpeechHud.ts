@@ -1,5 +1,6 @@
 import { CURSED_SPEECH as S, SPEECH_COMMANDS, speechWordActive, type SpeechStatus } from '../spells/CursedSpeechConfig';
 import { JUGON_PRESET_KEY, JUGON_SLOTS, JUGON_SLOT_KEYS, otherJugonPreset, type JugonPreset, type JugonSlot } from '../spells/JugonDeck';
+import { setText, setClass, setAttribute, setStyleProperty } from './dom';
 
 const HINTS = {
   miss: 'TIDAK MENGENAI',
@@ -51,13 +52,13 @@ export class SpeechHud {
   }
 
   public update(state: SpeechStatus, preset: JugonPreset, showPalette: boolean, inDuel: boolean, mana: number, muteMotion: boolean): void {
-    this.palette.classList.toggle('hidden', !showPalette);
+    setClass(this.palette, 'hidden', !showPalette);
     if (showPalette) {
       if (this.presetId.textContent !== preset.id || this.presetName.textContent !== preset.name || !this.swap.hasAttribute('aria-label')) {
         const next = otherJugonPreset(preset.id);
-        this.presetId.textContent = preset.id;
-        this.presetName.textContent = preset.name;
-        this.swap.setAttribute('aria-label', `Preset ${preset.id} · ${preset.name}. Ganti ke ${next}`);
+        setText(this.presetId, preset.id);
+        setText(this.presetName, preset.name);
+        setAttribute(this.swap, 'aria-label', `Preset ${preset.id} · ${preset.name}. Ganti ke ${next}`);
         this.swap.title = `Ganti ke ${next} (${JUGON_PRESET_KEY})`;
         this.palette.dataset.preset = preset.id;
       }
@@ -79,7 +80,7 @@ export class SpeechHud {
         state.silenceLeft > 0 ? `BUNGKAM · ${state.silenceLeft.toFixed(1)}s` :
         state.weakenLeft > 0 ? `MELEMAH -50% · ${state.weakenLeft.toFixed(1)}s` :
         selectedCooldown > .01 ? `PULIH · ${selectedCooldown.toFixed(1)}s` : !state.hasMana ? 'MANA KURANG' : `SIAP · ${S.range} m`;
-      if (this.readout.textContent !== text) this.readout.textContent = text;
+      setText(this.readout, text);
       const mode = state.binding || state.silenceLeft > 0 || state.weakenLeft > 0 || state.freezeLeft > 0
         ? 'bound' : makingWord ? 'cast' : selectedCooldown > .01 || !state.hasMana ? 'wait' : 'ready';
       if (this.palette.dataset.mode !== mode) this.palette.dataset.mode = mode;
@@ -88,42 +89,42 @@ export class SpeechHud {
         const spec = SPEECH_COMMANDS[command];
         if (button.dataset.command !== command) {
           button.dataset.command = command;
-          button.style.setProperty('--word-color', spec.color);
+          setStyleProperty(button, '--word-color', spec.color);
           button.title = `${spec.reading} · ${spec.description}`;
-          card.rune.textContent = spec.rune;
-          card.name.textContent = spec.label;
-          card.mana.textContent = String(spec.mana);
+          setText(card.rune, spec.rune);
+          setText(card.name, spec.label);
+          setText(card.mana, String(spec.mana));
         }
         const selected = String(state.selected === command);
         const voiced = speechWordActive(state, command);
         const remaining = state.cooldowns[command];
         const cooldown = !voiced && remaining > .01 ? Math.ceil(remaining) : 0;
         const label = `${spec.label}, ${spec.mana} mana${voiced ? ', aktif' : cooldown ? `, pulih ${cooldown} detik` : ''}`;
-        if (button.getAttribute('aria-pressed') !== selected) button.setAttribute('aria-pressed', selected);
-        if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
-        button.classList.toggle('voiced', voiced);
-        button.classList.toggle('cooling', cooldown > 0);
-        button.classList.toggle('low-mana', mana < spec.mana);
+        setAttribute(button, 'aria-pressed', selected);
+        setAttribute(button, 'aria-label', label);
+        setClass(button, 'voiced', voiced);
+        setClass(button, 'cooling', cooldown > 0);
+        setClass(button, 'low-mana', mana < spec.mana);
         const value = cooldown ? `${cooldown}s` : '';
-        if (badge.textContent !== value) badge.textContent = value;
+        setText(badge, value);
       }
     }
     const caption = inDuel ? state.caption : null;
     if (!caption) {
-      this.caption.classList.add('hidden');
+      setClass(this.caption, 'hidden', true);
       this.captionId = 0;
     } else if (caption.id !== this.captionId) {
       this.captionId = caption.id;
-      this.caption.classList.add('hidden');
+      setClass(this.caption, 'hidden', true);
       const spec = SPEECH_COMMANDS[caption.command];
-      this.caption.style.setProperty('--word-color', spec.color);
-      this.caption.classList.toggle('speech-soft-motion', muteMotion);
-      this.word.textContent = spec.japanese;
+      setStyleProperty(this.caption, '--word-color', spec.color);
+      setClass(this.caption, 'speech-soft-motion', muteMotion);
+      setText(this.word, spec.japanese);
       this.word.dataset.ink = spec.japanese;
-      this.reading.textContent = `${spec.reading}  /  ${spec.label}`;
+      setText(this.reading, `${spec.reading}  /  ${spec.label}`);
       // A new word gets a fresh reveal; don't restart the animation per frame.
       void this.caption.offsetWidth;
-      this.caption.classList.remove('hidden');
+      setClass(this.caption, 'hidden', false);
     }
   }
 }

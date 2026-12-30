@@ -53,6 +53,9 @@ export class InputManager {
   private heavyPressed = false;
   private virtualBeamQueued = false;
   private onActiveChange?: (active: boolean) => void;
+  // Reused by the single-player update loop; callers consume values immediately.
+  private readonly moveAxesResult = { x: 0, forward: 0, vertical: 0 };
+  private readonly mouseDeltaResult = { x: 0, y: 0 };
 
   constructor(canvas: HTMLCanvasElement, onActiveChange?: (active: boolean) => void) {
     this.canvas = canvas;
@@ -359,19 +362,18 @@ export class InputManager {
       vertical -= 1;
     }
 
-    return {
-      x: Math.max(-1, Math.min(1, x)),
-      forward: Math.max(-1, Math.min(1, forward)),
-      vertical: Math.max(-1, Math.min(1, vertical)),
-    };
+    this.moveAxesResult.x = Math.max(-1, Math.min(1, x));
+    this.moveAxesResult.forward = Math.max(-1, Math.min(1, forward));
+    this.moveAxesResult.vertical = Math.max(-1, Math.min(1, vertical));
+    return this.moveAxesResult;
   }
 
   public consumeMouseDelta(): { x: number; y: number } {
-    const dx = this.mouseDeltaX;
-    const dy = this.mouseDeltaY;
+    this.mouseDeltaResult.x = this.mouseDeltaX;
+    this.mouseDeltaResult.y = this.mouseDeltaY;
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
-    return { x: dx, y: dy };
+    return this.mouseDeltaResult;
   }
 
   /**

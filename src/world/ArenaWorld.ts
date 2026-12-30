@@ -71,6 +71,20 @@ export class ArenaWorld {
   private readonly tmpDownDir = new THREE.Vector3(0, -1, 0);
   private readonly eaHeading = new THREE.Vector3(0, 0, -1);
   private readonly eaGoal = new THREE.Vector3();
+  // Scratch for resolveSphereCollision / raycast / damageBreakableNear hot paths.
+  private readonly tmpCollideNormal = new THREE.Vector3();
+  private readonly tmpCollideClosest = new THREE.Vector3();
+  private readonly tmpCollideDiff = new THREE.Vector3();
+  private readonly tmpCollideMeshNorm = new THREE.Vector3();
+  private readonly tmpRayHitNormal = new THREE.Vector3();
+  private readonly tmpRayCandNormal = new THREE.Vector3();
+  private readonly tmpBreakClosest = new THREE.Vector3();
+  private readonly tmpGroundNormal = new THREE.Vector3();
+  private readonly tmpBestGroundNormal = new THREE.Vector3();
+  private readonly tmpWallClosest = new THREE.Vector3();
+  private readonly tmpWallNormal = new THREE.Vector3();
+  private readonly tmpWallBestPoint = new THREE.Vector3();
+  private readonly tmpWallBestNormal = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, isMobile = false) {
     // 1. Crisp Daylight Lighting scaled for Titanic monoliths & vast horizon
@@ -347,6 +361,17 @@ export class ArenaWorld {
     this.ambientGeo.setDrawRange(0, drawCount);
   }
 
+  /** Resize the sun shadow map when the graphics preset changes (HP savings). */
+  public setShadowMapSize(size: number): void {
+    const s = Math.max(256, Math.min(2048, Math.round(size)));
+    if (this.sunLight.shadow.mapSize.x === s) return;
+    this.sunLight.shadow.mapSize.set(s, s);
+    if (this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+  }
+
   public setTheme(theme: ArenaTheme): void {
     const u = this.skyMat.uniforms;
     if (theme === 'sunset') {
@@ -603,6 +628,45 @@ export class ArenaWorld {
     return tex;
   }
 
+  /** Shared Hollow Purple tunnel shader for all rock materials (single source). */
+  private applyRockBeamHole(mat: THREE.Material): void {
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.beamHoleUniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vBeamHoleWorldPos;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBeamHoleWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 1.0 - holeRim * .55;')
+        .replace('#include <common>', `#include <common>
+          uniform int uBeamHoleCount;
+          uniform vec3 uBeamHoleOrigin[10];
+          uniform vec3 uBeamHoleDir[10];
+          uniform float uBeamHoleRadius[10];
+          uniform float uBeamHoleRange[10];
+          varying vec3 vBeamHoleWorldPos;
+        `)
+        .replace('void main() {', `void main() {
+          float holeRim = 0.0;
+          for (int i = 0; i < 10; i++) {
+            if (i >= uBeamHoleCount) break;
+            vec3 holeRel = vBeamHoleWorldPos - uBeamHoleOrigin[i];
+            float holeAlong = dot(holeRel, uBeamHoleDir[i]);
+            if (holeAlong < -0.4 || holeAlong > uBeamHoleRange[i]) continue;
+            vec3 holePerp = holeRel - uBeamHoleDir[i] * holeAlong;
+            float holeDist = length(holePerp);
+            float holeEdge = 0.90
+              + 0.115 * sin(vBeamHoleWorldPos.y * 1.7 + vBeamHoleWorldPos.x * 0.63)
+              + 0.065 * sin(vBeamHoleWorldPos.z * 2.4 - vBeamHoleWorldPos.y * 0.8)
+              + 0.045 * sin((vBeamHoleWorldPos.x + vBeamHoleWorldPos.z) * 3.1);
+            float holeCut = uBeamHoleRadius[i] * holeEdge;
+            holeRim = max(holeRim, 1.0 - smoothstep(holeCut, holeCut * 1.22, holeDist));
+            if (holeDist < holeCut) discard;
+          }
+        `);
+    };
+    mat.customProgramCacheKey = () => 'hean-rock-beam-hole-v1';
+  }
+
   /**
    * Builds a colossal, Titanic brutalist rock & monolith landscape across the 1,120m x 1,120m arena.
    * ZERO GHOST BLOCKS: Every single monolith, slab, overhang, spire, and tilted megalith is
@@ -663,41 +727,7 @@ export class ArenaWorld {
         metalness: .05,
         side: THREE.DoubleSide,
       });
-      mat.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, this.beamHoleUniforms);
-        shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vBeamHoleWorldPos;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBeamHoleWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 1.0 - holeRim * .55;')
-          .replace('#include <common>', `#include <common>
-            uniform int uBeamHoleCount;
-            uniform vec3 uBeamHoleOrigin[10];
-            uniform vec3 uBeamHoleDir[10];
-            uniform float uBeamHoleRadius[10];
-            uniform float uBeamHoleRange[10];
-            varying vec3 vBeamHoleWorldPos;
-          `)
-          .replace('void main() {', `void main() {
-            float holeRim = 0.0;
-            for (int i = 0; i < 10; i++) {
-              if (i >= uBeamHoleCount) break;
-              vec3 holeRel = vBeamHoleWorldPos - uBeamHoleOrigin[i];
-              float holeAlong = dot(holeRel, uBeamHoleDir[i]);
-              if (holeAlong < -0.4 || holeAlong > uBeamHoleRange[i]) continue;
-              vec3 holePerp = holeRel - uBeamHoleDir[i] * holeAlong;
-              float holeDist = length(holePerp);
-              float holeEdge = 0.90
-                + 0.115 * sin(vBeamHoleWorldPos.y * 1.7 + vBeamHoleWorldPos.x * 0.63)
-                + 0.065 * sin(vBeamHoleWorldPos.z * 2.4 - vBeamHoleWorldPos.y * 0.8)
-                + 0.045 * sin((vBeamHoleWorldPos.x + vBeamHoleWorldPos.z) * 3.1);
-              float holeCut = uBeamHoleRadius[i] * holeEdge;
-              holeRim = max(holeRim, 1.0 - smoothstep(holeCut, holeCut * 1.22, holeDist));
-              if (holeDist < holeCut) discard;
-            }
-          `);
-      };
-      mat.customProgramCacheKey = () => 'hean-rock-beam-hole-v1';
+      this.applyRockBeamHole(mat);
       this.rockMats.push(mat);
       return mat;
     };
@@ -789,41 +819,7 @@ export class ArenaWorld {
       metalness: 0.06,
       side: THREE.DoubleSide,
     });
-    breakMat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.beamHoleUniforms);
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBeamHoleWorldPos;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBeamHoleWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 1.0 - holeRim * .55;')
-        .replace('#include <common>', `#include <common>
-          uniform int uBeamHoleCount;
-          uniform vec3 uBeamHoleOrigin[10];
-          uniform vec3 uBeamHoleDir[10];
-          uniform float uBeamHoleRadius[10];
-          uniform float uBeamHoleRange[10];
-          varying vec3 vBeamHoleWorldPos;
-        `)
-        .replace('void main() {', `void main() {
-          float holeRim = 0.0;
-          for (int i = 0; i < 10; i++) {
-            if (i >= uBeamHoleCount) break;
-            vec3 holeRel = vBeamHoleWorldPos - uBeamHoleOrigin[i];
-            float holeAlong = dot(holeRel, uBeamHoleDir[i]);
-            if (holeAlong < -0.4 || holeAlong > uBeamHoleRange[i]) continue;
-            vec3 holePerp = holeRel - uBeamHoleDir[i] * holeAlong;
-            float holeDist = length(holePerp);
-            float holeEdge = 0.90
-              + 0.115 * sin(vBeamHoleWorldPos.y * 1.7 + vBeamHoleWorldPos.x * 0.63)
-              + 0.065 * sin(vBeamHoleWorldPos.z * 2.4 - vBeamHoleWorldPos.y * 0.8)
-              + 0.045 * sin((vBeamHoleWorldPos.x + vBeamHoleWorldPos.z) * 3.1);
-            float holeCut = uBeamHoleRadius[i] * holeEdge;
-            holeRim = max(holeRim, 1.0 - smoothstep(holeCut, holeCut * 1.22, holeDist));
-            if (holeDist < holeCut) discard;
-          }
-        `);
-    };
-    breakMat.customProgramCacheKey = () => 'hean-rock-beam-hole-v1';
+    this.applyRockBeamHole(breakMat);
 
     const breakableSpecs: [number, number, number, number][] = [
       [-46, -6, 14.0, 52],
@@ -931,10 +927,13 @@ export class ArenaWorld {
     let bestY = -1;
     let onRoof = false;
     let bestNormal: THREE.Vector3 | undefined;
+    const candidateNormal = this.tmpGroundNormal ?? new THREE.Vector3();
+    const bestNormalScratch = this.tmpBestGroundNormal ?? new THREE.Vector3();
 
     if (pos.y <= maxDrop) {
       bestY = 0;
-      bestNormal = new THREE.Vector3(0, 1, 0);
+      bestNormalScratch.set(0, 1, 0);
+      bestNormal = bestNormalScratch;
     }
 
     const margin = 1.35;
@@ -971,7 +970,7 @@ export class ArenaWorld {
             let nY = 1;
             let worldN: THREE.Vector3 | undefined;
             if (hit.face) {
-              worldN = hit.face.normal.clone().applyMatrix3(this.tmpNormMat).normalize();
+              worldN = candidateNormal.copy(hit.face.normal).applyMatrix3(this.tmpNormMat).normalize();
               if (worldN.y < 0) worldN.negate();
               nY = worldN.y;
             }
@@ -979,7 +978,8 @@ export class ArenaWorld {
             if (nY >= 0.36) {
               bestY = surfY;
               onRoof = true;
-              bestNormal = worldN ?? new THREE.Vector3(0, 1, 0);
+              bestNormalScratch.copy(worldN ?? candidateNormal.set(0, 1, 0));
+              bestNormal = bestNormalScratch;
               break;
             }
           }
@@ -992,12 +992,13 @@ export class ArenaWorld {
       if (gap >= -0.75 && gap <= maxDrop && roofY > bestY) {
         bestY = roofY;
         onRoof = true;
-        bestNormal = new THREE.Vector3(0, 1, 0);
+        bestNormalScratch.set(0, 1, 0);
+        bestNormal = bestNormalScratch;
       }
     }
 
     if (bestY < 0) return null;
-    return { y: bestY, onObstacleRoof: onRoof, normal: bestNormal };
+    return { y: bestY, onObstacleRoof: onRoof, normal: bestNormal?.clone() };
   }
 
   /**
@@ -1012,7 +1013,10 @@ export class ArenaWorld {
     let bestPoint: THREE.Vector3 | null = null;
     let bestNormal: THREE.Vector3 | null = null;
 
-    const closest = new THREE.Vector3();
+    const closest = this.tmpWallClosest ?? new THREE.Vector3();
+    const candidateNormal = this.tmpWallNormal ?? new THREE.Vector3();
+    const bestPointScratch = this.tmpWallBestPoint ?? new THREE.Vector3();
+    const bestNormalScratch = this.tmpWallBestNormal ?? new THREE.Vector3();
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
       if (obs.intact === false || !obs.mesh.visible) continue;
@@ -1064,8 +1068,8 @@ export class ArenaWorld {
           const d = this.tmpLocalPos.distanceTo(this.tmpTriClosest);
           if (d > 0.001 && d < bestDist) {
             bestDist = d;
-            bestPoint = this.tmpTriClosest.clone().applyMatrix4(obs.mesh.matrixWorld);
-            bestNormal = this.tmpWorldDiff.clone();
+            bestPoint = bestPointScratch.copy(this.tmpTriClosest).applyMatrix4(obs.mesh.matrixWorld);
+            bestNormal = bestNormalScratch.copy(this.tmpWorldDiff);
           }
         }
         continue;
@@ -1078,19 +1082,19 @@ export class ArenaWorld {
       if (horizDist < 0.001 || horizDist >= bestDist) continue;
       if (Math.abs(pos.y - closest.y) > 1.8) continue;
 
-      const n = new THREE.Vector3();
+      const n = candidateNormal;
       if (Math.abs(dx) >= Math.abs(dz)) {
         n.set(dx > 0 ? 1 : -1, 0, 0);
       } else {
         n.set(0, 0, dz > 0 ? 1 : -1);
       }
       bestDist = horizDist;
-      bestPoint = closest.clone();
-      bestNormal = n;
+      bestPoint = bestPointScratch.copy(closest);
+      bestNormal = bestNormalScratch.copy(n);
     }
 
     if (!bestPoint || !bestNormal) return null;
-    return { point: bestPoint, normal: bestNormal, distance: bestDist };
+    return { point: bestPoint.clone(), normal: bestNormal.clone(), distance: bestDist };
   }
 
   /**
@@ -1257,7 +1261,7 @@ export class ArenaWorld {
     outNormal?: THREE.Vector3
   ): boolean {
     let collided = false;
-    const hitNormal = new THREE.Vector3();
+    const hitNormal = this.tmpCollideNormal ?? new THREE.Vector3();
 
     if (pos.y < radius) {
       pos.y = radius;
@@ -1294,10 +1298,10 @@ export class ArenaWorld {
       collided = true;
     }
 
-    const closest = new THREE.Vector3();
-    const diff = new THREE.Vector3();
+    const closest = this.tmpCollideClosest ?? new THREE.Vector3();
+    const diff = this.tmpCollideDiff ?? new THREE.Vector3();
     const rSq = radius * radius;
-    const meshHitNorm = new THREE.Vector3();
+    const meshHitNorm = this.tmpCollideMeshNorm ?? new THREE.Vector3();
 
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
@@ -1632,6 +1636,7 @@ export class ArenaWorld {
   }
 
   public raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): RayHit | null {
+    const rayHitNormal = this.tmpRayHitNormal ?? new THREE.Vector3();
     let bestDist = maxDist;
     let hitNormal: THREE.Vector3 | null = null;
     let obstacle: BoxObstacle | undefined;
@@ -1641,12 +1646,13 @@ export class ArenaWorld {
       const t = -origin.y / dir.y;
       if (t >= 0 && t < bestDist) {
         bestDist = t;
-        hitNormal = new THREE.Vector3(0, 1, 0);
+        rayHitNormal.set(0, 1, 0);
+        hitNormal = rayHitNormal;
         isGround = true;
       }
     }
 
-    const candNormal = new THREE.Vector3();
+    const candNormal = this.tmpRayCandNormal ?? new THREE.Vector3();
     for (let i = 0; i < this.obstacles.length; i++) {
       const obs = this.obstacles[i];
       if (obs.intact === false || !obs.mesh.visible) continue;
@@ -1670,11 +1676,11 @@ export class ArenaWorld {
           isGround = false;
           if (hits[0].face) {
             this.tmpNormMat.getNormalMatrix(obs.mesh.matrixWorld);
-            const wn = hits[0].face.normal.clone().applyMatrix3(this.tmpNormMat).normalize();
+            const wn = rayHitNormal.copy(hits[0].face.normal).applyMatrix3(this.tmpNormMat).normalize();
             if (wn.dot(dir) > 0) wn.negate();
             hitNormal = wn;
           } else {
-            hitNormal = dir.clone().negate();
+            hitNormal = rayHitNormal.copy(dir).negate();
           }
         } else if (broadHit === 0) {
           // Fallback: if origin started deep inside a moving sliced chunk's local bounding box, block immediately!
@@ -1684,7 +1690,7 @@ export class ArenaWorld {
             bestDist = 0;
             obstacle = obs;
             isGround = false;
-            hitNormal = dir.clone().negate();
+            hitNormal = rayHitNormal.copy(dir).negate();
           }
         }
         continue;
@@ -1707,13 +1713,13 @@ export class ArenaWorld {
           bestDist = tLocal;
           obstacle = obs;
           isGround = false;
-          hitNormal = this.tmpRayNormLocal.clone().applyQuaternion(obs.mesh.quaternion).normalize();
+          hitNormal = rayHitNormal.copy(this.tmpRayNormLocal).applyQuaternion(obs.mesh.quaternion).normalize();
         }
       } else if (broadHit < bestDist) {
         bestDist = broadHit;
         obstacle = obs;
         isGround = false;
-        hitNormal = candNormal.clone();
+        hitNormal = rayHitNormal.copy(candNormal);
       }
     }
 
@@ -1722,7 +1728,8 @@ export class ArenaWorld {
     if (!isGround && this.pointInsideBeamHole(finalPoint)) return null;
     return {
       point: finalPoint,
-      normal: hitNormal,
+      // Single allocation for the caller-owned normal (tracker is scratch).
+      normal: hitNormal.clone(),
       distance: bestDist,
       isGround,
       ...(obstacle && { obstacle }),
@@ -1744,7 +1751,7 @@ export class ArenaWorld {
     damage: number
   ): BoxObstacle[] {
     const shattered: BoxObstacle[] = [];
-    const closest = new THREE.Vector3();
+    const closest = this.tmpBreakClosest ?? new THREE.Vector3();
     const rSq = radius * radius;
 
     for (let i = 0; i < this.obstacles.length; i++) {

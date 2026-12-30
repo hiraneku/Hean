@@ -149,6 +149,8 @@ export class GameEngine {
   // not hand the GC a new dozen Vector3s at 60-120 fps.
   private readonly fpEyePos = new THREE.Vector3();
   private readonly fpFinalPos = new THREE.Vector3();
+  private readonly camForward = new THREE.Vector3();
+  private readonly camRight = new THREE.Vector3();
   private readonly camPivot = new THREE.Vector3();
   private readonly camBackDir = new THREE.Vector3();
   private readonly camFinalPos = new THREE.Vector3();
@@ -164,6 +166,8 @@ export class GameEngine {
   private readonly eaOcclusionDir = new THREE.Vector3();
   private readonly eaRelicProbe = new THREE.Vector3();
   private readonly prevFreezeCenter = new THREE.Vector3();
+  private readonly speechOffset = new THREE.Vector3();
+  private readonly speechRight = new THREE.Vector3();
   private hadFreezeZone = false;
   private resizeRaf = 0;
   private viewportWidth = 0;
@@ -221,13 +225,14 @@ export class GameEngine {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: false,
+      stencil: false,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height);
-    // Cap DPR at 1.15 on mobile phones (cuts fill-rate ~42% for silky 55-60 FPS while staying super crisp!)
-    const maxDpr = this.isMobile ? 1.15 : 2.0;
+    // Single source of truth for DPR caps (see getEffectiveDpr): HP Balanced
+    // is capped at 1.05 to cut fill-rate for stable 55-60 FPS.
     this.renderer.localClippingEnabled = true; // Gate relics emerge through individual aperture planes.
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    this.renderer.setPixelRatio(this.getEffectiveDpr(this.sandbox.graphicsQuality));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.autoClear = false;
@@ -635,6 +640,10 @@ export class GameEngine {
     this.viewportHeight = height;
     this.viewportDpr = dpr;
     this.renderer.shadowMap.enabled = quality !== 'lite';
+    // Resize the shadow map with the preset so HP Balanced/Lite actually
+    // saves fill-rate instead of keeping the construction-time size.
+    const shadowSize = quality === 'high' ? (this.isMobile ? 1024 : 2048) : 1024;
+    this.world.setShadowMapSize(shadowSize);
     this.renderer.shadowMap.needsUpdate = true;
 
     this.post.setQuality(quality, Math.floor(width * dpr), Math.floor(height * dpr));
@@ -1851,9 +1860,10 @@ export class GameEngine {
   }
 
   private speechAudibility(point: THREE.Vector3): [number, number] {
-    const offset = point.clone().sub(this.camera.position);
+    const offset = (this.speechOffset ?? new THREE.Vector3()).copy(point).sub(this.camera.position);
     const distance = offset.length();
-    return [offset.dot(this.player.getCameraRight()) / Math.max(distance, 1), 1 / (1 + distance * .006)];
+    const right = this.player.getCameraRight(this.speechRight ?? new THREE.Vector3());
+    return [offset.dot(right) / Math.max(distance, 1), 1 / (1 + distance * .006)];
   }
 
   private eaAim(phase: 'focus' | 'beam', age: number, tracking = false, allowLock = true): EaBearing {
@@ -2359,7 +2369,6 @@ export class GameEngine {
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox, speechDt);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
           this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos, this.showBluePreview());
-        this.syncLimitlessLens();
           this.syncLimitlessLens();
           this.stepSpeech(simDt);
           const postZone = this.speech.freezeZone;
@@ -2706,8 +2715,8 @@ export class GameEngine {
   };
 
   private updateCamera(dt: number, applyShake: boolean, snap = false): void {
-    const forward = this.player.getCameraForward();
-    const right = this.player.getCameraRight();
+    const forward = this.player.getCameraForward(this.camForward ?? new THREE.Vector3());
+    const right = this.player.getCameraRight(this.camRight ?? new THREE.Vector3());
     const speed = this.player.vel.length();
     const launched = this.player.isLaunched();
     const clashActive = this.projectiles.isBeamClashActive();

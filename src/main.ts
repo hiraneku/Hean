@@ -2,6 +2,7 @@ import './style.css';
 import { ENKIDU } from './spells/EnkiduConfig';
 import { SPEECH_COMMANDS, speechWordActive } from './spells/CursedSpeechConfig';
 import { SpeechHud } from './ui/SpeechHud';
+import { setText, setClass, addClasses, removeClasses, setClassName, setChecked, setAttribute, setStyleProperty } from './ui/dom';
 import { EA, EA_LABEL } from './spells/EaConfig';
 import { GameEngine } from './engine/GameEngine';
 import { GrimoireUI } from './ui/GrimoireUI';
@@ -185,15 +186,11 @@ function setFill(el: HTMLElement, ratio: number): void {
   if (el.style.transform !== value) el.style.transform = value;
 }
 
-function setText(el: HTMLElement, text: string): void {
-  if (el.textContent !== text) el.textContent = text;
-}
-
 /** Compact Limitless readout only while Deck C's family is actually carried. */
 function syncLimitlessHud(state: HudState): void {
   const lm = state.limitless;
   const show = lm.visible && state.locked && state.matchStatus === 'playing';
-  limitlessHudEl.classList.toggle('hidden', !show);
+  setClass(limitlessHudEl, 'hidden', !show);
   if (!show) return;
 
   const blueCooling = lm.blue.cooldownRatio > .01;
@@ -201,14 +198,14 @@ function syncLimitlessHud(state: HudState): void {
   const purpleCooling = lm.purple.cooldownRatio > .01;
   const redCharging = lm.red.chargeRatio > .01;
 
-  lmNodeBlue.classList.toggle('active', lm.blue.active);
-  lmNodeBlue.classList.toggle('cooling', !lm.blue.active && blueCooling);
-  lmNodeRed.classList.toggle('active', redCharging);
-  lmNodeRed.classList.toggle('ready', lm.red.charged);
-  lmNodeRed.classList.toggle('cooling', !redCharging && redCooling);
-  lmNodePurple.classList.toggle('active', lm.purple.fused);
-  lmNodePurple.classList.toggle('ready', lm.purple.armed);
-  lmNodePurple.classList.toggle('cooling', !lm.purple.fused && purpleCooling);
+  setClass(lmNodeBlue, 'active', lm.blue.active);
+  setClass(lmNodeBlue, 'cooling', !lm.blue.active && blueCooling);
+  setClass(lmNodeRed, 'active', redCharging);
+  setClass(lmNodeRed, 'ready', lm.red.charged);
+  setClass(lmNodeRed, 'cooling', !redCharging && redCooling);
+  setClass(lmNodePurple, 'active', lm.purple.fused);
+  setClass(lmNodePurple, 'ready', lm.purple.armed);
+  setClass(lmNodePurple, 'cooling', !lm.purple.fused && purpleCooling);
 
   setText(
     lmBlueState,
@@ -237,9 +234,9 @@ function syncLimitlessHud(state: HudState): void {
       : lm.blue.active
         ? 'BLUE FIELD LIVE · FEED RED'
         : 'PLACE BLUE · FEED RED';
-  if (lmChainStatusText.textContent !== chainText) lmChainStatusText.textContent = chainText;
-  lmChainStatusEl.classList.toggle('ready', lm.purple.armed);
-  lmChainStatusEl.classList.toggle('fused', lm.purple.fused && !lm.purple.armed);
+  if (lmChainStatusText.textContent !== chainText) setText(lmChainStatusText, chainText);
+  setClass(lmChainStatusEl, 'ready', lm.purple.armed);
+  setClass(lmChainStatusEl, 'fused', lm.purple.fused && !lm.purple.armed);
 
   setFill(lmBlueFill, lm.blue.active ? 1 : 1 - lm.blue.cooldownRatio);
   setFill(lmRedFill, redCharging ? lm.red.chargeRatio : 1 - lm.red.cooldownRatio);
@@ -249,8 +246,8 @@ function syncLimitlessHud(state: HudState): void {
       : lm.purple.fused ? lm.purple.chargeRatio
       : 1 - lm.purple.cooldownRatio,
   );
-  lmLinkA.classList.toggle('lit', lm.chain.blue || lm.chain.red);
-  lmLinkB.classList.toggle('lit', lm.chain.purple);
+  setClass(lmLinkA, 'lit', lm.chain.blue || lm.chain.red);
+  setClass(lmLinkB, 'lit', lm.chain.purple);
 }
 
 function updateHud(state: HudState): void {
@@ -258,32 +255,32 @@ function updateHud(state: HudState): void {
   const bossPct = Math.max(0, Math.min(100, (state.bossHp / state.bossMaxHp) * 100));
   const bossWidth = `${bossPct.toFixed(1)}%`;
   if (bossHpFill.style.width !== bossWidth) bossHpFill.style.width = bossWidth;
-  bossPhaseEl.textContent = PHASE_ROMAN[state.bossPhase];
+  setText(bossPhaseEl, PHASE_ROMAN[state.bossPhase]);
   const bossLabel = state.speech.binding ? SPEECH_COMMANDS[state.speech.binding].state : state.bossStateLabel;
-  if (bossStateEl.textContent !== bossLabel) bossStateEl.textContent = bossLabel;
+  if (bossStateEl.textContent !== bossLabel) setText(bossStateEl, bossLabel);
   const silenced = state.speech.silenceLeft > 0;
-  bossSilenceEl.classList.toggle('hidden', !silenced);
-  bossStateEl.classList.toggle('hidden', silenced && state.bossStateLabel === `JUGON · ${SPEECH_COMMANDS.silence.state}`);
+  setClass(bossSilenceEl, 'hidden', !silenced);
+  setClass(bossStateEl, 'hidden', silenced && state.bossStateLabel === `JUGON · ${SPEECH_COMMANDS.silence.state}`);
   if (silenced) {
     const left = `${state.speech.silenceLeft.toFixed(1)}s`;
-    if (bossSilenceTimeEl.textContent !== left) bossSilenceTimeEl.textContent = left;
+    if (bossSilenceTimeEl.textContent !== left) setText(bossSilenceTimeEl, left);
   }
 
-  beamWarningEl.classList.toggle('hidden', !state.bossTelegraphWarning || state.beamClashActive || state.matchStatus !== 'playing');
+  setClass(beamWarningEl, 'hidden', !state.bossTelegraphWarning || state.beamClashActive || state.matchStatus !== 'playing');
   if (state.bossTelegraphWarning) {
     if (state.bossStateLabel.includes('CAGE')) {
-      beamWarningEl.textContent = '⚠ CROSS-LASER CAGE — DASH KELUAR!';
+      setText(beamWarningEl, '⚠ CROSS-LASER CAGE — DASH KELUAR!');
     } else if (state.bossStateLabel.includes('SKYFALL')) {
-      beamWarningEl.textContent = '⚠ SKYFALL METEOR RAIN — HINDARI LANGIT!';
+      setText(beamWarningEl, '⚠ SKYFALL METEOR RAIN — HINDARI LANGIT!');
     } else {
-      beamWarningEl.textContent = '⚠ CATACLYSM BLAST — AIR-DASH!';
+      setText(beamWarningEl, '⚠ CATACLYSM BLAST — AIR-DASH!');
     }
   }
-  launchWarningEl.classList.toggle('hidden', !state.playerLaunched || state.matchStatus !== 'playing');
+  setClass(launchWarningEl, 'hidden', !state.playerLaunched || state.matchStatus !== 'playing');
   if (state.playerLaunched) {
-    launchWarningEl.textContent = state.nearWallForKick
+    setText(launchWarningEl, state.nearWallForKick
       ? 'DEKAT DINDING — TEKAN DASH UNTUK WALL-KICK!'
-      : 'TERHEMPAS — TEKAN DASH UNTUK RECOVERY!';
+      : 'TERHEMPAS — TEKAN DASH UNTUK RECOVERY!');
   }
 
   const showShrineBanner = state.shrineActiveTimer > 0;
@@ -291,21 +288,21 @@ function updateHud(state: HudState): void {
     (showShrineBanner || state.zoneTimer > 0 || state.perfectDodgeTimer > 0) &&
     !state.beamClashActive &&
     state.matchStatus === 'playing';
-  perfectDodgeBadgeEl.classList.toggle('hidden', !showOverBadge);
-  perfectDodgeBadgeEl.classList.toggle('shrine-domain-mode', showShrineBanner);
-  perfectDodgeBadgeEl.classList.toggle('zone-mode', !showShrineBanner && state.zoneTimer > 0);
+  setClass(perfectDodgeBadgeEl, 'hidden', !showOverBadge);
+  setClass(perfectDodgeBadgeEl, 'shrine-domain-mode', showShrineBanner);
+  setClass(perfectDodgeBadgeEl, 'zone-mode', !showShrineBanner && state.zoneTimer > 0);
   if (showShrineBanner) {
-    perfectDodgeBadgeEl.textContent = state.inShrineDomain
+    setText(perfectDodgeBadgeEl, state.inShrineDomain
       ? `「伏魔御廚子」 MALEVOLENT SHRINE · ${state.shrineActiveTimer.toFixed(1)}s · KING'S PRESENCE`
-      : `「伏魔御廚子」 MALEVOLENT SHRINE · ${state.shrineActiveTimer.toFixed(1)}s`;
+      : `「伏魔御廚子」 MALEVOLENT SHRINE · ${state.shrineActiveTimer.toFixed(1)}s`);
   } else if (state.zoneTimer > 0) {
-    perfectDodgeBadgeEl.textContent = `「黒閃」 ZONE 120% · ${state.zoneTimer.toFixed(1)}s`;
+    setText(perfectDodgeBadgeEl, `「黒閃」 ZONE 120% · ${state.zoneTimer.toFixed(1)}s`);
   } else {
-    perfectDodgeBadgeEl.textContent = 'PERFECT DODGE · INSTANT OVERCHARGE!';
+    setText(perfectDodgeBadgeEl, 'PERFECT DODGE · INSTANT OVERCHARGE!');
   }
   // Stage 10 (D3): Minimalist Anime Epic Moment Notification Toast
   const showEpic = state.epicNotice !== null && state.matchStatus === 'playing';
-  epicNotifyEl.classList.toggle('hidden', !showEpic);
+  setClass(epicNotifyEl, 'hidden', !showEpic);
   if (state.epicNotice && state.epicNotice.id !== lastEpicNoticeId) {
     lastEpicNoticeId = state.epicNotice.id;
     const { text, tone } = state.epicNotice;
@@ -313,15 +310,12 @@ function updateHud(state: HudState): void {
       text.startsWith('ROYAL TREASURE · ') ? text.replace('ROYAL TREASURE', 'Treasure') :
       text.startsWith('ENUMA ELISH · ') ? 'ENUMA ELISH' :
       text.startsWith('BABYLON · KUNCI') ? 'KUNCI BABYLON' : '';
-    epicNotifyFullEl.textContent = text;
-    epicNotifyCompactEl.textContent = compact;
-    epicNotifyEl.className = `epic-notify tone-${tone}${compact ? ' has-compact' : ''}`;
+    setText(epicNotifyFullEl, text);
+    setText(epicNotifyCompactEl, compact);
+    setClassName(epicNotifyEl, `epic-notify tone-${tone}${compact ? ' has-compact' : ''}`);
   }
-  tbtnBeam.classList.toggle('overcharged', state.perfectDodgeTimer > 0);
-  clashBarWrapEl.classList.toggle(
-    'hidden',
-    !state.beamClashActive || state.matchStatus !== 'playing'
-  );
+  setClass(tbtnBeam, 'overcharged', state.perfectDodgeTimer > 0);
+  setClass(clashBarWrapEl, 'hidden', !state.beamClashActive || state.matchStatus !== 'playing');
   if (state.beamClashActive) {
     const pct = Math.max(0, Math.min(100, state.beamClashProgress * 100));
     const width = `${pct.toFixed(1)}%`;
@@ -332,13 +326,13 @@ function updateHud(state: HudState): void {
   const hpWidth = `${hpPct.toFixed(1)}%`;
   if (playerHpFill.style.width !== hpWidth) playerHpFill.style.width = hpWidth;
   const hpText = `${Math.ceil(state.playerHp)}`;
-  if (playerHpText.textContent !== hpText) playerHpText.textContent = hpText;
+  if (playerHpText.textContent !== hpText) setText(playerHpText, hpText);
 
   const manaPct = Math.max(0, Math.min(100, (state.playerMana / state.playerMaxMana) * 100));
   const manaWidth = `${manaPct.toFixed(1)}%`;
   if (playerManaFill.style.width !== manaWidth) playerManaFill.style.width = manaWidth;
   const manaText = `${Math.round(state.playerMana)}`;
-  if (playerManaText.textContent !== manaText) playerManaText.textContent = manaText;
+  if (playerManaText.textContent !== manaText) setText(playerManaText, manaText);
 
   // Reticle charge ring
   const dashOff = (RETICLE_CIRCUMFERENCE * (1 - state.beamChargeRatio)).toFixed(1);
@@ -350,78 +344,78 @@ function updateHud(state: HudState): void {
   const delugeEquipped = state.grimoire.slots.heavy.spellId === 'royal_deluge';
   const showGate = gateEquipped && state.locked && state.matchStatus === 'playing' && !state.beamClashActive;
   const homing = gateEquipped && state.gateAimMode === 'homing';
-  reticleEl.classList.toggle('gate-equipped', showGate);
-  reticleEl.classList.toggle('gate-ready', showGate && state.gateReadyRatio >= 0.999);
-  reticleEl.classList.toggle('gate-aiming', showGate && homing);
+  setClass(reticleEl, 'gate-equipped', showGate);
+  setClass(reticleEl, 'gate-ready', showGate && state.gateReadyRatio >= 0.999);
+  setClass(reticleEl, 'gate-aiming', showGate && homing);
   if (showGate) {
-    reticleGateEl.setAttribute('stroke-dashoffset', (GATE_RING_CIRCUMFERENCE * (1 - state.gateReadyRatio)).toFixed(1));
+    setAttribute(reticleGateEl, 'stroke-dashoffset', (GATE_RING_CIRCUMFERENCE * (1 - state.gateReadyRatio)).toFixed(1));
   }
 
   // Deluge uses the equipped Heavy slot, with no separate readout or prompts.
   const { active, cooldown } = state.royalDeluge;
   const cooling = delugeEquipped && !active && cooldown > 0;
   const seconds = cooling ? `${Math.ceil(cooldown)}s` : '';
-  if (gdockKeyHeavy.textContent !== (delugeEquipped ? 'F' : 'RMB')) gdockKeyHeavy.textContent = delugeEquipped ? 'F' : 'RMB';
-  gdockStatHeavy.classList.toggle('hidden', !cooling);
-  gdockStatHeavy.classList.toggle('on-cd', cooling);
-  if (gdockStatHeavy.textContent !== seconds) gdockStatHeavy.textContent = seconds;
-  tbtnBeam.classList.toggle('deluge-mode', delugeEquipped);
-  tbtnBeam.classList.toggle('deluge-firing', delugeEquipped && active);
-  tbtnBeam.classList.toggle('deluge-cooling', cooling);
-  tbtnBeamHint.classList.toggle('hidden', !cooling);
-  if (tbtnBeamHint.textContent !== seconds) tbtnBeamHint.textContent = seconds;
+  if (gdockKeyHeavy.textContent !== (delugeEquipped ? 'F' : 'RMB')) setText(gdockKeyHeavy, delugeEquipped ? 'F' : 'RMB');
+  setClass(gdockStatHeavy, 'hidden', !cooling);
+  setClass(gdockStatHeavy, 'on-cd', cooling);
+  if (gdockStatHeavy.textContent !== seconds) setText(gdockStatHeavy, seconds);
+  setClass(tbtnBeam, 'deluge-mode', delugeEquipped);
+  setClass(tbtnBeam, 'deluge-firing', delugeEquipped && active);
+  setClass(tbtnBeam, 'deluge-cooling', cooling);
+  setClass(tbtnBeamHint, 'hidden', !cooling);
+  if (tbtnBeamHint.textContent !== seconds) setText(tbtnBeamHint, seconds);
   if (state.grimoire.slots.heavy.spellId === 'red_reversal') {
     const red = state.limitless.red;
     const redHint = red.chargeRatio > 0
       ? `${Math.round(red.chargeRatio * 100)}%`
       : red.cooldownRatio > 0 ? `${Math.ceil(red.cooldownRatio * red.cooldown)}s` : 'HOLD';
-    tbtnBeamHint.classList.remove('hidden');
-    if (tbtnBeamHint.textContent !== redHint) tbtnBeamHint.textContent = redHint;
-    tbtnBeam.classList.toggle('charged', red.chargeRatio >= .55);
+    removeClasses(tbtnBeamHint, 'hidden');
+    if (tbtnBeamHint.textContent !== redHint) setText(tbtnBeamHint, redHint);
+    setClass(tbtnBeam, 'charged', red.chargeRatio >= .55);
   } else {
-    tbtnBeam.classList.remove('charged');
+    removeClasses(tbtnBeam, 'charged');
   }
 
   // Minimal Status Pills (Mode + Auto-Hex only)
   if (state.isFlying) {
-    pillMode.textContent = 'FLIGHT';
-    pillMode.className = 'pill pill-flight';
+    setText(pillMode, 'FLIGHT');
+    setClassName(pillMode, 'pill pill-flight');
   } else if (state.isSliding) {
-    pillMode.textContent = 'SLIDE';
-    pillMode.className = 'pill pill-slide';
+    setText(pillMode, 'SLIDE');
+    setClassName(pillMode, 'pill pill-slide');
   } else {
-    pillMode.textContent = 'GROUND · +50% MP';
-    pillMode.className = 'pill pill-ground';
+    setText(pillMode, 'GROUND · +50% MP');
+    setClassName(pillMode, 'pill pill-ground');
   }
   if (!state.autoDefense) {
-    pillAutoDef.textContent = 'HEX OFF';
-    pillAutoDef.className = 'pill pill-dim';
+    setText(pillAutoDef, 'HEX OFF');
+    setClassName(pillAutoDef, 'pill pill-dim');
   } else if (state.aegisOvercharged) {
-    pillAutoDef.textContent = 'PRISM!';
-    pillAutoDef.className = 'pill pill-gold';
+    setText(pillAutoDef, 'PRISM!');
+    setClassName(pillAutoDef, 'pill pill-gold');
   } else if (state.aegisResonance > 0) {
-    pillAutoDef.textContent = `HEX ${state.aegisResonance}/4`;
-    pillAutoDef.className = 'pill pill-cyan';
+    setText(pillAutoDef, `HEX ${state.aegisResonance}/4`);
+    setClassName(pillAutoDef, 'pill pill-cyan');
   } else {
-    pillAutoDef.textContent = 'HEX ON';
-    pillAutoDef.className = 'pill pill-cyan';
+    setText(pillAutoDef, 'HEX ON');
+    setClassName(pillAutoDef, 'pill pill-cyan');
   }
 
   // Adaptive Mobile Vertical Labels (JUMP/SLIDE when grounded <-> NAIK/TURUN when flying!)
-  tbtnUpLabel.textContent = state.isFlying ? 'NAIK' : 'JUMP';
-  tbtnDownLabel.textContent = state.isFlying ? 'TURUN' : 'SLIDE';
+  setText(tbtnUpLabel, state.isFlying ? 'NAIK' : 'JUMP');
+  setText(tbtnDownLabel, state.isFlying ? 'TURUN' : 'SLIDE');
 
   // Top-right 4 Clean Quick Chips
-  btnHudPov.classList.toggle('active', state.firstPerson);
-  btnHudPov.textContent = state.firstPerson ? '1ST' : '3RD';
-  optFpv.checked = state.firstPerson;
-  optRagdoll.checked = state.ragdollCamera;
-  povThirdBtn.classList.toggle('active', !state.firstPerson);
-  povFirstBtn.classList.toggle('active', state.firstPerson);
-  btnHudLock.classList.toggle('active', state.targetLock);
+  setClass(btnHudPov, 'active', state.firstPerson);
+  setText(btnHudPov, state.firstPerson ? '1ST' : '3RD');
+  setChecked(optFpv, state.firstPerson);
+  setChecked(optRagdoll, state.ragdollCamera);
+  setClass(povThirdBtn, 'active', !state.firstPerson);
+  setClass(povFirstBtn, 'active', state.firstPerson);
+  setClass(btnHudLock, 'active', state.targetLock);
   const cameraMode = state.targetLock ? 'CAM LOCK' : 'CAM FREE';
-  if (btnHudLock.textContent !== cameraMode) btnHudLock.textContent = cameraMode;
-  optLock.checked = state.targetLock;
+  if (btnHudLock.textContent !== cameraMode) setText(btnHudLock, cameraMode);
+  setChecked(optLock, state.targetLock);
 
   syncLimitlessHud(state);
 
@@ -429,40 +423,40 @@ function updateHud(state: HudState): void {
   const gHud = state.grimoire;
   const deckKey = gHud.activeDeck.toLowerCase();
   for (const key of ['a', 'b', 'c']) {
-    hudDockDeckBtn.classList.toggle(`deck-${key}`, deckKey === key);
-    tbtnDeck.classList.toggle(`deck-${key}`, deckKey === key);
+    setClass(hudDockDeckBtn, `deck-${key}`, deckKey === key);
+    setClass(tbtnDeck, `deck-${key}`, deckKey === key);
   }
-  hudDockDeckLabel.textContent = `DECK ${gHud.activeDeck}`;
-  tbtnDeckSub.textContent = gHud.activeDeck;
+  setText(hudDockDeckLabel, `DECK ${gHud.activeDeck}`);
+  setText(tbtnDeckSub, gHud.activeDeck);
 
   const syncDockSlot = (
     el: HTMLElement,
     labelEl: HTMLElement,
     slotHud: HudState['grimoire']['slots']['primary']
   ) => {
-    el.classList.toggle('sealed', !slotHud.equipped);
-    el.style.setProperty('--slot-col', slotHud.colorHex);
-    labelEl.textContent = slotHud.shortLabel;
+    setClass(el, 'sealed', !slotHud.equipped);
+    setStyleProperty(el, '--slot-col', slotHud.colorHex);
+    setText(labelEl, slotHud.shortLabel);
   };
   syncDockSlot(gdockSlotPrimary, gdockLabelPrimary, gHud.slots.primary);
   syncDockSlot(gdockSlotHeavy, gdockLabelHeavy, gHud.slots.heavy);
   syncDockSlot(gdockSlotSignature, gdockLabelSignature, gHud.slots.signature);
   syncDockSlot(gdockSlotUtility, gdockLabelUtility, gHud.slots.utility);
 
-  tbtnFire.classList.toggle('sealed', !gHud.slots.primary.equipped);
-  tbtnFire.classList.toggle('cleave-mode', gHud.slots.primary.spellId === 'cleave');
-  tbtnFire.classList.toggle('limitless-mode', gHud.slots.primary.spellId === 'blue_lapse');
-  tbtnFire.classList.toggle('gate-ready', gateEquipped && state.gateReadyRatio >= 0.999);
-  tbtnFireLabel.textContent = gHud.slots.primary.shortLabel;
+  setClass(tbtnFire, 'sealed', !gHud.slots.primary.equipped);
+  setClass(tbtnFire, 'cleave-mode', gHud.slots.primary.spellId === 'cleave');
+  setClass(tbtnFire, 'limitless-mode', gHud.slots.primary.spellId === 'blue_lapse');
+  setClass(tbtnFire, 'gate-ready', gateEquipped && state.gateReadyRatio >= 0.999);
+  setText(tbtnFireLabel, gHud.slots.primary.shortLabel);
   const bluePrimary = gHud.slots.primary.spellId === 'blue_lapse';
   const fireHint = bluePrimary
     ? state.limitless.blue.steering ? 'SWEEP' : state.limitless.blue.active ? 'TAP' : 'PLACE'
     : homing ? 'AUTO' : 'AIM';
-  if (tbtnFireHint.textContent !== fireHint) tbtnFireHint.textContent = fireHint;
-  tbtnBeam.classList.toggle('sealed', !gHud.slots.heavy.equipped);
-  tbtnBeam.classList.toggle('dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');
-  tbtnBeam.classList.toggle('limitless-mode', gHud.slots.heavy.spellId === 'red_reversal');
-  tbtnBeamLabel.textContent = gHud.slots.heavy.shortLabel;
+  if (tbtnFireHint.textContent !== fireHint) setText(tbtnFireHint, fireHint);
+  setClass(tbtnBeam, 'sealed', !gHud.slots.heavy.equipped);
+  setClass(tbtnBeam, 'dismantle-mode', gHud.slots.heavy.spellId === 'dismantle');
+  setClass(tbtnBeam, 'limitless-mode', gHud.slots.heavy.spellId === 'red_reversal');
+  setText(tbtnBeamLabel, gHud.slots.heavy.shortLabel);
 
   // Integrated Cooldown Badges in Unified Grimoire Dock + Mobile Touch Buttons
   const sigEquipped = gHud.slots.signature.equipped;
@@ -474,19 +468,19 @@ function updateHud(state: HudState): void {
   const isWcsSig = gHud.slots.signature.spellId === 'world_cutting_slash';
   const isEnkiduSig = gHud.slots.signature.spellId === 'enkidu';
   const isPurpleSig = gHud.slots.signature.spellId === 'hollow_purple';
-  tbtnSalvo.classList.toggle('sealed', !sigEquipped);
-  tbtnSalvo.classList.toggle('fuga-mode', isFugaSig);
-  tbtnSalvo.classList.toggle('wcs-mode', isWcsSig);
-  tbtnSalvo.classList.toggle('enkidu-mode', isEnkiduSig);
-  tbtnSalvo.classList.toggle('limitless-mode', isPurpleSig);
-  tbtnSalvo.classList.toggle('speech-mode', isSpeechSig);
+  setClass(tbtnSalvo, 'sealed', !sigEquipped);
+  setClass(tbtnSalvo, 'fuga-mode', isFugaSig);
+  setClass(tbtnSalvo, 'wcs-mode', isWcsSig);
+  setClass(tbtnSalvo, 'enkidu-mode', isEnkiduSig);
+  setClass(tbtnSalvo, 'limitless-mode', isPurpleSig);
+  setClass(tbtnSalvo, 'speech-mode', isSpeechSig);
   const enkidu = state.enkiduStatus;
   const reject = isEnkiduSig && state.enkiduHint ? enkiduHints[state.enkiduHint] : '';
   const enkiduCd = isEnkiduSig && state.salvoCooldownRatio > 0 ? `${Math.ceil(state.salvoCooldownRatio * ENKIDU.cooldownSeconds)}s` : '';
   const salvoHint = isSpeechSig ? SPEECH_COMMANDS[state.speech.selected].reading :
     isEnkiduSig && enkidu ? enkiduActions[enkidu] : reject || enkiduCd;
-  tbtnSalvoHint.classList.toggle('hidden', !salvoHint);
-  if (tbtnSalvoHint.textContent !== salvoHint) tbtnSalvoHint.textContent = salvoHint;
+  setClass(tbtnSalvoHint, 'hidden', !salvoHint);
+  if (tbtnSalvoHint.textContent !== salvoHint) setText(tbtnSalvoHint, salvoHint);
   // Keep the toggle's accessible name stable; the hint describes its current action.
   const sigLabel = gHud.slots.signature.name;
   if (tbtnSalvo.getAttribute('aria-label') !== sigLabel) tbtnSalvo.setAttribute('aria-label', sigLabel);
@@ -496,57 +490,57 @@ function updateHud(state: HudState): void {
     else tbtnSalvo.setAttribute('aria-pressed', pressed);
   }
   if (!sigEquipped) {
-    gdockStatSalvo.textContent = '--';
-    gdockStatSalvo.className = 'gdock-badge on-cd';
-    tbtnSalvo.classList.remove('cooldown', 'active-salvo');
-    tbtnSalvoLabel.textContent = 'SEALED';
+    setText(gdockStatSalvo, '--');
+    setClassName(gdockStatSalvo, 'gdock-badge on-cd');
+    removeClasses(tbtnSalvo, 'cooldown', 'active-salvo');
+    setText(tbtnSalvoLabel, 'SEALED');
   } else if (isSpeechSig) {
     const sig = state.speech;
     const voiced = speechWordActive(sig, sig.selected);
     const cooldown = sig.cooldowns[sig.selected];
     const cooling = !voiced && (cooldown > .01 || !sig.hasMana);
-    gdockStatSalvo.textContent = voiced ? 'VOX' : cooldown > .01 ? `${Math.ceil(cooldown)}s` : sig.hasMana ? 'RDY' : 'MP';
-    gdockStatSalvo.className = voiced ? 'gdock-badge active-hot' : cooling ? 'gdock-badge on-cd' : 'gdock-badge';
-    tbtnSalvo.classList.toggle('active-salvo', voiced);
-    tbtnSalvo.classList.toggle('cooldown', cooling);
-    tbtnSalvoLabel.textContent = 'JUGON';
+    setText(gdockStatSalvo, voiced ? 'VOX' : cooldown > .01 ? `${Math.ceil(cooldown)}s` : sig.hasMana ? 'RDY' : 'MP');
+    setClassName(gdockStatSalvo, voiced ? 'gdock-badge active-hot' : cooling ? 'gdock-badge on-cd' : 'gdock-badge');
+    setClass(tbtnSalvo, 'active-salvo', voiced);
+    setClass(tbtnSalvo, 'cooldown', cooling);
+    setText(tbtnSalvoLabel, 'JUGON');
   } else if (isEnkiduSig) {
     const accent = Boolean(enkidu || reject);
-    gdockStatSalvo.textContent = salvoHint || 'RDY';
-    gdockStatSalvo.className = accent ? 'gdock-badge active-hot' : enkiduCd ? 'gdock-badge on-cd' : 'gdock-badge';
-    tbtnSalvo.classList.toggle('active-salvo', state.salvoActive);
-    tbtnSalvo.classList.toggle('cooldown', !accent && Boolean(enkiduCd));
-    tbtnSalvoLabel.textContent = 'ENKIDU';
+    setText(gdockStatSalvo, salvoHint || 'RDY');
+    setClassName(gdockStatSalvo, accent ? 'gdock-badge active-hot' : enkiduCd ? 'gdock-badge on-cd' : 'gdock-badge');
+    setClass(tbtnSalvo, 'active-salvo', state.salvoActive);
+    setClass(tbtnSalvo, 'cooldown', !accent && Boolean(enkiduCd));
+    setText(tbtnSalvoLabel, 'ENKIDU');
   } else if (isPurpleSig) {
     const purple = state.limitless.purple;
     const cooled = purple.cooldownRatio > .01;
-    gdockStatSalvo.textContent = purple.armed ? 'FIRE' : purple.fused
-      ? `${Math.round(purple.chargeRatio * 100)}%` : cooled ? `${Math.ceil(purple.cooldownRatio * purple.cooldown)}s` : 'FUSE';
-    gdockStatSalvo.className = purple.armed || purple.fused ? 'gdock-badge active-hot'
-      : cooled ? 'gdock-badge on-cd' : 'gdock-badge';
-    tbtnSalvo.classList.toggle('active-salvo', purple.fused);
-    tbtnSalvo.classList.toggle('cooldown', !purple.fused && cooled);
-    tbtnSalvoLabel.textContent = purple.armed ? 'FIRE!' : purple.fused ? 'FUSING' : cooled ? `${Math.ceil(purple.cooldownRatio * purple.cooldown)}s` : 'FUSE';
+    setText(gdockStatSalvo, purple.armed ? 'FIRE' : purple.fused
+      ? `${Math.round(purple.chargeRatio * 100)}%` : cooled ? `${Math.ceil(purple.cooldownRatio * purple.cooldown)}s` : 'FUSE');
+    setClassName(gdockStatSalvo, purple.armed || purple.fused ? 'gdock-badge active-hot'
+      : cooled ? 'gdock-badge on-cd' : 'gdock-badge');
+    setClass(tbtnSalvo, 'active-salvo', purple.fused);
+    setClass(tbtnSalvo, 'cooldown', !purple.fused && cooled);
+    setText(tbtnSalvoLabel, purple.armed ? 'FIRE!' : purple.fused ? 'FUSING' : cooled ? `${Math.ceil(purple.cooldownRatio * purple.cooldown)}s` : 'FUSE');
   } else if (state.salvoActive) {
     const wcsBadge =
       state.wcsChantStage === 3 ? 'METEOR' : state.wcsChantStage === 2 ? 'RECOIL' : 'SCALES';
-    gdockStatSalvo.textContent = isWcsSig ? wcsBadge : isFugaSig ? 'OPEN' : 'FIRE';
-    gdockStatSalvo.className = 'gdock-badge active-hot';
-    tbtnSalvo.classList.remove('cooldown');
-    tbtnSalvo.classList.add('active-salvo');
-    tbtnSalvoLabel.textContent = isWcsSig ? `${wcsBadge}!` : isFugaSig ? 'OPEN!' : 'FIRE!';
+    setText(gdockStatSalvo, isWcsSig ? wcsBadge : isFugaSig ? 'OPEN' : 'FIRE');
+    setClassName(gdockStatSalvo, 'gdock-badge active-hot');
+    removeClasses(tbtnSalvo, 'cooldown');
+    addClasses(tbtnSalvo, 'active-salvo');
+    setText(tbtnSalvoLabel, isWcsSig ? `${wcsBadge}!` : isFugaSig ? 'OPEN!' : 'FIRE!');
   } else if (state.salvoCooldownRatio <= 0.01) {
-    gdockStatSalvo.textContent = 'RDY';
-    gdockStatSalvo.className = 'gdock-badge';
-    tbtnSalvo.classList.remove('cooldown', 'active-salvo');
-    tbtnSalvoLabel.textContent = gHud.slots.signature.shortLabel;
+    setText(gdockStatSalvo, 'RDY');
+    setClassName(gdockStatSalvo, 'gdock-badge');
+    removeClasses(tbtnSalvo, 'cooldown', 'active-salvo');
+    setText(tbtnSalvoLabel, gHud.slots.signature.shortLabel);
   } else {
     const pct = Math.round((1 - state.salvoCooldownRatio) * 100);
-    gdockStatSalvo.textContent = `${pct}%`;
-    gdockStatSalvo.className = 'gdock-badge on-cd';
-    tbtnSalvo.classList.add('cooldown');
-    tbtnSalvo.classList.remove('active-salvo');
-    tbtnSalvoLabel.textContent = `${pct}%`;
+    setText(gdockStatSalvo, `${pct}%`);
+    setClassName(gdockStatSalvo, 'gdock-badge on-cd');
+    addClasses(tbtnSalvo, 'cooldown');
+    removeClasses(tbtnSalvo, 'active-salvo');
+    setText(tbtnSalvoLabel, `${pct}%`);
   }
 
   const utilEquipped = gHud.slots.utility.equipped;
@@ -557,84 +551,84 @@ function updateHud(state: HudState): void {
   const isBoogieUtil = gHud.slots.utility.spellId === 'boogie_woogie';
   const utilLabel = gHud.slots.utility.name;
   if (tbtnBlink.getAttribute('aria-label') !== utilLabel) tbtnBlink.setAttribute('aria-label', utilLabel);
-  tbtnBlink.classList.toggle('ea-mode', isEaUtil);
-  tbtnBlink.classList.toggle('active-ea', isEaUtil && state.ea.phase !== null);
-  tbtnBlink.classList.toggle('boogie-mode', isBoogieUtil);
-  tbtnBlink.classList.toggle('active-boogie', isBoogieUtil && (state.boogie.aiming || state.boogie.blindspotActive));
-  tbtnBlink.classList.toggle('sealed', !utilEquipped);
-  tbtnBlink.classList.toggle('rct-mode', isRctUtil);
-  tbtnBlink.classList.toggle('active-amp', isRctUtil && state.domainAmpActive);
-  tbtnBlink.classList.toggle('airstep-mode', isAirStepUtil);
-  tbtnBlink.classList.toggle('active-saw', isAirStepUtil && state.chainsawActive);
-  tbtnBlink.classList.toggle('shrine-mode', isShrineUtil);
-  tbtnBlink.classList.toggle('active-shrine', isShrineUtil && state.shrineActiveTimer > 0);
+  setClass(tbtnBlink, 'ea-mode', isEaUtil);
+  setClass(tbtnBlink, 'active-ea', isEaUtil && state.ea.phase !== null);
+  setClass(tbtnBlink, 'boogie-mode', isBoogieUtil);
+  setClass(tbtnBlink, 'active-boogie', isBoogieUtil && (state.boogie.aiming || state.boogie.blindspotActive));
+  setClass(tbtnBlink, 'sealed', !utilEquipped);
+  setClass(tbtnBlink, 'rct-mode', isRctUtil);
+  setClass(tbtnBlink, 'active-amp', isRctUtil && state.domainAmpActive);
+  setClass(tbtnBlink, 'airstep-mode', isAirStepUtil);
+  setClass(tbtnBlink, 'active-saw', isAirStepUtil && state.chainsawActive);
+  setClass(tbtnBlink, 'shrine-mode', isShrineUtil);
+  setClass(tbtnBlink, 'active-shrine', isShrineUtil && state.shrineActiveTimer > 0);
   if (!utilEquipped) {
-    gdockStatBlink.textContent = '--';
-    gdockStatBlink.className = 'gdock-badge on-cd';
-    tbtnBlink.classList.remove('cooldown');
-    tbtnBlinkLabel.textContent = 'SEALED';
+    setText(gdockStatBlink, '--');
+    setClassName(gdockStatBlink, 'gdock-badge on-cd');
+    removeClasses(tbtnBlink, 'cooldown');
+    setText(tbtnBlinkLabel, 'SEALED');
   } else if (isEaUtil) {
     const { phase, cooldown, hasMana, bossLocked } = state.ea;
     const phaseLabel = phase === 'beam' && bossLocked ? 'LOCK' : phase ? EA_LABEL[phase] : '';
     const ready = !phase && cooldown <= 0.00001 && hasMana;
     const label = phaseLabel || (ready ? 'EA' : cooldown > 0.00001 ? `${Math.ceil(cooldown * EA.cooldown)}s` : 'MANA');
-    gdockStatBlink.textContent = ready ? 'RDY' : label;
-    gdockStatBlink.className = phase ? 'gdock-badge active-hot' : ready ? 'gdock-badge' : 'gdock-badge on-cd';
-    tbtnBlink.classList.toggle('cooldown', !phase && !ready);
-    tbtnBlinkLabel.textContent = label;
+    setText(gdockStatBlink, ready ? 'RDY' : label);
+    setClassName(gdockStatBlink, phase ? 'gdock-badge active-hot' : ready ? 'gdock-badge' : 'gdock-badge on-cd');
+    setClass(tbtnBlink, 'cooldown', !phase && !ready);
+    setText(tbtnBlinkLabel, label);
   } else if (isShrineUtil) {
     if (state.shrineActiveTimer > 0) {
-      gdockStatBlink.textContent = `${state.shrineActiveTimer.toFixed(1)}s`;
-      gdockStatBlink.className = 'gdock-badge active-hot';
-      tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = `${state.shrineActiveTimer.toFixed(1)}s`;
+      setText(gdockStatBlink, `${state.shrineActiveTimer.toFixed(1)}s`);
+      setClassName(gdockStatBlink, 'gdock-badge active-hot');
+      removeClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, `${state.shrineActiveTimer.toFixed(1)}s`);
     } else if (state.shrineCooldownRatio <= 0.01) {
-      gdockStatBlink.textContent = 'RDY';
-      gdockStatBlink.className = 'gdock-badge';
-      tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = gHud.slots.utility.shortLabel;
+      setText(gdockStatBlink, 'RDY');
+      setClassName(gdockStatBlink, 'gdock-badge');
+      removeClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, gHud.slots.utility.shortLabel);
     } else {
       const pctShrine = Math.round((1 - state.shrineCooldownRatio) * 100);
-      gdockStatBlink.textContent = `${pctShrine}%`;
-      gdockStatBlink.className = 'gdock-badge on-cd';
-      tbtnBlink.classList.add('cooldown');
-      tbtnBlinkLabel.textContent = `${pctShrine}%`;
+      setText(gdockStatBlink, `${pctShrine}%`);
+      setClassName(gdockStatBlink, 'gdock-badge on-cd');
+      addClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, `${pctShrine}%`);
     }
   } else if (isRctUtil) {
     if (state.domainAmpActive) {
-      gdockStatBlink.textContent = state.domainAmpAbsorbs > 0 ? `AMP×${state.domainAmpAbsorbs}` : 'AMP!';
-      gdockStatBlink.className = 'gdock-badge active-hot';
-      tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = state.domainAmpAbsorbs > 0 ? `AMP×${state.domainAmpAbsorbs}` : 'AMP!';
+      setText(gdockStatBlink, state.domainAmpAbsorbs > 0 ? `AMP×${state.domainAmpAbsorbs}` : 'AMP!');
+      setClassName(gdockStatBlink, 'gdock-badge active-hot');
+      removeClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, state.domainAmpAbsorbs > 0 ? `AMP×${state.domainAmpAbsorbs}` : 'AMP!');
     } else if (state.rctCooldownRatio <= 0.01) {
-      gdockStatBlink.textContent = state.zoneTimer > 0 ? 'ZONE' : 'RDY';
-      gdockStatBlink.className = state.zoneTimer > 0 ? 'gdock-badge active-hot' : 'gdock-badge';
-      tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = state.zoneTimer > 0 ? 'ZONE!' : gHud.slots.utility.shortLabel;
+      setText(gdockStatBlink, state.zoneTimer > 0 ? 'ZONE' : 'RDY');
+      setClassName(gdockStatBlink, state.zoneTimer > 0 ? 'gdock-badge active-hot' : 'gdock-badge');
+      removeClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, state.zoneTimer > 0 ? 'ZONE!' : gHud.slots.utility.shortLabel);
     } else {
       const pctRct = Math.round((1 - state.rctCooldownRatio) * 100);
-      gdockStatBlink.textContent = `${pctRct}%`;
-      gdockStatBlink.className = 'gdock-badge on-cd';
-      tbtnBlink.classList.add('cooldown');
-      tbtnBlinkLabel.textContent = `${pctRct}%`;
+      setText(gdockStatBlink, `${pctRct}%`);
+      setClassName(gdockStatBlink, 'gdock-badge on-cd');
+      addClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, `${pctRct}%`);
     }
   } else if (isAirStepUtil) {
     if (state.chainsawActive) {
-      gdockStatBlink.textContent = `SAW ${state.airStepCharges}`;
-      gdockStatBlink.className = 'gdock-badge active-hot';
-      tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = `SAW ${state.airStepCharges}`;
+      setText(gdockStatBlink, `SAW ${state.airStepCharges}`);
+      setClassName(gdockStatBlink, 'gdock-badge active-hot');
+      removeClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, `SAW ${state.airStepCharges}`);
     } else if (state.airStepCharges > 0) {
-      gdockStatBlink.textContent = `${state.airStepCharges}/${state.airStepMaxCharges}`;
-      gdockStatBlink.className = 'gdock-badge';
-      tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = `STEP ${state.airStepCharges}`;
+      setText(gdockStatBlink, `${state.airStepCharges}/${state.airStepMaxCharges}`);
+      setClassName(gdockStatBlink, 'gdock-badge');
+      removeClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, `STEP ${state.airStepCharges}`);
     } else {
       const pctStep = Math.round((1 - state.airStepCooldownRatio) * 100);
-      gdockStatBlink.textContent = `${pctStep}%`;
-      gdockStatBlink.className = 'gdock-badge on-cd';
-      tbtnBlink.classList.add('cooldown');
-      tbtnBlinkLabel.textContent = `${pctStep}%`;
+      setText(gdockStatBlink, `${pctStep}%`);
+      setClassName(gdockStatBlink, 'gdock-badge on-cd');
+      addClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, `${pctStep}%`);
     }
   } else if (isBoogieUtil) {
     const bState = state.boogie;
@@ -645,69 +639,69 @@ function updateHud(state: HudState): void {
       (bState.intentMode === 'feint' && bState.mindgamePrimed);
     if (bState.aiming) {
       const pairLbl = bState.feintReady ? (bState.mindgamePrimed ? '530K!' : 'FEINT') : 'PAIR!';
-      gdockStatBlink.textContent = pairLbl;
-      gdockStatBlink.className = 'gdock-badge active-hot';
-      tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = bState.feintReady ? 'FEINT!' : 'SWAP!';
+      setText(gdockStatBlink, pairLbl);
+      setClassName(gdockStatBlink, 'gdock-badge active-hot');
+      removeClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, bState.feintReady ? 'FEINT!' : 'SWAP!');
     } else if (bState.charges > 0 && smartIntentHot) {
       const smartTag =
         bState.intentMode === 'counter' ? `⚡${bState.charges}` :
         bState.intentMode === 'delivery' ? `DLVR ${bState.charges}` :
         bState.intentMode === 'trap' ? `TRAP ${bState.charges}` :
         `IQ! ${bState.charges}`;
-      gdockStatBlink.textContent = smartTag;
-      gdockStatBlink.className = 'gdock-badge active-hot';
-      tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = `CLAP ${bState.charges}`;
+      setText(gdockStatBlink, smartTag);
+      setClassName(gdockStatBlink, 'gdock-badge active-hot');
+      removeClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, `CLAP ${bState.charges}`);
     } else if (bState.blindspotActive) {
-      gdockStatBlink.textContent = `BLIND ${bState.charges}`;
-      gdockStatBlink.className = 'gdock-badge active-hot';
-      tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = `CLAP ${bState.charges}`;
+      setText(gdockStatBlink, `BLIND ${bState.charges}`);
+      setClassName(gdockStatBlink, 'gdock-badge active-hot');
+      removeClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, `CLAP ${bState.charges}`);
     } else if (bState.charges > 0) {
       const rhythmSuffix = bState.rhythmStacks > 0 ? `·×${bState.rhythmStacks}` : '';
-      gdockStatBlink.textContent = `${bState.charges}/${bState.maxCharges}${rhythmSuffix}`;
-      gdockStatBlink.className = bState.rhythmStacks >= 2 ? 'gdock-badge active-hot' : 'gdock-badge';
-      tbtnBlink.classList.remove('cooldown');
-      tbtnBlinkLabel.textContent = `CLAP ${bState.charges}`;
+      setText(gdockStatBlink, `${bState.charges}/${bState.maxCharges}${rhythmSuffix}`);
+      setClassName(gdockStatBlink, bState.rhythmStacks >= 2 ? 'gdock-badge active-hot' : 'gdock-badge');
+      removeClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, `CLAP ${bState.charges}`);
     } else {
       const pctClap = Math.round((1 - bState.cooldownRatio) * 100);
-      gdockStatBlink.textContent = `${pctClap}%`;
-      gdockStatBlink.className = 'gdock-badge on-cd';
-      tbtnBlink.classList.add('cooldown');
-      tbtnBlinkLabel.textContent = `${pctClap}%`;
+      setText(gdockStatBlink, `${pctClap}%`);
+      setClassName(gdockStatBlink, 'gdock-badge on-cd');
+      addClasses(tbtnBlink, 'cooldown');
+      setText(tbtnBlinkLabel, `${pctClap}%`);
     }
   } else if (state.blinkCharges > 0) {
-    gdockStatBlink.textContent = `${state.blinkCharges}/${state.blinkMaxCharges}`;
-    gdockStatBlink.className = 'gdock-badge';
-    tbtnBlink.classList.remove('cooldown');
-    tbtnBlinkLabel.textContent = `${gHud.slots.utility.shortLabel} ${state.blinkCharges}`;
+    setText(gdockStatBlink, `${state.blinkCharges}/${state.blinkMaxCharges}`);
+    setClassName(gdockStatBlink, 'gdock-badge');
+    removeClasses(tbtnBlink, 'cooldown');
+    setText(tbtnBlinkLabel, `${gHud.slots.utility.shortLabel} ${state.blinkCharges}`);
   } else {
     const pctBlink = Math.round((1 - state.blinkCooldownRatio) * 100);
-    gdockStatBlink.textContent = `${pctBlink}%`;
-    gdockStatBlink.className = 'gdock-badge on-cd';
-    tbtnBlink.classList.add('cooldown');
-    tbtnBlinkLabel.textContent = `${pctBlink}%`;
+    setText(gdockStatBlink, `${pctBlink}%`);
+    setClassName(gdockStatBlink, 'gdock-badge on-cd');
+    addClasses(tbtnBlink, 'cooldown');
+    setText(tbtnBlinkLabel, `${pctBlink}%`);
   }
   if (state.dashCooldownRatio <= 0.01) {
-    gdockStatDash.textContent = 'RDY';
-    gdockStatDash.className = 'gdock-badge';
-    tbtnDash.classList.remove('cooldown');
-    tbtnDashLabel.textContent = 'DASH';
+    setText(gdockStatDash, 'RDY');
+    setClassName(gdockStatDash, 'gdock-badge');
+    removeClasses(tbtnDash, 'cooldown');
+    setText(tbtnDashLabel, 'DASH');
   } else {
     const pct = Math.round((1 - state.dashCooldownRatio) * 100);
-    gdockStatDash.textContent = `${pct}%`;
-    gdockStatDash.className = 'gdock-badge on-cd';
-    tbtnDash.classList.add('cooldown');
-    tbtnDashLabel.textContent = `${pct}%`;
+    setText(gdockStatDash, `${pct}%`);
+    setClassName(gdockStatDash, 'gdock-badge on-cd');
+    addClasses(tbtnDash, 'cooldown');
+    setText(tbtnDashLabel, `${pct}%`);
   }
 
   // Let the contact frame breathe before showing the finishing KO's results.
-  matchBanner.classList.toggle('deluge-ko', state.matchStatus === 'victory' && state.royalDeluge.landed);
+  setClass(matchBanner, 'deluge-ko', state.matchStatus === 'victory' && state.royalDeluge.landed);
   if (state.matchStatus === 'playing') {
-    matchBanner.classList.add('hidden');
+    addClasses(matchBanner, 'hidden');
   } else {
-    matchBanner.classList.remove('hidden');
+    removeClasses(matchBanner, 'hidden');
 
     const mins = Math.floor(state.duelTime / 60);
     const secs = Math.floor(state.duelTime % 60);
@@ -715,12 +709,12 @@ function updateHud(state: HudState): void {
     const timeStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
     const hpRemPct = Math.round(hpPct);
 
-    statEndTime.textContent = timeStr;
-    statEndDeflects.textContent = `${state.autoDeflectCount}`;
-    statEndDodges.textContent = `${state.perfectDodgeCount}`;
-    statEndWallkicks.textContent = `${state.wallKickCount}`;
-    statEndClashes.textContent = `${state.beamClashWins}`;
-    statEndHp.textContent = `${hpRemPct}%`;
+    setText(statEndTime, timeStr);
+    setText(statEndDeflects, `${state.autoDeflectCount}`);
+    setText(statEndDodges, `${state.perfectDodgeCount}`);
+    setText(statEndWallkicks, `${state.wallKickCount}`);
+    setText(statEndClashes, `${state.beamClashWins}`);
+    setText(statEndHp, `${hpRemPct}%`);
 
     const stylePts =
       state.perfectDodgeCount * 8 +
@@ -736,18 +730,18 @@ function updateHud(state: HudState): void {
       const totalScore = hpRemPct * 0.45 + speedBonus + stylePts + diffBonus;
       rank = totalScore >= 82 ? 'S' : totalScore >= 64 ? 'A' : totalScore >= 46 ? 'B' : 'C';
 
-      bannerTitle.textContent = 'VICTORY';
-      bannerTitle.className = 'banner-title';
-      bannerSub.textContent = `Archmage dikalahkan · Mode ${state.bossDifficulty.toUpperCase()} · R / Enter untuk ulang`;
+      setText(bannerTitle, 'VICTORY');
+      setClassName(bannerTitle, 'banner-title');
+      setText(bannerSub, `Archmage dikalahkan · Mode ${state.bossDifficulty.toUpperCase()} · R / Enter untuk ulang`);
     } else {
       rank = state.bossPhase === 3 && stylePts >= 22 ? 'B' : 'C';
-      bannerTitle.textContent = 'SHATTERED';
-      bannerTitle.className = 'banner-title defeat';
-      bannerSub.textContent = `Gugur di ${PHASE_ROMAN[state.bossPhase]} · Ketuk REMATCH atau tekan R / Enter`;
+      setText(bannerTitle, 'SHATTERED');
+      setClassName(bannerTitle, 'banner-title defeat');
+      setText(bannerSub, `Gugur di ${PHASE_ROMAN[state.bossPhase]} · Ketuk REMATCH atau tekan R / Enter`);
     }
 
-    bannerRank.textContent = rank;
-    bannerRank.className = `banner-rank rank-${rank.toLowerCase()}`;
+    setText(bannerRank, rank);
+    setClassName(bannerRank, `banner-rank rank-${rank.toLowerCase()}`);
   }
 }
 
