@@ -5,6 +5,7 @@ import type { ArenaWorld } from '../world/ArenaWorld';
 import type { DestructionSystem } from '../world/DestructionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
 import type { BarrierBeamForecast, BarrierThreatForecast, HexShieldSystem } from '../vfx/HexShieldSystem';
+import type { InfinityVeilSystem } from '../vfx/InfinityVeilSystem.ts';
 import type { SonicBoomSystem } from '../vfx/SonicBoom';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { BoltSweepContact, MagicBeam, MagicBolt, ProjectileSystem } from './ProjectileSystem';
@@ -496,6 +497,7 @@ export class PlayerController {
   private destruction: DestructionSystem;
   private audio: AudioSystem;
   private hexShields: HexShieldSystem;
+  private infinityVeil?: InfinityVeilSystem;
   private sonicBooms: SonicBoomSystem;
   private explosions: ExplosionSystem;
   private projectiles: ProjectileSystem;
@@ -512,12 +514,14 @@ export class PlayerController {
     explosions: ExplosionSystem,
     projectiles: ProjectileSystem,
     grimoire: GrimoireManager,
-    hooks: PlayerCombatHooks
+    hooks: PlayerCombatHooks,
+    infinityVeil?: InfinityVeilSystem
   ) {
     this.world = world;
     this.destruction = destruction;
     this.audio = audio;
     this.hexShields = hexShields;
+    this.infinityVeil = infinityVeil;
     this.sonicBooms = sonicBooms;
     this.explosions = explosions;
     this.projectiles = projectiles;
@@ -858,15 +862,64 @@ export class PlayerController {
     return this.launchTimer > 0;
   }
 
+  public isInfinityActive(): boolean {
+    return this.infinityVeil?.active ?? false;
+  }
+
+  /** Activating Infinity also cancels a queued or active hit from the previous defense state. */
+  public onInfinityActivated(): void {
+    if (!this.isInfinityActive()) return;
+    const wasLaunched = this.launchTimer > 0 || this.pendingLaunchVel !== null || this.ragdollBlend > 0;
+    this.pendingLaunchVel = null;
+    this.launchTimer = 0;
+    this.launchElapsed = 0;
+    this.launchHeavy = false;
+    this.ragdollBlend = 0;
+    this.ragdollAngVel?.set(0, 0, 0);
+    // A launch already in flight is hostile knockback too. Do not leave its
+    // velocity behind after the player switches the defense on.
+    if (wasLaunched) this.vel?.set(0, 0, 0);
+  }
+
+  /** Infinity takes precedence over Hex Aegis, including a beam spawned this frame. */
+  private interceptInfinityBeam(beam: MagicBeam): boolean {
+    const veil = this.infinityVeil;
+    // Active clashes are resolved by ProjectileSystem.stepBeamClash(), which
+    // can cancel both beams and their outcome atomically.
+    if (!veil?.active || beam.team !== 'boss' || beam.inClash) return false;
+    const hit = veil.interceptRay(beam.origin, beam.dir, beam.fullLength, beam.radius);
+    if (!hit) return false;
+    this.projectiles.nullifyBeam(beam);
+    return true;
+  }
+
+  /**
+   * Nullify a hostile area effect only when its sphere touches the active veil.
+   * Returns true when the caller must skip damage, knockback, and impact VFX.
+   */
+  public nullifyHostileArea(center: THREE.Vector3, attackRadius = 0): boolean {
+    const veil = this.infinityVeil;
+    if (!veil?.active) return false;
+    veil.sync(this.pos);
+    return veil.interceptArea(center, attackRadius) !== null;
+  }
+
   /**
    * Called immediately after BossAI.update() and BEFORE ProjectileSystem.update() / render:
    * Guarantees Frame-0 adaptive Hex Shield blocking & truncation of newly-fired Boss beams (ZERO single-frame pierce flicker!).
    */
   public interceptIncomingBeamsImmediate(sandbox: SandboxConfig): void {
+    this.infinityVeil?.sync(this.pos);
+    if (this.infinityVeil?.active) {
+      for (let i = this.projectiles.beams.length - 1; i >= 0; i--) {
+        this.interceptInfinityBeam(this.projectiles.beams[i]);
+      }
+    }
     const domainAmpActive = this.isDomainAmpActive();
     const chainsawActive = this.chainsawTimer > 0;
-    this.hexShields.setTeamSuppressed('player', domainAmpActive || chainsawActive);
-    if (this.projectiles.areBossProjectilesFrozen || domainAmpActive || chainsawActive) return;
+    const guardSuppressed = sandbox.autoDefense === false || domainAmpActive || chainsawActive;
+    this.hexShields.setTeamSuppressed('player', guardSuppressed);
+    if (this.projectiles.areBossProjectilesFrozen || guardSuppressed) return;
 
     for (const beam of this.projectiles.beams) {
       if (!beam.active || beam.team !== 'boss' || beam.blockedByShield || beam.inClash || this.projectiles.isBeamTimeFrozen(beam)) continue;
@@ -909,6 +962,10 @@ export class PlayerController {
    * then BOOM — rocket away immediately!
    */
   public releaseQueuedLaunch(): void {
+    if (this.isInfinityActive()) {
+      this.pendingLaunchVel = null;
+      return;
+    }
     if (!this.pendingLaunchVel) return;
     this.vel.copy(this.pendingLaunchVel);
     const launchDir = this.pendingLaunchVel.clone().normalize();
@@ -3619,11 +3676,18 @@ export class PlayerController {
   }
 
   public processIncomingThreats(dt: number, sandbox: SandboxConfig, useLiveBoltTrace = false): void {
+    this.infinityVeil?.sync(this.pos);
+    this.hexShields.updatePlayerGuardAnchor(this.pos);
+    if (this.infinityVeil?.active) {
+      for (let i = this.projectiles.beams.length - 1; i >= 0; i--) {
+        this.interceptInfinityBeam(this.projectiles.beams[i]);
+      }
+    }
     const domainAmpActive = this.isDomainAmpActive();
     const chainsawActive = this.chainsawTimer > 0;
-    this.hexShields.setTeamSuppressed('player', domainAmpActive || chainsawActive);
+    const guardSuppressed = sandbox.autoDefense === false || domainAmpActive || chainsawActive;
+    this.hexShields.setTeamSuppressed('player', guardSuppressed);
     if (this.projectiles.areBossProjectilesFrozen) return;
-    const guardSuppressed = domainAmpActive || chainsawActive;
 
     // When a projectile word is passing, each leg is checked by the actual
     // flight step. Don't spend a shot here on a path it hasn't taken yet.
@@ -3760,6 +3824,13 @@ export class PlayerController {
       const hitThreshold = bm.radius * 1.15 + this.radius;
 
       if (dist < hitThreshold) {
+        if (this.infinityVeil?.active) {
+          const infinityHit = this.infinityVeil.interceptRay(bm.origin, bm.dir, bm.fullLength, bm.radius);
+          if (infinityHit) {
+            this.projectiles.nullifyBeam(bm);
+            continue;
+          }
+        }
         if (!bm.hasTriggeredImpact) {
           bm.hasTriggeredImpact = true;
           this.audio.playShieldBreak();
@@ -3905,6 +3976,13 @@ export class PlayerController {
   }
 
   public resolveBossBoltSweep(b: MagicBolt, end: THREE.Vector3, sandbox: SandboxConfig, wallDistance = Infinity): BoltSweepContact | null {
+    this.infinityVeil?.sync(this.pos);
+    // Infinity is checked before wall/freeze/body gates: an attack spawned or
+    // frozen inside the veil is still a contact on this frame.
+    if (this.infinityVeil?.active && b.team === 'boss') {
+      const hit = this.infinityVeil.interceptSegment(b.pos, end, b.radius, wallDistance);
+      if (hit) return { kind: 'nullify', point: hit.point };
+    }
     if (wallDistance <= 0 || this.projectiles.isBoltTimeFrozen(b)) return null;
     const domainAmpActive = this.isDomainAmpActive();
     const chainsawActive = this.chainsawTimer > 0;
@@ -4014,6 +4092,11 @@ export class PlayerController {
     }
 
     if (distance < this.radius + b.radius + (b.heavyOrb ? 2.4 : 0.45)) {
+      // A direct hit is also the final AoE boundary. If a heavy impact overlaps
+      // the veil, suppress its explosion, hitstop, and knockback before they run.
+      if (this.infinityVeil?.active && this.infinityVeil.interceptArea(point, b.explosiveScale)) {
+        return { kind: 'nullify', point };
+      }
       const hitDir = b.vel.clone().normalize();
       const boltDmg = b.weakenScaled ? b.damage : b.damage * this.bossAttackDamageMult;
       if (b.heavyOrb) {
@@ -4062,6 +4145,13 @@ export class PlayerController {
     sandbox: SandboxConfig,
     waitForHitstop = false
   ): void {
+    // Final safety gate for every current hostile damage path (bolts, beams,
+    // piercing meteors, and beam-clash outcomes). No HP, stun, or knockback.
+    if (this.isInfinityActive()) {
+      this.infinityVeil!.sync(this.pos);
+      this.infinityVeil!.nullifyAt(this.pos.clone(), new THREE.Vector3(0, 1, 0));
+      return;
+    }
     if (this.hurtInvuln > 0) return;
     if (!sandbox.godMode) {
       const effDmg = this.inShrineDomain ? damage * 0.65 : damage;
@@ -4203,6 +4293,12 @@ export class PlayerController {
     const awayFromBoss = this.pos.clone().sub(bossPos);
     if (awayFromBoss.lengthSq() < 0.01) awayFromBoss.set(0, 0, 1);
     awayFromBoss.normalize();
+    if (this.isInfinityActive()) {
+      // No clash outcome—including a draw recoil or a boss-win launch—can move
+      // or damage the player while the veil is active.
+      this.infinityVeil!.nullifyAt(clashPoint.clone(), awayFromBoss.clone().negate());
+      return;
+    }
 
     if (outcome === 'player_win') {
       this.mana = Math.min(this.maxMana, this.mana + 25);

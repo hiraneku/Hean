@@ -10,9 +10,9 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
-    <script type="module" crossorigin src="./assets/index-BZaWGPbK.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/three-Bp21pQ0w.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-D7cBlx_S.css">
+    <script type="module" crossorigin src="./assets/index-CiOizmMb.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/three-D5btsWTd.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-BIoOqASc.css">
   </head>
   <body>
     <div id="game-root"></div>
@@ -52,7 +52,7 @@
         </div>
       </div>
 
-      <!-- Top-Left Minimal Vitals (Clean HP/Mana + Mode & Auto-Hex pills only) -->
+      <!-- Top-Left Minimal Vitals (Clean HP/Mana + defense status pills) -->
       <div class="hud-vitals">
         <div class="vital-row">
           <span class="vital-label">HP</span>
@@ -71,6 +71,7 @@
         <div class="status-pills">
           <span id="pill-mode" class="pill pill-ground">GROUND · +50% MP</span>
           <span id="pill-autodef" class="pill pill-cyan" title="Autonomous Hex Aegis · 4 impacts charge a Prism Counter">HEX ON</span>
+          <span id="pill-infinity" class="pill pill-dim" title="Infinity Veil · I / tombol ∞ · tanpa cooldown">∞ OFF</span>
         </div>
       </div>
 
@@ -103,8 +104,9 @@
         <div class="lm-chain-status" id="lm-chain-status"><i></i><span>PLACE BLUE · FEED RED</span></div>
       </section>
 
-      <!-- Top-Right Clean Quick Actions (4 Essential Chips Only!) -->
+      <!-- Top-Right Clean Quick Actions -->
       <div class="hud-top-actions">
+        <button id="btn-hud-infinity" class="hud-chip infinity-chip" type="button" title="Toggle Infinity Veil (I) · no cooldown">∞ OFF</button>
         <button id="btn-hud-pov" class="hud-chip" type="button" title="Toggle First-Person vs Third-Person Camera (V)">
           3RD
         </button>
@@ -210,6 +212,10 @@
         <button id="tbtn-deck" class="tbtn tbtn-deck deck-a" type="button">
           <span>DECK</span>
           <small id="tbtn-deck-sub">A</small>
+        </button>
+        <button id="tbtn-infinity" class="tbtn tbtn-infinity" type="button" title="Toggle Infinity Veil · no cooldown" aria-pressed="false">
+          <span>∞</span>
+          <small id="tbtn-infinity-state">OFF</small>
         </button>
 
         <!-- Right-Side Ergonomic Action Arc (Spacious & Uncluttered) -->
@@ -410,7 +416,7 @@
           </div>
         </div>
 
-        <!-- TAB 2: GRIMOIRE CODEX & 3-DECK BUILDER -->
+        <!-- TAB 2: GRIMOIRE CODEX, 3-DECK BUILDER & DEFENCE CATEGORY -->
         <div id="tab-panel-grimoire" class="tab-panel tab-panel-grimoire">
           <div id="grimoire-root"></div>
           <section id="jugon-editor" class="jugon-editor hidden" aria-labelledby="jugon-editor-title"></section>
@@ -426,6 +432,8 @@
               <li><kbd>LIMITLESS</kbd> <span><strong>Deck C</strong> · <strong>FIRE</strong> tanam/sapu Blue, tahan <strong>HEAVY</strong> lalu lepas untuk Red, tembak Red ke Blue lalu <strong>SALVO</strong> untuk Hollow Purple.</span></li>
               <li><kbd>1ST / 3RD</kbd> <span>Toggle kamera <strong>First-Person</strong> ↔ <strong>Third-Person</strong> (PC: V)</span></li>
               <li><kbd>FIRE / HEAVY</kbd> <span>Tembak Primary (LMB) · Heavy (RMB / F / Q): tahan atau tekan sekali sesuai spell di Grimoire</span></li>
+              <li><kbd>DEFENCE</kbd> <span>Pilih <strong>Hex Aegis</strong> atau <strong>Infinity Veil</strong> di <strong>Grimoire → Kategori Defence</strong> (juga tersedia di Kontrol &amp; Sandbox). Hanya satu defence aktif pada satu waktu.</span></li>
+              <li><kbd>INFINITY VEIL</kbd> <span>Tekan <strong>I</strong> atau tombol <strong>∞</strong> untuk toggle Infinity. Mematikan Infinity kembali ke Hex Aegis. Tanpa cooldown; serangan musuh yang menyentuh bubble dinetralkan.</span></li>
               <li><kbd>SALVO</kbd> <span><strong>Homing Zoltraak Barrage</strong> — 8 lingkaran sihir + 12 tombak pelacak (PC: E / 3)</span></li>
               <li><kbd>JUGON</kbd> <span><strong>Cursed Speech</strong> — pilih empat dari enam belas titah di Grimoire → Deck Jugon. Saat duel, ketuk kartu (PC: 4–7), ulangi dengan JUGON (E / 3), dan ganti preset dengan J1 / J2 (J). Jangkauan 190 m; cooldown tetap per titah.</span></li>
               <li><kbd>UTILITY</kbd> <span><strong>X / 2 / B</strong> atau ketuk tombol Utility terpasang. <strong>EA</strong> — ketuk sekali, lalu arahkan Enuma Elish saat menyala selama 8 detik. Boss di depan bisa terkunci dan tertahan saat terkena. Tekan EA lagi saat menyala untuk membidik bebas. <strong>BLINK</strong> — ketuk untuk Warp, tahan untuk Portal Beacon.</span></li>
@@ -445,9 +453,14 @@
                 <input type="checkbox" id="opt-fpv" />
                 <span>Kamera First-Person</span>
               </label>
-              <label class="toggle-item">
-                <input type="checkbox" id="opt-autodef" checked />
-                <span>Auto-Defense Hex Shield</span>
+              <div class="defense-picker-note">DEFENCE AKTIF · PILIH SATU</div>
+              <label class="toggle-item defense-option">
+                <input type="radio" name="defense" id="opt-autodef" value="hex_aegis" checked />
+                <span>Hex Aegis · Auto-Defense</span>
+              </label>
+              <label class="toggle-item defense-option">
+                <input type="radio" name="defense" id="opt-infinity" value="infinity_veil" />
+                <span>Infinity Veil · Tanpa cooldown</span>
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-infmana" />

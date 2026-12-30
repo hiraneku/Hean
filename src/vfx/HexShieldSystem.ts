@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import type { Team } from '../types/game';
 import type { BoogieTargetCandidate } from '../spells/BoogieWoogieConfig';
+import {
+  DEFENSE_CATALOG,
+  getDefenseDefinition,
+  type HexAegisDefinition,
+  type DefenseId,
+} from '../defense/DefenseCatalog.ts';
 
 export type ShieldHitKind = 'bolt' | 'beam' | 'heavy';
 
@@ -62,6 +68,11 @@ interface HexBarrier {
   sacrificialBoltId: number | null;
   sacrificialBeamId: number | null;
   sacrificialLayer: number;
+  /** Catalog-owned player formation metadata; boss panels leave these null. */
+  defenseId: DefenseId | null;
+  guardCenter: THREE.Vector3 | null;
+  guardDirection: THREE.Vector3 | null;
+  guardArcIndex: number;
 }
 
 interface ShieldHitEffect {
@@ -466,6 +477,7 @@ export class HexShieldSystem {
   private nextSacrificialGroupId = 1;
   private nextImpactId = 1;
   private onResonanceOvercharge?: (position: THREE.Vector3) => void;
+  private playerDefense: HexAegisDefinition = DEFENSE_CATALOG.hex_aegis;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -532,6 +544,50 @@ export class HexShieldSystem {
     }
     this.darkSpeckMesh.instanceMatrix.needsUpdate = true;
     this.brightSpeckMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Select a Hex behavior without changing the boss's independent Hex Guard. */
+  public setPlayerDefense(id: DefenseId): boolean {
+    const definition = getDefenseDefinition(id);
+    if (!definition || definition.behavior !== 'hex_aegis' || definition.id === this.playerDefense.id) return false;
+    this.playerDefense = definition;
+    this.quenchTeam('player');
+    this.boltCheckCooldown.clear();
+    return true;
+  }
+
+  public getPlayerDefense(): HexAegisDefinition {
+    return this.playerDefense;
+  }
+
+  /** Catalog panels only intercept from the incoming side of their defender. */
+  private isCatalogPanelUpstream(barrier: HexBarrier, direction: THREE.Vector3, team: Team): boolean {
+    if (team !== 'player' || !barrier.defenseId || !barrier.guardCenter) return true;
+    const dx = barrier.pos.x - barrier.guardCenter.x;
+    const dy = barrier.pos.y - barrier.guardCenter.y;
+    const dz = barrier.pos.z - barrier.guardCenter.z;
+    return dx * direction.x + dy * direction.y + dz * direction.z <= 0.05;
+  }
+
+  /** Keep the close formation centered on the moving character between threat plans. */
+  public updatePlayerGuardAnchor(center: THREE.Vector3): void {
+    for (const barrier of this.barriers) {
+      if (barrier.team !== 'player' || !barrier.guardCenter || barrier.shatter || barrier.quenched) continue;
+      const dx = center.x - barrier.guardCenter.x;
+      const dy = center.y - barrier.guardCenter.y;
+      const dz = center.z - barrier.guardCenter.z;
+      if (dx * dx + dy * dy + dz * dz < 1e-8) continue;
+      barrier.targetPos.x += dx;
+      barrier.targetPos.y += dy;
+      barrier.targetPos.z += dz;
+      barrier.pos.x += dx;
+      barrier.pos.y += dy;
+      barrier.pos.z += dz;
+      barrier.mesh.position.x += dx;
+      barrier.mesh.position.y += dy;
+      barrier.mesh.position.z += dz;
+      barrier.guardCenter.copy(center);
+    }
   }
 
   private pickNextPattern(): number {
@@ -812,13 +868,9 @@ export class HexShieldSystem {
   }
 
   /**
-   * ULTRA-ADAPTIVE CENTER-LOCKED BIG HEX BARRIER PLANNER (Points #2 & #4!):
-   * - Bigger video-scale Hex Panels (`5.8m – 6.8m`, matching reference2.mp4!)
-   * - Clean uncluttered count (max 6 active panels per team, ZERO spammy flank panels!)
-   * - ZERO awkward edge-clipping:
-   *     * Only reuses an existing panel if the bolt hits cleanly inside its inner sweet-spot (`<= 0.50 * radius`).
-   *     * If a bolt would graze an outer edge (`0.50..1.25 * radius`), smoothly GLIDES that fresh panel to center on the bolt OR spawns a dead-center panel at a staggered depth!
-   * - Full far-to-close adaptive depth (`3.6m .. 13.0m`) so ZERO projectiles leak through!
+   * Plan reactive defense for a bolt.
+   * Player panels use the catalog's close surrounding arc; Boss panels retain
+   * the independent adaptive standoff planner below.
    */
   public planDefenseForThreat(
     defenderPos: THREE.Vector3,
@@ -831,7 +883,7 @@ export class HexShieldSystem {
   ): boolean {
     if (team === 'player') {
       if (this.suppressedTeams.has(team)) return false;
-      return this.planPredictedPlayerThreat(defenderPos, boltId, boltPos, boltVel, color, forecast);
+      return this.planPredictedPlayerThreat(defenderPos, boltId, boltPos, boltVel, this.playerDefense.color, forecast);
     }
 
     const nextAllowed = this.boltCheckCooldown.get(boltId) ?? 0;
@@ -951,6 +1003,79 @@ export class HexShieldSystem {
     return true;
   }
 
+  /** Build a compact, catalog-driven arc centered on the defender, not on a distant projectile lane. */
+  private createPlayerGuardArc(
+    defenderPos: THREE.Vector3,
+    nearDirection: THREE.Vector3,
+    color: number,
+    scale = this.playerDefense.panelScale,
+    duration = this.playerDefense.duration,
+  ): void {
+    const config = this.playerDefense;
+    const near = nearDirection.clone();
+    if (near.lengthSq() < 1e-6) near.set(0, 0, 1);
+    near.normalize();
+    const { right, up } = this.getPanelPlaneAxes(near);
+
+    config.arcOffsets.forEach(([horizontal, vertical], index) => {
+      const tangent = right.clone().multiplyScalar(horizontal * config.arcSpread)
+        .addScaledVector(up, vertical * config.arcSpread);
+      const radial = near.clone().add(tangent).normalize();
+      const offset = radial.clone().multiplyScalar(config.guardRadius);
+      // Keep the panel center above the arena floor without pushing it
+      // outside the catalog radius when the defender is standing on the ground.
+      const floorY = Math.min(1.8, defenderPos.y + config.guardRadius);
+      if (defenderPos.y + offset.y < floorY) {
+        const verticalOffset = floorY - defenderPos.y;
+        const horizontal = new THREE.Vector3(offset.x, 0, offset.z);
+        const maxHorizontal = Math.sqrt(Math.max(0, config.guardRadius ** 2 - verticalOffset ** 2));
+        if (horizontal.lengthSq() > 1e-8 && maxHorizontal > 0) horizontal.setLength(maxHorizontal);
+        else horizontal.set(0, 0, 0);
+        offset.set(horizontal.x, verticalOffset, horizontal.z);
+      }
+      const pos = defenderPos.clone().add(offset);
+      const normal = offset.clone().normalize();
+      const existing = this.barriers.find(barrier =>
+        barrier.team === 'player' &&
+        !barrier.shatter && !barrier.quenched && !barrier.suspended &&
+        barrier.defenseId === config.id && barrier.guardArcIndex === index &&
+        barrier.guardCenter && barrier.guardDirection
+      );
+      const directionChanged = !!existing?.guardDirection && existing.guardDirection.dot(normal) < 0.35;
+
+      if (existing?.guardCenter && existing.guardDirection) {
+        existing.targetPos.copy(pos);
+        existing.normal.copy(normal);
+        existing.radius = scale * 0.48;
+        existing.mesh.scale.setScalar(scale * 1.18);
+        existing.guardCenter.copy(defenderPos);
+        existing.guardDirection.copy(normal);
+        existing.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+        if (directionChanged) {
+          // A large threat-direction change must be usable on this frame;
+          // do not leave the old arc behind the defender while it glides.
+          existing.pos.copy(pos);
+          existing.mesh.position.copy(pos);
+        }
+        existing.maxAge = Math.max(existing.maxAge, existing.age + duration);
+        return;
+      }
+
+      this.createPanel(pos, normal, {
+        team: 'player',
+        scale,
+        duration,
+        color,
+        shatter: false,
+        pattern: this.pickNextPattern(),
+        defenseId: config.id,
+        guardCenter: defenderPos.clone(),
+        guardDirection: normal.clone(),
+        guardArcIndex: index,
+      });
+    });
+  }
+
   private planPredictedPlayerThreat(
     defenderPos: THREE.Vector3,
     boltId: number,
@@ -961,6 +1086,7 @@ export class HexShieldSystem {
   ): boolean {
     const nextAllowed = this.boltCheckCooldown.get(boltId) ?? 0;
     if (this.elapsedTime < nextAllowed) return false;
+    this.updatePlayerGuardAnchor(defenderPos);
     const speed = boltVel.length();
     const toDefender = defenderPos.clone().sub(boltPos);
     if (speed < 1 || toDefender.length() > 92) return false;
@@ -976,18 +1102,18 @@ export class HexShieldSystem {
       return false;
     }
 
-    const travelBeforeImpact = speed * prediction.time;
-    const leadDistance = Math.min(7.5, Math.max(0, travelBeforeImpact - 0.08 * speed));
-    const panelScale = 6.0 + THREE.MathUtils.clamp((prediction.time - 0.18) * 0.7, 0, 0.8);
-    const panelNormal = this.getGuardNormal(prediction.tangent, forecast.defenderVelocity);
-    const primaryPanelTime = Math.max(0, prediction.time - leadDistance / speed);
-    const primaryPanelPos = this.sampleThreatPath(prediction.path, primaryPanelTime);
-    if (primaryPanelPos.y < 1.8) primaryPanelPos.y = 1.8;
-    const maxCheckDist = boltPos.distanceTo(primaryPanelPos) + 2.5;
+    // Aim the arc toward the incoming lane, not toward a closest-approach
+    // point that may be almost perpendicular for a glancing shot.
+    const nearDirection = prediction.tangent.clone().negate();
+    const maxCheckDist = boltPos.distanceTo(defenderPos) + this.playerDefense.guardRadius + this.playerDefense.panelScale;
 
-    let edgeCandidate: { barrier: HexBarrier; hitPt: THREE.Vector3 } | null = null;
+    // Only a close, catalog-owned panel can satisfy this lane. Old far-away
+    // panels must not suppress the new surrounding formation.
     for (const barrier of this.barriers) {
-      if (barrier.shatter || barrier.quenched || barrier.suspended || barrier.team !== 'player' || barrier.sacrificialGroupId !== null) continue;
+      if (barrier.shatter || barrier.quenched || barrier.suspended || barrier.team !== 'player' ||
+        barrier.defenseId !== this.playerDefense.id || !barrier.guardCenter || !barrier.guardDirection ||
+        barrier.guardDirection.dot(nearDirection) < 0.25 ||
+        !this.isCatalogPanelUpstream(barrier, prediction.tangent, 'player')) continue;
       const info = this.rayHitPanelInfo(boltPos, prediction.tangent, maxCheckDist, barrier);
       if (!info) continue;
       const safeCoreRadius = barrier.radius * 0.80 + (forecast.boltRadius ?? 0.72) * 0.25 - 0.18;
@@ -996,63 +1122,9 @@ export class HexShieldSystem {
         this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.16);
         return false;
       }
-      if (!edgeCandidate && info.radialDist <= barrier.radius * 1.16 && barrier.hitCount === 0 && barrier.age < 0.45) {
-        edgeCandidate = { barrier, hitPt: info.point };
-      }
     }
 
-    if (edgeCandidate && this.isClearOfActivePanels(edgeCandidate.hitPt, panelScale * 0.98, 'player', edgeCandidate.barrier)) {
-      edgeCandidate.barrier.targetPos.copy(edgeCandidate.hitPt);
-      edgeCandidate.barrier.normal.copy(panelNormal);
-      edgeCandidate.barrier.mesh.quaternion.setFromUnitVectors(
-        new THREE.Vector3(0, 0, 1), panelNormal
-      );
-      edgeCandidate.barrier.maxAge = Math.max(edgeCandidate.barrier.maxAge, edgeCandidate.barrier.age + 0.65);
-      this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.14);
-      return true;
-    }
-
-    const maxLead = Math.max(0, travelBeforeImpact - Math.max(0.55, speed * 0.04));
-    const leadStep = panelScale * 1.08;
-    const requestedLeads = [
-      leadDistance,
-      leadDistance + leadStep,
-      leadDistance - leadStep,
-      leadDistance + leadStep * 2,
-      leadDistance - leadStep * 2,
-      maxLead,
-    ];
-    const leads: number[] = [];
-    for (const requested of requestedLeads) {
-      const lead = THREE.MathUtils.clamp(requested, 0, maxLead);
-      if (!leads.some((existing) => Math.abs(existing - lead) < 0.01)) leads.push(lead);
-    }
-
-    const { right, up } = this.getPanelPlaneAxes(panelNormal);
-    const spreadRadius = Math.min(panelScale * 0.48 * 0.46, 1.45);
-    const phase = (boltId * 2.399963229728653) % (Math.PI * 2);
-    const candidates: THREE.Vector3[] = [];
-    for (const lead of leads) {
-      const sampleTime = Math.max(0, prediction.time - lead / speed);
-      const center = this.sampleThreatPath(prediction.path, sampleTime);
-      candidates.push(center.clone());
-      for (let side = 0; side < 4; side++) {
-        const angle = phase + side * Math.PI * 0.5;
-        candidates.push(center.clone()
-          .addScaledVector(right, Math.cos(angle) * spreadRadius)
-          .addScaledVector(up, Math.sin(angle) * spreadRadius));
-      }
-    }
-    for (const candidate of candidates) if (candidate.y < 1.8) candidate.y = 1.8;
-    const panelPos = this.chooseSeparatedPanelPosition(candidates, 'player', panelScale * 0.98) ?? primaryPanelPos;
-    this.createPanel(panelPos, panelNormal, {
-      team: 'player',
-      scale: panelScale,
-      duration: 1.06,
-      color,
-      shatter: false,
-      pattern: this.pickNextPattern(),
-    });
+    this.createPlayerGuardArc(defenderPos, nearDirection, color);
     this.boltCheckCooldown.set(boltId, this.elapsedTime + 0.16);
     return true;
   }
@@ -1084,7 +1156,7 @@ export class HexShieldSystem {
 
     const speed = Math.max(1, forecast.boltSpeed ?? boltVel.length());
     const groupId = this.nextSacrificialGroupId++;
-    const offsets = [10.0, 5.5, 2.2];
+    const offsets = this.playerDefense.sacrificialBoltOffsets;
     const normal = this.getGuardNormal(prediction.tangent, forecast.defenderVelocity);
     const phase = (boltId * 2.399963229728653) % (Math.PI * 2);
     const spreadRadius = Math.min(2.1, 7.2 * 0.48 * 0.62);
@@ -1151,7 +1223,7 @@ export class HexShieldSystem {
     const phase = (beamId * 2.399963229728653) % (Math.PI * 2);
     const spreadRadius = Math.min(3.8, requiredScale * 0.48 * 0.77);
     for (let layer = 0; layer < 3; layer++) {
-      const requestedOffset = [11.0, 6.0, 1.5][layer];
+      const requestedOffset = this.playerDefense.sacrificialBeamOffsets[layer] ?? 1.5;
       const offset = Math.min(requestedOffset, Math.max(0.8, best.along - 1.5));
       const pos = beamOrigin.clone().addScaledVector(dir, best.along - offset)
         .add(this.getSacrificialLayerOffset(normal, layer, spreadRadius, phase));
@@ -1241,7 +1313,7 @@ export class HexShieldSystem {
     if (team === 'player') {
       if (this.suppressedTeams.has(team)) return null;
       return this.planPredictedPlayerBeam(
-        defenderPos, beamOrigin, dir, beamMaxLength, beamRadius, massive, color, forecast
+        defenderPos, beamOrigin, dir, beamMaxLength, beamRadius, massive, this.playerDefense.color, forecast
       );
     }
     const toDef = defenderPos.clone().sub(beamOrigin);
@@ -1328,6 +1400,7 @@ export class HexShieldSystem {
     const threatRadius = beamRadius * 1.15 + defenderRadius + 0.72;
     if (best.miss > threatRadius) return null;
 
+    this.updatePlayerGuardAnchor(defenderPos);
     const requiredScale = massive
       ? Math.max(10.6, beamRadius * 3.15)
       : THREE.MathUtils.clamp(beamRadius * 3.45 + 1.6, 6.2, 9.2);
@@ -1335,33 +1408,21 @@ export class HexShieldSystem {
     const existing = this.interceptBeam(beamOrigin, dir, best.along + 1.0, 'player');
     if (existing) {
       const barrier = this.barriers[existing.barrierIndex];
-      if (barrier && barrier.radius >= minNeededRadius * 0.85 && existing.point.distanceTo(barrier.pos) <= barrier.radius * 0.90) {
+      if (barrier && barrier.defenseId === this.playerDefense.id && barrier.guardCenter &&
+        barrier.radius >= minNeededRadius * 0.85 && existing.point.distanceTo(barrier.pos) <= barrier.radius * 0.90) {
         barrier.maxAge = Math.max(barrier.maxAge, barrier.age + 0.36);
         return existing;
       }
     }
 
-    const standoff = THREE.MathUtils.clamp(best.along * 0.46, 2.2, Math.max(2.2, Math.min(16.5, best.along - 1.6)));
-    const spawnT = Math.max(0.9, best.along - standoff);
-    const panelNormal = this.getGuardNormal(dir, velocity);
-    const panelPos = this.linePanelPosition(
-      beamOrigin,
-      dir,
-      spawnT,
-      0.9,
-      Math.max(0.9, best.along - 1.6),
-      1.8,
-      'player',
-      requiredScale * 0.98,
-    );
-    this.createPanel(panelPos, panelNormal, {
-      team: 'player',
-      scale: requiredScale,
-      duration: massive ? 1.0 : 0.9,
+    const nearDirection = dir.clone().negate();
+    this.createPlayerGuardArc(
+      defenderPos,
+      nearDirection,
       color,
-      shatter: false,
-      pattern: this.pickNextPattern(),
-    });
+      Math.max(this.playerDefense.panelScale, requiredScale),
+      massive ? 1.0 : 0.9,
+    );
     return this.interceptBeam(beamOrigin, dir, best.along + 1.5, 'player');
   }
 
@@ -1380,7 +1441,7 @@ export class HexShieldSystem {
     for (let i = 0; i < this.barriers.length; i++) {
       const b = this.barriers[i];
       if (b.shatter || b.quenched || b.suspended || b.team !== defenderTeam) continue;
-      if (b.maxAge - b.age < 0.03) continue;
+      if (b.maxAge - b.age < 0.03 || !this.isCatalogPanelUpstream(b, dir, defenderTeam)) continue;
 
       const denom = dir.dot(b.normal);
       if (Math.abs(denom) < 0.08) continue;
@@ -1493,7 +1554,7 @@ export class HexShieldSystem {
     for (let i = 0; i < this.barriers.length; i++) {
       const b = this.barriers[i];
       if (b.shatter || b.quenched || b.suspended || b.team !== defenderTeam) continue;
-      if (b.maxAge - b.age < 0.04) continue;
+      if (b.maxAge - b.age < 0.04 || !this.isCatalogPanelUpstream(b, dir, defenderTeam)) continue;
 
       const denom = dir.dot(b.normal);
       if (Math.abs(denom) < 0.08) continue;
@@ -1772,6 +1833,10 @@ export class HexShieldSystem {
       sacrificialBoltId?: number;
       sacrificialBeamId?: number;
       sacrificialLayer?: number;
+      defenseId?: DefenseId;
+      guardCenter?: THREE.Vector3;
+      guardDirection?: THREE.Vector3;
+      guardArcIndex?: number;
     }
   ): void {
     // Keep normal defense uncluttered; a single 3-panel stack is an intentional boss-attack counter.
@@ -1785,7 +1850,8 @@ export class HexShieldSystem {
           if (oldestIdx === -1) oldestIdx = i;
         }
       }
-      if (teamCount >= this.maxPanelsPerTeam && oldestIdx !== -1) {
+      const maxPanels = opts.team === 'player' ? this.playerDefense.maxPanelsPerTeam : this.maxPanelsPerTeam;
+      if (teamCount >= maxPanels && oldestIdx !== -1) {
         const old = this.barriers[oldestIdx];
         // Accelerate fade of the oldest panel smoothly instead of popping out abruptly
         old.maxAge = Math.min(old.maxAge, old.age + 0.24);
@@ -1849,6 +1915,10 @@ export class HexShieldSystem {
       sacrificialBoltId: opts.sacrificialBoltId ?? null,
       sacrificialBeamId: opts.sacrificialBeamId ?? null,
       sacrificialLayer: opts.sacrificialLayer ?? -1,
+      defenseId: opts.defenseId ?? null,
+      guardCenter: opts.guardCenter?.clone() ?? null,
+      guardDirection: opts.guardDirection?.clone() ?? null,
+      guardArcIndex: opts.guardArcIndex ?? -1,
     });
 
     if (this.barriers.length > 16) {

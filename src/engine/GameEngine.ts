@@ -16,6 +16,8 @@ import { ArenaWorld } from '../world/ArenaWorld';
 import { DestructionSystem } from '../world/DestructionSystem';
 import { MonolithSlicer } from '../world/MonolithSlicer';
 import { HexShieldSystem } from '../vfx/HexShieldSystem';
+import { InfinityVeilSystem } from '../vfx/InfinityVeilSystem.ts';
+import { isDefenseId, type DefenseId } from '../defense/DefenseCatalog.ts';
 import { ExplosionSystem } from '../vfx/ExplosionSystem';
 import { SonicBoomSystem } from '../vfx/SonicBoom';
 import { DismantleSlashVFX } from '../vfx/DismantleSlashVFX';
@@ -83,6 +85,9 @@ export class GameEngine {
   private destruction: DestructionSystem;
   private monolithSlicer: MonolithSlicer;
   private hexShields: HexShieldSystem;
+  private readonly infinityVeil: InfinityVeilSystem;
+  private activeDefense: DefenseId = 'hex_aegis';
+  private defenseListeners = new Set<(id: DefenseId) => void>();
   private explosions: ExplosionSystem;
   private sonicBooms: SonicBoomSystem;
   private dismantleVfx: DismantleSlashVFX;
@@ -264,6 +269,7 @@ export class GameEngine {
     this.destruction = new DestructionSystem(this.scene);
     this.monolithSlicer = new MonolithSlicer(this.scene, this.destruction, this.audio);
     this.hexShields = new HexShieldSystem(this.scene);
+    this.infinityVeil = new InfinityVeilSystem(this.scene);
     this.explosions = new ExplosionSystem(this.scene);
     this.sonicBooms = new SonicBoomSystem(this.scene);
     this.dismantleVfx = new DismantleSlashVFX(this.scene);
@@ -293,7 +299,8 @@ export class GameEngine {
           this.post.addFlash(0.26);
         }
       },
-      this.hexShields
+      this.hexShields,
+      this.infinityVeil
     );
     this.projectiles.onPlayerBoltHitObstacle = (obs, point) => {
       this.boogie.imbueObstacle(obs, point);
@@ -442,7 +449,8 @@ export class GameEngine {
           this.limitless.updateRedCharge(visible ? anchorPos : null, direction, ratio, this.camera, dt, this.player.limitlessAimPoint);
         },
         onLimitlessPurple: (payload) => this.limitless.tryPurple(payload),
-      }
+      },
+      this.infinityVeil
     );
 
     this.boss = new BossAI(
@@ -580,11 +588,14 @@ export class GameEngine {
     this.world.resetBreakables();
     this.destruction.reset();
     this.hexShields.reset();
+    this.infinityVeil.reset();
     this.explosions.reset();
     this.sonicBooms.reset();
     this.projectiles.reset();
     this.player.reset();
     this.boss.reset();
+    // Keep the selected defense across a rematch, but rebuild its runtime state.
+    this.applyDefense(this.activeDefense ?? 'hex_aegis', null);
     this.bossFlight.pos.copy(this.boss.pos);
     this.bossFlight.vel.set(0, 0, 0);
     this.currentCamDist = this.camera.aspect < 1 ? 25.0 : 21.5;
@@ -687,6 +698,80 @@ export class GameEngine {
 
   public toggleFirstPerson(): void {
     this.setFirstPerson(!this.sandbox.firstPerson);
+  }
+
+  public getActiveDefense(): DefenseId {
+    return this.activeDefense ?? 'hex_aegis';
+  }
+
+  /** Keep menu and Grimoire selectors synchronized with every defense change. */
+  public subscribeDefense(listener: (id: DefenseId) => void): () => void {
+    if (!this.defenseListeners) this.defenseListeners = new Set();
+    this.defenseListeners.add(listener);
+    listener(this.getActiveDefense());
+    return () => { this.defenseListeners.delete(listener); };
+  }
+
+  public isInfinityVeilActive(): boolean {
+    return this.infinityVeil.active;
+  }
+
+  /** Apply one and only one player defense, including its existing VFX state. */
+  private applyDefense(id: DefenseId, notice: 'defense' | 'infinity' | null): void {
+    const previous = this.activeDefense ?? 'hex_aegis';
+    const infinity = id === 'infinity_veil';
+    const selectionChanged = previous !== id;
+    const veilChanged = this.infinityVeil.active !== infinity;
+
+    this.activeDefense = id;
+    if (this.sandbox) this.sandbox.autoDefense = !infinity;
+    this.hexShields?.setTeamSuppressed('player', infinity);
+    if (infinity && previous === 'hex_aegis') this.hexShields?.quenchTeam('player');
+
+    this.infinityVeil.setActive(infinity);
+    this.infinityVeil.sync(this.player.pos);
+    if (infinity && veilChanged) this.player.onInfinityActivated();
+    if (selectionChanged || veilChanged) {
+      for (const listener of this.defenseListeners ?? []) listener(id);
+    }
+
+    if (notice && (selectionChanged || veilChanged)) {
+      this.audio.playHexDeflect(infinity);
+      if (notice === 'defense') {
+        this.pushEpicNotice(
+          infinity ? 'DEFENCE · INFINITY VEIL · ON' : 'DEFENCE · HEX AEGIS · ACTIVE',
+          infinity ? 'violet' : 'cyan',
+          1.35,
+        );
+      } else {
+        this.pushEpicNotice(
+          infinity ? 'INFINITY VEIL · ON · ALL ATTACKS NULLIFIED' : 'INFINITY VEIL · OFF',
+          infinity ? 'violet' : 'cyan',
+          1.35,
+        );
+      }
+    }
+  }
+
+  /** Select the active player defense; choosing one disables the other. */
+  public setActiveDefense(id: DefenseId): DefenseId {
+    if (!isDefenseId(id)) return this.getActiveDefense();
+    this.applyDefense(id, 'defense');
+    return id;
+  }
+
+  /** Toggle immediately: Infinity has no cooldown, mana cost, or duration. */
+  public setInfinityVeilActive(active: boolean): boolean {
+    const current = this.getActiveDefense();
+    const id: DefenseId = active
+      ? 'infinity_veil'
+      : current === 'infinity_veil' ? 'hex_aegis' : current;
+    this.applyDefense(id, 'infinity');
+    return active;
+  }
+
+  public toggleInfinityVeil(): boolean {
+    return this.setInfinityVeilActive(!this.infinityVeil.active);
   }
 
   public swapGrimoireDeck(): DeckId {
@@ -2272,6 +2357,11 @@ export class GameEngine {
     if (this.input.wasKeyPressed('KeyV') && this.input.isPlayActive) {
       this.toggleFirstPerson();
     }
+    if (this.input.wasKeyPressed('KeyI') && this.input.isPlayActive) {
+      this.toggleInfinityVeil();
+    }
+    this.infinityVeil.sync(this.player.pos);
+    this.infinityVeil.update(rawDt);
     if (this.input.wasDeckSwapPressed() && this.input.isPlayActive) {
       this.swapGrimoireDeck();
     }
@@ -2384,6 +2474,7 @@ export class GameEngine {
             this.speech.waves.some(w => (w.command === 'stop' || w.command === 'freeze_time') && !w.touched && w.age + simDt >= 0);
           this.stepBoogie(rawDt, simDt, true);
           this.player.update(simDt, rawDt, this.input, this.camera, this.boss.pos, !this.boss.isDefeated(), this.sandbox, autoLook, waitForWord);
+          this.infinityVeil.sync(this.player.pos);
           this.bossFlight.pos.copy(this.boss.pos);
           this.boss.update(simDt, this.camera.position, this.player.pos, this.player.vel, this.sandbox, speechDt);
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
@@ -2433,7 +2524,7 @@ export class GameEngine {
           if (clashStep.active) {
             this.cameraShake = Math.max(this.cameraShake, 0.32);
           }
-          if (clashStep.outcome !== 'none') {
+          if (clashStep.outcome !== 'none' && !this.infinityVeil.active) {
             if (clashStep.outcome === 'player_win') {
               this.beamClashWins++;
               this.pushEpicNotice('CLASH VICTORY!', 'gold', 1.85);
@@ -2722,6 +2813,8 @@ export class GameEngine {
       ragdollCamera: this.sandbox.ragdollCamera,
       slowMo: this.sandbox.slowMo,
       autoDefense: this.sandbox.autoDefense,
+      activeDefense: this.getActiveDefense(),
+      infinityActive: this.infinityVeil.active,
       epicNotice: this.epicNotice,
       grimoire: this.grimoire.buildActiveHudSnapshot(),
       limitless: this.limitless.getHud(this.hasActiveLimitlessSpell()),
@@ -3012,6 +3105,8 @@ export class GameEngine {
     this.limitlessVfx.dispose();
     this.audio.setEaLoop(null);
     this.player.disposeGateOfBabylon();
+    this.infinityVeil.dispose();
+    this.defenseListeners?.clear();
     this.projectiles.disposeRoyalEffects();
     this.projectiles.disposeBossShaderClocks();
     this.boss.disposeDelugeReaction();

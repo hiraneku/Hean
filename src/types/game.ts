@@ -7,6 +7,7 @@ import type { BoogieStatus } from '../spells/BoogieWoogieConfig';
 import type { RoyalAimMode } from '../spells/gateOfBabylon/RoyalGuidance';
 import type { JugonPreset } from '../spells/JugonDeck';
 import type { LimitlessHud } from '../spells/LimitlessConfig';
+import type { DefenseId } from '../defense/DefenseCatalog';
 
 export type Team = 'player' | 'boss';
 
@@ -158,6 +159,10 @@ export interface HudState {
   ragdollCamera: boolean;
   slowMo: boolean;
   autoDefense: boolean;
+  /** The selected player defense; exactly one system is enabled at a time. */
+  activeDefense: DefenseId;
+  /** Original Infinity-inspired nullification bubble; no cooldown while toggled on. */
+  infinityActive: boolean;
   epicNotice: EpicNotice | null;
   grimoire: ActiveGrimoireHud;
   limitless: LimitlessHud;

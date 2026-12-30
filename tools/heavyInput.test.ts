@@ -134,6 +134,21 @@ test('J and the touch preset switch are one-shot Jugon inputs, not A/B swaps or 
   assert.equal(input.wasJugonSwapPressed(), false);
 }));
 
+test('I is a one-shot Infinity toggle edge that survives hitstop without repeating', () => withInput((input, win) => {
+  input.startSession(true);
+  key(win, 'keydown', 'KeyI');
+  assert.equal(input.wasKeyPressed('KeyI'), true);
+  input.holdCombatInputs();
+  assert.equal(input.wasKeyPressed('KeyI'), true, 'the defense toggle is not eaten by hitstop');
+  input.endFrame();
+  assert.equal(input.wasKeyPressed('KeyI'), false);
+  key(win, 'keydown', 'KeyI', true);
+  assert.equal(input.wasKeyPressed('KeyI'), false, 'holding I does not toggle repeatedly');
+  key(win, 'keyup', 'KeyI');
+  key(win, 'keydown', 'KeyI');
+  assert.equal(input.wasKeyPressed('KeyI'), true, 'a fresh press toggles again');
+}));
+
 test('hitstop keeps combat tap edges for the resumed frame but drops meta shortcuts', () => withInput((input, win) => {
   input.startSession(true);
   for (const code of ['KeyE', 'KeyR', 'KeyZ', 'Digit4']) key(win, 'keydown', code);

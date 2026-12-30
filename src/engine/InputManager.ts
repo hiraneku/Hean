@@ -2,7 +2,7 @@ import { JUGON_PRESET_KEY, JUGON_SLOTS, JUGON_SLOT_KEYS, type JugonSlot } from '
 
 // Keys that cast, dash, jump or parry: these edges must survive impact-frame hitstop.
 const COMBAT_TAP_KEYS = new Set([
-  'Space', 'ShiftLeft', 'ShiftRight', 'KeyF', 'KeyQ', 'KeyE', 'KeyX', 'KeyB',
+  'Space', 'ShiftLeft', 'ShiftRight', 'KeyF', 'KeyQ', 'KeyE', 'KeyX', 'KeyB', 'KeyI',
   'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7',
 ]);
 

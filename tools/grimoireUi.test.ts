@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GrimoireManager } from '../src/spells/GrimoireManager.ts';
 import { GrimoireUI } from '../src/ui/GrimoireUI.ts';
+import type { DefenseId } from '../src/defense/DefenseCatalog.ts';
 
 type Listener = (event: any) => void;
 
@@ -58,14 +59,27 @@ function createUi() {
   const manager = new GrimoireManager(null);
   const container = new FakeContainer();
   const sounds: boolean[] = [];
+  const defenseSelections: DefenseId[] = [];
+  let activeDefense: DefenseId = 'hex_aegis';
   const ui = new GrimoireUI(
     container as unknown as HTMLElement,
     manager,
     () => {},
     toDeckB => sounds.push(toDeckB),
     () => {},
+    {
+      getActiveDefense: () => activeDefense,
+      onSelectDefense: id => {
+        activeDefense = id;
+        defenseSelections.push(id);
+      },
+    },
   );
-  return { manager, container, sounds, ui };
+  const setActiveDefense = (id: DefenseId): void => {
+    activeDefense = id;
+    ui.syncDefense(id);
+  };
+  return { manager, container, sounds, ui, defenseSelections, setActiveDefense };
 }
 
 function action(dataset: Record<string, string>): FakeTarget {
@@ -97,6 +111,30 @@ test('registry exposes one behavior per catalog entry and rejects unknown IDs', 
   }
   assert.equal(isSpellId('not_a_spell'), false);
   assert.equal(getSpellBehavior(null), null);
+});
+
+test('Grimoire defence category selects one defense and stays synchronized', () => {
+  const { container, ui, defenseSelections, setActiveDefense } = createUi();
+  try {
+    assert.match(container.innerHTML, /KATEGORI GRIMOIRE/);
+    let cards = container.innerHTML.match(/<button[^>]*data-g-action="select-defense"[\s\S]*?<\/button>/g) ?? [];
+    assert.equal(cards.length, 2);
+    assert.equal(cards.filter(card => card.includes('aria-pressed="true"')).length, 1);
+
+    container.emit('click', { target: action({ gAction: 'select-defense', defense: 'infinity_veil' }) });
+    assert.deepEqual(defenseSelections, ['infinity_veil']);
+    assert.match(container.innerHTML, /g-defense-card defense-infinity_veil selected/);
+    cards = container.innerHTML.match(/<button[^>]*data-g-action="select-defense"[\s\S]*?<\/button>/g) ?? [];
+    assert.equal(cards.filter(card => card.includes('aria-pressed="true"')).length, 1);
+
+    setActiveDefense('hex_aegis');
+    ui.render();
+    assert.match(container.innerHTML, /g-defense-card defense-hex_aegis selected/);
+    cards = container.innerHTML.match(/<button[^>]*data-g-action="select-defense"[\s\S]*?<\/button>/g) ?? [];
+    assert.equal(cards.filter(card => card.includes('aria-pressed="true"')).length, 1);
+  } finally {
+    ui.dispose();
+  }
 });
 
 test('click-to-equip and explicit unequip update only the editing deck', () => {

@@ -64,7 +64,9 @@ const playerManaText = document.getElementById('player-mana-text')!;
 
 const pillMode = document.getElementById('pill-mode')!;
 const pillAutoDef = document.getElementById('pill-autodef')!;
+const pillInfinity = document.getElementById('pill-infinity')!;
 
+const btnHudInfinity = document.getElementById('btn-hud-infinity') as HTMLButtonElement;
 const btnHudPov = document.getElementById('btn-hud-pov') as HTMLButtonElement;
 const btnHudLock = document.getElementById('btn-hud-lock') as HTMLButtonElement;
 const btnHudReset = document.getElementById('btn-hud-reset') as HTMLButtonElement;
@@ -146,6 +148,8 @@ const tbtnBlink = document.getElementById('tbtn-blink') as HTMLButtonElement;
 const tbtnBlinkLabel = document.getElementById('tbtn-blink-label')!;
 const tbtnDeck = document.getElementById('tbtn-deck') as HTMLButtonElement;
 const tbtnDeckSub = document.getElementById('tbtn-deck-sub')!;
+const tbtnInfinity = document.getElementById('tbtn-infinity') as HTMLButtonElement;
+const tbtnInfinityState = document.getElementById('tbtn-infinity-state')!;
 const tbtnBeam = document.getElementById('tbtn-beam') as HTMLButtonElement;
 const tbtnBeamLabel = document.getElementById('tbtn-beam-label')!;
 const tbtnBeamHint = document.getElementById('tbtn-beam-hint')!;
@@ -160,6 +164,7 @@ const optFpv = document.getElementById('opt-fpv') as HTMLInputElement;
 const optRagdoll = document.getElementById('opt-ragdoll') as HTMLInputElement;
 const optLock = document.getElementById('opt-lock') as HTMLInputElement;
 const optAutoDef = document.getElementById('opt-autodef') as HTMLInputElement;
+const optInfinity = document.getElementById('opt-infinity') as HTMLInputElement;
 const optInfMana = document.getElementById('opt-infmana') as HTMLInputElement;
 const optGodMode = document.getElementById('opt-godmode') as HTMLInputElement;
 const optBoss = document.getElementById('opt-boss') as HTMLInputElement;
@@ -172,6 +177,20 @@ const RETICLE_CIRCUMFERENCE = 138.2;
 const GATE_RING_CIRCUMFERENCE = 2 * Math.PI * 27;
 reticleGateEl.setAttribute('stroke-dasharray', GATE_RING_CIRCUMFERENCE.toFixed(1));
 let lastEpicNoticeId = 0;
+
+function syncDefenseControls(activeDefense: HudState['activeDefense'], infinityActive: boolean): void {
+  setChecked(optAutoDef, activeDefense === 'hex_aegis');
+  setChecked(optInfinity, activeDefense === 'infinity_veil');
+  setClass(btnHudInfinity, 'active', infinityActive);
+  setText(btnHudInfinity, infinityActive ? '∞ ON' : '∞ OFF');
+  btnHudInfinity.setAttribute('aria-pressed', String(infinityActive));
+  setClassName(pillInfinity, infinityActive ? 'pill pill-infinity' : 'pill pill-dim');
+  setText(pillInfinity, infinityActive ? '∞ NULLIFY' : '∞ OFF');
+  setClass(tbtnInfinity, 'active', infinityActive);
+  tbtnInfinity.setAttribute('aria-pressed', String(infinityActive));
+  setText(tbtnInfinityState, infinityActive ? 'ON' : 'OFF');
+}
+
 // The menu is reachable from a finished duel (Esc unlocks the pointer), so
 // remember the last result to restart instead of resuming a defeated run.
 let lastMatchStatus: HudState['matchStatus'] = 'playing';
@@ -381,7 +400,7 @@ function updateHud(state: HudState): void {
     removeClasses(tbtnBeam, 'charged');
   }
 
-  // Minimal Status Pills (Mode + Auto-Hex only)
+  // Minimal Status Pills (mode + independent defense states)
   if (state.isFlying) {
     setText(pillMode, 'FLIGHT');
     setClassName(pillMode, 'pill pill-flight');
@@ -405,6 +424,8 @@ function updateHud(state: HudState): void {
     setText(pillAutoDef, 'HEX ON');
     setClassName(pillAutoDef, 'pill pill-cyan');
   }
+
+  syncDefenseControls(state.activeDefense, state.infinityActive);
 
   // Adaptive Mobile Vertical Labels (JUMP/SLIDE when grounded <-> NAIK/TURUN when flying!)
   setText(tbtnUpLabel, state.isFlying ? 'NAIK' : 'JUMP');
@@ -784,6 +805,8 @@ optTouch.checked = engine.sandbox.showTouchControls;
 optFpv.checked = engine.sandbox.firstPerson;
 optRagdoll.checked = engine.sandbox.ragdollCamera;
 optLock.checked = engine.sandbox.targetLock;
+optAutoDef.checked = engine.getActiveDefense() === 'hex_aegis';
+optInfinity.checked = engine.getActiveDefense() === 'infinity_veil';
 
 // A phone/tablet without a precise pointer cannot aim with the mouse. Keep its
 // touch controls on instead of letting the sandbox switch hand it pointer-lock
@@ -818,7 +841,20 @@ const grimoireUi = new GrimoireUI(
     grimoireRoot.classList.add('hidden');
     jugonUi.open();
   },
+  {
+    getActiveDefense: () => engine.getActiveDefense(),
+    onSelectDefense: id => {
+      engine.audio.unlock();
+      engine.setActiveDefense(id);
+    },
+  },
 );
+engine.subscribeDefense(id => {
+  grimoireUi.syncDefense(id);
+  syncDefenseControls(id, id === 'infinity_veil');
+  setText(pillAutoDef, id === 'hex_aegis' ? 'HEX ON' : 'HEX OFF');
+  setClassName(pillAutoDef, id === 'hex_aegis' ? 'pill pill-cyan' : 'pill pill-dim');
+});
 
 // 3-Tab Menu Switcher (Duel & Visual | Grimoire Codex | Kontrol & Sandbox)
 const setMenuTab = (tab: 'visual' | 'grimoire' | 'controls') => {
@@ -903,6 +939,12 @@ hudDockDeckBtn.addEventListener('click', (e) => {
   engine.swapGrimoireDeck();
 });
 
+btnHudInfinity.addEventListener('click', (e) => {
+  e.stopPropagation();
+  engine.audio.unlock();
+  engine.toggleInfinityVeil();
+});
+
 btnHudPov.addEventListener('click', (e) => {
   e.stopPropagation();
   engine.toggleFirstPerson();
@@ -943,7 +985,10 @@ optLock.addEventListener('change', () => {
   engine.sandbox.targetLock = optLock.checked;
 });
 optAutoDef.addEventListener('change', () => {
-  engine.sandbox.autoDefense = optAutoDef.checked;
+  if (optAutoDef.checked) engine.setActiveDefense('hex_aegis');
+});
+optInfinity.addEventListener('change', () => {
+  if (optInfinity.checked) engine.setActiveDefense('infinity_veil');
 });
 optInfMana.addEventListener('change', () => {
   engine.sandbox.infiniteMana = optInfMana.checked;
@@ -1279,6 +1324,15 @@ function setupMobileTouchControls(): void {
       engine.input.virtualBlinkHeld = false;
     }
   );
+
+  tbtnInfinity.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    engine.audio.unlock();
+    tbtnInfinity.classList.add('pressed');
+    engine.toggleInfinityVeil();
+    window.setTimeout(() => tbtnInfinity.classList.remove('pressed'), 140);
+  });
 
   tbtnDeck.addEventListener('pointerdown', (e) => {
     e.preventDefault();

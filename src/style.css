@@ -350,7 +350,14 @@ body,
   color: rgba(255, 255, 255, 0.5);
 }
 
-/* ==================== TOP-RIGHT QUICK BUTTONS (4 Clean Chips) ==================== */
+.pill-infinity {
+  background: rgba(157, 112, 255, 0.24);
+  border-color: rgba(196, 164, 255, 0.72);
+  color: #eee4ff;
+  box-shadow: 0 0 10px rgba(157, 112, 255, 0.28);
+}
+
+/* ==================== TOP-RIGHT QUICK BUTTONS ==================== */
 .hud-top-actions {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));
@@ -394,6 +401,19 @@ body,
   border-color: rgba(126, 240, 255, 0.85);
   color: #c8fbff;
   box-shadow: 0 0 10px rgba(72, 218, 255, 0.35);
+}
+
+.hud-chip.infinity-chip {
+  min-width: 48px;
+  color: #e8ddff;
+  border-color: rgba(184, 150, 255, 0.38);
+}
+
+.hud-chip.infinity-chip.active {
+  color: #f4efff;
+  border-color: rgba(205, 181, 255, 0.9);
+  background: rgba(143, 92, 255, 0.34);
+  box-shadow: 0 0 14px rgba(157, 112, 255, 0.48), inset 0 0 10px rgba(184, 246, 255, 0.16);
 }
 
 /* ==================== RETICLE ==================== */
@@ -955,6 +975,36 @@ body,
   background: rgba(14, 20, 34, 0.55) !important;
   box-shadow: none !important;
   color: rgba(196, 210, 228, 0.6) !important;
+}
+
+/* Infinity is a persistent defense toggle, not a cooldown ability. */
+#touch-ui > .tbtn-infinity {
+  position: fixed;
+  left: max(22px, calc(env(safe-area-inset-left) + 18px));
+  right: auto;
+  bottom: calc(max(26px, env(safe-area-inset-bottom) + 22px) + 178px);
+  width: 58px;
+  height: 34px;
+  flex-direction: row;
+  gap: 5px;
+  padding: 0 7px;
+  border-radius: 10px;
+  border-color: rgba(184, 150, 255, 0.58);
+  background: rgba(24, 16, 44, 0.72);
+  color: #eee4ff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+#touch-ui > .tbtn-infinity span { font-size: 17px; line-height: 1; }
+#touch-ui > .tbtn-infinity small { font-size: 8px; font-weight: 900; letter-spacing: .08em; }
+#touch-ui > .tbtn-infinity.active {
+  border-color: rgba(220, 200, 255, 0.95);
+  background: radial-gradient(circle, rgba(157, 112, 255, 0.72), rgba(46, 25, 88, 0.9));
+  box-shadow: 0 0 18px rgba(157, 112, 255, 0.55);
+}
+
+#hud:has(.speech-palette:not(.hidden)) #touch-ui > .tbtn-infinity {
+  bottom: calc(max(26px, env(safe-area-inset-bottom) + 22px) + 320px);
 }
 
 /* Top-Right Deck Chip Accent */
@@ -2156,6 +2206,8 @@ body,
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  /* Decorative pseudo-elements must never make the menu horizontally scrollable. */
+  overflow: clip;
   padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
     max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   background:
@@ -2194,6 +2246,7 @@ body,
   width: min(960px, 96vw);
   max-height: 92dvh;
   overflow-y: auto;
+  overflow-x: clip;
   scrollbar-width: thin;
   scrollbar-color: rgba(130, 218, 255, 0.4) transparent;
   -webkit-overflow-scrolling: touch;
@@ -2496,6 +2549,21 @@ body,
   cursor: pointer;
   flex-shrink: 0;
 }
+
+.defense-picker-note {
+  grid-column: 1 / -1;
+  color: #8eeeff;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .12em;
+}
+
+.defense-option:has(input:checked) {
+  border-color: rgba(126, 220, 255, .48);
+  background: rgba(35, 74, 102, .38);
+}
+
+#opt-infinity { accent-color: #b8f6ff; }
 
 /* ==================== RESPONSIVE (MOBILE PORTRAIT & LANDSCAPE) ==================== */
 @media (max-width: 900px), (pointer: coarse) {
@@ -3070,6 +3138,9 @@ body,
   #hud:has(.speech-palette:not(.hidden)) #touch-ui > .tbtn-deck {
     bottom: calc(max(26px, env(safe-area-inset-bottom) + 22px) + 132px);
   }
+  #hud:has(.speech-palette:not(.hidden)) #touch-ui > .tbtn-infinity {
+    bottom: calc(max(26px, env(safe-area-inset-bottom) + 22px) + 178px);
+  }
 }
 
 /* ---------- Phones / coarse pointers: drop duplicate chrome ---------- */
@@ -3151,6 +3222,13 @@ body,
   #hud:has(.speech-palette:not(.hidden)) #touch-ui > .tbtn-deck {
     bottom: calc(max(24px, env(safe-area-inset-bottom)) + 266px);
   }
+  #touch-ui > .tbtn-infinity {
+    left: 18px;
+    bottom: calc(max(24px, env(safe-area-inset-bottom)) + 164px);
+  }
+  #hud:has(.speech-palette:not(.hidden)) #touch-ui > .tbtn-infinity {
+    bottom: calc(max(24px, env(safe-area-inset-bottom)) + 312px);
+  }
 }
 
 /* Short landscape: scale the arc a little further and keep the left column
@@ -3173,6 +3251,13 @@ body,
   #touch-ui > .tbtn-deck {
     left: 20px;
     bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px);
+    width: 54px;
+    height: 30px;
+  }
+
+  #touch-ui > .tbtn-infinity {
+    left: 20px;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 158px);
     width: 54px;
     height: 30px;
   }
@@ -4048,6 +4133,7 @@ body,
 }
 
 .g-deck-tab:focus-visible,
+.g-defense-card:focus-visible,
 .g-tool-btn:focus-visible,
 .g-filter-pill:focus-visible,
 .g-equip-btn:focus-visible,
@@ -4057,6 +4143,171 @@ body,
 .g-jugon-folio-link:focus-visible {
   outline: 2px solid #a5f4ff;
   outline-offset: 2px;
+}
+
+/* Grimoire's dedicated defense category keeps spell decks independent. */
+.g-defense-category {
+  padding: 12px;
+  border: 1px solid rgba(184, 150, 255, 0.28);
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(31, 22, 54, 0.78), rgba(8, 18, 32, 0.88));
+}
+
+.g-defense-category-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.g-defense-kicker {
+  color: #c9b4ff;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+}
+
+.g-defense-category-head h3 {
+  margin-top: 2px;
+  color: #f1eaff;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+}
+
+.g-defense-category-note {
+  color: rgba(218, 204, 255, 0.72);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: right;
+}
+
+.g-defense-category-desc {
+  margin: 6px 0 10px;
+  color: rgba(211, 220, 240, 0.72);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.g-defense-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.g-defense-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(130, 190, 245, 0.22);
+  border-radius: 9px;
+  background: rgba(12, 18, 34, 0.82);
+  color: #e6f2ff;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.g-defense-card:hover {
+  border-color: rgba(174, 220, 255, 0.52);
+  background: rgba(24, 34, 54, 0.92);
+}
+
+.g-defense-card.selected {
+  border-color: rgba(126, 238, 255, 0.8);
+  background: linear-gradient(135deg, rgba(44, 186, 255, 0.2), rgba(12, 22, 40, 0.94));
+  box-shadow: 0 0 18px rgba(78, 226, 255, 0.2);
+}
+
+.g-defense-card.defense-infinity_veil.selected {
+  border-color: rgba(205, 181, 255, 0.9);
+  background: linear-gradient(135deg, rgba(143, 92, 255, 0.28), rgba(20, 10, 44, 0.94));
+  box-shadow: 0 0 18px rgba(168, 112, 255, 0.28);
+}
+
+.g-defense-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.g-defense-glyph {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  color: #8eeeff;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.defense-infinity_veil .g-defense-glyph {
+  color: #d2baff;
+}
+
+.g-defense-card-name {
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.g-defense-card-status {
+  margin-left: auto;
+  color: rgba(211, 225, 244, 0.62);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.g-defense-card.selected .g-defense-card-status {
+  color: #b8f6ff;
+}
+
+.g-defense-card.defense-infinity_veil.selected .g-defense-card-status {
+  color: #eee4ff;
+}
+
+.g-defense-card-description {
+  color: rgba(211, 224, 242, 0.76);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.g-defense-card-meta {
+  color: rgba(177, 199, 226, 0.58);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+@media (max-width: 560px) {
+  .g-defense-category {
+    padding: 10px;
+  }
+
+  .g-defense-category-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .g-defense-category-note {
+    text-align: left;
+  }
+
+  .g-defense-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .sr-only {

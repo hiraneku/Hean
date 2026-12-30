@@ -1,4 +1,5 @@
 import { SPEECH_ORDER } from '../spells/CursedSpeechConfig.ts';
+import { DEFENSE_LIST, isDefenseId, type DefenseId } from '../defense/DefenseCatalog.ts';
 import { getSpellBehavior } from '../spells/SpellBehavior.ts';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import {
@@ -13,6 +14,11 @@ import { DECK_ORDER, isDeckId, isSpellId, isSpellSlot } from '../spells/SpellTyp
 import type { DeckId, GrimoireDeck, GrimoireState, SpellDefinition, SpellId, SpellSlot } from '../spells/SpellTypes';
 
 const SPELL_DRAG_TYPE = 'application/x-hean-spell';
+
+export interface GrimoireDefenseOptions {
+  getActiveDefense?: () => DefenseId;
+  onSelectDefense?: (id: DefenseId) => void;
+}
 
 type FocusSnapshot = {
   key: string | null;
@@ -41,8 +47,11 @@ export class GrimoireUI {
   private onActivateDeck: (deckId: DeckId) => void;
   private onPlaySfx: (toDeckB: boolean) => void;
   private readonly onOpenJugon: (entry: HTMLElement) => void;
+  private readonly getActiveDefense?: () => DefenseId;
+  private readonly onSelectDefense: (id: DefenseId) => void;
   private unsubscribe: () => void;
 
+  private activeDefense: DefenseId;
   private editingDeck: DeckId;
   private filterSlot: SpellSlot | 'all' = 'all';
   private selectedSpellId: SpellId = 'gate_of_babylon';
@@ -57,12 +66,16 @@ export class GrimoireUI {
     onActivateDeck: (deckId: DeckId) => void,
     onPlaySfx: (toDeckB: boolean) => void,
     onOpenJugon: (entry: HTMLElement) => void,
+    defenseOptions: GrimoireDefenseOptions = {},
   ) {
     this.container = container;
     this.grimoire = grimoire;
     this.onActivateDeck = onActivateDeck;
     this.onPlaySfx = onPlaySfx;
     this.onOpenJugon = onOpenJugon;
+    this.getActiveDefense = defenseOptions.getActiveDefense;
+    this.onSelectDefense = defenseOptions.onSelectDefense ?? (() => {});
+    this.activeDefense = this.getActiveDefense?.() ?? 'hex_aegis';
     this.editingDeck = grimoire.getActiveDeckId();
 
     this.unsubscribe = this.grimoire.subscribe(() => this.render());
@@ -91,6 +104,20 @@ export class GrimoireUI {
     this.editingDeck = this.grimoire.getActiveDeckId();
     this.clearDragState();
     this.render();
+  }
+
+  /** Update only the defense cards; do not rebuild the spell loadout every frame. */
+  public syncDefense(id: DefenseId): void {
+    if (!isDefenseId(id)) return;
+    this.activeDefense = id;
+    const cards = this.container.querySelectorAll<HTMLElement>('[data-g-action="select-defense"]');
+    for (const card of cards) {
+      const selected = card.dataset.defense === id;
+      card.classList.toggle('selected', selected);
+      card.setAttribute('aria-pressed', String(selected));
+      const status = card.querySelector<HTMLElement>('[data-defense-status]');
+      if (status) status.textContent = selected ? '● AKTIF' : 'PILIH';
+    }
   }
 
   public cancelInteraction(): void {
@@ -160,6 +187,15 @@ export class GrimoireUI {
     if (action === 'open-jugon') {
       this.clearDragState();
       this.onOpenJugon(target);
+      return;
+    }
+    if (action === 'select-defense') {
+      const defenseId = target.dataset.defense;
+      if (!isDefenseId(defenseId)) return;
+      this.onSelectDefense(defenseId);
+      this.activeDefense = defenseId;
+      this.dropMessage = `${DEFENSE_LIST.find(defense => defense.id === defenseId)?.name ?? defenseId} dipilih sebagai defence aktif. Hanya satu defence yang berjalan.`;
+      this.render();
       return;
     }
     if (action === 'select-deck') {
@@ -359,8 +395,37 @@ export class GrimoireUI {
     }).join('');
   }
 
+  private renderDefenseCategory(): string {
+    const cards = DEFENSE_LIST.map(defense => {
+      const selected = this.activeDefense === defense.id;
+      const isHex = defense.id === 'hex_aegis';
+      return `
+        <button type="button" class="g-defense-card defense-${defense.id} ${selected ? 'selected' : ''}"
+          data-g-action="select-defense" data-focus-key="defense-${defense.id}" data-defense="${defense.id}" aria-pressed="${selected}">
+          <span class="g-defense-card-top">
+            <span class="g-defense-glyph" aria-hidden="true">${isHex ? '⬡' : '∞'}</span>
+            <span class="g-defense-card-name">${escapeHtml(defense.name)}</span>
+            <span class="g-defense-card-status" data-defense-status>${selected ? '● AKTIF' : 'PILIH'}</span>
+          </span>
+          <span class="g-defense-card-description">${escapeHtml(defense.description)}</span>
+          <span class="g-defense-card-meta">${isHex ? 'AUTONOMOUS HEX FORMATION' : 'NULLIFICATION BUBBLE · NO COOLDOWN'}</span>
+        </button>`;
+    }).join('');
+    return `
+      <section class="g-defense-category" aria-labelledby="g-defense-title">
+        <div class="g-defense-category-head">
+          <div><span class="g-defense-kicker">KATEGORI GRIMOIRE</span><h3 id="g-defense-title">DEFENCE</h3></div>
+          <span class="g-defense-category-note">SATU AKTIF · GANTI KAPAN SAJA</span>
+        </div>
+        <p class="g-defense-category-desc">Pilih defense aktif tanpa mengubah Deck sihir A/B/C.</p>
+        <div class="g-defense-cards" role="group" aria-label="Pilih defense aktif">${cards}</div>
+      </section>`;
+  }
+
   public render(): void {
     const focusSnapshot = this.captureFocus();
+    const currentDefense = this.getActiveDefense?.();
+    if (currentDefense) this.activeDefense = currentDefense;
     const state = this.grimoire.getState();
     const editingDeckObj = state.decks[this.editingDeck];
     const otherDeckId: DeckId = DECK_ORDER[(DECK_ORDER.indexOf(this.editingDeck) + 1) % DECK_ORDER.length];
@@ -418,7 +483,7 @@ export class GrimoireUI {
     this.container.innerHTML = `
       <div class="grimoire-shell">
         <header class="g-revamp-header">
-          <div><span class="g-revamp-kicker">LOADOUT BUILDER</span><h2>GRIMOIRE</h2><p>Susun sihir, pilih deck, lalu aktifkan saat siap duel.</p></div>
+          <div><span class="g-revamp-kicker">LOADOUT BUILDER</span><h2>GRIMOIRE</h2><p>Susun sihir, pilih deck, atau ganti defence dari kategori DEFENCE.</p></div>
           <div class="g-active-summary"><span>DECK AKTIF</span><strong>${state.activeDeck}</strong><small>${state.decks[state.activeDeck].name}</small></div>
         </header>
 
@@ -437,6 +502,8 @@ export class GrimoireUI {
           <div><span>SEDANG MENYUSUN</span><strong>DECK ${this.editingDeck} · ${editingDeckObj.name}</strong></div>
           <p>${isEditingActive ? 'Deck ini aktif. Perubahan langsung berlaku untuk duel.' : 'Deck ini masih standby. Aktifkan setelah susunan selesai.'}</p>
         </div>
+
+        ${this.renderDefenseCategory()}
 
         <button type="button" class="g-jugon-entry" data-g-action="open-jugon" data-focus-key="jugon-entry" aria-controls="jugon-editor">
           <span class="g-jugon-seal" lang="ja" aria-hidden="true">呪言</span>

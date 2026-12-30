@@ -11,7 +11,8 @@ Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga f
 ## Fitur Utama
 
 - **High-Speed 3D Free Flight & Air-Dash (`Shift`)**: terbang 360°, dash sonik, wall-kick, slide tanah, *white ribbon trail*, *sonic boom air-break shockwave ring*, *dynamic FOV kick*, *anime speed lines*, dan *ground-skim debris trench*.
-- **Auto-Defense Hexagonal Magic Shield**: klaster perisai heksagonal cyan (*custom GLSL honeycomb shader*) otomatis mencegat serangan yang hampir mengenaimu. Empat ancaman berbeda dalam 1,2 detik membuat perisai **OVERCHARGED / PRISM**, dan shield kembali siap setelah jeda singkat. Boss juga punya **Hex Guard** yang bisa memblokir relik dan beam pemain.
+- **Auto-Defense Hexagonal Magic Shield**: klaster perisai heksagonal cyan (*custom GLSL honeycomb shader*) otomatis mencegat serangan yang hampir mengenaimu. Empat panel membentuk lengkungan dekat di sekitar karakter dan mengikuti pergerakannya; konfigurasi formasi tersedia melalui katalog defence modular. Empat ancaman berbeda dalam 1,2 detik membuat perisai **OVERCHARGED / PRISM**, dan shield kembali siap setelah jeda singkat. Boss juga punya **Hex Guard** yang bisa memblokir relik dan beam pemain.
+- **Infinity Veil (`I` / tombol `∞`)**: bubble ungu-original yang dapat di-toggle kapan saja tanpa cooldown atau biaya mana. Pilih **Hex Aegis ↔ Infinity Veil** di **Grimoire → Kategori Defence** (atau **Menu → Kontrol & Sandbox → Defence Aktif**); hanya satu defence aktif pada satu waktu. Selama Infinity aktif, serangan musuh yang menyentuh bubble dinetralkan, termasuk projectile cepat, beam, AoE, dan clash beam; aktivasi juga menghentikan knockback/launch yang sedang berjalan.
 - **20 spell, 3 deck, 4 slot**: Primary (klik kiri), Heavy (RMB / `F` / `Q`), Signature (`E` / `3`), Utility (`X` / `2` / `B`). Kombinasi bebas lewat **Grimoire**.
 - **Gate of Babylon · Royal Armory**: Primary 0 mana, portal riak emas, relik HOMING/FREE, formasi **Cascade** dan **Fan**, mark **Treasury**, dan bonus *surround* dari portal yang sudah terbuka.
 - **Gate of Babylon · Royal Deluge**: Heavy 40 mana — 100 portal, 699 relik, tujuh lintasan, lalu pedang langit **Royal Treasure** setinggi 312 m yang menghantam arena.
@@ -51,13 +52,16 @@ Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga f
 | `J` | Ganti preset Jugon J1/J2 tanpa merapal |
 | `Z` / `1` / Scroll | Tukar Deck A → B → C → A |
 | `V` | Ganti kamera orang pertama / ketiga |
+| `I` | Toggle **Infinity Veil** tanpa cooldown; tombol `∞` juga tersedia di HUD dan kontrol sentuh. Mematikan Infinity kembali ke Hex Aegis |
+| Menu → Grimoire | **Kategori Defence**: pilih **Hex Aegis** atau **Infinity Veil** (satu defence aktif), tanpa mengubah Deck sihir A/B/C |
+| Menu → Kontrol & Sandbox | Pilih **Defence Aktif** melalui radio pair yang tersinkron dengan Grimoire |
 | `TAB` | Toggle Target Lock-On (CAM LOCK / CAM FREE) |
 | `T` | Toggle Slow-Mo |
 | `R` | Reset Arena |
 | `ENTER` | Rematch langsung dari layar hasil (tanpa melepas pointer lock lebih dulu) |
 | `ESC` | Buka menu & sandbox (melepas pointer lock) |
 
-> Catatan: `RMB` adalah Heavy. Perisai heksagonal bekerja **otomatis** dan tidak punya tombol pantul manual.
+> Catatan: `RMB` adalah Heavy. Perisai heksagonal bekerja **otomatis** dan tidak punya tombol pantul manual. Pilih defence melalui **Grimoire → Kategori Defence** atau radio pair di menu; serangan milik pemain tetap berjalan.
 
 ### Mobile (HP — Otomatis Aktif di Layar Sentuh)
 
@@ -71,7 +75,7 @@ Pemain terbang bebas di arena monolit 1.120 m, melawan satu Archmage boss tiga f
 - **Kartu titah di bawah tengah**: ketuk untuk merapal; **J1 / J2** untuk ganti preset; **JUGON** untuk mengulang titah terakhir.
 - **▲ NAIK / ▼ TURUN**: rocker tipis di tepi kanan; label berubah menjadi JUMP / SLIDE saat di tanah.
 - **DECK A/B/C**: tombol kecil di atas joystick kiri untuk memutar loadout, jauh dari jempol penembak.
-- **Tombol cepat atas**: `3RD/1ST` (kamera), `LOCK`, dan `☰` (menu & sandbox). Reset arena ada di menu.
+- **Tombol cepat atas**: `∞` (Infinity Veil), `3RD/1ST` (kamera), `LOCK`, dan `☰` (menu & sandbox). Reset arena ada di menu.
 - Panel kontrol sentuh bisa dimatikan lewat **Menu → Kontrol & Sandbox** pada perangkat hybrid; di HP/tablet tanpa pointer presisi, kontrol sentuh dikunci aktif agar kamera tetap bisa digerakkan.
 - **Enter / R** juga berfungsi sebagai rematch saat layar hasil tampil.
 
@@ -326,7 +330,8 @@ Utility 16 mana, cooldown 5,5 detik.
 - **HP Boss:** 2.400. Fase 2 di 65% HP, fase 3 di 32% HP; tiap transisi memicu intro singkat.
 - **Serangan:** barrage Zoltraak, curved homing volley, 4 funnel orb, heavy orb charge, charged beam, **Cross-Laser Cage** (fase 2+), dan **Skyfall Meteor Rain** (fase 3). Selalu ada garis peringatan sebelum serangan besar.
 - **Hex Guard Boss:** memblokir relik, tombak, dan sebagian beam. Kapak Royal Armory, stagger break, Weaken, Boogie Feint, dan damage besar bisa memecahnya.
-- **Auto Hex Shield pemain:** panel heksagonal muncul di lintasan proyektil yang diprediksi, lalu memblokir/membelokkan. Empat ancaman berbeda dalam 1,2 detik memicu **PRISM overcharge**; status ini punya jeda 1,35 detik sebelum bisa terpicu lagi.
+- **Auto Hex Shield pemain:** panel heksagonal membentuk lengkungan dekat dalam radius **3,6 world unit** di sekitar karakter, bukan panel tunggal yang jauh di lintasan proyektil. Formasi mengikuti karakter dan arah ancaman; konfigurasi radius, ukuran, arah, dan jumlah panel berada di `src/defense/DefenseCatalog.ts`. Empat ancaman berbeda dalam 1,2 detik memicu **PRISM overcharge**; status ini punya jeda 1,35 detik sebelum bisa terpicu lagi.
+- **Infinity Veil pemain:** bubble radius **4,2 world unit** di sekitar karakter. Pilih melalui **Grimoire → Kategori Defence** atau **Menu → Kontrol & Sandbox → Defence Aktif**, atau tekan `I` / `∞` sebagai shortcut. Tidak ada cooldown, durasi, atau konsumsi mana; mematikan Infinity mengembalikan Hex Aegis. Bubble menetralkan serangan Boss yang menyentuh batasnya, termasuk spawning di dalam bubble, ray/beam yang melewati radius serangan, dan area explosion yang menyentuh bubble. Clash beam yang sedang aktif dibatalkan tanpa damage, recoil, launch, atau reward. Serangan pemain tidak dinetralkan.
 - **Perfect Dodge:** dash, Blink, atau Air-Step yang dimulai saat ancaman hampir mengenaimu memberi **overcharge 3,4 detik** — charge Beam/Dismantle instan serta biaya Beam, Salvo, Fuga, dan WCS setengah. Dash juga memantulkan peluru di sekitar titik mendarat (Blink) dan memberi **wall-kick** saat menabrak dinding.
 - **Beam Clash:** saat beam pemain dan Boss bertemu, tahan atau tap FIRE untuk mendorong bar. Menang memberi damage besar dan peluang balasan; seri memicu burst di tengah.
 - **Ground vs Flight:** di tanah regen mana 27/dtk dan tersedia slide; di udara 18/dtk. Beberapa spell mengubah mobilitas dan regen saat aktif (Shrine, RCT, WCS chant).
@@ -344,7 +349,7 @@ Utility 16 mana, cooldown 5,5 detik.
 ```bash
 npm install
 npm run dev      # Dev server Vite (0.0.0.0:5173)
-npm test         # 278 tes regresi combat, geometri, input, Limitless, dan Grimoire (Node 22+)
+npm test         # 295 tes regresi combat, geometri, input, Limitless, defence, dan Grimoire (Node 22+)
 npm run build    # Typecheck + build produksi ke dist/
 npm run preview  # Preview build produksi (0.0.0.0:4173)
 ```
@@ -362,17 +367,19 @@ Build memecah Three.js ke chunk `three-*.js` yang bisa di-cache terpisah dari ko
 | `src/engine/` | `GameEngine` (loop, state, kamera, hitstop), `InputManager`, `AudioSystem`, `PostProcessor`, `CameraBoom` |
 | `src/combat/` | `PlayerController`, `BossAI`, `ProjectileSystem`, `LimitlessSystem`, `Enkidu`, `Ea`, `CursedSpeech`, `RoyalDeluge`, `BoogieWoogie`, serta modul matematika peluru/gerak |
 | `src/spells/` | Katalog 20 spell, registry perilaku `SpellBehavior`, config tuning, `GrimoireManager`, `JugonDeck`, geometri Gate of Babylon |
-| `src/vfx/` | 35 modul visual: shader, partikel, trail, impact frame, monumen Shrine, kawah, decal |
+| `src/defense/` | Katalog defence pemain, konfigurasi formasi Hex Aegis, dan Infinity Veil |
+| `src/vfx/` | 36 modul visual: shader, partikel, trail, impact frame, monumen Shrine, kawah, decal |
 | `src/world/` | `ArenaWorld`, `DestructionSystem`, `MonolithSlicer` |
 | `src/ui/` | `GrimoireUI`, `JugonDeckUI`, `SpeechHud`, helper DOM dirty-check (`dom.ts`) |
 | `src/types/` | `HudState`, `SandboxConfig`, `BoxObstacle`, dan tipe bersama |
-| `tools/` | 25 file tes Node (`node --experimental-strip-types --test`) |
+| `tools/` | 27 file tes Node (`node --experimental-strip-types --test`) |
 | `docs/` | Build produksi untuk GitHub Pages |
 | `references/` | Video referensi visual & catatan desain (tidak ikut build) |
 
 ## Catatan Pengembangan
 
 - Katalog spell bersifat modular: tambahkan ID baru di `SPELL_ORDER` (`SpellTypes.ts`), definisi visual/teks di `SpellRegistry.ts`, dan perilaku cast di `SpellBehavior.ts`. Dispatch combat/HUD memakai behavior tersebut, bukan lagi perbandingan ID hard-coded.
+- Katalog defence pemain berada di `src/defense/DefenseCatalog.ts`; Hex Aegis adalah entry default dan Infinity Veil memiliki sistem bubble terpisah. **Grimoire → Kategori Defence** menampilkan kartu kedua defence tersebut dan tersinkron dengan radio pair sandbox serta shortcut; Hex Guard Boss tetap memiliki placement terpisah dan tidak ikut terganti.
 - Semua angka balance utama berada di file config: `GateOfBabylonConfig.ts`, `RoyalDelugePlan.ts`, `EaConfig.ts`, `EnkiduConfig.ts`, `CursedSpeechConfig.ts`, `BoogieWoogieConfig.ts`, `LimitlessConfig.ts`.
 - Modul matematika murni (`GateOrbitMath`, `HomingFlight`, `FlightContact`, `EaSweep`, `TargetSight`, `SpeechBinding`) bebas DOM sehingga bisa dites di Node.
 - Referensi visual tambahan dapat diletakkan di `references/`; lihat [catatan Cursed Speech](references/cursed-speech.md) dan [Ea](references/ea-enuma-elish.md).

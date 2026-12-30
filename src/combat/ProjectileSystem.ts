@@ -5,6 +5,7 @@ import type { DestructionSystem } from '../world/DestructionSystem';
 import type { ExplosionSystem } from '../vfx/ExplosionSystem';
 import type { AudioSystem } from '../engine/AudioSystem';
 import type { HexShieldSystem } from '../vfx/HexShieldSystem';
+import type { InfinityVeilSystem } from '../vfx/InfinityVeilSystem.ts';
 import { RibbonTrail } from '../vfx/RibbonTrail';
 import { RoyalArtifactTrail } from '../vfx/RoyalArtifactTrail';
 import { RoyalGoldDust } from '../vfx/RoyalGoldDust';
@@ -623,6 +624,7 @@ export class ProjectileSystem {
   public onPlayerBoltHitObstacle?: (obstacle: BoxObstacle, point: THREE.Vector3) => void;
   private onBeamImpact?: BeamHitCallback['onExplosion'];
   private hexShields?: HexShieldSystem;
+  private infinityVeil?: InfinityVeilSystem;
 
   // Section 2.2: Mid-Air Beam Clash Tug-of-War State & Reusable 3D Clash Sphere
   private clashActive = false;
@@ -646,7 +648,8 @@ export class ProjectileSystem {
     explosions: ExplosionSystem,
     audio: AudioSystem,
     onBeamImpact?: BeamHitCallback['onExplosion'],
-    hexShields?: HexShieldSystem
+    hexShields?: HexShieldSystem,
+    infinityVeil?: InfinityVeilSystem
   ) {
     this.scene = scene;
     this.royalDust = new RoyalGoldDust(scene);
@@ -658,6 +661,7 @@ export class ProjectileSystem {
     this.audio = audio;
     this.onBeamImpact = onBeamImpact;
     this.hexShields = hexShields;
+    this.infinityVeil = infinityVeil;
 
     // 1. Section C11: True Tapered Anime Teardrop Fireball geometry (reference.mp4 f95 & reference2.mp4 f158-f186!)
     // Plump rounded leading nose (+Z) tapering smoothly into a razor-sharp flaming comet tail (-Z).
@@ -1417,6 +1421,14 @@ export class ProjectileSystem {
     }
     this.bolts.push(bolt);
     if (deluge) this.delugeBoltCount++;
+    if (bolt.team === 'boss' && this.infinityVeil?.active) {
+      const spawnEnd = bolt.pos.clone().addScaledVector(dir, Math.max(0.01, radius * 2));
+      const hit = this.infinityVeil.interceptSegment(bolt.pos, spawnEnd, radius);
+      if (hit) {
+        bolt.active = false;
+        this.removeBoltAt(this.bolts.length - 1, false);
+      }
+    }
     return bolt;
   }
 
@@ -1426,16 +1438,27 @@ export class ProjectileSystem {
     const envHit = this.world.raycast(opts.origin, dir, maxLen);
     const fullLength = envHit ? envHit.distance : maxLen;
 
-    // Check immediately if an active opposing Hex Shield already sits in the beam's path (ZERO pierce on Frame 0!)
-    const oppositeTeam: Team = opts.team === 'boss' ? 'player' : 'boss';
-    const initialShieldHit = this.hexShields?.interceptBeam(opts.origin, dir, fullLength, oppositeTeam) ?? null;
-
-    const beamId = this.nextId++;
-    const length = initialShieldHit ? initialShieldHit.distance : fullLength;
-    const endPoint = opts.origin.clone().addScaledVector(dir, length);
-
     const radius = opts.radius ?? (opts.massive ? 2.8 : 1.35);
     const duration = opts.duration ?? (opts.massive ? 0.88 : 0.56);
+
+    // Infinity is checked before Hex Aegis so a new hostile beam can never get
+    // a free frame inside the bubble, even when its origin is already inside.
+    const explosionScale = opts.massive ? 12.5 : 5.6;
+    const rayInfinityHit = opts.team === 'boss' && this.infinityVeil?.active
+      ? this.infinityVeil.interceptRay(opts.origin, dir, fullLength, radius)
+      : null;
+    const areaInfinityHit = !rayInfinityHit && opts.team === 'boss' && envHit && this.infinityVeil?.active
+      ? this.infinityVeil.interceptArea(envHit.point, explosionScale)
+      : null;
+    const infinityHit = rayInfinityHit ?? areaInfinityHit;
+    const oppositeTeam: Team = opts.team === 'boss' ? 'player' : 'boss';
+    const initialShieldHit = infinityHit
+      ? null
+      : this.hexShields?.interceptBeam(opts.origin, dir, fullLength, oppositeTeam) ?? null;
+
+    const beamId = this.nextId++;
+    const length = infinityHit ? 0 : initialShieldHit ? initialShieldHit.distance : fullLength;
+    const endPoint = opts.origin.clone().addScaledVector(dir, length);
 
     const coreColor = opts.colorCore ?? (opts.team === 'player' ? 0xffffff : 0xfff8dc);
     const outerColor = opts.colorOuter ?? (opts.team === 'player' ? 0x2cd8ff : 0xff6218);
@@ -1492,11 +1515,11 @@ export class ProjectileSystem {
     muzzleRingMesh.position.z = 0.6;
     group.add(coreMesh, outerMesh, flareMesh, endFlareMesh, muzzleRingMesh);
     group.position.copy(opts.origin);
-    group.lookAt(endPoint);
+    group.lookAt(opts.origin.clone().add(dir));
     group.renderOrder = 11;
     this.scene.add(group);
 
-    this.audio.playBeamFire(opts.massive);
+    if (!infinityHit) this.audio.playBeamFire(opts.massive);
 
     if (initialShieldHit && this.hexShields) {
       // Stopped dead on shield face — emit crisp cyan-white beam clash streaks right on the shield!
@@ -1508,8 +1531,8 @@ export class ProjectileSystem {
         `beam:${beamId}`,
       );
       this.audio.playHexDeflect(false);
-    } else if (envHit) {
-      const expScale = opts.massive ? 12.5 : 5.6;
+    } else if (envHit && !infinityHit) {
+      const expScale = explosionScale;
       this.explosions.spawn(envHit.point, expScale, opts.massive ? 0.98 : 0.62, 'energy_clash');
       this.destruction.spawnCrater(envHit.point, envHit.normal, opts.massive ? 9.5 : 4.8);
       const broken = this.world.damageBreakableNear(envHit.point, opts.massive ? 9.0 : 4.5, opts.massive ? 120 : 55);
@@ -1547,9 +1570,9 @@ export class ProjectileSystem {
       flareMat,
       muzzleMat,
       endPoint,
-      hitGroundOrWall: !!envHit && !initialShieldHit,
+      hitGroundOrWall: !!envHit && !initialShieldHit && !infinityHit,
       hasTriggeredImpact: false,
-      blockedByShield: !!initialShieldHit,
+      blockedByShield: !!initialShieldHit || !!infinityHit,
       shieldBlockAge: 0,
       shieldImpactTick: 0.08,
       inClash: false,
@@ -1557,6 +1580,10 @@ export class ProjectileSystem {
     };
 
     this.beams.push(beam);
+    if (infinityHit) {
+      beam.active = false;
+      this.removeBeamAt(this.beams.length - 1);
+    }
     return beam;
   }
 
@@ -1637,6 +1664,7 @@ export class ProjectileSystem {
   private removeBeamAt(index: number): void {
     const bm = this.beams[index];
     if (!bm) return;
+    bm.active = false;
     if (bm === this.clashPlayerBeam || bm === this.clashBossBeam) {
       if (this.clashPlayerBeam) this.clashPlayerBeam.inClash = false;
       if (this.clashBossBeam) this.clashBossBeam.inClash = false;
@@ -1710,6 +1738,16 @@ export class ProjectileSystem {
     difficultyMult = 1.0
   ): BeamClashStepResult {
     let justStarted = false;
+    if (this.infinityVeil?.active && this.clashActive) {
+      const point = this.clashPoint.clone();
+      this.infinityVeil.nullifyAt(point, new THREE.Vector3(0, 1, 0));
+      this.endBeamClash();
+      // Do not emit a draw/win outcome: Infinity cancels the clash itself, so
+      // neither side receives damage, launch, recoil, or clash rewards.
+      return {
+        active: false, justStarted: false, outcome: 'none', clashPoint: point, progress: this.clashProgress,
+      };
+    }
     if (this.bossProjectilesFrozen) return {
       active: false, justStarted: false, outcome: 'none', clashPoint: this.clashPoint, progress: .5,
     };
@@ -1724,6 +1762,7 @@ export class ProjectileSystem {
         const pEnd = pb.origin.clone().addScaledVector(pb.dir, pb.fullLength);
         for (const bb of this.beams) {
           if (!bb.active || bb.team !== 'boss' || bb.inClash) continue;
+          if (this.infinityVeil?.active) continue;
           // Beams must oppose each other head-on / diagonally
           if (pb.dir.dot(bb.dir) > -0.38) continue;
           const bEnd = bb.origin.clone().addScaledVector(bb.dir, bb.fullLength);
@@ -1878,6 +1917,8 @@ export class ProjectileSystem {
   private endBeamClash(): void {
     const removeBeam = (target: MagicBeam | null) => {
       if (!target) return;
+      target.active = false;
+      target.inClash = false;
       const idx = this.beams.indexOf(target);
       if (idx !== -1) {
         this.scene.remove(target.group);
@@ -1888,12 +1929,26 @@ export class ProjectileSystem {
         this.beams.splice(idx, 1);
       }
     };
-    removeBeam(this.clashPlayerBeam);
-    removeBeam(this.clashBossBeam);
+    const playerBeam = this.clashPlayerBeam;
+    const bossBeam = this.clashBossBeam;
     this.clashPlayerBeam = null;
     this.clashBossBeam = null;
     this.clashActive = false;
     this.clashGroup.visible = false;
+    removeBeam(playerBeam);
+    removeBeam(bossBeam);
+  }
+
+  /** Remove a hostile beam at the Infinity boundary without applying player damage. */
+  public nullifyBeam(bm: MagicBeam): void {
+    if (bm.inClash) {
+      this.endBeamClash();
+      return;
+    }
+    const index = this.beams.indexOf(bm);
+    if (index < 0) return;
+    bm.active = false;
+    this.removeBeamAt(index);
   }
 
   /**
@@ -1956,6 +2011,14 @@ export class ProjectileSystem {
       if (!b.active) {
         this.removeBoltAt(i);
         continue;
+      }
+
+      if (b.team === 'boss' && this.infinityVeil?.active) {
+        const contactOrigin = b.stagedReveal?.origin ?? b.pos;
+        if (this.infinityVeil.interceptSegment(contactOrigin, contactOrigin, b.radius)) {
+          this.removeBoltAt(i, false);
+          continue;
+        }
       }
 
       let frozenTurnStart = 0;
@@ -2127,6 +2190,13 @@ export class ProjectileSystem {
 
     for (let i = this.beams.length - 1; i >= 0; i--) {
       const bm = this.beams[i];
+      if (!bm.inClash && bm.team === 'boss' && this.infinityVeil?.active) {
+        const infinityHit = this.infinityVeil.interceptRay(bm.origin, bm.dir, bm.fullLength, bm.radius);
+        if (infinityHit) {
+          this.nullifyBeam(bm);
+          continue;
+        }
+      }
       if ((bm.team === 'boss' && this.bossProjectilesFrozen) || this.isBeamTimeFrozen(bm)) continue;
       if (!bm.inClash) {
         bm.age += dt;
@@ -2244,6 +2314,8 @@ export class ProjectileSystem {
     const moveDir = this.boltMoveDir.subVectors(nextPos, b.pos);
     const stepDist = moveDir.length();
     if (stepDist < 1e-7) {
+      if (b.team === 'boss' && this.infinityVeil?.active &&
+        this.infinityVeil.interceptSegment(b.pos, nextPos, b.radius)) return 'spend';
       if (eaVolume && b.team === 'boss' && eaSphereContact(eaVolume, b.pos, b.pos, b.radius) !== null) return 'spend';
       const contact = b.team === 'boss' ? frame.speech?.resolveBossContact?.(b, nextPos, Infinity, stepStart, stepEnd) : null;
       return contact ? contact.kind === 'shield' ? 'shield' : 'spend' : null;
@@ -2271,6 +2343,13 @@ export class ProjectileSystem {
     b.royalExit = undefined;
     // A shield can reposition the absorbed bolt, so keep the true trail origin.
     const traceStart = b.trail instanceof RoyalArtifactTrail ? this.royalWakeStart.copy(b.pos) : b.pos;
+    if (b.team === 'boss' && this.infinityVeil?.active) {
+      const infinityHit = this.infinityVeil.interceptSegment(b.pos, nextPos, b.radius, wallDistance);
+      if (infinityHit) {
+        this.traceBoltTrail(b, traceStart, infinityHit.point, flightDt, cameraPos);
+        return 'spend';
+      }
+    }
     const resolveContact = b.team === 'player' ? this.resolvePlayerContact : frame.speech?.resolveBossContact;
     // Speech traces already supply fresh segment vectors; never leak non-speech scratch to a resolver.
     const contact = resolveContact?.(b, frame.speech ? nextPos : nextPos.clone(), wallDistance, stepStart, stepEnd);
@@ -2279,6 +2358,12 @@ export class ProjectileSystem {
       return contact.kind === 'shield' ? 'shield' : 'spend';
     }
     if (envHit) {
+      if (b.team === 'boss' && this.infinityVeil?.active &&
+        this.infinityVeil.interceptArea(envHit.point, b.explosiveScale)) {
+        // Heavy impacts can have an AoE even when the bolt itself stops at a
+        // wall before the bubble. Touching that area is enough to nullify it.
+        return 'spend';
+      }
       if (b.team === 'player' && envHit.obstacle) {
         this.onPlayerBoltHitObstacle?.(envHit.obstacle, envHit.point);
       }
