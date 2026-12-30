@@ -177,6 +177,9 @@ export class GateOfBabylonVFX {
   private readonly portalNormal = new THREE.Vector3(0, 0, 1);
   private readonly lensGeo = new THREE.PlaneGeometry(2, 2);
   private readonly lights: THREE.PointLight[] = [];
+  private readonly lightCandidates: GoldenGatePortal[] = [];
+  private readonly selectedPortals = new Set<GoldenGatePortal>();
+  private readonly usedLights = new Set<THREE.PointLight>();
   private lightBudget = GATE_OF_BABYLON.lights.high;
   private detail = 1;
   private readonly nextPortal: Record<GateBank, number> = { armory: 0, deluge: 0 };
@@ -420,16 +423,48 @@ export class GateOfBabylonVFX {
 
   private updateLights(dt: number): void {
     const cfg = GATE_OF_BABYLON.lights;
-    const candidates = this.portals.filter((p) => p.active && p.brightness > 0.10)
-      .sort((a, b) => b.brightness - a.brightness).slice(0, this.lightBudget);
+    const candidates = this.lightCandidates;
+    candidates.length = 0;
+    const budget = Math.max(0, this.lightBudget);
+    if (budget > 0) {
+      for (const p of this.portals) {
+        if (!p.active || !(p.brightness > 0.10)) continue;
+        const length = candidates.length;
+        const full = length === budget;
+        // Stable insertion keeps equal-brightness portals in pool order and
+        // retains only the same top-budget prefix as sort + slice did.
+        if (full && p.brightness <= candidates[budget - 1].brightness) continue;
+        let index = 0;
+        const limit = full ? budget - 1 : length;
+        while (index < limit && candidates[index].brightness >= p.brightness) index++;
+        const end = full ? budget - 1 : length;
+        for (let i = end; i > index; i--) candidates[i] = candidates[i - 1];
+        candidates[index] = p;
+        if (!full) candidates.length = length + 1;
+      }
+    }
+    const selected = this.selectedPortals;
+    selected.clear();
+    for (const p of candidates) selected.add(p);
     for (const p of this.portals) {
-      if (!p.light || candidates.includes(p)) continue;
+      if (!p.light || selected.has(p)) continue;
       p.light.intensity = 0;
       p.light = null;
     }
-    const used = new Set(candidates.map((p) => p.light));
+    const used = this.usedLights;
+    used.clear();
+    for (const p of candidates) if (p.light) used.add(p.light);
+    const lightCount = Math.min(budget, this.lights.length);
     for (const p of candidates) {
-      p.light ??= this.lights.find((l, index) => index < this.lightBudget && !used.has(l)) ?? null;
+      if (!p.light) {
+        for (let i = 0; i < lightCount; i++) {
+          const light = this.lights[i];
+          if (!used.has(light)) {
+            p.light = light;
+            break;
+          }
+        }
+      }
       if (!p.light) continue;
       used.add(p.light);
       const target = cfg.baseIntensity * p.brightness + cfg.launchBoost * (p.launchAge >= 0 ? Math.max(0, 1 - p.launchAge / 0.16) : 0);

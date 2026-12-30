@@ -87,3 +87,23 @@ test('floor contact is not an airborne strike against a grounded Boss', () => {
   const point = pos(0, radius, 0);
   assert.equal(sweptDelugeBladeContact(open, fall, profile, { from: point, to: point, radius }, contact + .02, dt, contact), null);
 });
+
+test('reusable blade scratch keeps contact results independent between frames', () => {
+  const age = SWORD.gateLead + SWORD.descentSeconds * .59;
+  const fall = drop();
+  const y = delugeTipY(fall, age) + 80;
+  const from = pos(0, y, -18), to = pos(0, y, 18);
+  const scratch = {
+    a: new THREE.Vector3(), b: new THREE.Vector3(), point: new THREE.Vector3(),
+    center: new THREE.Vector3(), metal: new THREE.Vector3(),
+  };
+  const contactAge = delugeContactAge(fall);
+  const first = sweptDelugeBladeContact(open, fall, profile, { from, to, radius }, age, dt, contactAge, scratch);
+  assert.ok(first);
+  const snapshot = first.clone();
+  const second = sweptDelugeBladeContact(open, fall, profile, { from, to, radius }, age, dt, contactAge, scratch);
+  assert.ok(second);
+  assert.notEqual(first, second);
+  assert.deepEqual(first.toArray(), snapshot.toArray(), 'the first result is not a reused scratch vector');
+  assert.deepEqual(second.toArray(), snapshot.toArray(), 'reusing scratch does not change the contact calculation');
+});

@@ -16,7 +16,7 @@ import { DelugeSwordFX } from '../vfx/DelugeSwordFX.ts';
 import type { ArenaWorld } from '../world/ArenaWorld';
 import type { MagicBolt, ProjectileSystem } from './ProjectileSystem';
 import { delugeContactAge, delugeTipY, lockDelugeSword, refreshDelugeSurface, sweptDelugeBladeContact } from './DelugeSwordFall.ts';
-import type { DelugeSwordFall, DelugeSwordImpact, DelugeSwordTargetMotion } from './DelugeSwordFall';
+import type { DelugeSweepScratch, DelugeSwordFall, DelugeSwordImpact, DelugeSwordTargetMotion } from './DelugeSwordFall';
 
 // Bound the unit disc's vertical extent even at full opening and recoil.
 const BARRAGE_LIP_SCALE = 1.3;
@@ -66,6 +66,10 @@ export class RoyalDeluge {
   private readonly hooks: DelugeHooks;
   private readonly ray = new THREE.Vector3();
   private readonly turn = new THREE.Quaternion();
+  private readonly bladeSweep: DelugeSweepScratch = {
+    a: new THREE.Vector3(), b: new THREE.Vector3(), point: new THREE.Vector3(),
+    center: new THREE.Vector3(), metal: new THREE.Vector3(),
+  };
   private cast: Cast | null = null;
   private cooldown = 0;
 
@@ -176,7 +180,7 @@ export class RoyalDeluge {
     const contact = descending && age >= contactAge - 1e-9;
     this.finisher.sampleDescent(fall, age, contact ? fall.surface.point.y : tip);
     if (descending && !cast.airHit && bossMotion) {
-      const airPoint = sweptDelugeBladeContact(this.world, fall, this.finisher.bladeProfile, bossMotion, age, dt, contactAge);
+      const airPoint = sweptDelugeBladeContact(this.world, fall, this.finisher.bladeProfile, bossMotion, age, dt, contactAge, this.bladeSweep);
       if (airPoint) {
         cast.airHit = true;
         this.finisher.strikeAir(airPoint);

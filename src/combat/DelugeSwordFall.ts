@@ -170,12 +170,37 @@ function bladeDistanceSq(profile: DelugeBladeProfile, p: THREE.Vector3, closest?
   return (inside ? 0 : best) + (p.z - depth) ** 2;
 }
 
+/** Reusable storage for the blade sweep. Callers must keep the vectors distinct. */
+export interface DelugeSweepScratch {
+  a: THREE.Vector3;
+  b: THREE.Vector3;
+  point: THREE.Vector3;
+  center: THREE.Vector3;
+  metal: THREE.Vector3;
+}
+
+function relativeDelugeBladePoint(
+  out: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3, gate: THREE.Vector3,
+  t: number, tip: number, cos: number, sin: number,
+): THREE.Vector3 {
+  out.copy(from).lerp(to, t).sub(gate);
+  return out.set(out.x * cos - out.z * sin, out.y + gate.y - tip, out.x * sin + out.z * cos);
+}
+
+function delugeBladeDistance(
+  profile: DelugeBladeProfile, point: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3,
+  t: number, closest?: THREE.Vector3,
+): number {
+  return bladeDistanceSq(profile, point.copy(a).lerp(b, t), closest);
+}
+
 /** Sweep in the blade's moving frame, and never test a segment before it
  * emerges or after its first terrain contact. The Boss can cross a blade
  * between snapshots even when neither endpoint overlaps. */
 export function sweptDelugeBladeContact(
   world: Pick<DelugeDropWorld, 'raycast'>, fall: DelugeSwordFall, profile: DelugeBladeProfile,
   target: DelugeSwordTargetMotion, age: number, dt: number, contactAge: number,
+  scratch?: DelugeSweepScratch,
 ): THREE.Vector3 | null {
   const start = Math.max(SWORD.gateLead, age - dt);
   const end = Math.min(age, contactAge);
@@ -184,45 +209,44 @@ export function sweptDelugeBladeContact(
   const elapsed = age - dt;
   const first = (start - elapsed) / dt, last = (end - elapsed) / dt;
   const cos = Math.cos(fall.yaw), sin = Math.sin(fall.yaw);
-  const relativeAt = (t: number, tip: number) => {
-    const p = from.clone().lerp(to, t).sub(fall.gate);
-    return p.set(p.x * cos - p.z * sin, p.y + fall.gate.y - tip, p.x * sin + p.z * cos);
-  };
   const firstTip = delugeTipY(fall, start);
   const lastTip = end === contactAge ? fall.surface.point.y : delugeTipY(fall, end);
-  const a = relativeAt(first, firstTip), b = relativeAt(last, lastTip);
+  const a = scratch?.a ?? new THREE.Vector3();
+  const b = scratch?.b ?? new THREE.Vector3();
+  relativeDelugeBladePoint(a, from, to, fall.gate, first, firstTip, cos, sin);
+  relativeDelugeBladePoint(b, from, to, fall.gate, last, lastTip, cos, sin);
   const pad = profile.halfThickness + radius;
   if (Math.max(a.y, b.y) < -radius || Math.min(a.z, b.z) > pad || Math.max(a.z, b.z) < -pad) return null;
 
-  const point = new THREE.Vector3();
-  const distance = (t: number) => bladeDistanceSq(profile, point.copy(a).lerp(b, t));
+  const point = scratch?.point ?? new THREE.Vector3();
   const radiusSq = radius ** 2;
   let fraction = 0;
-  if (distance(0) > radiusSq) {
+  if (delugeBladeDistance(profile, point, a, b, 0) > radiusSq) {
     // Squared distance to a convex solid is convex along this relative line.
     // Find the minimum, then the first contact on its approach.
     let lo = 0, hi = 1;
     for (let i = 0; i < 24; i++) {
       const t = lo + (hi - lo) / 3, u = hi - (hi - lo) / 3;
-      if (distance(t) <= distance(u)) hi = u;
+      if (delugeBladeDistance(profile, point, a, b, t) <= delugeBladeDistance(profile, point, a, b, u)) hi = u;
       else lo = t;
     }
     let hit = (lo + hi) / 2;
-    if (distance(hit) > radiusSq) {
-      if (distance(1) > radiusSq) return null;
+    if (delugeBladeDistance(profile, point, a, b, hit) > radiusSq) {
+      if (delugeBladeDistance(profile, point, a, b, 1) > radiusSq) return null;
       hit = 1;
     }
     lo = 0;
     for (let i = 0; i < 20; i++) {
       const t = (lo + hit) / 2;
-      if (distance(t) > radiusSq) lo = t;
+      if (delugeBladeDistance(profile, point, a, b, t) > radiusSq) lo = t;
       else hit = t;
     }
     fraction = hit;
   }
   if (end === contactAge && fraction >= 1 - 1e-6) return null;
 
-  const center = from.clone().lerp(to, THREE.MathUtils.lerp(first, last, fraction));
+  const center = scratch?.center ?? new THREE.Vector3();
+  center.copy(from).lerp(to, THREE.MathUtils.lerp(first, last, fraction));
   const footing = radius + .08;
   if (center.y <= footing) return null;
   const support = world.raycast(center, DOWN, footing / .36);
@@ -230,14 +254,17 @@ export function sweptDelugeBladeContact(
 
   // A thin cut roof can be closer than the edge of the Boss's sphere. Even
   // at a grazing contact, the metal on the other side must not strike him.
-  const metal = new THREE.Vector3();
-  bladeDistanceSq(profile, point.copy(a).lerp(b, fraction), metal);
+  const metal = scratch?.metal ?? new THREE.Vector3();
+  delugeBladeDistance(profile, point, a, b, fraction, metal);
   const y = THREE.MathUtils.lerp(firstTip, lastTip, fraction) + metal.y;
   if (y > fall.gate.y) return null; // the portion still inside the portal is clipped
   metal.set(fall.gate.x + metal.x * cos + metal.z * sin, y, fall.gate.z - metal.x * sin + metal.z * cos);
   const direction = point.subVectors(metal, center);
   const reach = direction.length();
-  return reach < 1e-6 || !world.raycast(center, direction.divideScalar(reach), reach) ? metal : null;
+  // A reusable sweep must not invalidate a point retained by an impact hook.
+  return reach < 1e-6 || !world.raycast(center, direction.divideScalar(reach), reach)
+    ? scratch ? metal.clone() : metal
+    : null;
 }
 
 /** The warning circle is the footprint of the contact AoE. Test the sphere
