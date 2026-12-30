@@ -137,6 +137,11 @@ export class CursedSpeechVFX {
   private readonly lensPoint = new THREE.Vector3();
   private readonly lens: SpeechLensSample = { point: this.lensPoint, radius: 1, power: 0, color: COLORS.dont_move };
   private readonly tmp = new THREE.Vector3();
+  private readonly turnA = new THREE.Vector3();
+  private readonly turnB = new THREE.Vector3();
+  private readonly turnTip = new THREE.Vector3();
+  private readonly turnRight = new THREE.Vector3();
+  private readonly turnEye = new THREE.Vector3();
   private readonly orient = new THREE.Quaternion();
   private detail = 1;
   private blastAge = 0;
@@ -393,12 +398,21 @@ export class CursedSpeechVFX {
     if (event.cue) this.echo(event.point, event.incoming, event.command, 3.3 + Math.min(event.radius, 4), .36);
   }
 
+  private writeTurnLine(from: THREE.Vector3, to: THREE.Vector3, hue: THREE.Color,
+    alpha: number, glow: number, vertex: number): number {
+    this.turnPositions.setXYZ(vertex, from.x, from.y, from.z);
+    this.turnColors.setXYZW(vertex++, hue.r * glow, hue.g * glow, hue.b * glow, alpha);
+    this.turnPositions.setXYZ(vertex, to.x, to.y, to.z);
+    this.turnColors.setXYZW(vertex++, hue.r * glow, hue.g * glow, hue.b * glow, alpha * .8);
+    return vertex;
+  }
+
   /** Broken brackets at contact and travelling chevrons on the NEW heading.
    * One shared draw call; density limits here never affect flight contacts. */
   private drawRedirects(dt: number, viewer: THREE.Vector3, intensity: number): void {
     if (!this.turnMarks.some(Boolean)) { this.turnStroke.visible = false; return; }
-    const a = new THREE.Vector3(), b = new THREE.Vector3(), tip = new THREE.Vector3();
-    const right = new THREE.Vector3(), eye = new THREE.Vector3();
+    const a = this.turnA, b = this.turnB, tip = this.turnTip;
+    const right = this.turnRight, eye = this.turnEye;
     let vertices = 0;
     for (const [slot, mark] of this.turnMarks.entries()) {
       if (!mark) continue;
@@ -409,12 +423,6 @@ export class CursedSpeechVFX {
       if (t >= 1) { this.turnMarks[slot] = undefined; continue; }
       const hue = COLORS[command], energy = (1 - t) ** 1.35 * (.79 + .21 * intensity);
       const size = THREE.MathUtils.clamp(1.6 + radius, 2, 6.5);
-      const line = (from: THREE.Vector3, to: THREE.Vector3, alpha: number, glow: number): void => {
-        this.turnPositions.setXYZ(vertices, from.x, from.y, from.z);
-        this.turnColors.setXYZW(vertices++, hue.r * glow, hue.g * glow, hue.b * glow, alpha);
-        this.turnPositions.setXYZ(vertices, to.x, to.y, to.z);
-        this.turnColors.setXYZW(vertices++, hue.r * glow, hue.g * glow, hue.b * glow, alpha * .8);
-      };
       this.orient.setFromUnitVectors(Z, incoming);
       const rim = size * (1.20 + 1.6 * t);
       for (let i = 0; i < 16; i++) {
@@ -423,7 +431,7 @@ export class CursedSpeechVFX {
         const z = (i % 2) * .27;
         a.set(Math.cos(start) * rim, Math.sin(start) * rim, z).applyQuaternion(this.orient).add(point);
         b.set(Math.cos(end) * rim, Math.sin(end) * rim, z).applyQuaternion(this.orient).add(point);
-        line(a, b, energy * .88, .87);
+        vertices = this.writeTurnLine(a, b, hue, energy * .88, .87, vertices);
       }
       eye.subVectors(viewer, point).normalize();
       right.crossVectors(outgoing, eye);
@@ -434,16 +442,16 @@ export class CursedSpeechVFX {
         tip.copy(point).addScaledVector(outgoing, spacing + t * (size + 10 + j * 3.4));
         a.copy(tip).addScaledVector(outgoing, -size * .96);
         b.copy(a).addScaledVector(right, size * (.52 + j * .10));
-        line(b, tip, energy * (1 - .18 * j), 1.37);
+        vertices = this.writeTurnLine(b, tip, hue, energy * (1 - .18 * j), 1.37, vertices);
         b.copy(a).addScaledVector(right, -size * (.52 + j * .10));
-        line(tip, b, energy * (1 - .18 * j), 1.37);
+        vertices = this.writeTurnLine(tip, b, hue, energy * (1 - .18 * j), 1.37, vertices);
       }
       // Bright filaments mark the exact kink even when the dark sky
       // line of incoming fire overlaps the reflected path on screen.
       a.copy(point).addScaledVector(incoming, -size * (1.45 + 1.6 * t));
       b.copy(point).addScaledVector(outgoing, size * (2.55 + 2.7 * t));
-      line(a, point, energy * .51, 1.12);
-      line(point, b, energy * .68, 1.75);
+      vertices = this.writeTurnLine(a, point, hue, energy * .51, 1.12, vertices);
+      vertices = this.writeTurnLine(point, b, hue, energy * .68, 1.75, vertices);
     }
     this.turnStroke.geometry.setDrawRange(0, vertices);
     this.turnStroke.visible = vertices > 0;

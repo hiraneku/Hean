@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector3 } from 'three';
-import { CursedSpeech, speechArrival, type SpeechRay, type SpeechTarget, type SpeechWave } from '../src/combat/CursedSpeech.ts';
+import { CursedSpeech, speechArrival, type SpeechRay, type SpeechRedirect, type SpeechTarget, type SpeechWave } from '../src/combat/CursedSpeech.ts';
 import { SpeechBinding, type SpeechCollision } from '../src/combat/SpeechBinding.ts';
 import { CURSED_SPEECH as S, SPEECH_BOSS_WORDS, SPEECH_COMMANDS, SPEECH_ORDER, SPEECH_STARTERS, isBossWord, speechWordActive, type SpeechCommand } from '../src/spells/CursedSpeechConfig.ts';
 
@@ -89,6 +89,31 @@ test('a moving sphere can cross the radial mantle between ticks, not behind the 
   const stationary = speechArrival(w, 0, .5, pose(110));
   assert.ok(stationary !== null);
   near(stationary * .5 * S.speed, 110 - 3.2);
+});
+
+test('Return keeps its step-start target snapshot and owns redirect contact points', () => {
+  const speech = new CursedSpeech();
+  const aim = aimAt();
+  assert.ok(speech.tryCast('return', aim));
+  const from = v(0, 0, 50), to = v(0, 0, 50), velocity = v();
+  speech.stepWaves(S.windup, () => aim, { from, to, radius: 3.2, vel: velocity }, open);
+
+  // Later target motion must not change the already captured Return sweep.
+  from.set(100, 0, 50);
+  to.set(100, 0, 50);
+  velocity.set(0, 0, 100);
+  const events: SpeechRedirect[] = [];
+  const probe = speech.projectileProbe(open, event => events.push(event));
+  assert.ok(probe);
+  const segmentEnd = v();
+  const turn = probe({ pos: v(0, 0, -10), vel: v(0, 0, 100) }, segmentEnd, 1.2, 0);
+  assert.ok(turn);
+  turn.apply();
+  segmentEnd.set(90, 0, 0);
+
+  assert.equal(events.length, 1);
+  assert.ok(events[0].point.equals(v()), 'the event owns its contact point');
+  assert.ok(events[0].outgoing.dot(direction) > .9999, 'uses the snapshot, not the mutated target');
 });
 
 test('cover clips the front; an off-axis victim also needs a clear path from the caster', () => {

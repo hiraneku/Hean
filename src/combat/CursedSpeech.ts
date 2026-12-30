@@ -11,6 +11,11 @@ const EPS = 1e-6;
 const TURN_HOLD = .24;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const Z = new Vector3(0, 0, 1);
+// These are synchronous, single-threaded calculation buffers. In particular,
+// arrival checks run for every candidate projectile segment, so cloning two
+// vectors per candidate creates avoidable GC pressure without changing input.
+const arrivalRelative = new Vector3();
+const arrivalDelta = new Vector3();
 export interface SpeechSurface { distance: number; point: Vector3; normal: Vector3; obstacle?: BoxObstacle }
 export type SpeechRay = (origin: Vector3, direction: Vector3, distance: number) => SpeechSurface | null;
 
@@ -50,7 +55,8 @@ export function speechArrival(wave: SpeechWave, before: number, after: number, t
   if (dt <= EPS || after < 0 || wave.reach <= EPS) return null;
   let lo = Math.max(0, -before / dt), hi = Math.min(1, ((wave.reach + S.packet) / S.speed - before) / dt);
   if (hi < lo) return null;
-  const relative = target.from.clone().sub(wave.origin), delta = target.to.clone().sub(target.from);
+  const relative = arrivalRelative.copy(target.from).sub(wave.origin);
+  const delta = arrivalDelta.subVectors(target.to, target.from);
   const depth = relative.dot(wave.direction), velocity = delta.dot(wave.direction), r = target.radius;
   const bound = (atStart: number, slope: number): boolean => {
     if (Math.abs(slope) < EPS) return atStart >= -EPS;
@@ -204,6 +210,9 @@ export class CursedSpeech {
   private readonly bossHitWaves = new WeakSet<SpeechWave>();
   private readonly counts = new WeakMap<SpeechWave, number>();
   private readonly redirectSteps: RedirectStep[] = [];
+  private readonly returnTargetSnapshot: SpeechTarget = {
+    from: new Vector3(), to: new Vector3(), radius: 0, vel: new Vector3(),
+  };
   private returnTarget: SpeechTarget | null = null;
   private activeFreeze: FreezeTimeZone | null = null;
   private serial = 0;
@@ -268,7 +277,9 @@ export class CursedSpeech {
   ): WaveStep[] {
     const events: WaveStep[] = [];
     this.redirectSteps.length = 0;
-    this.returnTarget = { from: target.from.clone(), to: target.to.clone(), radius: target.radius, vel: target.vel?.clone() };
+    // Return is the only command that needs this snapshot. Capture it lazily
+    // into reusable storage when a return wave actually enters the sweep.
+    this.returnTarget = null;
     let bossAim: SpeechAim | undefined, utilityAim: SpeechAim | undefined;
     for (let i = 0; i < this.flights.length;) {
       const wave = this.flights[i];
@@ -306,6 +317,15 @@ export class CursedSpeech {
         }
       }
       if (sweepsProjectiles && before < gone) {
+        if (wave.command === 'return' && !this.returnTarget) {
+          const snapshot = this.returnTargetSnapshot;
+          snapshot.from.copy(target.from);
+          snapshot.to.copy(target.to);
+          snapshot.radius = target.radius;
+          if (target.vel) snapshot.vel?.copy(target.vel);
+          else snapshot.vel?.set(0, 0, 0);
+          this.returnTarget = snapshot;
+        }
         this.redirectSteps.push({ wave, command: wave.command as ProjectileSweepCommand, before });
       }
       if (wave.command === 'freeze_time' && !wave.touched) {
@@ -361,10 +381,13 @@ export class CursedSpeech {
 
   public projectileProbe(raycast: SpeechRay, onTurn?: (event: SpeechRedirect) => void): SpeechTurnProbe | undefined {
     if (!this.redirectSteps.length) return undefined;
+    // Reuse only the candidate calculation buffers. The point captured by an
+    // applied turn is still a fresh vector owned by that redirect event.
+    const candidate = new Vector3(), ray = new Vector3();
     return (shot, to, radius, start) => {
       if (start >= 1) return null;
       const stationary = shot.vel.lengthSq() <= EPS;
-      let first: { step: RedirectStep; fraction: number; point: Vector3 } | undefined;
+      let first: { step: RedirectStep; fraction: number } | undefined;
       for (const step of this.redirectSteps) {
         if (stationary && step.command !== 'erase') continue;
         const { wave, before } = step;
@@ -372,16 +395,18 @@ export class CursedSpeech {
         const age = before + (wave.age - before) * start;
         const fraction = speechArrival(wave, age, wave.age, { from: shot.pos, to, radius });
         if (fraction === null || (first && fraction >= first.fraction)) continue;
-        const point = shot.pos.clone().lerp(to, fraction);
-        const ray = point.clone().sub(wave.origin), distance = ray.length();
+        candidate.copy(shot.pos).lerp(to, fraction);
+        ray.subVectors(candidate, wave.origin);
+        const distance = ray.length();
         if (distance > EPS && raycast(wave.origin, ray.divideScalar(distance), distance)) {
           wave.occluded = true;
           continue;
         }
-        first = { step, fraction, point };
+        first = { step, fraction };
       }
       if (!first) return null;
-      const { step: { wave, command }, fraction, point } = first;
+      const { step: { wave, command }, fraction } = first;
+      const point = shot.pos.clone().lerp(to, fraction);
       return { fraction, apply: () => {
         let state = this.redirected.get(wave);
         if (!state) {
