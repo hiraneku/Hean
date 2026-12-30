@@ -3677,7 +3677,6 @@ export class PlayerController {
 
   public processIncomingThreats(dt: number, sandbox: SandboxConfig, useLiveBoltTrace = false): void {
     this.infinityVeil?.sync(this.pos);
-    this.hexShields.updatePlayerGuardAnchor(this.pos);
     if (this.infinityVeil?.active) {
       for (let i = this.projectiles.beams.length - 1; i >= 0; i--) {
         this.interceptInfinityBeam(this.projectiles.beams[i]);

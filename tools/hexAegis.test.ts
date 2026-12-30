@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { createServer } from 'vite';
-import { DEFENSE_CATALOG } from '../src/defense/DefenseCatalog.ts';
 
 const vite = await createServer({
   configFile: false,
@@ -110,7 +109,7 @@ test('predictive Aegis ignores a lateral miss and terrain-occluded shot, but cov
   const clear = makeHex();
   assert.equal(clear.hex.planDefenseForThreat(defender, 101, start, velocity, 'player', 0x76e8ff,
     openArenaForecast({ boltSpeed: 55 })), true);
-  assert.equal(clear.hex.getActivePanelCount('player'), DEFENSE_CATALOG.hex_aegis.arcOffsets.length);
+  assert.equal(clear.hex.getActivePanelCount('player'), 1);
 
   const evasive = makeHex();
   assert.equal(evasive.hex.planDefenseForThreat(defender, 102, start, velocity, 'player', 0x76e8ff,
@@ -123,38 +122,34 @@ test('predictive Aegis ignores a lateral miss and terrain-occluded shot, but cov
   assert.equal(covered.hex.getActivePanelCount('player'), 0);
 });
 
-test('separate predictive threats share one close surrounding formation instead of distant lane panels', () => {
+test('separate predictive threats use distinct standoff points instead of stacking Hex faces', () => {
   const { hex } = makeHex();
   const defender = new THREE.Vector3(0, 10, 0);
   const firstStart = new THREE.Vector3(0, 10, 24);
   const secondStart = new THREE.Vector3(2.5, 10, 24);
   const velocity = new THREE.Vector3(0, 0, -55);
   const forecast = openArenaForecast({ defenderRadius: 1.25, boltRadius: 0.72, boltSpeed: 55 });
-  const config = DEFENSE_CATALOG.hex_aegis;
 
   assert.equal(hex.planDefenseForThreat(defender, 111, firstStart, velocity, 'player', 0x76e8ff, forecast), true);
-  hex.update(0.5);
-  assert.equal(hex.planDefenseForThreat(defender, 112, secondStart, velocity, 'player', 0x76e8ff, forecast), false,
-    'the close arc already covers the second lane, so it does not spawn distant standoff panels');
+  hex.update(0.5); // Once the first panel has settled, a distinct uncovered lane needs its own face.
+  assert.equal(hex.planDefenseForThreat(defender, 112, secondStart, velocity, 'player', 0x76e8ff, forecast), true);
+  assert.equal(hex.planDefenseForThreat(defender, 113, firstStart, velocity, 'player', 0x76e8ff, forecast), false,
+    'another bolt on an already-covered lane reuses its existing panel');
 
   const panels = (hex as any).barriers.filter((barrier: any) => !barrier.shatter && !barrier.quenched);
-  assert.equal(panels.length, config.arcOffsets.length, 'a second lane reuses and rotates the close arc');
-  for (const panel of panels) {
-    assert.ok(panel.pos.distanceTo(defender) <= config.guardRadius + 0.01,
-      'every normal player panel stays within the catalog guard radius');
-    assert.equal(panel.defenseId, config.id);
-  }
+  assert.equal(panels.length, 2);
+  assert.ok(panels[0].pos.distanceTo(panels[1].pos) >= 5.8,
+    'the second guard is placed at a separated depth along its actual flight path');
   assert.ok(hex.interceptBolt(firstStart, new THREE.Vector3(0, 10, -1), 0.72, 'player'));
   assert.ok(hex.interceptBolt(secondStart, new THREE.Vector3(2.5, 10, -1), 0.72, 'player'));
 });
 
-test('adaptive beam defenses keep the same close arc for distinct lanes', () => {
+test('adaptive beam defenses choose separated standoff planes for distinct lanes', () => {
   const { hex } = makeHex();
   const defender = new THREE.Vector3(0, 10, 0);
   const direction = new THREE.Vector3(0, 0, 1);
   const firstOrigin = new THREE.Vector3(0, 10, -30);
   const secondOrigin = new THREE.Vector3(2.75, 10, -30);
-  const config = DEFENSE_CATALOG.hex_aegis;
 
   assert.ok(hex.planDefenseForBeam(defender, firstOrigin, direction, 80, 1.35, false, 'player'));
   hex.update(0.5);
@@ -163,81 +158,64 @@ test('adaptive beam defenses keep the same close arc for distinct lanes', () => 
     'a repeat beam on a covered line reuses its existing interception');
 
   const panels = (hex as any).barriers.filter((barrier: any) => !barrier.shatter && !barrier.quenched);
-  assert.equal(panels.length, config.arcOffsets.length, 'a repeat beam does not add a duplicate panel');
-  for (const panel of panels) assert.ok(panel.pos.distanceTo(defender) <= config.guardRadius + 0.01);
+  assert.equal(panels.length, 2, 'a repeat beam does not add a duplicate panel');
+  assert.ok(panels[0].pos.distanceTo(panels[1].pos) > 5.8,
+    'beam panels keep useful coverage but use separate standoff planes');
 });
 
-test('the close player arc follows its anchor while Boss Hex Guard stays independent', () => {
+test('opposite threat directions keep separate incoming-side Hex panels', () => {
   const { hex } = makeHex();
   const defender = new THREE.Vector3(0, 10, 0);
-  const config = DEFENSE_CATALOG.hex_aegis;
+  const forecast = openArenaForecast({ defenderRadius: 1.25, boltRadius: 0.72, boltSpeed: 55 });
+
   assert.equal(hex.planDefenseForThreat(
-    defender, 114, new THREE.Vector3(0, 10, 24), new THREE.Vector3(0, 0, -55),
-    'player', 0x76e8ff, openArenaForecast({ boltSpeed: 55 }),
+    defender, 120, new THREE.Vector3(0, 10, 24), new THREE.Vector3(0, 0, -55),
+    'player', 0x76e8ff, forecast,
+  ), true);
+  hex.update(0.1);
+  assert.equal(hex.planDefenseForThreat(
+    defender, 121, new THREE.Vector3(0, 10, -24), new THREE.Vector3(0, 0, 55),
+    'player', 0x76e8ff, forecast,
   ), true);
 
-  const movedDefender = defender.clone().add(new THREE.Vector3(4, 1, -2));
-  hex.updatePlayerGuardAnchor(movedDefender);
-  const playerPanels = (hex as any).barriers.filter((barrier: any) => barrier.defenseId === config.id);
-  assert.equal(playerPanels.length, config.arcOffsets.length);
-  for (const panel of playerPanels) {
-    assert.ok(panel.targetPos.distanceTo(movedDefender) <= config.guardRadius + 0.01,
-      'the formation target remains close to the moving character');
-  }
-
-  const boss = makeHex();
-  assert.equal(boss.hex.planDefenseForThreat(
-    defender, 115, new THREE.Vector3(0, 10, 24), new THREE.Vector3(0, 0, -55),
-    'boss', 0xff8a66, openArenaForecast({ boltSpeed: 55 }),
-  ), true);
-  const bossPanels = (boss.hex as any).barriers.filter((barrier: any) => barrier.team === 'boss');
-  assert.equal(bossPanels.length, 1);
-  assert.equal(bossPanels[0].defenseId, null, 'Boss panels do not inherit the player catalog formation');
-  assert.ok(bossPanels[0].pos.distanceTo(defender) > config.guardRadius,
-    'Boss placement retains its separate standoff behavior');
-
-  const grounded = makeHex();
-  const groundDefender = new THREE.Vector3(0, 1.25, 0);
-  assert.equal(grounded.hex.planDefenseForThreat(
-    groundDefender, 118, new THREE.Vector3(0, 1.25, 24), new THREE.Vector3(0, 0, -55),
-    'player', 0x76e8ff, openArenaForecast({ boltSpeed: 55 }),
-  ), true);
-  for (const panel of (grounded.hex as any).barriers.filter((barrier: any) => barrier.defenseId === config.id)) {
-    assert.ok(panel.pos.y >= 1.8, 'grounded formation stays above the arena floor');
-    assert.ok(panel.pos.distanceTo(groundDefender) <= config.guardRadius + 0.01,
-      'floor clamping does not push a panel outside the catalog radius');
-  }
+  const panels = (hex as any).barriers.filter((barrier: any) =>
+    barrier.team === 'player' && !barrier.shatter && !barrier.quenched,
+  );
+  assert.equal(panels.length, 2, 'opposite lanes do not collapse into one circular formation');
+  assert.ok(panels.some(panel => panel.pos.z > defender.z));
+  assert.ok(panels.some(panel => panel.pos.z < defender.z));
+  const hit = hex.interceptBolt(
+    new THREE.Vector3(0, 10, -24), new THREE.Vector3(0, 10, 1), 0.72, 'player',
+  );
+  assert.ok(hit && hit.point.z < defender.z, 'the reverse bolt is stopped on its incoming side');
 });
 
-test('opposite bolt and beam directions rotate the same close pool without back-side interception', () => {
+test('player and Boss Hex placement stay independent and floor-clamped', () => {
+  const { hex } = makeHex();
   const defender = new THREE.Vector3(0, 10, 0);
-  const config = DEFENSE_CATALOG.hex_aegis;
-  const boltHex = makeHex().hex;
-  assert.equal(boltHex.planDefenseForThreat(
-    defender, 116, new THREE.Vector3(0, 10, 24), new THREE.Vector3(0, 0, -55),
-    'player', 0x76e8ff, openArenaForecast({ boltSpeed: 55 }),
-  ), true);
-  boltHex.update(0.1);
-  assert.equal(boltHex.planDefenseForThreat(
-    defender, 117, new THREE.Vector3(0, 10, -24), new THREE.Vector3(0, 0, 55),
-    'player', 0x76e8ff, openArenaForecast({ boltSpeed: 55 }),
-  ), true);
-  const boltPanels = (boltHex as any).barriers.filter((barrier: any) => barrier.defenseId === config.id);
-  assert.equal(boltPanels.length, config.arcOffsets.length, 'opposite bolts reuse the same four panel slots');
-  assert.ok(boltHex.interceptBolt(
-    new THREE.Vector3(0, 10, -24), new THREE.Vector3(0, 10, -1), 0.72, 'player',
-  ), 'the rotated panel intercepts the opposite bolt before the body');
+  const start = new THREE.Vector3(0, 10, 24);
+  const velocity = new THREE.Vector3(0, 0, -55);
+  const forecast = openArenaForecast({ boltSpeed: 55 });
 
-  const beamHex = makeHex().hex;
-  const forwardOrigin = new THREE.Vector3(0, 10, 30);
-  const backwardOrigin = new THREE.Vector3(0, 10, -30);
-  assert.ok(beamHex.planDefenseForBeam(defender, forwardOrigin, new THREE.Vector3(0, 0, -1), 80, 1.35, false, 'player'));
-  beamHex.update(0.1);
-  assert.ok(beamHex.planDefenseForBeam(defender, backwardOrigin, new THREE.Vector3(0, 0, 1), 80, 1.35, false, 'player'));
-  const beamHit = beamHex.interceptBeam(backwardOrigin, new THREE.Vector3(0, 0, 1), 80, 'player');
-  assert.ok(beamHit && beamHit.point.z < 0, 'a beam cannot be stopped by a panel behind the player');
-  assert.equal((beamHex as any).barriers.filter((barrier: any) => barrier.defenseId === config.id).length,
-    config.arcOffsets.length);
+  assert.equal(hex.planDefenseForThreat(defender, 122, start, velocity, 'player', 0x76e8ff, forecast), true);
+  assert.equal(hex.planDefenseForThreat(defender, 123, start, velocity, 'boss', 0xff8a66, forecast), true);
+  const playerPanels = (hex as any).barriers.filter((barrier: any) => barrier.team === 'player');
+  const bossPanels = (hex as any).barriers.filter((barrier: any) => barrier.team === 'boss');
+  assert.equal(playerPanels.length, 1);
+  assert.equal(bossPanels.length, 1);
+  assert.ok(playerPanels[0].pos.z > defender.z, 'player panel remains on the incoming lane');
+  assert.ok(bossPanels[0].pos.z > defender.z, 'Boss panel retains its own standoff placement');
+
+  const grounded = makeHex().hex;
+  const groundDefender = new THREE.Vector3(0, 1.25, 0);
+  assert.equal(grounded.planDefenseForThreat(
+    groundDefender, 124, new THREE.Vector3(0, 1.25, 24), new THREE.Vector3(0, 0, -55),
+    'player', 0x76e8ff, forecast,
+  ), true);
+  const groundedPanels = (grounded as any).barriers.filter((barrier: any) => barrier.team === 'player');
+  assert.equal(groundedPanels.length, 1);
+  assert.ok(groundedPanels[0].pos.y >= 1.8, 'the restored panel respects the arena floor');
+  assert.ok(groundedPanels[0].pos.z > groundDefender.z, 'grounded panel is not wrapped around the player');
 });
 
 test('Domain Amplification / Chainsaw suppression yields panels and resumes interception cleanly', () => {

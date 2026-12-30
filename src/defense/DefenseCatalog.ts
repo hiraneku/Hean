@@ -56,7 +56,7 @@ export const DEFENSE_CATALOG: DefenseCatalogMap = {
     id: 'hex_aegis',
     name: 'Hex Aegis',
     behavior: 'hex_aegis',
-    description: 'Cyan honeycomb panels form a compact protective arc around the character instead of one distant lane guard.',
+    description: 'Cyan honeycomb panels intercept incoming bolts and beams along their flight paths.',
     color: 0x76e8ff,
     guardRadius: 3.6,
     panelScale: 5.0,
