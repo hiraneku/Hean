@@ -978,6 +978,11 @@ export class PlayerController {
     return Math.max(this.beamCharge, this.dismantleCharge, this.redCharge);
   }
 
+  /** Starlight syphon: calm constellation trickles mana back to the caster. */
+  public grantMana(amount: number): void {
+    this.mana = Math.min(this.maxMana, this.mana + amount);
+  }
+
   /** Auto-fire path for Hollow Purple pays the same mana cost as a manual cast. */
   public trySpendLimitlessMana(amount: number, sandbox: SandboxConfig): boolean {
     if (sandbox.infiniteMana) return true;

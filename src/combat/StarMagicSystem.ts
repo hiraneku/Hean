@@ -19,6 +19,7 @@ import {
   type StarCastResult,
   type StarConjunctionResult,
   type StarMagicHud,
+  type StarFormationMode,
 } from '../spells/StarMagicConfig';
 import { DEFENSE_CATALOG, type DefenseId, type StarScutumDefinition } from '../defense/DefenseCatalog';
 import type { StarMagicVFX, StarView } from '../vfx/StarMagicVFX';
@@ -35,6 +36,8 @@ export interface StarMagicHooks {
   onFovPunch: (degrees: number) => void;
   onSlowMo: (seconds: number, scale: number) => void;
   /** Fired when the beacon star lands and the caster materializes beneath it. */
+  /** Idle starlight syphon: calm stars trickle mana back to the caster. */
+  onStarIdleMana: (amount: number) => void;
   onConjunctionArrive: (arrival: {
     dest: THREE.Vector3;
     starPos: THREE.Vector3;
@@ -126,6 +129,17 @@ export class StarMagicSystem {
     destPoint: THREE.Vector3 | null;
   } | null = null;
   private readonly lastPlayerPos = new THREE.Vector3();
+  // Smart-star brain state.
+  private formationMode: StarFormationMode = 'constellation';
+  private formationTimer = 0;
+  private readonly playerVel = new THREE.Vector3();
+  private readonly bossVel = new THREE.Vector3();
+  private readonly lastBossPos = new THREE.Vector3();
+  private brainInit = false;
+  private readonly dodgeOffsets = new Map<StarAnchor, THREE.Vector3>();
+  private threatNearPlayer = false;
+  private syphonAcc = 0;
+  private syphonActive = false;
   private readonly tmpVec1 = new THREE.Vector3();
   private readonly tmpVec2 = new THREE.Vector3();
   private conjChainTimer = 0;
@@ -231,6 +245,7 @@ export class StarMagicSystem {
     const aimDir = aimPoint.clone().sub(playerPos);
     if (aimDir.lengthSq() < 0.01) aimDir.set(0, 0, -1);
     aimDir.normalize();
+    const destPoint = this.clampConjunctionDestination(aimPoint, playerPos);
     let best: StarAnchor | null = null;
     let bestScore = Infinity;
     for (const star of candidates) {
@@ -240,7 +255,11 @@ export class StarMagicSystem {
       const angle = Math.acos(THREE.MathUtils.clamp(
         toStar.divideScalar(dist).dot(aimDir), -1, 1,
       ));
-      const score = angle + dist * 0.0015;
+      // Smart pick: crosshair angle + shortest beacon flight; a star already
+      // anchored at the destination is the free two-way choice.
+      const travel = star.pos.distanceTo(destPoint);
+      let score = angle * 1.6 + travel * 0.008;
+      if (star.mode === 'anchored' && travel < 6) score -= 1.5;
       if (score < bestScore) {
         bestScore = score;
         best = star;
@@ -249,7 +268,7 @@ export class StarMagicSystem {
     this.conjChannel = {
       ratio: THREE.MathUtils.clamp(ratio, 0, 1),
       target: best,
-      destPoint: this.clampConjunctionDestination(aimPoint, playerPos),
+      destPoint,
     };
   }
 
@@ -390,7 +409,17 @@ export class StarMagicSystem {
     const star = alive[this.primaryCycle % alive.length];
     this.primaryCycle++;
     const cfg = STAR_MAGIC.primary;
-    const dir = payload.aimPoint.clone().sub(star.pos);
+    // Smart targeting: lead a moving boss and spread fire across its body.
+    let targetPoint = payload.aimPoint;
+    if (!this.boss.isDefeated()
+      && this.boss.pos.distanceToSquared(payload.aimPoint) < (this.boss.radius * 2.4) ** 2) {
+      const flight = star.pos.distanceTo(this.boss.pos) / 300;
+      targetPoint = this.boss.pos.clone().addScaledVector(this.bossVel, flight * 0.8);
+      const spreadAng = this.primaryCycle * 0.9 + this.stars.indexOf(star) * 1.7;
+      targetPoint.x += Math.cos(spreadAng) * this.boss.radius * 0.5;
+      targetPoint.y += Math.sin(spreadAng * 1.3) * this.boss.radius * 0.35;
+    }
+    const dir = targetPoint.clone().sub(star.pos);
     const dist = dir.length();
     if (dist < 0.5) return this.reject('not-ready');
     dir.divideScalar(dist);
@@ -408,7 +437,8 @@ export class StarMagicSystem {
     });
     this.audio.playStarMagic('primary', false);
     this.vfx.spawnBurst(star.pos, false, 0.5, 8);
-    this.primaryCd = cfg.fireInterval;
+    // Opportunistic fire: a frozen/exposed boss invites a faster barrage.
+    this.primaryCd = cfg.fireInterval * (this.bossVel.length() < 1.2 && !this.boss.isDefeated() ? 0.65 : 1);
     return { accepted: true, manaCost: cost };
   }
 
@@ -873,6 +903,150 @@ export class StarMagicSystem {
 
   // --------------------------------------------------------------- update
 
+  /** True when an active boss beam passes dangerously close to the caster. */
+  private detectThreatNearPlayer(playerPos: THREE.Vector3): boolean {
+    for (const beam of this.projectiles.beams) {
+      if (!beam.active || beam.team !== 'boss' || beam.inClash) continue;
+      const end = beam.origin.clone().addScaledVector(beam.dir, beam.length);
+      if (segmentPointDistance(beam.origin, end, playerPos).dist < 14) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Self-preservation: slot stars instantly sidestep boss beams/bolts whose
+   * predicted path crosses them, and keep a decaying offset from their slot.
+   */
+  private updateStarDodges(dt: number): void {
+    const radius = STAR_MAGIC.stars.collisionRadius;
+    for (const star of this.stars) {
+      if (!star.alive || star.mode !== 'slot') {
+        this.dodgeOffsets.delete(star);
+        continue;
+      }
+      let dodge = this.dodgeOffsets.get(star);
+      if (!dodge) {
+        dodge = new THREE.Vector3();
+        this.dodgeOffsets.set(star, dodge);
+      }
+      for (const beam of this.projectiles.beams) {
+        if (!beam.active || beam.team !== 'boss' || beam.inClash) continue;
+        const end = beam.origin.clone().addScaledVector(beam.dir, beam.length);
+        const { dist, point } = segmentPointDistance(beam.origin, end, star.pos);
+        const threshold = radius + beam.radius + 6;
+        if (dist < threshold) {
+          const away = star.pos.clone().sub(point);
+          if (away.lengthSq() < 0.01) away.set(1, 0, 0);
+          away.normalize().multiplyScalar(Math.min(7, (threshold - dist) * 0.9));
+          dodge.add(away);
+          star.pos.addScaledVector(away, 0.6);
+        }
+      }
+      for (const bolt of this.projectiles.bolts) {
+        if (!bolt.active || bolt.team !== 'boss' || bolt.stagedReveal || bolt.dispersed) continue;
+        const velSq = bolt.vel.lengthSq();
+        if (velSq < 0.01) continue;
+        const tHit = THREE.MathUtils.clamp(
+          star.pos.clone().sub(bolt.pos).dot(bolt.vel) / velSq, 0, 0.45,
+        );
+        const future = bolt.pos.clone().addScaledVector(bolt.vel, tHit);
+        const dist = future.distanceTo(star.pos);
+        const threshold = radius + bolt.radius + 3.5;
+        if (dist < threshold) {
+          const away = star.pos.clone().sub(future);
+          if (away.lengthSq() < 0.01) away.set(0, 1, 0);
+          away.normalize().multiplyScalar(Math.min(6, (threshold - dist) * 0.9));
+          dodge.add(away);
+          star.pos.addScaledVector(away, 0.55);
+        }
+      }
+      dodge.multiplyScalar(Math.exp(-2.2 * dt));
+      if (dodge.lengthSq() < 0.002) this.dodgeOffsets.delete(star);
+    }
+  }
+
+  /**
+   * Smart formation layer: deals tactical slots to the stars actually present
+   * (gaps close when a star is destroyed) according to the current formation.
+   */
+  private computeSmartSlots(
+    playerPos: THREE.Vector3,
+    aimPoint: THREE.Vector3,
+    right: THREE.Vector3,
+    up2: THREE.Vector3,
+    aimDir: THREE.Vector3,
+    showFive: boolean,
+  ): THREE.Vector3[] {
+    const cfg = STAR_MAGIC.stars;
+    const out: THREE.Vector3[] = this.stars.map(s => s.pos.clone());
+    const present = this.stars.filter(s => s.alive && (s.mode === 'slot' || s.mode === 'return'));
+    const azurePresent = present.filter(s => !s.atrum);
+    const atrumPresent = showFive ? present.find(s => s.atrum) : undefined;
+    const assign = new Map<StarAnchor, THREE.Vector3>();
+
+    if (this.formationMode === 'trail') {
+      const velDir = this.playerVel.lengthSq() > 0.5
+        ? this.playerVel.clone().normalize()
+        : aimDir.clone().negate();
+      present.forEach((star, rank) => {
+        const side = rank % 2 === 0 ? -1 : 1;
+        assign.set(star, playerPos.clone()
+          .addScaledVector(velDir, -(7 + rank * 4.2))
+          .addScaledVector(right, side * 2.8)
+          .addScaledVector(up2, 1.2 + (rank % 3) * 0.9));
+      });
+    } else if (this.formationMode === 'battery') {
+      const center = playerPos.clone().addScaledVector(aimDir, 11).addScaledVector(up2, 5.5);
+      const n = azurePresent.length;
+      azurePresent.forEach((star, j) => {
+        assign.set(star, center.clone()
+          .addScaledVector(right, (j - (n - 1) / 2) * 6)
+          .addScaledVector(up2, (j % 2) * 2.2 - 0.6));
+      });
+      if (atrumPresent) assign.set(atrumPresent, center.clone().addScaledVector(up2, 3.6));
+    } else {
+      const base0 = starAnchorPoint(playerPos, aimPoint);
+      let rx = cfg.slotRadiusX;
+      let ry = cfg.slotRadiusY;
+      let base = base0;
+      if (this.formationMode === 'duel') {
+        rx *= 0.62;
+        ry *= 0.62;
+        base = base0.clone().addScaledVector(aimDir, 6);
+      } else if (this.formationMode === 'scatter') {
+        rx *= 1.7;
+        ry *= 1.3;
+      }
+      const offsets: Array<[number, number]> = azurePresent.length >= 4
+        ? [[-1, 1], [1, 1], [1, -1], [-1, -1]]
+        : azurePresent.length === 3
+          ? [[-1, 0.85], [1, 0.85], [0, -1]]
+          : azurePresent.length === 2
+            ? [[-0.95, 0], [0.95, 0]]
+            : [[0, 1.15]];
+      azurePresent.forEach((star, j) => {
+        const [ox, oy] = offsets[Math.min(j, offsets.length - 1)];
+        const p = base.clone().addScaledVector(right, ox * rx).addScaledVector(up2, oy * ry);
+        if (this.formationMode === 'scatter') {
+          const outward = p.clone().sub(base);
+          if (outward.lengthSq() > 0.01) p.addScaledVector(outward.normalize(), 2.5);
+        }
+        assign.set(star, p);
+      });
+      if (atrumPresent) {
+        assign.set(atrumPresent, base.clone().addScaledVector(up2, ry * 1.55));
+      }
+    }
+
+    present.forEach(star => {
+      const p = assign.get(star);
+      if (!p) return;
+      const dodge = this.dodgeOffsets.get(star);
+      out[this.stars.indexOf(star)] = dodge ? p.add(dodge) : p;
+    });
+    return out;
+  }
+
   public update(
     dt: number,
     camera: THREE.Camera,
@@ -884,6 +1058,19 @@ export class StarMagicSystem {
   ): void {
     if (dt <= 0) return;
     this.lastCameraPos.copy(camera.position);
+    // Smart-star brain: estimate caster/boss velocities for formations & leads.
+    if (!this.brainInit) {
+      this.brainInit = true;
+      this.lastBossPos.copy(this.boss.pos);
+    } else if (dt > 0) {
+      this.tmpVec1.copy(playerPos).sub(this.lastPlayerPos).divideScalar(dt);
+      if (this.tmpVec1.length() > 90) this.tmpVec1.setLength(90);
+      this.playerVel.lerp(this.tmpVec1, 0.35);
+      this.tmpVec1.copy(this.boss.pos).sub(this.lastBossPos).divideScalar(dt);
+      if (this.tmpVec1.length() > 90) this.tmpVec1.setLength(90);
+      this.bossVel.lerp(this.tmpVec1, 0.35);
+      this.lastBossPos.copy(this.boss.pos);
+    }
     this.lastPlayerPos.copy(playerPos);
     this.primaryCd = Math.max(0, this.primaryCd - dt);
     this.hastaCd = Math.max(0, this.hastaCd - dt);
@@ -919,6 +1106,36 @@ export class StarMagicSystem {
       );
     }
 
+    // --- Smart formation brain: threat scan, mode pick (hysteresis), dodges ---
+    this.threatNearPlayer = this.detectThreatNearPlayer(playerPos);
+    let desiredFormation: StarFormationMode = 'constellation';
+    if (this.hastaPreview && !this.scutumEnabled) desiredFormation = 'battery';
+    else if (this.threatNearPlayer || this.playerVel.length() > 48) desiredFormation = 'scatter';
+    else if (this.playerVel.length() > 26) desiredFormation = 'trail';
+    else if (!this.boss.isDefeated() && playerPos.distanceTo(this.boss.pos) < 48) desiredFormation = 'duel';
+    if (desiredFormation !== this.formationMode) {
+      this.formationTimer += dt;
+      if (this.formationTimer >= (desiredFormation === 'battery' ? 0 : 0.25)) {
+        this.formationMode = desiredFormation;
+        this.formationTimer = 0;
+      }
+    } else {
+      this.formationTimer = 0;
+    }
+    this.updateStarDodges(dt);
+    // Idle syphon: a calm constellation trickles mana back to the caster.
+    this.syphonActive = visible && !this.scutumEnabled && this.formationMode === 'constellation'
+      && this.playerVel.length() < 3 && !this.threatNearPlayer;
+    if (this.syphonActive) {
+      this.syphonAcc += dt;
+      while (this.syphonAcc >= 1) {
+        this.syphonAcc -= 1;
+        this.hooks.onStarIdleMana(2);
+      }
+    } else {
+      this.syphonAcc = 0;
+    }
+
     // Desired constellation slots.
     const showFive = atrumActive || (this.scutumEnabled && this.scutumDef.atrum);
     const slotCount = showFive ? STAR_MAGIC.stars.totalCount : STAR_MAGIC.stars.azureCount;
@@ -929,11 +1146,7 @@ export class StarMagicSystem {
         playerPos, this.scutumRight, this.scutumUp, h.x, h.y, this.scutumDef.atrum,
       );
     } else {
-      const anchor = starAnchorPoint(playerPos, aimPoint);
-      slots = constellationSlots(
-        anchor, right, up2,
-        STAR_MAGIC.stars.slotRadiusX, STAR_MAGIC.stars.slotRadiusY, showFive,
-      );
+      slots = this.computeSmartSlots(playerPos, aimPoint, right, up2, aimDir, showFive);
     }
 
     const follow = 1 - Math.exp(-3.4 * dt);
@@ -994,7 +1207,7 @@ export class StarMagicSystem {
           : 0;
       const conjCharge = this.conjChannel?.target === star ? this.conjChannel.ratio : 0;
       const travelCharge = star.mode === 'slot' ? 0 : star.mode === 'anchored' ? 0.75 : 1;
-      const charge = Math.max(hastaCharge, conjCharge, travelCharge);
+      const charge = Math.max(hastaCharge, conjCharge, travelCharge, this.syphonActive ? 0.35 : 0);
       views.push({
         pos: star.pos, atrum: star.atrum, alive: star.alive && inUse,
         scale: grow, charge,
@@ -1082,6 +1295,7 @@ export class StarMagicSystem {
   public getHud(visible: boolean): StarMagicHud {
     return {
       visible,
+      formation: this.formationMode,
       azureAlive: this.azureAliveStars().length,
       azureTotal: STAR_MAGIC.stars.azureCount,
       atrumAlive: this.atrumStar()?.alive ?? false,

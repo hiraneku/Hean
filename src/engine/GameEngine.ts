@@ -535,6 +535,7 @@ export class GameEngine {
           this.limitlessSlowMoTimer = Math.max(this.limitlessSlowMoTimer, seconds);
           this.limitlessSlowMoScale = scale;
         },
+        onStarIdleMana: (amount) => this.player.grantMana(amount),
         onConjunctionArrive: (arrival) => {
           this.player.executeConjunctionArrival(
             arrival.dest, arrival.starPos, arrival.starIndex, arrival.chainCount,

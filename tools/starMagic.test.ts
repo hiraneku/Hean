@@ -61,6 +61,7 @@ function makeSystem() {
   const starHits: Array<{ damage: number; point: THREE.Vector3 }> = [];
   const notices: string[] = [];
   const arrivals: Array<{ dest: THREE.Vector3; starPos: THREE.Vector3; starIndex: number; chainCount: number }> = [];
+  const idleMana = { total: 0 };
 
   const bossPos = new THREE.Vector3(0, 34, -52);
   const fakeBoss = {
@@ -99,6 +100,7 @@ function makeSystem() {
     onFlash: () => {},
     onFovPunch: () => {},
     onSlowMo: () => {},
+    onStarIdleMana: (amount: number) => { idleMana.total += amount; },
     onConjunctionArrive: (arrival: { dest: THREE.Vector3; starPos: THREE.Vector3; starIndex: number; chainCount: number }) => {
       arrivals.push(arrival);
     },
@@ -110,7 +112,7 @@ function makeSystem() {
   const system = new (StarMagicSystem as any)(
     fakeWorld, fakeProjectiles, fakeDestruction, fakeBoss, vfx, fakeAudio, hooks,
   );
-  return { system, beams, starHits, notices, bossPos, fakeProjectiles, arrivals };
+  return { system, beams, starHits, notices, bossPos, fakeProjectiles, arrivals, idleMana };
 }
 
 const playerPos = new THREE.Vector3(0, 20, 0);
@@ -415,4 +417,124 @@ test('scutum forms a rectangular barrier that absorbs until integrity breaks', (
   system.absorbHit(hit.point, 100000);
   assert.equal(system.isScutumActive(), false, 'barrier shatters when integrity empties');
   assert.equal(system.getHud(true).scutum.broken, true);
+});
+
+test('smart stars pick formations from the duel state', () => {
+  const { system, fakeProjectiles } = makeSystem();
+  const aim = new THREE.Vector3(0, 34, -52);
+  const p = playerPos.clone();
+  const step = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      system.update(0.05, camera, p, aim, forward, true, false);
+    }
+  };
+
+  step(40);
+  assert.equal(system.getHud(true).formation, 'constellation', 'calm duel keeps the wide constellation');
+
+  // Sprint (34 m/s): stars stream into a comet trail behind the caster.
+  for (let i = 0; i < 30; i++) {
+    p.x += 34 * 0.05;
+    system.update(0.05, camera, p, aim, forward, true, false);
+  }
+  assert.equal(system.getHud(true).formation, 'trail', 'fast movement trails the constellation');
+
+  // Stop and settle: back to constellation.
+  step(30);
+  assert.equal(system.getHud(true).formation, 'constellation');
+
+  // Charging Hasta: stars realign into a perpendicular firing battery.
+  system.updateHastaCharge(true, 0.5, false, aim);
+  step(2);
+  assert.equal(system.getHud(true).formation, 'battery');
+  system.updateHastaCharge(false, 0, false, aim);
+
+  // A boss beam crossing the caster: scatter formation.
+  fakeProjectiles.beams.push({
+    active: true,
+    team: 'boss',
+    origin: p.clone().add(new THREE.Vector3(0, 0, -40)),
+    dir: new THREE.Vector3(0, 0, 1),
+    length: 80,
+    radius: 1,
+    inClash: false,
+  });
+  step(12);
+  assert.equal(system.getHud(true).formation, 'scatter');
+  fakeProjectiles.beams.length = 0;
+});
+
+test('smart stars sidestep a boss beam that would otherwise shatter them', () => {
+  const { system, fakeProjectiles } = makeSystem();
+  const aim = new THREE.Vector3(0, 34, -52);
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  assert.equal(system.getHud(true).azureAlive, 4);
+
+  // Predict star #1's constellation slot exactly as the brain deals it.
+  const aimDir = aim.clone().sub(playerPos).normalize();
+  const right = new THREE.Vector3().crossVectors(aimDir, new THREE.Vector3(0, 1, 0)).normalize();
+  const up2 = new THREE.Vector3().crossVectors(right, aimDir).normalize();
+  const anchor = starAnchorPoint(playerPos, aim);
+  const slots = constellationSlots(
+    anchor, right, up2,
+    STAR_MAGIC.stars.slotRadiusX, STAR_MAGIC.stars.slotRadiusY, false,
+  );
+  const slot1 = slots[1];
+
+  // Beam grazing straight through star #1's heart (1.2 m offset).
+  fakeProjectiles.beams.push({
+    active: true,
+    team: 'boss',
+    origin: slot1.clone().addScaledVector(aimDir, -35).addScaledVector(right, 1.2),
+    dir: aimDir.clone(),
+    length: 70,
+    radius: 0.5,
+    inClash: false,
+  });
+  for (let i = 0; i < 24; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  assert.equal(system.getHud(true).azureAlive, 4, 'star dodged out of the beam path');
+});
+
+test('calm constellation syphons mana; sprinting stops the trickle', () => {
+  const { system, idleMana } = makeSystem();
+  const aim = new THREE.Vector3(0, 34, -52);
+  for (let i = 0; i < 60; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  assert.ok(idleMana.total >= 4, `expected syphon ticks, got ${idleMana.total}`);
+
+  const before = idleMana.total;
+  const p = playerPos.clone();
+  for (let i = 0; i < 40; i++) {
+    p.x += 30 * 0.05;
+    system.update(0.05, camera, p, aim, forward, true, false);
+  }
+  assert.equal(idleMana.total, before, 'no syphon while sprinting');
+});
+
+test('primary fire leads a moving boss instead of aiming at its current position', () => {
+  const { system, beams, bossPos } = makeSystem();
+  bossPos.set(-30, 34, -52);
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  // Boss sweeps sideways at 30 m/s, ending directly ahead at cast time.
+  for (let i = 0; i < 20; i++) {
+    bossPos.x += 30 * 0.05;
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  const bossAtCast = bossPos.clone();
+  const result = system.tryPrimary(payload({ aimPoint: bossAtCast.clone() }));
+  assert.equal(result.accepted, true);
+  assert.equal(beams.length, 1);
+  const origin = beams[0].origin;
+  const noLeadDir = bossAtCast.clone().sub(origin).normalize();
+  assert.ok(
+    beams[0].direction.x > noLeadDir.x + 0.04,
+    `beam should lead the boss motion (dir.x=${beams[0].direction.x}, noLead.x=${noLeadDir.x})`,
+  );
 });

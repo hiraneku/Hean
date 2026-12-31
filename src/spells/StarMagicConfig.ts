@@ -160,8 +160,12 @@ export interface StarConjunctionResult extends StarCastResult {
   pending?: boolean;
 }
 
+export type StarFormationMode = 'constellation' | 'trail' | 'duel' | 'scatter' | 'battery';
+
 export interface StarMagicHud {
   visible: boolean;
+  /** Current smart-formation mode (telemetry for tests/debug). */
+  formation: StarFormationMode;
   azureAlive: number;
   azureTotal: number;
   atrumAlive: boolean;
