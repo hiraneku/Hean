@@ -96,6 +96,7 @@ export class StarMagicSystem {
   private conjunctionCd = 0;
   private rejectCd = 0;
   private whip: WhipState | null = null;
+  private readonly lastCameraPos = new THREE.Vector3(0, 20, 30);
   private noticeCd = 0;
 
   // Scutum state.
@@ -327,8 +328,19 @@ export class StarMagicSystem {
     this.hastaPreview = null;
     this.hastaChargeRatio = 0;
 
+    // Travelling light-spear visual along the convergence axis.
+    const spearAnchor = shooters
+      .reduce((acc, s) => acc.add(s.pos), new THREE.Vector3())
+      .divideScalar(Math.max(1, shooters.length));
+    const spearDir = payload.aimPoint.clone().sub(spearAnchor).normalize();
+    this.vfx.spawnSpear(
+      payload.aimPoint.clone().addScaledVector(spearDir, -42),
+      payload.aimPoint.clone().addScaledVector(spearDir, 30),
+      atrum,
+    );
+    this.vfx.spawnRing(payload.aimPoint, WORLD_UP, charged ? 15 : 10, 0.5, atrum ? 0x8b6cff : STAR_COLORS.azureGlow);
     this.audio.playStarMagic('hasta', atrum);
-    this.vfx.spawnBurst(payload.aimPoint, atrum, charged ? 2 : 1.4, 34);
+    this.vfx.spawnBurst(payload.aimPoint, atrum, charged ? 2.6 : 1.9, 44);
     this.hooks.onCameraShake(charged ? 1.5 : 1.0);
     this.hooks.onChroma(charged ? 1.2 : 0.8);
     this.hooks.onFlash(charged ? 0.22 : 0.13);
@@ -393,7 +405,7 @@ export class StarMagicSystem {
     const whip = this.whip;
     whip.age += dt;
     const progress = THREE.MathUtils.clamp(whip.age / whip.life, 0, 1);
-    this.vfx.setWhip(whip.points, whip.atrum, progress);
+    this.vfx.setWhip(whip.points, whip.atrum, progress, this.lastCameraPos);
 
     const revealed = Math.max(1, Math.floor((whip.points.length - 1) * progress));
 
@@ -676,6 +688,7 @@ export class StarMagicSystem {
     atrumActive: boolean,
   ): void {
     if (dt <= 0) return;
+    this.lastCameraPos.copy(camera.position);
     this.primaryCd = Math.max(0, this.primaryCd - dt);
     this.hastaCd = Math.max(0, this.hastaCd - dt);
     this.flagellumCd = Math.max(0, this.flagellumCd - dt);
@@ -757,9 +770,9 @@ export class StarMagicSystem {
 
     if (visible) {
       this.checkBossStarHits();
-      this.vfx.setStars(views, dt);
+      this.vfx.setStars(views, dt, camera.position);
     } else {
-      this.vfx.setStars([], dt);
+      this.vfx.setStars([], dt, camera.position);
     }
 
     // Hasta preview lines.

@@ -30,8 +30,8 @@ export const STAR_MAGIC = {
     manaCost: 4,
     fireInterval: 0.3,
     damagePerSecond: 118,
-    duration: 0.36,
-    radius: 1.15,
+    duration: 0.5,
+    radius: 1.7,
     knockbackForce: 95,
   },
   hasta: {
@@ -48,8 +48,8 @@ export const STAR_MAGIC = {
     atrumDamagePerSecond: 94,
     duration: 0.82,
     atrumDuration: 0.9,
-    radius: 2.15,
-    atrumRadius: 2.5,
+    radius: 2.6,
+    atrumRadius: 3.0,
     knockbackForce: 150,
   },
   flagellum: {
