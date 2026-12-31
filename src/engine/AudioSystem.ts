@@ -3111,7 +3111,7 @@ export class AudioSystem {
    * whip-crack of a starlight line. Atrum cues drop a minor-second shadow.
    */
   public playStarMagic(
-    cue: 'primary' | 'hastaCharge' | 'hasta' | 'flagellum' | 'conjunction' | 'starDown' | 'starForm' | 'scutumHit' | 'scutumBreak' | 'scutumForm',
+    cue: 'primary' | 'hastaCharge' | 'hasta' | 'flagellum' | 'flagellumSnap' | 'conjunction' | 'starDown' | 'starForm' | 'scutumHit' | 'scutumBreak' | 'scutumForm',
     atrum = false,
   ): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
@@ -3207,6 +3207,16 @@ export class AudioSystem {
         subThump(150, 48, 0.16, 0.3, 0.02);
         chime(atrum ? 1175 : 1568, 0.1, 0.05, 0.34);
         chime(atrum ? 1760 : 2349, 0.16, 0.035, 0.28);
+        break;
+      }
+      case 'flagellumSnap': {
+        // The noose cracks shut: whip-crack transient over a deep sub snap,
+        // with a falling minor chime (darker for the atrum coils).
+        noiseBurst(6200, 700, 0.2, 0.18, 0.8);
+        noiseBurst(1600, 300, 0.24, 0.14, 1.4, 0.015);
+        subThump(atrum ? 118 : 146, 40, 0.3, 0.5, 0.01);
+        chime(atrum ? 988 : 1319, 0.03, 0.05, 0.4);
+        chime(atrum ? 740 : 988, 0.1, 0.04, 0.36);
         break;
       }
       case 'conjunction': {

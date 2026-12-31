@@ -842,11 +842,13 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     summary:
       '四天・星鞭: setiap bintang Yuno adalah cambuknya sendiri. Tahan SIGNATURE untuk memanggil lilitan cahaya dari konstelasi — cambuk melilit spiral mengelilingi Boss, mengencang, lalu menyentak (snap). Flagellum = Latin untuk “cambuk”.',
     guide: {
-      pc: 'TAHAN E / 3 untuk mengisi daya: bintang-bintang hidupmu melesat dan melilitkan satu lilitan cahaya per bintang mengelilingi Boss. LEPAS untuk mengencangkan jeratan & menyentak. Charge penuh = 6 lilitan.',
+      pc: 'TAHAN E / 3 untuk mengisi daya: bintang-bintang hidupmu melesat dan melilitkan satu lilitan cahaya per bintang mengelilingi Boss. LEPAS untuk mengencangkan jeratan & menyentak. Charge penuh = 6 lilitan. TEKAN E / 3 LAGI saat jeratan melilit untuk SNAP DINI.',
       mobile: 'TAHAN SIGNATURE: semua bintang melilitkan cambuknya ke Boss; lepas untuk mengencangkan & menyentak.',
       mechanics: [
         'SATU BINTANG, SATU CAMBUK: Jumlah lilitan = jumlah bintang azure yang hidup (maks 6). Satu bintang hancur = satu cambuk hilang — jaga konstelasi tetap utuh.',
         'LILITAN & SENTAKAN: Setelah melilit, jeratan mengencang dengan damage per lilitan, lalu SNAP memberi damage bonus bila ≥3 lilitan mendarat.',
+        'SNAP DINI: Tekan SIGNATURE lagi saat jeratan masih melilit — semua lilitan menggigit sekarang juga dan pin lebih cepat mendarat. Cepat, tapi kamu kehilangan potensi tarikan.',
+        'TARIKAN: Bergerak cepat saat jeratan melilit menarik noose lebih kencang — damage sentakan bonus dan pin lebih lama. Boss yang meronta cepat juga membuat lilitan ganjil tergelincir.',
         'PIN PENUH: Charge ≥75% (4 lilitan) mengunci Boss 1,6 detik — tidak bisa menyerang sama sekali. Jendela gratis untuk Hasta penuh atau kabur.',
       ],
       proTip:
@@ -876,6 +878,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       mobile: 'TAHAN SIGNATURE: tujuh cambuk bintang melilit & menyentak Boss.',
       mechanics: [
         'LILITAN HITAM TERAKHIR: Bintang hitam selalu mencambuk terakhir dengan damage & stagger terbesar — varian ini butuh bintang hitam hidup.',
+        'SNAP DINI: Tekan SIGNATURE lagi di tengah lilitan untuk sentakan seketika + pin yang lebih cepat — tempo eksekusi tanpa menunggu jeratan selesai.',
         'SNAP ANTI MAGIC: Bonus sentakan & pin lebih kuat dari Quartile; cocok menembus perlindungan Boss yang sedang aktif.',
         'PIN PENUH: 4+ lilitan mengunci Boss total — damage eksekusi selama pin tidak diganggu sama sekali.',
       ],

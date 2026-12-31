@@ -234,6 +234,8 @@ export interface PlayerCombatHooks {
     aimPoint: THREE.Vector3
   ) => void;
   onStarFlagellum: (payload: StarChargePayload) => StarCastResult;
+  /** Re-pressing SIGNATURE while the noose winds triggers the early snap. */
+  onStarFlagellumSnap?: () => boolean;
   onStarConjunction: (payload: StarCastPayload) => StarConjunctionResult;
   onStarConjunctionChannel: (
     visible: boolean,
@@ -2819,7 +2821,11 @@ export class PlayerController {
     } else {
       this.hooks.onStarFlagellumCharge(false, 0, flagellumAtrum, aimPoint);
       if (flagellumBehavior && canCast && input.wasSalvoPressed()) {
-        if (!flagellumCanAfford) this.hooks.onEpicNotice('MANA TIDAK CUKUP', 'gold');
+        // A fresh press while the coils are still winding = snap the noose
+        // early (pin sooner, forfeit tension). Otherwise the usual reject.
+        if (this.hooks.onStarFlagellumSnap?.()) {
+          // consumed by the early snap
+        } else if (!flagellumCanAfford) this.hooks.onEpicNotice('MANA TIDAK CUKUP', 'gold');
         else this.hooks.onStarFlagellumReject(flagellumAtrum);
       }
     }
@@ -4435,6 +4441,18 @@ export class PlayerController {
     if (this.infinityVeil?.active && b.team === 'boss') {
       const hit = this.infinityVeil.interceptSegment(b.pos, end, b.radius, wallDistance);
       if (hit) return { kind: 'nullify', point: hit.point };
+    }
+    if (b.team === 'boss' && this.starMagic?.isScutumActive() && wallDistance > 0) {
+      const segLen = b.pos.distanceTo(end);
+      const clampedEnd = wallDistance < segLen && segLen > 0
+        ? b.pos.clone().lerp(end, wallDistance / segLen)
+        : end;
+      const hit = this.starMagic.interceptSegment(b.pos, clampedEnd, b.radius);
+      if (hit) {
+        const boltDmg = b.weakenScaled ? b.damage : b.damage * this.bossAttackDamageMult;
+        this.starMagic.absorbHit(hit.point, boltDmg);
+        return { kind: 'nullify', point: hit.point };
+      }
     }
     if (wallDistance <= 0 || this.projectiles.isBoltTimeFrozen(b)) return null;
     const domainAmpActive = this.isDomainAmpActive();

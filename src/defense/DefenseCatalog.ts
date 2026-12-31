@@ -105,7 +105,7 @@ export const DEFENSE_CATALOG: DefenseCatalogMap = {
     id: 'quartile_scutum',
     name: 'Quartile Scutum',
     behavior: 'quartile_scutum',
-    description: 'Yuno\'s Star Magic defence: when a strike is inbound, living stars rush to the intercept point and weave a rectangular light barrier wherever the attack comes from — front, back, or above. Dormant while you are safe; absorbs into its integrity pool and shatters under sustained pressure before reforming.',
+    description: 'Yuno\'s Star Magic defence: when a strike is inbound — a bolt closing on your predicted path, a near-miss orb, a beam crossing at you, or the Archmage telegraphing a heavy strike — living stars rush to the intercept point and weave a rectangular light barrier wherever the attack comes from — front, back, or above. Dormant while you are safe; absorbs into its integrity pool and shatters under sustained pressure before reforming.',
     color: 0x6ecbff,
     starCount: 4,
     atrum: false,

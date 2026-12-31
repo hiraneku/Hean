@@ -85,6 +85,16 @@ export const STAR_MAGIC = {
     /** Helix clearance once fully constricted. */
     constrictPad: 0.22,
     worldScrapeDamage: 70,
+    /** Moving faster than this while the coils wrap builds tension for the snap. */
+    tensionSpeed: 26,
+    /** Extra snap damage per coil dealt when the caster keeps pulling with tension. */
+    tensionDamagePerCoil: 6,
+    /** Seconds of tension needed for the bonus, and the extra pin time it buys. */
+    tensionMinTime: 0.2,
+    tensionPinBonus: 0.5,
+    /** A boss moving faster than this thrashes free — odd coils slip for reduced damage. */
+    struggleSpeed: 55,
+    struggleFactor: 0.5,
   },
   conjunction: {
     manaCost: 14,
@@ -146,11 +156,16 @@ export const STAR_MAGIC = {
     /** Reactive deployment: the barrier exists only while a strike is inbound. */
     reactive: {
       /** Boss beams closer than this to the caster trigger deployment. */
-      beamRange: 13,
+      beamRange: 30,
       /** Bolts predicted to reach the caster within this window trigger deployment. */
-      boltLeadTime: 1.0,
+      boltLeadTime: 1.6,
       /** A bolt counts as inbound when its closest approach misses by less than this. */
-      boltMissRadius: 5.5,
+      boltMissRadius: 10,
+      /** Any closing boss bolt already this close to the caster also triggers deployment,
+       *  even on a near miss — homing orbs only straighten out late, so proximity is the net. */
+      proximityRange: 46,
+      /** Widest predicted miss that still counts at proximity range. */
+      proximityMissRadius: 18,
       /** Seconds without a threat before the stars let the barrier dissolve. */
       undeployDelay: 1.3,
       /** Seconds for corner stars to fly into place and the membrane to phase in. */
@@ -404,15 +419,21 @@ export function buildLashPath(
   const toStar = starPos.clone().sub(bossCenter);
   if (toStar.lengthSq() < 0.01) toStar.set(1, 0, 0);
   toStar.normalize();
-  // Coil axis: mostly vertical, tilted toward the whipping star.
-  const axis = new THREE.Vector3(toStar.x * 0.45, 1, toStar.z * 0.45).normalize();
+  // Coil axis: mostly vertical, tilted toward the whipping star. Adjacent
+  // coils mirror their tilt so the wraps braid over/under each other instead
+  // of stacking as identical rings.
+  const mirror = coilIndex % 2 === 0 ? 1 : -0.62;
+  const axis = new THREE.Vector3(toStar.x * 0.45 * mirror, 1, toStar.z * 0.45 * mirror).normalize();
   const u = new THREE.Vector3().crossVectors(axis, toStar);
   if (u.lengthSq() < 1e-6) u.set(1, 0, 0); else u.normalize();
   const v = new THREE.Vector3().crossVectors(axis, u).normalize();
   const theta0 = Math.atan2(toStar.dot(v), toStar.dot(u));
   const spacing = Math.max(2.4, bossRadius * 0.62);
-  const h = (coilIndex - (totalCoils - 1) / 2) * spacing;
-  const coilR = bossRadius + pad;
+  // Deterministic per-coil jitter (hash of the index): no two coils sit at
+  // exactly the same height or radius, so the braid stays organic.
+  const jitter = Math.sin(coilIndex * 12.9898) * 0.55;
+  const h = (coilIndex - (totalCoils - 1) / 2) * spacing + jitter;
+  const coilR = (bossRadius + pad) * (1 + Math.sin(coilIndex * 2.7 + 1.3) * 0.045);
   const helix = (theta: number, heightH: number, radius: number): THREE.Vector3 =>
     bossCenter.clone()
       .addScaledVector(axis, heightH)
@@ -431,7 +452,10 @@ export function buildLashPath(
       points.push(a.lerp(b, t));
     } else {
       const f = (s - 0.3) / 0.7;
-      const theta = theta0 + f * (Math.PI * 2 + windExtra);
+      // Alternating wind direction per coil: the lashes corkscrew against
+      // each other like a woven noose rather than a stack of rings.
+      const spin = coilIndex % 2 === 0 ? 1 : -1;
+      const theta = theta0 + spin * f * (Math.PI * 2 + windExtra);
       const tuck = f > 0.92 ? THREE.MathUtils.lerp(1, 0.82, (f - 0.92) / 0.08) : 1;
       points.push(helix(theta, h * (1 - 0.18 * f), coilR * tuck));
     }
@@ -439,7 +463,27 @@ export function buildLashPath(
   return points;
 }
 
-/** Constellation slots: rectangle corners (+ top-centre fifth star for Atrum). */
+/**
+ * Organic constellation offsets (unit disc): a golden-angle phyllotaxis spiral.
+ * Every star gets its own angle and radius, so no two stars ever share a row,
+ * a column, or a regular spacing — the host reads as a living nebula swirl
+ * around the caster instead of a parade-ground grid. Pure and deterministic,
+ * so tests and the live formation brain always agree on the seed pattern
+ * (the brain adds a slow per-star breathing drift on top at runtime).
+ */
+export function constellationOffsets(count: number): Array<[number, number]> {
+  const n = Math.max(1, Math.floor(count));
+  const GOLDEN_ANGLE = 2.399963229728653; // ~137.5 degrees: maximally even, never radial
+  const offsets: Array<[number, number]> = [];
+  for (let j = 0; j < n; j++) {
+    const r = Math.sqrt((j + 0.5) / n) * 0.97;
+    const theta = 0.9 + j * GOLDEN_ANGLE;
+    offsets.push([Math.cos(theta) * r, Math.sin(theta) * r]);
+  }
+  return offsets;
+}
+
+/** Constellation slots: organic swirl seeds (+ the atrum crown, held off-axis). */
 export function constellationSlots(
   center: THREE.Vector3,
   right: THREE.Vector3,
@@ -447,13 +491,14 @@ export function constellationSlots(
   halfX: number,
   halfY: number,
   atrum: boolean,
+  count = 4,
 ): THREE.Vector3[] {
-  const slots = [
-    center.clone().addScaledVector(right, -halfX).addScaledVector(up, halfY),
-    center.clone().addScaledVector(right, halfX).addScaledVector(up, halfY),
-    center.clone().addScaledVector(right, halfX).addScaledVector(up, -halfY),
-    center.clone().addScaledVector(right, -halfX).addScaledVector(up, -halfY),
-  ];
-  if (atrum) slots.push(center.clone().addScaledVector(up, halfY * 1.35));
+  const slots = constellationOffsets(count).map(([ox, oy]) =>
+    center.clone().addScaledVector(right, ox * halfX).addScaledVector(up, oy * halfY));
+  if (atrum) {
+    slots.push(center.clone()
+      .addScaledVector(right, halfX * 0.22)
+      .addScaledVector(up, halfY * 1.5));
+  }
   return slots;
 }

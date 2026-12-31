@@ -5,6 +5,7 @@ import { createServer } from 'vite';
 import {
   STAR_MAGIC,
   buildWhipCurve,
+  constellationOffsets,
   constellationSlots,
   conjunctionDestination,
   hastaTotalDamage,
@@ -228,6 +229,28 @@ test('Star geometry helpers: box hit, whip curve, conjunction, constellation', (
   assert.ok(hastaTotalDamage(false, true) > hastaTotalDamage(false, false));
 });
 
+test('constellation offsets form an organic spiral, never a grid', () => {
+  const offsets = constellationOffsets(9);
+  assert.equal(offsets.length, 9);
+  for (const [ox, oy] of offsets) {
+    assert.ok(Math.hypot(ox, oy) <= 1.01, `offset inside the unit disc (${ox},${oy})`);
+  }
+  // No shared rows or columns, no repeated radii pattern of a rectangle:
+  // every star owns a distinct x and a distinct y.
+  const xs = offsets.map(o => o[0]);
+  const ys = offsets.map(o => o[1]);
+  assert.equal(new Set(xs.map(x => x.toFixed(3))).size, 9, 'no two stars share a column');
+  assert.equal(new Set(ys.map(y => y.toFixed(3))).size, 9, 'no two stars share a row');
+  // Radii grow smoothly outward (phyllotaxis), so the swirl has depth
+  // variety instead of stars parked on a perimeter.
+  const radii = offsets.map(([x, y]) => Math.hypot(x, y));
+  for (let i = 1; i < radii.length; i++) assert.ok(radii[i] > radii[i - 1], 'radii ascend');
+  assert.ok(radii[0] < 0.35 && radii[radii.length - 1] > 0.9);
+  // Small hosts keep the same organic dealing.
+  assert.equal(constellationOffsets(1).length, 1);
+  assert.equal(constellationOffsets(3).length, 3);
+});
+
 test('primary fires one cycling star beam, then respects its interval', () => {
   const { system, beams } = makeSystem();
   for (let i = 0; i < 40; i++) {
@@ -364,6 +387,77 @@ test('flagellum: atrum cast whips all five stars, violet coil last and hardest',
   assert.equal(damages[cfg.maxCoils - 1], cfg.atrumDamagePerCoil, 'atrum coil lands last among coils');
   assert.equal(damages[cfg.maxCoils], cfg.atrumSnapBonusDamage, 'snap finisher closes the cast');
   assert.equal(starPins.length, 1);
+});
+
+test('flagellum: re-pressing during the wrap snaps the noose early', () => {
+  const { system, starHits, bossPos, starPins } = makeSystem();
+  const cfg = STAR_MAGIC.flagellum;
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  assert.equal(system.snapFlagellumEarly(), false, 'nothing to snap before a cast');
+  const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1 }));
+  assert.equal(cast.accepted, true);
+  // ~0.5s in: extension is done, the coils are winding (wrap phase).
+  for (let i = 0; i < 10; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  assert.equal(starHits.length, 0, 'coils have not bitten yet during the wrap');
+  assert.equal(system.snapFlagellumEarly(), true, 'early snap accepted mid-wrap');
+  for (let i = 0; i < 80; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  assert.equal(starHits.length, cfg.maxCoils, 'all coils + snap still land, just sooner');
+  const total = starHits.reduce((acc, h) => acc + h.damage, 0);
+  assert.equal(total, (cfg.maxCoils - 1) * cfg.damagePerCoil + cfg.snapBonusDamage);
+  assert.equal(starPins.length, 1, 'early snap still pins at full coils');
+});
+
+test('flagellum: hauling at speed while coils wind builds a tension payout', () => {
+  const { system, starHits, bossPos, starPins } = makeSystem();
+  const cfg = STAR_MAGIC.flagellum;
+  const aim = bossPos.clone();
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  const cast = system.tryFlagellum(payload({ aimPoint: aim.clone(), ratio: 1 }));
+  assert.equal(cast.accepted, true);
+  // Sprint sideways the whole cast: tension should pay out on the snap.
+  const moving = playerPos.clone();
+  for (let i = 0; i < 80; i++) {
+    moving.x += 40 * 0.05;
+    system.update(0.05, camera, moving, aim, forward, true, false);
+  }
+  const baseline = (cfg.maxCoils - 1) * cfg.damagePerCoil + cfg.snapBonusDamage;
+  const total = starHits.reduce((acc, h) => acc + h.damage, 0);
+  assert.ok(total > baseline, `tension payout exceeded the calm-cast total (${total} > ${baseline})`);
+  assert.equal(starHits.length, cfg.maxCoils + 1, 'coils + snap + tension hit');
+  assert.equal(starPins.length, 1);
+  assert.ok(starPins[0] > cfg.pinDuration, 'tension buys extra pin time');
+});
+
+test('flagellum: a thrashing boss slips every second coil to half damage', () => {
+  const { system, starHits, bossPos } = makeSystem();
+  const cfg = STAR_MAGIC.flagellum;
+  for (let i = 0; i < 20; i++) {
+    system.update(0.05, camera, playerPos, bossPos, forward, true, false);
+  }
+  const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1 }));
+  assert.equal(cast.accepted, true);
+  // Boss strafes at 72 m/s for the whole cast.
+  for (let i = 0; i < 80; i++) {
+    bossPos.x += 72 * 0.05;
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  const damages = starHits.map(h => h.damage);
+  assert.equal(damages.length, cfg.maxCoils, 'coils + snap still land');
+  // Even-indexed coils bite full; odd coils slipped against the thrash.
+  assert.equal(damages[0], cfg.damagePerCoil);
+  assert.equal(damages[1], cfg.damagePerCoil * cfg.struggleFactor);
+  assert.equal(damages[2], cfg.damagePerCoil);
+  const total = damages.reduce((acc, d) => acc + d, 0);
+  const calm = (cfg.maxCoils - 1) * cfg.damagePerCoil + cfg.snapBonusDamage;
+  assert.ok(total < calm, 'thrashing boss takes a reduced total');
 });
 
 test('conjunction sends a beacon star to the point, then teleports beneath it', () => {
@@ -583,6 +677,82 @@ test('quintile scutum cannot form while the black star is shattered', () => {
     system.update(0.05, camera, playerPos, aimBoss, forward, true, false);
   }
   assert.equal(sysAny.scutumDeployed, false, 'no crown star, no wall');
+});
+
+test('scutum deploys for a bolt aimed at a sprinting caster (relative-motion prediction)', () => {
+  const { system, fakeProjectiles, bossPos } = makeSystem();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  system.setScutumDefense('quartile_scutum');
+  const aim = bossPos.clone();
+  // Settle the constellation.
+  for (let i = 0; i < 30; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  assert.equal(sysAny.scutumDeployed, false);
+  // Caster sprints sideways at 40 m/s from the origin; the bolt is a true
+  // intercept course (it meets the caster near (30,20,0) after ~0.74s), so
+  // it passes ~27 m from where the caster stands at launch — only a
+  // relative-motion prediction can see this strike coming.
+  const bolt = {
+    active: true, team: 'boss',
+    pos: new THREE.Vector3(0, 20, -60),
+    vel: new THREE.Vector3(30, 0, 60).normalize().multiplyScalar(90),
+    radius: 1, stagedReveal: false, dispersed: false,
+  };
+  fakeProjectiles.bolts.push(bolt);
+  const moving = playerPos.clone();
+  let deployed = false;
+  for (let i = 0; i < 40 && !deployed; i++) {
+    moving.x += 40 * 0.05;
+    bolt.pos.addScaledVector(bolt.vel, 0.05);
+    system.update(0.05, camera, moving, aim, forward, true, false);
+    deployed = sysAny.scutumDeployed;
+  }
+  assert.ok(deployed, 'barrier wove for the sprinting caster');
+  assert.ok(bolt.pos.distanceTo(moving) > 20, 'wall wove while the bolt was still far inbound');
+});
+
+test('scutum deploys in proximity for a closing near-miss bolt', () => {
+  const { system, fakeProjectiles, bossPos } = makeSystem();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  const aim = bossPos.clone();
+  system.setScutumDefense('quartile_scutum');
+  for (let i = 0; i < 30; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  // Bolt streams past 14 m to the side — no direct hit, but it is closing
+  // and already inside proximity range, so the stars still weave the wall.
+  fakeProjectiles.bolts.push({
+    active: true, team: 'boss',
+    pos: playerPos.clone().add(new THREE.Vector3(14, 3, -26)),
+    vel: new THREE.Vector3(0, 0, 90),
+    radius: 1, stagedReveal: false, dispersed: false,
+  });
+  for (let i = 0; i < 10; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  assert.equal(sysAny.scutumDeployed, true, 'proximity net caught the near-miss bolt');
+});
+
+test('scutum pre-deploys while the boss telegraphs a heavy strike', () => {
+  const { system, fakeBoss, bossPos } = makeSystem();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  const aim = bossPos.clone();
+  system.setScutumDefense('quartile_scutum');
+  for (let i = 0; i < 30; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  assert.equal(sysAny.scutumDeployed, false, 'dormant while the duel is calm');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (fakeBoss as any).isTelegraphingBigAttack = true;
+  for (let i = 0; i < 12; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  assert.equal(sysAny.scutumDeployed, true, 'stars weave the box during the telegraph');
+  assert.equal(system.isScutumActive(), true, 'membrane ready before the strike launches');
 });
 
 test('smart stars pick formations from the duel state', () => {

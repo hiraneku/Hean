@@ -643,7 +643,7 @@ export class StarMagicVFX {
       scene.add(seg);
       this.previewSegs.push(seg);
     }
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 26; i++) {
       const seg = new THREE.Mesh(segGeo, this.previewMatAzure);
       seg.visible = false;
       seg.renderOrder = 20;
@@ -960,10 +960,10 @@ export class StarMagicVFX {
     }
     const flicker = view.broken ? 0.5 + Math.sin(this.scutumTime * 31) * 0.3 : 0;
     const u = this.scutumFillMat.uniforms;
-    (u.uOpacity.value as number) = (0.17 + view.pulse * 0.1 + (1 - view.ratio) * 0.06) * (view.broken ? 0.55 : 1) * (1 - flicker * 0.4) * deployK;
+    (u.uOpacity.value as number) = (0.3 + view.pulse * 0.16 + (1 - view.ratio) * 0.1) * (view.broken ? 0.55 : 1) * (1 - flicker * 0.4) * (0.45 + 0.55 * deployK);
     (u.uPulse.value as number) = view.pulse;
     (u.uBroken.value as number) = view.broken ? 1 : 0;
-    this.scutumEdgeMat.opacity = (0.65 + view.pulse * 0.35) * (view.broken ? 0.45 : 1) * (1 - flicker * 0.4) * deployK;
+    this.scutumEdgeMat.opacity = Math.min(1, (0.92 + view.pulse * 0.35) * (view.broken ? 0.45 : 1) * (1 - flicker * 0.4) * (0.55 + 0.45 * deployK));
     const nodeScale = (1 + view.pulse * 1.6 + Math.sin(this.scutumTime * 3.2) * 0.15) * (view.broken ? 0.5 : 1);
     // Front nodes ride their living corner stars; the crown node rides the atrum star.
     const frontNodeIdx = [3, 2, 1, 0]; // system TL,TR,BR,BL -> construction front nodes
@@ -1068,39 +1068,50 @@ export class StarMagicVFX {
     const mat = atrum ? this.previewMatAtrum : this.previewMatAzure;
     const glowColor = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
     this.tmpColor.setHex(glowColor);
-    for (let i = 0; i < this.lashPreviewSegs.length; i++) {
-      const seg = this.lashPreviewSegs[i];
-      if (!target || i >= starPositions.length) {
-        seg.visible = false;
-        continue;
-      }
-      seg.material = mat;
-      seg.visible = true;
+    for (const seg of this.lashPreviewSegs) seg.visible = false;
+    if (!target) return;
+    const t = this.scutumTime;
+    const maxStars = Math.min(starPositions.length, Math.floor((this.lashPreviewSegs.length - 1) / 2));
+    for (let i = 0; i < maxStars; i++) {
       const from = starPositions[i];
-      this.setSegment(seg, from, target, 0.07 + ratio * 0.17);
+      const dist = from.distanceTo(target);
+      // Bowed reach: the midpoint bulges sideways by a per-star amount that
+      // breathes with charge, so the preview reads as hungry threads
+      // straining toward the prey rather than straight spokes.
+      const bulge = (0.8 + ratio * 2.4) * (0.5 + Math.min(1.6, dist / 45));
+      this.tmpA.copy(from).lerp(target, 0.5);
+      this.tmpA.x += Math.sin(i * 2.39 + t * 2.2) * bulge;
+      this.tmpA.y += Math.cos(i * 1.71 + t * 1.7) * bulge * 0.8;
+      this.tmpA.z += Math.sin(i * 3.13 - t * 1.9) * bulge;
+      const segA = this.lashPreviewSegs[i * 2];
+      const segB = this.lashPreviewSegs[i * 2 + 1];
+      segA.material = mat;
+      segB.material = mat;
+      segA.visible = true;
+      segB.visible = true;
+      const thick = 0.07 + ratio * 0.17;
+      this.setSegment(segA, from, this.tmpA, thick);
+      this.setSegment(segB, this.tmpA, target, thick * 0.62);
       if (Math.random() < 0.25 + ratio * 0.65) {
-        const dist = from.distanceTo(target);
         const speed = 14 + ratio * 20;
-        this.tmpA.copy(from).add(this.tmpB.set(
+        this.tmpB.copy(from).add(this.tmpDir.set(
           (Math.random() - 0.5) * 2.2,
           (Math.random() - 0.5) * 2.2,
           (Math.random() - 0.5) * 2.2,
         ));
-        this.tmpB.copy(target).sub(from).normalize().multiplyScalar(speed);
+        this.tmpDir.copy(target).sub(from).normalize().multiplyScalar(speed);
         this.emitParticle(
-          this.tmpA, this.tmpB, this.tmpColor,
+          this.tmpB, this.tmpDir, this.tmpColor,
           THREE.MathUtils.clamp(dist / speed, 0.25, 0.9),
         );
       }
     }
     // The caster's own thread to the nearest ready star rides the last slot.
     const handSeg = this.lashPreviewSegs[this.lashPreviewSegs.length - 1];
-    if (handSeg && target && playerPos && starPositions.length > 0) {
+    if (handSeg && playerPos && starPositions.length > 0) {
       handSeg.material = mat;
       handSeg.visible = true;
       this.setSegment(handSeg, playerPos, starPositions[0], 0.09 + ratio * 0.14);
-    } else if (handSeg) {
-      handSeg.visible = false;
     }
   }
 

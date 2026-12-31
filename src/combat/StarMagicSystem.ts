@@ -9,6 +9,7 @@ import {
   STAR_MAGIC,
   buildLashPath,
   conjunctionDestination,
+  constellationOffsets,
   pointBoxDistance,
   segmentBoxHit,
   starAnchorPoint,
@@ -103,6 +104,10 @@ interface FlagellumCast {
   retractDur: number;
   snapped: boolean;
   coilsDealt: number;
+  /** Coil damage that truly bites (a thrashing boss slips some coils to half). */
+  solidCoils: number;
+  /** Seconds spent pulling at speed while the coils were wrapping. */
+  tensionTime: number;
   scrapeCd: number;
 }
 
@@ -164,6 +169,8 @@ export class StarMagicSystem {
   private vengeanceTimer = 0;
   private readonly lastCameraPos = new THREE.Vector3(0, 20, 30);
   private noticeCd = 0;
+  /** Monotonic duel clock feeding the organic formation drift. */
+  private elapsed = 0;
 
   // Scutum state.
   private scutumEnabled = false;
@@ -237,6 +244,7 @@ export class StarMagicSystem {
     this.scutumCornerStars = [];
     this.scutumAtrumNode = null;
     this.cornerTargets.clear();
+    this.elapsed = 0;
     this.vfx.reset();
     for (const star of this.stars) {
       star.alive = true;
@@ -717,6 +725,8 @@ export class StarMagicSystem {
       retractDur: cfg.retractDuration,
       snapped: false,
       coilsDealt: 0,
+      solidCoils: 0,
+      tensionTime: 0,
       scrapeCd: 0,
     };
     this.flagellumPreview = null;
@@ -750,6 +760,45 @@ export class StarMagicSystem {
     return { point, dir: dir.normalize() };
   }
 
+  /**
+   * One coil bites. A boss moving fast enough is thrashing against the noose:
+   * every second coil slips and only tears half as deep (and counts less
+   * toward the pin) — pin a running boss with more charge, not hope.
+   */
+  private dealLashCoil(cast: FlagellumCast, lash: FlagellumLash, index: number): void {
+    const cfg = STAR_MAGIC.flagellum;
+    const thrashing = this.bossVel.length() > cfg.struggleSpeed;
+    const factor = thrashing && index % 2 === 1 ? cfg.struggleFactor : 1;
+    lash.damageDealt = true;
+    cast.coilsDealt++;
+    cast.solidCoils += factor;
+    const contact = this.lashContactPoint(lash);
+    const hit = this.boss.takeStarHit(
+      lash.damage * factor, contact.dir, lash.stagger * factor, contact.point,
+      lash.atrum ? 'QUINTILE ATRUM FLAGELLUM · LILITAN!' : 'QUARTILE FLAGELLUM · LILITAN!',
+    );
+    this.vfx.spawnBurst(contact.point, lash.atrum, 1.3, 26);
+    if (hit) this.hooks.onHitstop(0.045);
+  }
+
+  /**
+   * Early snap (press SIGNATURE again while the noose is still winding):
+   * every remaining coil bites right now and the snap fires immediately —
+   * the pin lands sooner, but tension built by pulling is forfeited.
+   */
+  public snapFlagellumEarly(): boolean {
+    const cast = this.lashCast;
+    if (!cast || this.boss.isDefeated()) return false;
+    if (cast.phase !== 'wrap' && cast.phase !== 'constrict') return false;
+    cast.lashes.forEach((lash, i) => {
+      if (!lash.damageDealt && !lash.aborted && lash.star.alive) this.dealLashCoil(cast, lash, i);
+    });
+    cast.phase = 'snap';
+    cast.phaseAge = 0;
+    this.notice('★ SENTAK DINI — JERATAN MENGENCANG SEKARANG!', cast.atrum ? 'violet' : 'cyan', 1.2);
+    return true;
+  }
+
   private stepFlagellum(dt: number): void {
     const cast = this.lashCast;
     const cfg = STAR_MAGIC.flagellum;
@@ -774,6 +823,14 @@ export class StarMagicSystem {
     let pad: number = cfg.constrictPad;
     let windExtra = 1.1;
     let snapFlash = 0;
+    // Tension: hauled at speed while the coils wind, the caster literally
+    // pulls the noose tighter — the ribbons flare hot and the snap pays out.
+    const playerSpeed = this.playerVel.length();
+    let tensionGlow = 0;
+    if ((cast.phase === 'wrap' || cast.phase === 'constrict') && playerSpeed > cfg.tensionSpeed) {
+      cast.tensionTime += dt;
+      tensionGlow = THREE.MathUtils.clamp((playerSpeed - cfg.tensionSpeed) / 42, 0, 1);
+    }
     if (cast.phase === 'extend') {
       const t = THREE.MathUtils.clamp(cast.phaseAge / cast.extendDur, 0, 1);
       reveal = 1 - (1 - t) * (1 - t);
@@ -794,15 +851,7 @@ export class StarMagicSystem {
         cast.lashes.forEach((lash, i) => {
           if (lash.damageDealt || lash.aborted || !lash.star.alive) return;
           if (cast.phaseAge < i * 0.07) return;
-          lash.damageDealt = true;
-          cast.coilsDealt++;
-          const contact = this.lashContactPoint(lash);
-          const hit = this.boss.takeStarHit(
-            lash.damage, contact.dir, lash.stagger, contact.point,
-            lash.atrum ? 'QUINTILE ATRUM FLAGELLUM · LILITAN!' : 'QUARTILE FLAGELLUM · LILITAN!',
-          );
-          this.vfx.spawnBurst(contact.point, lash.atrum, 1.3, 26);
-          if (hit) this.hooks.onHitstop(0.045);
+          this.dealLashCoil(cast, lash, i);
         });
       }
       if (t >= 1) { cast.phase = 'snap'; cast.phaseAge = 0; }
@@ -810,6 +859,7 @@ export class StarMagicSystem {
       snapFlash = Math.max(0, 1 - cast.phaseAge / 0.22);
       if (!cast.snapped) {
         cast.snapped = true;
+        this.audio.playStarMagic('flagellumSnap', cast.atrum);
         if (!bossDead && cast.coilsDealt >= cfg.snapMinCoils) {
           const snapDmg = cast.atrum ? cfg.atrumSnapBonusDamage : cfg.snapBonusDamage;
           const dir = this.boss.pos.clone().sub(this.lastPlayerPos);
@@ -834,8 +884,25 @@ export class StarMagicSystem {
             this.hooks.onImpactFrame('silhouette', 0.14, this.boss.pos.clone());
           }
         }
-        if (!bossDead && cast.coilsDealt >= cfg.pinCoils) {
-          this.boss.pinByStars(cfg.pinDuration);
+        // Tension payout: a caster who kept moving hauled the noose tighter.
+        if (!bossDead && cast.tensionTime >= cfg.tensionMinTime && cast.coilsDealt >= cfg.snapMinCoils) {
+          const tensionDmg = Math.round(cast.coilsDealt * cfg.tensionDamagePerCoil);
+          const dir = this.boss.pos.clone().sub(this.lastPlayerPos);
+          if (dir.lengthSq() < 0.01) dir.set(0, 0, -1);
+          const hit = this.boss.takeStarHit(
+            tensionDmg, dir.normalize(), 6,
+            this.boss.pos.clone(),
+            cast.atrum ? 'QUINTILE ATRUM FLAGELLUM · TARIKAN!' : 'QUARTILE FLAGELLUM · TARIKAN!',
+          );
+          if (hit) {
+            this.vfx.spawnBurst(this.boss.pos.clone(), cast.atrum, 1.6, 30);
+            this.notice('TARIKAN JERATAN — GERAKANMU MENGENCANGKAN LILITAN!', cast.atrum ? 'violet' : 'cyan', 1.3);
+          }
+        }
+        if (!bossDead && cast.solidCoils >= cfg.pinCoils) {
+          const pinTime = cfg.pinDuration
+            + (cast.tensionTime >= cfg.tensionMinTime * 2 ? cfg.tensionPinBonus : 0);
+          this.boss.pinByStars(pinTime);
           this.notice('星鞭 · BOSS TERKUNCI — SERANG SEKARANG!', cast.atrum ? 'violet' : 'cyan', 1.5);
           this.hooks.onSlowMo(0.3, 0.4);
           this.hooks.onHitstop(0.06);
@@ -861,7 +928,7 @@ export class StarMagicSystem {
         points,
         atrum: lash.atrum,
         reveal: lash.aborted && cast.phase !== 'retract' ? Math.max(0, reveal - 0.35) : reveal,
-        snap: snapFlash,
+        snap: Math.max(snapFlash, tensionGlow * 0.75),
       });
       // Contact sparks while wrapped tight.
       lash.sparkTimer -= dt;
@@ -1203,8 +1270,18 @@ export class StarMagicSystem {
    */
   private scanScutumThreat(
     playerPos: THREE.Vector3,
-  ): { center: THREE.Vector3; back: THREE.Vector3 } | null {
+  ): { center: THREE.Vector3; back: THREE.Vector3; instant: boolean } | null {
     const reactive = STAR_MAGIC.scutum.reactive;
+    const halfZ = this.scutumDef.halfExtents.z;
+    // Anchor the box hugging the caster on the attacker's side of the path
+    // point — never floating halfway to the predicted impact.
+    const frameCenter = (toward: THREE.Vector3): THREE.Vector3 => {
+      const to = toward.clone().sub(playerPos);
+      const len = to.length();
+      if (len < 0.01) return playerPos.clone();
+      const reach = Math.min(len * 0.3, halfZ * 0.62);
+      return playerPos.clone().addScaledVector(to.divideScalar(len), reach);
+    };
     let beamHit: { center: THREE.Vector3; back: THREE.Vector3; dist: number } | null = null;
     for (const beam of this.projectiles.beams) {
       if (!beam.active || beam.team !== 'boss' || beam.inClash) continue;
@@ -1212,39 +1289,82 @@ export class StarMagicSystem {
       const { dist, point } = segmentPointDistance(beam.origin, end, playerPos);
       if (dist >= reactive.beamRange) continue;
       if (!beamHit || dist < beamHit.dist) {
-        beamHit = {
-          center: playerPos.clone().lerp(point, 0.38),
-          back: beam.dir.clone(),
-          dist,
-        };
+        beamHit = { center: frameCenter(point), back: beam.dir.clone(), dist };
       }
     }
-    if (beamHit) return beamHit;
-    let boltHit: { center: THREE.Vector3; back: THREE.Vector3; tStar: number } | null = null;
+    // Beams are near-hitscan: the membrane must already be phased in.
+    if (beamHit) return { center: beamHit.center, back: beamHit.back, instant: true };
+
+    // Bolts: solve the closest approach between the bolt and the MOVING
+    // caster (relative motion), not the caster's current position. The old
+    // stationary prediction almost never fired in a real duel, where the
+    // caster is sprinting at 30+ m/s and the bolt's future intercept point
+    // is tens of meters away from where they stand right now.
+    const relVel = new THREE.Vector3();
+    let boltHit: {
+      center: THREE.Vector3; back: THREE.Vector3; score: number; instant: boolean;
+    } | null = null;
     for (const bolt of this.projectiles.bolts) {
       if (!bolt.active || bolt.team !== 'boss' || bolt.stagedReveal || bolt.dispersed) continue;
       const velSq = bolt.vel.lengthSq();
       if (velSq < 1) continue;
-      const tStar = THREE.MathUtils.clamp(
-        playerPos.clone().sub(bolt.pos).dot(bolt.vel) / velSq, 0, reactive.boltLeadTime,
-      );
-      const closest = bolt.pos.clone().addScaledVector(bolt.vel, tStar);
-      if (closest.distanceTo(playerPos) > reactive.boltMissRadius) continue;
-      if (!boltHit || tStar < boltHit.tStar) {
+      relVel.copy(bolt.vel).sub(this.playerVel);
+      const relSq = relVel.lengthSq();
+      if (relSq < 1e-6) continue;
+      const relPos = playerPos.clone().sub(bolt.pos);
+      const tRaw = relPos.dot(relVel) / relSq;
+      if (tRaw < -0.05) continue; // already receding past the caster
+      const tStar = THREE.MathUtils.clamp(tRaw, 0, reactive.boltLeadTime);
+      const closestBolt = bolt.pos.clone().addScaledVector(bolt.vel, tStar);
+      const closestPlayer = playerPos.clone().addScaledVector(this.playerVel, tStar);
+      const miss = closestBolt.distanceTo(closestPlayer);
+      const distNow = bolt.pos.distanceTo(playerPos);
+      const closing = relPos.dot(relVel) > 0;
+      const predictedHit = miss <= reactive.boltMissRadius;
+      // Proximity net: homing/curved orbs only straighten out late, and their
+      // opening velocity points sideways — a predicted-hit test alone misses
+      // them until far too late. A closing bolt already near the caster is
+      // a strike inbound, near miss or not.
+      const proximity = closing && distNow <= reactive.proximityRange
+        && miss <= reactive.proximityMissRadius;
+      if (!predictedHit && !proximity) continue;
+      const score = tStar + miss * 0.01;
+      if (!boltHit || score < boltHit.score) {
         boltHit = {
-          center: playerPos.clone().lerp(closest, 0.3),
+          center: frameCenter(closestBolt),
           back: bolt.vel.clone().normalize(),
-          tStar,
+          score,
+          instant: tStar < 0.4,
         };
       }
     }
-    return boltHit;
+    if (boltHit) return { center: boltHit.center, back: boltHit.back, instant: boltHit.instant };
+
+    // Telegraph pre-deploy: while the Archmage winds up a heavy orb or beam,
+    // the stars already weave the box on the boss side — the barrier is
+    // visibly forming a beat before the strike launches, not after it.
+    if (this.boss.isTelegraphingBigAttack && !this.boss.isDefeated()) {
+      const back = playerPos.clone().sub(this.boss.pos);
+      if (back.lengthSq() > 0.01) {
+        back.normalize();
+        return {
+          center: playerPos.clone().addScaledVector(back, -halfZ * 0.62),
+          back,
+          instant: false,
+        };
+      }
+    }
+    return null;
   }
 
-  private tryDeployScutum(threat: { center: THREE.Vector3; back: THREE.Vector3 }): boolean {
+  private tryDeployScutum(threat: {
+    center: THREE.Vector3; back: THREE.Vector3; instant?: boolean;
+  }): boolean {
     const reactive = STAR_MAGIC.scutum.reactive;
+    // Any star not mid-flight can drop everything and hold a corner —
+    // returning or anchored stars included, not just settled slot stars.
     const candidates = this.azureAliveStars()
-      .filter(st => st.mode === 'slot' && !this.isScutumCorner(st))
+      .filter(st => st.mode !== 'transit' && !this.isScutumCorner(st))
       .sort((a, b) => a.pos.distanceToSquared(threat.center) - b.pos.distanceToSquared(threat.center));
     if (candidates.length < reactive.minStars) {
       this.notice('BINTANG TIDAK CUKUP — SCUTUM TAK BISA TERBENTUK', 'cyan', 1.2);
@@ -1253,7 +1373,7 @@ export class StarMagicSystem {
     let atrumNode: StarAnchor | null = null;
     if (this.scutumDef.atrum) {
       const black = this.atrumStar();
-      if (!black?.alive || black.mode !== 'slot') {
+      if (!black?.alive) {
         this.notice('BINTANG HITAM HANCUR — QUINTILE SCUTUM TAK BISA TERBENTUK', 'violet', 1.2);
         return false;
       }
@@ -1262,7 +1382,9 @@ export class StarMagicSystem {
     this.scutumCornerStars = candidates.slice(0, reactive.minStars);
     this.scutumAtrumNode = atrumNode;
     this.scutumDeployed = true;
-    this.scutumDeploy = 0;
+    // Instant threats (beams, point-blank bolts) phase the membrane in
+    // already past the active threshold; the weave still visibly grows.
+    this.scutumDeploy = threat.instant ? 0.55 : 0.15;
     this.scutumThreatTimer = 0;
     this.scutumCenter.copy(threat.center);
     this.scutumDesiredCenter.copy(threat.center);
@@ -1322,7 +1444,7 @@ export class StarMagicSystem {
     if (idx < 0) return;
     const target = this.cornerTargets.get(dead) ?? dead.pos.clone();
     const replacement = this.azureAliveStars()
-      .filter(st => st.mode === 'slot' && st !== dead && !this.isScutumCorner(st))
+      .filter(st => st.mode !== 'transit' && st !== dead && !this.isScutumCorner(st))
       .sort((a, b) => a.pos.distanceToSquared(target) - b.pos.distanceToSquared(target))[0];
     if (!replacement) {
       this.breakScutum(target);
@@ -1381,6 +1503,10 @@ export class StarMagicSystem {
       this.scutumDesiredBack.copy(threat.back);
     } else {
       this.scutumThreatTimer += dt;
+      // Between volleys the wall stays glued to the caster's boss side,
+      // ready for the next strike instead of stranded at the old intercept.
+      this.scutumDesiredCenter.copy(playerPos)
+        .addScaledVector(this.scutumDesiredBack, -this.scutumDef.halfExtents.z * 0.55);
     }
     // The wall slides to stay between the caster and the strike.
     const followK = 1 - Math.exp(-9 * dt);
@@ -1504,8 +1630,9 @@ export class StarMagicSystem {
         const side = rank % 2 === 0 ? -1 : 1;
         assign.set(star, playerPos.clone()
           .addScaledVector(velDir, -(7 + rank * (present.length > 6 ? 3.4 : 4.2)))
-          .addScaledVector(right, side * 2.8)
-          .addScaledVector(up2, 1.2 + (rank % 3) * 0.9));
+          .addScaledVector(right, side * (2.8 + Math.sin(this.elapsed * 1.3 + star.phase) * 0.9))
+          .addScaledVector(up2, 1.2 + (rank % 3) * 0.9 + Math.sin(this.elapsed * 1.7 + star.phase * 1.4) * 0.7)
+          .addScaledVector(aimDir, Math.sin(this.elapsed * 1.1 + star.phase * 2.2) * 1.8));
       });
     } else if (this.formationMode === 'battery') {
       let batDir = aimDir;
@@ -1522,11 +1649,21 @@ export class StarMagicSystem {
       const center = playerPos.clone().addScaledVector(batDir, 11).addScaledVector(up2, 5.5);
       const n = azurePresent.length;
       azurePresent.forEach((star, j) => {
+        // Gently arched battery with per-star depth — a bow drawn toward the
+        // prey, never a ruler-straight row.
+        const nx = n > 1 ? (j - (n - 1) / 2) / ((n - 1) / 2) : 0;
+        const depth = Math.sin(this.elapsed * 0.9 + star.phase * 2.1) * (1.6 + Math.abs(nx) * 2.2);
         assign.set(star, center.clone()
           .addScaledVector(right, (j - (n - 1) / 2) * THREE.MathUtils.clamp(40 / Math.max(1, n), 3, 6))
-          .addScaledVector(up2, (j % 2) * 2.2 - 0.6));
+          .addScaledVector(up2, nx * nx * 2.6 + (j % 2) * 1.7 - 0.8)
+          .addScaledVector(batDir, depth));
       });
-      if (atrumPresent) assign.set(atrumPresent, center.clone().addScaledVector(up2, 3.6));
+      if (atrumPresent) {
+        assign.set(atrumPresent, center.clone()
+          .addScaledVector(right, 1.8)
+          .addScaledVector(up2, 3.8)
+          .addScaledVector(batDir, Math.sin(this.elapsed * 0.9 + atrumPresent.phase) * 2));
+      }
     } else {
       const base0 = starAnchorPoint(playerPos, aimPoint);
       let rx = cfg.slotRadiusX;
@@ -1540,23 +1677,25 @@ export class StarMagicSystem {
         rx *= 1.7;
         ry *= 1.3;
       }
-      // Nine-star constellation: corners first, then edge midpoints, then the crown.
-      const GRID: Array<[number, number]> = [
-        [-1, 1], [1, 1], [1, -1], [-1, -1],
-        [0, 1], [0, -1], [-1, 0], [1, 0],
-        [0, 1.45],
-      ];
-      const trio: Array<[number, number]> = [[-1, 0.85], [1, 0.85], [0, -1]];
-      const duo: Array<[number, number]> = [[-0.95, 0], [0.95, 0]];
-      const solo: Array<[number, number]> = [[0, 1.15]];
-      const offsets = azurePresent.length >= 4
-        ? GRID.slice(0, Math.min(GRID.length, azurePresent.length))
-        : azurePresent.length === 3 ? trio
-          : azurePresent.length === 2 ? duo
-            : solo;
+      // Organic nebula: golden-angle spiral seeds (no shared rows, columns,
+      // or spacings) with a slow per-star breathing drift and depth wander,
+      // so the host hangs in a living swirl around the caster instead of
+      // standing in a grid. The atrum crown sits off-axis above the swirl.
+      const offsets = constellationOffsets(Math.max(1, azurePresent.length));
+      const depthAmp = this.formationMode === 'scatter' ? 3.6 : 2.1;
       azurePresent.forEach((star, j) => {
-        const [ox, oy] = offsets[Math.min(j, offsets.length - 1)];
-        const p = base.clone().addScaledVector(right, ox * rx).addScaledVector(up2, oy * ry);
+        const [seedX, seedY] = offsets[Math.min(j, offsets.length - 1)];
+        const sway = Math.sin(this.elapsed * 0.55 + star.phase) * 0.1;
+        const cosS = Math.cos(sway);
+        const sinS = Math.sin(sway);
+        const breath = 1 + Math.sin(this.elapsed * 0.8 + star.phase * 1.7) * 0.07;
+        const ox = (seedX * cosS - seedY * sinS) * breath;
+        const oy = (seedX * sinS + seedY * cosS) * breath;
+        const depth = Math.sin(this.elapsed * 0.7 + star.phase * 2.3) * depthAmp;
+        const p = base.clone()
+          .addScaledVector(right, ox * rx)
+          .addScaledVector(up2, oy * ry)
+          .addScaledVector(aimDir, depth);
         if (this.formationMode === 'scatter') {
           const outward = p.clone().sub(base);
           if (outward.lengthSq() > 0.01) p.addScaledVector(outward.normalize(), 2.5);
@@ -1564,7 +1703,11 @@ export class StarMagicSystem {
         assign.set(star, p);
       });
       if (atrumPresent) {
-        assign.set(atrumPresent, base.clone().addScaledVector(up2, ry * 1.55));
+        const depth = Math.sin(this.elapsed * 0.7 + atrumPresent.phase * 2.3) * depthAmp;
+        assign.set(atrumPresent, base.clone()
+          .addScaledVector(right, rx * 0.22)
+          .addScaledVector(up2, ry * 1.5)
+          .addScaledVector(aimDir, depth));
       }
     }
 
@@ -1615,6 +1758,7 @@ export class StarMagicSystem {
     atrumActive: boolean,
   ): void {
     if (dt <= 0) return;
+    this.elapsed += dt;
     this.lastCameraPos.copy(camera.position);
     // Smart-star brain: estimate caster/boss velocities for formations & leads.
     if (!this.brainInit) {
@@ -1712,7 +1856,10 @@ export class StarMagicSystem {
         }
       } else {
         star.age += dt;
-        if (star.mode === 'transit' && star.flight) {
+        const cornerTarget = this.scutumDeployed ? this.cornerTargets.get(star) : undefined;
+        if (cornerTarget && star.mode !== 'transit') {
+          star.pos.lerp(cornerTarget, 1 - Math.exp(-14 * dt));
+        } else if (star.mode === 'transit' && star.flight) {
           const f = star.flight;
           f.t += dt / f.dur;
           const k = THREE.MathUtils.clamp(f.t, 0, 1);
@@ -1738,12 +1885,7 @@ export class StarMagicSystem {
             star.pos.addScaledVector(toSlot.divideScalar(dist), step);
           }
         } else {
-          const cornerTarget = this.scutumDeployed ? this.cornerTargets.get(star) : undefined;
-          if (cornerTarget) {
-            star.pos.lerp(cornerTarget, 1 - Math.exp(-14 * dt));
-          } else {
-            star.pos.lerp(slot, follow);
-          }
+          star.pos.lerp(slot, follow);
         }
       }
       const grow = THREE.MathUtils.clamp(star.age / STAR_MAGIC.stars.growInTime, 0, 1);
