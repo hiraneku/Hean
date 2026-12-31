@@ -535,6 +535,12 @@ export class GameEngine {
           this.limitlessSlowMoTimer = Math.max(this.limitlessSlowMoTimer, seconds);
           this.limitlessSlowMoScale = scale;
         },
+        onConjunctionArrive: (arrival) => {
+          this.player.executeConjunctionArrival(
+            arrival.dest, arrival.starPos, arrival.starIndex, arrival.chainCount,
+            arrival.bossPos, arrival.bossAlive,
+          );
+        },
       },
     );
     this.player.setStarMagicSystem(this.starMagic);

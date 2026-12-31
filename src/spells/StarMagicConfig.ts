@@ -79,6 +79,14 @@ export const STAR_MAGIC = {
     chainCostFactor: 0.6,
     /** Releasing below this charge (outside a chain) fizzles the ritual. */
     minRatio: 0.12,
+    /** Beacon flight speed (world units/s) toward the designated point. */
+    flightSpeed: 150,
+    /** How long a landed beacon star stays anchored as a two-way portal. */
+    anchorDwell: 2.5,
+    /** Speed at which a spent beacon star returns to the constellation. */
+    returnSpeed: 55,
+    /** Designated points closer than this to the caster are pushed outward. */
+    minDestDistance: 7,
     /** Player centre sits this far below the chosen star (star over the head). */
     belowOffset: 4.4,
     parryRadius: 12,
@@ -148,6 +156,8 @@ export interface StarConjunctionResult extends StarCastResult {
   starIndex?: number;
   /** 1 for a lone cast; 2+ when chained inside the chain window. */
   chainCount?: number;
+  /** True while the beacon star is still flying to the destination. */
+  pending?: boolean;
 }
 
 export interface StarMagicHud {

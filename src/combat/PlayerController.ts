@@ -871,6 +871,81 @@ export class PlayerController {
     }
   }
 
+  /**
+   * Conjunction touchdown: the beacon star landed at the designated point and
+   * the caster materializes beneath it — behind the boss, in front, anywhere.
+   * Fired by StarMagicSystem through GameEngine hooks.
+   */
+  public executeConjunctionArrival(
+    dest: THREE.Vector3,
+    _starPos: THREE.Vector3,
+    starIndex: number,
+    chainCount: number,
+    bossPos: THREE.Vector3,
+    bossAlive: boolean,
+  ): void {
+    if (this.hp <= 0) return;
+    const forward = this.getCameraForward();
+    const threatBefore = this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat();
+    const wasLaunched = this.launchTimer > 0;
+    this.pos.copy(dest);
+    this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
+    this.launchTimer = 0;
+    this.pendingLaunchVel = null;
+    this.wasWallSlammed = false;
+    this.ragdollBlend = 0;
+    this.ragdollAngVel.set(0, 0, 0);
+    if (wasLaunched) {
+      this.vel.copy(forward).multiplyScalar(26);
+      this.vel.y = Math.max(this.vel.y, 10);
+    } else {
+      this.vel.multiplyScalar(0.65).addScaledVector(forward, 6);
+    }
+    if (this.pos.y > 14) this.movementMode = 'flight';
+    this.hurtInvuln = Math.max(this.hurtInvuln, 0.4);
+    this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.9);
+    this.energyStripFlash = 1.0;
+    this.castSigil.setPalette(starIndex >= 4 ? 'violet' : 'cyan');
+    this.castSigil.setOpacity(0.95);
+    this.castSigil.setCharge(0.7);
+    this.castSigil.mesh.scale.setScalar(1.05);
+
+    // Arrival parry: hostile bolts around the destination star shatter.
+    const parried = this.projectiles.deflectEnemyProjectilesInSphere(
+      this.pos, STAR_MAGIC.conjunction.parryRadius,
+    );
+    if (parried > 0) {
+      this.mana = Math.min(this.maxMana, this.mana + parried * 8);
+      this.autoDeflectCount += parried;
+    }
+
+    if (bossAlive) {
+      const toBoss = bossPos.clone().sub(this.pos);
+      const horiz = Math.hypot(toBoss.x, toBoss.z);
+      if (horiz > 0.5) {
+        this.yaw = Math.atan2(-toBoss.x, -toBoss.z);
+        this.pitch = THREE.MathUtils.clamp(Math.atan2(toBoss.y - 0.6, horiz), -1.1, 1.1);
+      }
+    }
+
+    const tone = starIndex >= 4 ? 'violet' : 'cyan';
+    if (threatBefore) {
+      this.perfectDodgeTimer = 3.4;
+      this.perfectDodgeCooldown = 1.25;
+      this.mana = Math.min(this.maxMana, this.mana + 24);
+      this.perfectDodgeCount++;
+      this.audio.playPerfectDodge();
+      this.hooks.onPerfectDodge(this.pos.clone());
+      this.hooks.onEpicNotice('CONJUNCTION PERFECT ESCAPE!', 'cyan');
+    } else if (chainCount >= 2) {
+      this.hooks.onEpicNotice(`「結合」 CONJUNCTION CHAIN ×${chainCount}!`, tone);
+    } else if (parried > 0) {
+      this.hooks.onEpicNotice(`CONJUNCTION PARRY ×${parried}!`, 'cyan');
+    } else {
+      this.hooks.onEpicNotice('「結合」 CONJUNCTION!', tone);
+    }
+  }
+
   /** GameEngine registers the Star Magic system after construction (boss-order safe). */
   public setStarMagicSystem(system: StarMagicSystem): void {
     this.starMagic = system;
@@ -1684,7 +1759,6 @@ export class PlayerController {
           this.isChargingConjunction = false;
           const conjRatio = this.conjCharge;
           this.conjCharge = 0;
-          const threatBefore = this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat();
           const result = this.hooks.onStarConjunction({
             origin: this.pos.clone(),
             direction: forward.clone(),
@@ -1695,71 +1769,27 @@ export class PlayerController {
             ratio: conjRatio,
           });
           this.hooks.onStarConjunctionChannel(false, 0, this.pos, conjAim);
-          if (result.accepted && result.dest) {
+          if (result.accepted) {
             if (!sandbox.infiniteMana && result.manaCost > 0) {
               this.mana = Math.max(0, this.mana - result.manaCost);
             }
-            const wasLaunched = this.launchTimer > 0;
-            this.pos.copy(result.dest);
-            this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
-            this.launchTimer = 0;
-            this.pendingLaunchVel = null;
-            this.wasWallSlammed = false;
-            this.ragdollBlend = 0;
-            this.ragdollAngVel.set(0, 0, 0);
-            if (wasLaunched) {
-              this.vel.copy(forward).multiplyScalar(26);
-              this.vel.y = Math.max(this.vel.y, 10);
-            } else {
-              this.vel.multiplyScalar(0.65).addScaledVector(forward, 6);
-            }
-            if (this.pos.y > 14) this.movementMode = 'flight';
-            this.hurtInvuln = Math.max(this.hurtInvuln, 0.4);
-            this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.9);
-            this.energyStripFlash = 1.0;
-            this.castSigil.setPalette((result.starIndex ?? 0) >= 4 ? 'violet' : 'cyan');
-            this.castSigil.setOpacity(0.95);
-            this.castSigil.setCharge(0.7);
-            this.castSigil.mesh.scale.setScalar(1.05);
-
-            // Arrival parry: hostile bolts around the destination star shatter.
-            const parried = this.projectiles.deflectEnemyProjectilesInSphere(
-              this.pos, STAR_MAGIC.conjunction.parryRadius,
-            );
-            if (parried > 0) {
-              this.mana = Math.min(this.maxMana, this.mana + parried * 8);
-              this.autoDeflectCount += parried;
-            }
-
-            if (bossAlive) {
-              const toBoss = bossPos.clone().sub(this.pos);
-              const horiz = Math.hypot(toBoss.x, toBoss.z);
-              if (horiz > 0.5) {
-                this.yaw = Math.atan2(-toBoss.x, -toBoss.z);
-                this.pitch = THREE.MathUtils.clamp(Math.atan2(toBoss.y - 0.6, horiz), -1.1, 1.1);
-              }
-            }
-
-            if (threatBefore) {
-              this.perfectDodgeTimer = 3.4;
-              this.perfectDodgeCooldown = 1.25;
-              this.mana = Math.min(this.maxMana, this.mana + 24);
-              this.perfectDodgeCount++;
-              this.audio.playPerfectDodge();
-              this.hooks.onPerfectDodge(this.pos.clone());
-              this.hooks.onEpicNotice('CONJUNCTION PERFECT ESCAPE!', 'cyan');
-            } else if ((result.chainCount ?? 1) >= 2) {
-              this.hooks.onEpicNotice(`「結合」 CONJUNCTION CHAIN ×${result.chainCount}!`, (result.starIndex ?? 0) >= 4 ? 'violet' : 'cyan');
-            } else if (parried > 0) {
-              this.hooks.onEpicNotice(`CONJUNCTION PARRY ×${parried}!`, 'cyan');
-            } else {
-              this.hooks.onEpicNotice('「結合」 CONJUNCTION!', (result.starIndex ?? 0) >= 4 ? 'violet' : 'cyan');
+            if (!result.pending && result.dest) {
+              this.executeConjunctionArrival(result.dest, result.starPos ?? this.pos.clone(), result.starIndex ?? 0, result.chainCount ?? 1, bossPos, bossAlive);
+            } else if (result.pending) {
+              // Beacon star is flying to the designated point; the teleport
+              // lands via executeConjunctionArrival when it touches down.
+              this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.6);
+              this.castSigil.setPalette('cyan');
+              this.castSigil.setOpacity(0.9);
+              this.castSigil.setCharge((result.chainCount ?? 1) >= 2 ? 1 : 0.6);
+              this.castSigil.mesh.scale.setScalar(0.9);
             }
           }
+
         }
       }
     }
-    // =========================================================================
+   // =========================================================================
     // UTILITY #3: REVERSE CURSED TECHNIQUE (反転術式) + DOMAIN AMPLIFICATION (領域展延)
     // - TAP (< 0.16s): Instant RCT Steam Burst (+34 HP + 12 HoT, Ukemi escape!) + 0.42s Flash-Guard Counter Window!
     // - HOLD (>= 0.16s up to 1.65s): Flowing Liquid Domain Amplification Mantle neutralizing 100% Bolts/Orbs/Beams!

@@ -34,12 +34,35 @@ export interface StarMagicHooks {
   onFlash: (amount: number) => void;
   onFovPunch: (degrees: number) => void;
   onSlowMo: (seconds: number, scale: number) => void;
+  /** Fired when the beacon star lands and the caster materializes beneath it. */
+  onConjunctionArrive: (arrival: {
+    dest: THREE.Vector3;
+    starPos: THREE.Vector3;
+    starIndex: number;
+    chainCount: number;
+    bossPos: THREE.Vector3;
+    bossAlive: boolean;
+  }) => void;
 }
 
 export interface StarBoxHit {
   point: THREE.Vector3;
   normal: THREE.Vector3;
   distance: number;
+}
+
+type StarMode = 'slot' | 'transit' | 'anchored' | 'return';
+
+interface StarFlight {
+  from: THREE.Vector3;
+  ctrl: THREE.Vector3;
+  to: THREE.Vector3;
+  t: number;
+  dur: number;
+  then: 'teleport' | 'return';
+  playerDest?: THREE.Vector3;
+  starIndex?: number;
+  chainCount?: number;
 }
 
 interface StarAnchor {
@@ -49,6 +72,9 @@ interface StarAnchor {
   respawn: number;
   age: number;
   phase: number;
+  mode: StarMode;
+  flight?: StarFlight;
+  anchorTimer: number;
 }
 
 interface WhipState {
@@ -94,7 +120,14 @@ export class StarMagicSystem {
   private flagellumCd = 0;
   private flagellumCdMax: number = STAR_MAGIC.flagellum.cooldown;
   private conjunctionCd = 0;
-  private conjChannel: { ratio: number; target: StarAnchor | null } | null = null;
+  private conjChannel: {
+    ratio: number;
+    target: StarAnchor | null;
+    destPoint: THREE.Vector3 | null;
+  } | null = null;
+  private readonly lastPlayerPos = new THREE.Vector3();
+  private readonly tmpVec1 = new THREE.Vector3();
+  private readonly tmpVec2 = new THREE.Vector3();
   private conjChainTimer = 0;
   private conjChainCount = 0;
   private rejectCd = 0;
@@ -135,6 +168,8 @@ export class StarMagicSystem {
         respawn: 0,
         age: 1,
         phase: i * 1.37,
+        mode: 'slot',
+        anchorTimer: 0,
       });
     }
   }
@@ -190,7 +225,7 @@ export class StarMagicSystem {
       this.conjChannel = null;
       return;
     }
-    const pool = this.stars.filter(s => s.alive && (!s.atrum || this.scutumDef.atrum));
+    const pool = this.stars.filter(s => s.alive && s.mode !== 'transit' && s.mode !== 'return' && (!s.atrum || this.scutumDef.atrum));
     const azure = pool.filter(s => !s.atrum);
     const candidates = azure.length ? azure : pool;
     const aimDir = aimPoint.clone().sub(playerPos);
@@ -211,17 +246,79 @@ export class StarMagicSystem {
         best = star;
       }
     }
-    this.conjChannel = { ratio: THREE.MathUtils.clamp(ratio, 0, 1), target: best };
+    this.conjChannel = {
+      ratio: THREE.MathUtils.clamp(ratio, 0, 1),
+      target: best,
+      destPoint: this.clampConjunctionDestination(aimPoint, playerPos),
+    };
   }
 
   // ---------------------------------------------------------------- stars
 
   private azureAliveStars(): StarAnchor[] {
-    return this.stars.filter(s => !s.atrum && s.alive);
+    // Stars flying to/from a Conjunction destination are not casters right now.
+    return this.stars.filter(s => !s.atrum && s.alive && s.mode !== 'transit' && s.mode !== 'return');
   }
 
   private atrumStar(): StarAnchor | undefined {
-    return this.stars[this.stars.length - 1];
+    const star = this.stars[this.stars.length - 1];
+    return star && star.mode !== 'transit' && star.mode !== 'return' ? star : undefined;
+  }
+
+  /** Clamp a designated Conjunction destination into legal, readable space. */
+  private clampConjunctionDestination(point: THREE.Vector3, playerPos: THREE.Vector3): THREE.Vector3 {
+    const cfg = STAR_MAGIC.conjunction;
+    const half = this.world.arenaHalfSize;
+    const dest = point.clone();
+    dest.x = THREE.MathUtils.clamp(dest.x, -half + 6, half - 6);
+    dest.z = THREE.MathUtils.clamp(dest.z, -half + 6, half - 6);
+    dest.y = THREE.MathUtils.clamp(dest.y, 2.2, this.world.maxAltitude - 6);
+    if (!this.boss.isDefeated()) {
+      const rel = dest.clone().sub(this.boss.pos);
+      const minDist = this.boss.radius + 2.5;
+      if (rel.lengthSq() < minDist * minDist) {
+        if (rel.lengthSq() < 0.01) rel.copy(playerPos).sub(this.boss.pos).negate();
+        rel.normalize().multiplyScalar(minDist);
+        dest.copy(this.boss.pos).add(rel);
+        dest.y = THREE.MathUtils.clamp(dest.y, 2.2, this.world.maxAltitude - 6);
+      }
+    }
+    const fromPlayer = dest.clone().sub(playerPos);
+    const d = fromPlayer.length();
+    if (d < cfg.minDestDistance) {
+      if (d < 0.01) fromPlayer.set(0, 0, -1);
+      else fromPlayer.divideScalar(d);
+      dest.copy(playerPos).addScaledVector(fromPlayer, cfg.minDestDistance);
+    }
+    return dest;
+  }
+
+  /** Beacon flight finished: anchor the star and materialize the caster. */
+  private completeStarFlight(star: StarAnchor): void {
+    const f = star.flight;
+    star.flight = undefined;
+    if (!f) return;
+    star.pos.copy(f.to);
+    if (f.then === 'teleport' && f.playerDest) {
+      star.mode = 'anchored';
+      star.anchorTimer = STAR_MAGIC.conjunction.anchorDwell;
+      this.audio.playStarMagic('conjunction', star.atrum);
+      this.vfx.spawnTeleport(this.lastPlayerPos, f.playerDest, star.pos, star.atrum);
+      this.hooks.onCameraShake(0.5);
+      this.hooks.onChroma(0.55);
+      this.hooks.onFlash(0.07);
+      this.hooks.onFovPunch(7);
+      this.hooks.onConjunctionArrive({
+        dest: f.playerDest.clone(),
+        starPos: star.pos.clone(),
+        starIndex: f.starIndex ?? this.stars.indexOf(star),
+        chainCount: f.chainCount ?? 1,
+        bossPos: this.boss.pos.clone(),
+        bossAlive: !this.boss.isDefeated(),
+      });
+    } else {
+      star.mode = 'slot';
+    }
   }
 
   private aliveStarPositions(atrum: boolean): THREE.Vector3[] {
@@ -237,6 +334,16 @@ export class StarMagicSystem {
     if (!star.alive) return;
     star.alive = false;
     star.respawn = star.atrum ? STAR_MAGIC.stars.atrumRegenDelay : STAR_MAGIC.stars.regenDelay;
+    if (star.mode === 'transit' && star.flight?.then === 'teleport') {
+      star.flight = undefined;
+      this.conjunctionCd = 1.2;
+      this.conjChainTimer = 0;
+      this.conjChainCount = 0;
+      this.hooks.onNotice('BINTANG PENGANTAR HANCUR — KONJUNGSI GAGAL!', 'violet', 1.5);
+    }
+    star.mode = 'slot';
+    star.flight = undefined;
+    star.anchorTimer = 0;
     this.vfx.spawnBurst(star.pos, star.atrum, 1.5, 40);
     this.audio.playStarMagic('starDown', star.atrum);
     this.hooks.onCameraShake(0.32);
@@ -521,7 +628,7 @@ export class StarMagicSystem {
     if (!chainActive && this.conjunctionCd > 0) return this.reject('cooldown');
     const cost = Math.max(1, Math.round(cfg.manaCost * (chainActive ? cfg.chainCostFactor : 1)));
     if (!payload.infiniteMana && payload.mana < cost) return this.reject('mana');
-    const alive = this.stars.filter(s => s.alive && (!s.atrum || payload.atrum || this.scutumDef.atrum));
+    const alive = this.stars.filter(s => s.alive && s.mode !== 'transit' && s.mode !== 'return' && (!s.atrum || payload.atrum || this.scutumDef.atrum));
     const azure = alive.filter(s => !s.atrum);
     const pool = azure.length ? azure : alive;
     if (!pool.length) return this.reject('not-ready');
@@ -542,7 +649,12 @@ export class StarMagicSystem {
     }
     if (!best) return this.reject('not-ready');
 
-    const dest = conjunctionDestination(best.pos);
+    // Designated destination: the channel aim point, else the star itself.
+    const wasLocked = this.conjChannel?.target === best;
+    const designated = wasLocked
+      ? this.clampConjunctionDestination(payload.aimPoint, payload.origin)
+      : best.pos.clone();
+    const dest = conjunctionDestination(designated);
     const half = this.world.arenaHalfSize;
     dest.x = THREE.MathUtils.clamp(dest.x, -half + 4, half - 4);
     dest.z = THREE.MathUtils.clamp(dest.z, -half + 4, half - 4);
@@ -552,19 +664,35 @@ export class StarMagicSystem {
     this.conjChainTimer = cfg.chainWindow;
     this.conjunctionCd = cfg.cooldown;
     this.conjChannel = null;
-    this.audio.playStarMagic('conjunction', best.atrum);
-    this.vfx.spawnTeleport(payload.origin, dest, best.pos, best.atrum);
-    this.hooks.onCameraShake(0.5);
-    this.hooks.onChroma(0.55);
-    this.hooks.onFlash(0.07);
-    this.hooks.onFovPunch(7);
+    // Launch the chosen star as a flying beacon to the designated point.
+    const flightDist = best.pos.distanceTo(designated);
+    const ctrl = best.pos.clone().lerp(designated, 0.5);
+    ctrl.y += flightDist * 0.18 + 3;
+    best.mode = 'transit';
+    best.flight = {
+      from: best.pos.clone(),
+      ctrl,
+      to: designated,
+      t: 0,
+      dur: THREE.MathUtils.clamp(flightDist / cfg.flightSpeed, 0.15, 0.7),
+      then: 'teleport',
+      playerDest: dest,
+      starIndex: this.stars.indexOf(best),
+      chainCount: this.conjChainCount,
+    };
+    if (this.scutumEnabled && !this.scutumBroken && this.isScutumActive()) {
+      this.breakScutum(best.pos);
+      this.hooks.onNotice('SCUTUM RUNTUH — BINTANG PERGI JADI BEACON!', 'cyan', 1.4);
+    }
+    this.vfx.spawnBurst(best.pos, best.atrum, 0.8, 14);
     return {
       accepted: true,
       manaCost: cost,
       dest,
-      starPos: best.pos.clone(),
+      starPos: designated,
       starIndex: this.stars.indexOf(best),
       chainCount: this.conjChainCount,
+      pending: true,
     };
   }
 
@@ -756,6 +884,7 @@ export class StarMagicSystem {
   ): void {
     if (dt <= 0) return;
     this.lastCameraPos.copy(camera.position);
+    this.lastPlayerPos.copy(playerPos);
     this.primaryCd = Math.max(0, this.primaryCd - dt);
     this.hastaCd = Math.max(0, this.hastaCd - dt);
     this.flagellumCd = Math.max(0, this.flagellumCd - dt);
@@ -817,6 +946,9 @@ export class StarMagicSystem {
         if (star.respawn <= 0 && visible) {
           star.alive = true;
           star.age = 0;
+          star.mode = 'slot';
+          star.flight = undefined;
+          star.anchorTimer = 0;
           star.pos.copy(slot);
           this.vfx.spawnBurst(slot, star.atrum, 1.1, 24);
           this.audio.playStarMagic('starForm', star.atrum);
@@ -824,7 +956,34 @@ export class StarMagicSystem {
         }
       } else {
         star.age += dt;
-        star.pos.lerp(slot, follow);
+        if (star.mode === 'transit' && star.flight) {
+          const f = star.flight;
+          f.t += dt / f.dur;
+          const k = THREE.MathUtils.clamp(f.t, 0, 1);
+          const e = k * k * (3 - 2 * k);
+          this.tmpVec1.copy(f.from).lerp(f.ctrl, e);
+          this.tmpVec2.copy(f.ctrl).lerp(f.to, e);
+          star.pos.copy(this.tmpVec1).lerp(this.tmpVec2, e);
+          if (k >= 1) this.completeStarFlight(star);
+        } else if (star.mode === 'anchored') {
+          star.anchorTimer -= dt;
+          if (star.anchorTimer <= 0) {
+            star.mode = 'return';
+            star.flight = undefined;
+          }
+        } else if (star.mode === 'return') {
+          const toSlot = this.tmpVec1.copy(slot).sub(star.pos);
+          const dist = toSlot.length();
+          const step = STAR_MAGIC.conjunction.returnSpeed * dt;
+          if (dist <= Math.max(1.2, step)) {
+            star.pos.copy(slot);
+            star.mode = 'slot';
+          } else {
+            star.pos.addScaledVector(toSlot.divideScalar(dist), step);
+          }
+        } else {
+          star.pos.lerp(slot, follow);
+        }
       }
       const grow = THREE.MathUtils.clamp(star.age / STAR_MAGIC.stars.growInTime, 0, 1);
       const inUse = i < slotCount;
@@ -834,7 +993,8 @@ export class StarMagicSystem {
           ? this.hastaPreview.ratio
           : 0;
       const conjCharge = this.conjChannel?.target === star ? this.conjChannel.ratio : 0;
-      const charge = Math.max(hastaCharge, conjCharge);
+      const travelCharge = star.mode === 'slot' ? 0 : star.mode === 'anchored' ? 0.75 : 1;
+      const charge = Math.max(hastaCharge, conjCharge, travelCharge);
       views.push({
         pos: star.pos, atrum: star.atrum, alive: star.alive && inUse,
         scale: grow, charge,
@@ -852,6 +1012,7 @@ export class StarMagicSystem {
     if (this.conjChannel?.target?.alive) {
       this.vfx.setConjunctionChannel(
         playerPos, this.conjChannel.target.pos, this.conjChannel.ratio, this.conjChannel.target.atrum,
+        this.conjChannel.destPoint,
       );
     } else {
       this.vfx.setConjunctionChannel(null, null, 0, false);

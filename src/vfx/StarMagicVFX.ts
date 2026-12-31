@@ -369,6 +369,18 @@ export class StarMagicVFX {
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
   });
   private readonly conjShards = new THREE.Group();
+  private readonly conjDestThread: THREE.Mesh;
+  private readonly conjDestThreadMat = new THREE.MeshBasicMaterial({
+    color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.3,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  private readonly conjDestFlare: THREE.Sprite;
+  private readonly conjDestFlareMat: THREE.SpriteMaterial;
+  private readonly conjDestRing: THREE.Mesh;
+  private readonly conjDestRingMat = new THREE.MeshBasicMaterial({
+    color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.8,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
   private readonly conjPlayerRing: THREE.Mesh;
   private readonly conjPlayerRingMat = new THREE.MeshBasicMaterial({
     color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.8,
@@ -699,6 +711,23 @@ export class StarMagicVFX {
     this.conjRingGroup.add(this.conjRingA, this.conjRingB, this.conjShards);
     this.conjRingGroup.visible = false;
     scene.add(this.conjRingGroup);
+    this.conjDestThread = new THREE.Mesh(threadGeo, this.conjDestThreadMat);
+    this.conjDestThread.visible = false;
+    this.conjDestThread.renderOrder = 20;
+    scene.add(this.conjDestThread);
+    this.conjDestFlareMat = new THREE.SpriteMaterial({
+      map: this.flareTex, color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.7,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.conjDestFlare = new THREE.Sprite(this.conjDestFlareMat);
+    this.conjDestFlare.scale.setScalar(5.5);
+    this.conjDestFlare.visible = false;
+    this.conjDestFlare.renderOrder = 24;
+    scene.add(this.conjDestFlare);
+    this.conjDestRing = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.38, 40), this.conjDestRingMat);
+    this.conjDestRing.visible = false;
+    this.conjDestRing.renderOrder = 21;
+    scene.add(this.conjDestRing);
     this.conjPlayerRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.12, 40), this.conjPlayerRingMat);
     this.conjPlayerRing.visible = false;
     this.conjPlayerRing.renderOrder = 21;
@@ -1039,11 +1068,15 @@ export class StarMagicVFX {
   /** Drawn-circle channel: thread player→star plus counter-rotating rings. */
   public setConjunctionChannel(
     playerPos: THREE.Vector3 | null, starPos: THREE.Vector3 | null, ratio: number, atrum: boolean,
+    destPoint?: THREE.Vector3 | null,
   ): void {
     if (!playerPos || !starPos) {
       this.conjThread.visible = false;
       this.conjRingGroup.visible = false;
       this.conjPlayerRing.visible = false;
+      this.conjDestThread.visible = false;
+      this.conjDestFlare.visible = false;
+      this.conjDestRing.visible = false;
       return;
     }
     const color = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
@@ -1075,6 +1108,31 @@ export class StarMagicVFX {
     this.conjPlayerRing.scale.setScalar(0.8 + ratio * 0.5);
     this.conjPlayerRingMat.color.setHex(color);
     this.conjPlayerRingMat.opacity = 0.5 + ratio * 0.5;
+
+    // Destination marker: where the beacon star will fly and anchor.
+    if (destPoint) {
+      this.conjDestThreadMat.color.setHex(color);
+      this.conjDestThreadMat.opacity = 0.14 + ratio * 0.3;
+      this.conjDestThread.visible = true;
+      this.setSegment(this.conjDestThread, starPos, destPoint, 0.035 + ratio * 0.05);
+      this.conjDestFlare.visible = true;
+      this.conjDestFlare.position.copy(destPoint);
+      this.conjDestFlare.scale.setScalar(5.5 * (0.85 + Math.sin(t * 9) * 0.18) * (0.7 + ratio * 0.5));
+      this.conjDestFlareMat.color.setHex(color);
+      this.conjDestFlareMat.opacity = 0.45 + ratio * 0.45;
+      this.conjDestFlareMat.rotation = -t * 1.4;
+      this.conjDestRing.visible = true;
+      this.conjDestRing.position.copy(destPoint);
+      this.conjDestRing.lookAt(playerPos);
+      this.conjDestRing.rotateZ(t * 2.4);
+      this.conjDestRing.scale.setScalar(0.9 + ratio * 0.5);
+      this.conjDestRingMat.color.setHex(color);
+      this.conjDestRingMat.opacity = 0.5 + ratio * 0.45;
+    } else {
+      this.conjDestThread.visible = false;
+      this.conjDestFlare.visible = false;
+      this.conjDestRing.visible = false;
+    }
   }
 
   /** Travelling Hasta light-spear visual (damage still comes from the beams). */
@@ -1318,6 +1376,9 @@ export class StarMagicVFX {
     this.conjThread.visible = false;
     this.conjRingGroup.visible = false;
     this.conjPlayerRing.visible = false;
+    this.conjDestThread.visible = false;
+    this.conjDestFlare.visible = false;
+    this.conjDestRing.visible = false;
     this.skyGroup.visible = false;
     this.starLight.intensity = 0;
     this.impactLight.intensity = 0;

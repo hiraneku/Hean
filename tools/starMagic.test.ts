@@ -60,6 +60,7 @@ function makeSystem() {
   const beams: FakeBeamCall[] = [];
   const starHits: Array<{ damage: number; point: THREE.Vector3 }> = [];
   const notices: string[] = [];
+  const arrivals: Array<{ dest: THREE.Vector3; starPos: THREE.Vector3; starIndex: number; chainCount: number }> = [];
 
   const bossPos = new THREE.Vector3(0, 34, -52);
   const fakeBoss = {
@@ -98,6 +99,9 @@ function makeSystem() {
     onFlash: () => {},
     onFovPunch: () => {},
     onSlowMo: () => {},
+    onConjunctionArrive: (arrival: { dest: THREE.Vector3; starPos: THREE.Vector3; starIndex: number; chainCount: number }) => {
+      arrivals.push(arrival);
+    },
   };
 
   const scene = new THREE.Scene();
@@ -106,7 +110,7 @@ function makeSystem() {
   const system = new (StarMagicSystem as any)(
     fakeWorld, fakeProjectiles, fakeDestruction, fakeBoss, vfx, fakeAudio, hooks,
   );
-  return { system, beams, starHits, notices, bossPos, fakeProjectiles };
+  return { system, beams, starHits, notices, bossPos, fakeProjectiles, arrivals };
 }
 
 const playerPos = new THREE.Vector3(0, 20, 0);
@@ -264,66 +268,88 @@ test('flagellum whip slashes the boss and engages its cooldown', () => {
   assert.ok(starHits[0].damage > 0);
 });
 
-test('conjunction teleports beneath the living star nearest the aim', () => {
-  const { system } = makeSystem();
-  system.update(0.016, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
+test('conjunction sends a beacon star to the point, then teleports beneath it', () => {
+  const { system, arrivals } = makeSystem();
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
+  }
 
   const result = system.tryConjunction(payload());
   assert.equal(result.accepted, true);
-  assert.ok(result.dest && result.starPos);
-  assert.ok(result.dest.y < result.starPos.y);
-  assert.ok(Math.abs(result.dest.x - result.starPos.x) < 0.01);
-  assert.ok(Math.abs(result.dest.z - result.starPos.z) < 0.01);
-  assert.ok(result.dest.distanceTo(result.starPos) < STAR_MAGIC.conjunction.belowOffset + 1);
+  assert.equal(result.pending, true, 'beacon star is still flying');
+  assert.equal(arrivals.length, 0, 'no teleport before touchdown');
+  const starPos = result.starPos!;
+  const starIndex = result.starIndex!;
 
-  // A recast inside the chain window bypasses cooldown and counts as a chain.
-  const again = system.tryConjunction(payload());
-  assert.equal(again.accepted, true, 'chain window bypasses cooldown');
-  assert.equal(again.chainCount, 2);
+  for (let i = 0; i < 20; i++) {
+    system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
+  }
+  assert.equal(arrivals.length, 1, 'teleport lands when the beacon touches down');
+  const arrival = arrivals[0];
+  assert.equal(arrival.chainCount, 1);
+  assert.ok(arrival.dest.y < arrival.starPos.y, 'caster materializes below the star');
+  assert.ok(Math.abs(arrival.dest.x - arrival.starPos.x) < 0.01);
+  assert.ok(Math.abs(arrival.dest.z - arrival.starPos.z) < 0.01);
+
+  // Chain back to the still-anchored beacon star at the same marked point.
+  system.updateConjunctionChannel(true, 0.5, playerPos, starPos.clone());
+  const chained = system.tryConjunction({ ...payload(), ratio: 0.5 });
+  assert.equal(chained.accepted, true);
+  assert.equal(chained.starIndex, starIndex);
+  assert.equal(chained.chainCount, 2);
   assert.equal(
-    again.manaCost,
+    chained.manaCost,
     Math.round(STAR_MAGIC.conjunction.manaCost * STAR_MAGIC.conjunction.chainCostFactor),
   );
+  for (let i = 0; i < 20; i++) {
+    system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
+  }
+  assert.equal(arrivals.length, 2, 'chained arrival lands at the anchored beacon');
+  assert.equal(arrivals[1].starIndex, starIndex);
 
   // Once the chain window expires, the normal cooldown gates again.
-  for (let i = 0; i < 16; i++) {
-    system.update(0.1, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
+  // (1.0s already elapsed since the chained cast; +0.5s crosses the 1.4s
+  // chain window while the 2.4s cooldown is still running.)
+  for (let i = 0; i < 10; i++) {
+    system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
   }
   const late = system.tryConjunction(payload());
   assert.equal(late.accepted, false, 'cooldown gates after the chain window closes');
 });
 
 test('conjunction channel locks the targeted star; weak release fizzles', () => {
-  const { system } = makeSystem();
+  const { system, arrivals } = makeSystem();
   for (let i = 0; i < 40; i++) {
     system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
   }
   assert.equal(system.conjunctionChargeTime(), STAR_MAGIC.conjunction.chargeTime);
 
-  // Learn one star's identity/position via a plain fallback cast.
+  // Learn one star via a plain fallback cast; its beacon lands and anchors.
   const first = system.tryConjunction(payload());
   assert.equal(first.accepted, true);
-  const starIndex = first.starIndex;
-  const starPos = first.starPos!;
-  // Inside the chain window the draw is faster.
   assert.equal(system.conjunctionChargeTime(), STAR_MAGIC.conjunction.chainChargeTime);
-
-  // Let cooldown and chain window both expire.
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 20; i++) {
     system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
   }
-  assert.equal(system.conjunctionChargeTime(), STAR_MAGIC.conjunction.chargeTime);
+  assert.equal(arrivals.length, 1);
+  const starIndex = first.starIndex;
+  const starPos = first.starPos!;
 
-  // Releasing a barely-started circle fizzles the ritual.
-  const weak = system.tryConjunction({ ...payload(), ratio: 0.05 });
-  assert.equal(weak.accepted, false);
-
-  // Channel with the crosshair on the learned star locks it as the target,
-  // even with the cast aim point elsewhere.
+  // Channel with the crosshair on the anchored beacon: it wins as target,
+  // and the chained release teleports back beneath the same star.
   system.updateConjunctionChannel(true, 0.6, playerPos, starPos.clone());
   const locked = system.tryConjunction({ ...payload(), ratio: 0.6 });
   assert.equal(locked.accepted, true);
   assert.equal(locked.starIndex, starIndex, 'channel target wins over aim-nearest');
+  assert.equal(locked.chainCount, 2);
+
+  // Releasing a barely-started circle fizzles the ritual (fresh, no chain).
+  const fresh = makeSystem();
+  for (let i = 0; i < 5; i++) {
+    fresh.system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
+  }
+  const weak = fresh.system.tryConjunction({ ...payload(), ratio: 0.05 });
+  assert.equal(weak.accepted, false);
 });
 
 test('boss beam fire can destroy a living star, which then reforms', () => {
@@ -336,6 +362,9 @@ test('boss beam fire can destroy a living star, which then reforms', () => {
   const conj = system.tryConjunction(payload());
   assert.equal(conj.accepted, true);
   const starPos = conj.starPos!;
+  for (let i = 0; i < 12; i++) {
+    system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
+  }
 
   fakeProjectiles.beams.push({
     active: true,
