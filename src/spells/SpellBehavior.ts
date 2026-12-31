@@ -24,7 +24,13 @@ export type SpellBehavior =
   | 'shrine_domain'
   | 'limitless_blue'
   | 'limitless_red'
-  | 'limitless_purple';
+  | 'limitless_purple'
+  | 'star_primary'
+  | 'star_hasta'
+  | 'star_hasta_atrum'
+  | 'star_flagellum'
+  | 'star_flagellum_atrum'
+  | 'star_conjunction';
 
 /** The complete ID -> behavior registry. Keep every spell represented here. */
 export const SPELL_BEHAVIORS: Record<SpellId, SpellBehavior> = {
@@ -48,6 +54,12 @@ export const SPELL_BEHAVIORS: Record<SpellId, SpellBehavior> = {
   blue_lapse: 'limitless_blue',
   red_reversal: 'limitless_red',
   hollow_purple: 'limitless_purple',
+  starlight_barrage: 'star_primary',
+  quartile_hasta: 'star_hasta',
+  quintile_atrum_hasta: 'star_hasta_atrum',
+  quartile_flagellum: 'star_flagellum',
+  quintile_atrum_flagellum: 'star_flagellum_atrum',
+  star_conjunction: 'star_conjunction',
 };
 
 export function getSpellBehavior(id: SpellId | null | undefined): SpellBehavior | null {

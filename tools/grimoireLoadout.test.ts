@@ -112,7 +112,7 @@ test('HUD snapshot is cached between frames and rebuilt after any deck edit', ()
   assert.notEqual(grimoire.buildActiveHudSnapshot(), second);
 }));
 
-test('Deck C carries the full Limitless family and quick-swap cycles A → B → C → A', () => withStorage(null, () => {
+test('Deck C carries the full Limitless family and quick-swap cycles A → B → C → D → A', () => withStorage(null, () => {
   const grimoire = new GrimoireManager();
   const c = grimoire.getDeck('C');
   assert.equal(c.slots.primary, 'blue_lapse');
@@ -123,12 +123,19 @@ test('Deck C carries the full Limitless family and quick-swap cycles A → B →
   assert.equal(grimoire.getActiveDeckId(), 'A');
   assert.equal(grimoire.swapActiveDeck(), 'B');
   assert.equal(grimoire.swapActiveDeck(), 'C');
+  assert.equal(grimoire.swapActiveDeck(), 'D');
   assert.equal(grimoire.swapActiveDeck(), 'A');
   assert.equal(grimoire.getDeck('B').slots.primary, 'cleave');
+  // Deck D carries Yuno's Star Magic family.
+  const d = grimoire.getDeck('D');
+  assert.equal(d.slots.primary, 'starlight_barrage');
+  assert.equal(d.slots.heavy, 'quartile_hasta');
+  assert.equal(d.slots.signature, 'quartile_flagellum');
+  assert.equal(d.slots.utility, 'star_conjunction');
 }));
 
 test('the catalog exposes Blue, Red and Purple in their signature slots', () => {
-  assert.equal(SPELL_LIST.length, 20);
+  assert.equal(SPELL_LIST.length, 26);
   for (const [id, slot] of [
     ['blue_lapse', 'primary'],
     ['red_reversal', 'heavy'],

@@ -28,11 +28,18 @@ test('defense catalog exposes unique, bounded formation definitions', () => {
         assert.ok(offsets.every((offset, index) =>
           offset > 0 && (index === 0 || offset < offsets[index - 1])));
       }
-    } else {
-      assert.equal(definition.behavior, 'infinity_veil');
+    } else if (definition.behavior === 'infinity_veil') {
       assert.ok(definition.radius > 0);
       assert.ok(Number.isFinite(definition.accentColor));
       assert.equal('cooldown' in definition, false, 'Infinity has no cooldown tuning or timer');
+    } else {
+      // Star Scutum barriers (Quartile / Quintile Atrum).
+      assert.ok(definition.behavior === 'quartile_scutum' || definition.behavior === 'quintile_atrum_scutum');
+      assert.ok(definition.starCount === 4 || definition.starCount === 5);
+      assert.ok(definition.integrity > 0);
+      assert.ok(definition.absorbFactor > 0 && definition.absorbFactor < 1);
+      assert.ok(definition.halfExtents.x > 0 && definition.halfExtents.y > 0 && definition.halfExtents.z > 0);
+      assert.ok(Number.isFinite(definition.accentColor));
     }
   }
 });

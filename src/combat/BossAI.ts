@@ -3200,6 +3200,44 @@ export class BossAI implements EnkiduTarget {
   }
 
   /**
+   * Yuno's Star Magic strike (Flagellum whip / converged Hasta impact).
+   * A clean cutting hit: damage + stagger, with a launch only on stagger break
+   * so the whip reads as a slice rather than a blunt explosion.
+   */
+  public takeStarHit(
+    damage: number,
+    direction: THREE.Vector3,
+    staggerAdd: number,
+    point = this.pos,
+    label = 'STAR MAGIC · SAYAT!',
+  ): boolean {
+    if (this.hp <= 0 || this.erasedFromArena) return false;
+    if (this.suppressSpeechHit(damage, staggerAdd >= 40 ? 'heavy' : 'direct')) return false;
+    this.applyDamage(damage, staggerAdd >= 40);
+    this.explosions.spawn(point, 10.5, 0.85, 'energy_clash');
+    this.staggerMeter = Math.min(100, this.staggerMeter + staggerAdd);
+    if (this.hp <= 0) {
+      this.hideDefeatedVisuals();
+      return true;
+    }
+    this.releaseSpeech();
+    this.speechBlastLaunch = false;
+    this.breakEnkiduOnImpact(direction, point);
+    const dir = direction.clone().normalize();
+    if (this.staggerMeter >= 100) {
+      this.staggerMeter = 0;
+      const knock = dir.multiplyScalar(165);
+      knock.y += 30;
+      this.launchBoss(knock, 1.35, true, point);
+      this.stateLabel = 'STAR MAGIC · STAGGER BREAK!';
+    } else {
+      if (!this.restrained) this.vel.addScaledVector(dir, 14);
+      this.stateLabel = label;
+    }
+    return true;
+  }
+
+  /**
    * Handles Sukuna's FUGA · DIVINE FLAME direct thermobaric detonation & pillar burn ticks!
    */
   public takeFugaHit(

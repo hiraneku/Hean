@@ -99,6 +99,7 @@ export class BoogieWoogie {
     A: { charges: BW.maxCharges, rechargeTimer: 0 },
     B: { charges: BW.maxCharges, rechargeTimer: 0 },
     C: { charges: BW.maxCharges, rechargeTimer: 0 },
+    D: { charges: BW.maxCharges, rechargeTimer: 0 },
   };
 
   public readonly pebbles: CursedPebble[] = [];

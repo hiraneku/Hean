@@ -43,6 +43,7 @@ import { targetInSight } from './TargetSight';
 import type { BlinkWarpMode } from '../vfx/ArcaneBlinkVFX';
 import type { GrimoireManager } from '../spells/GrimoireManager';
 import { getSpellBehavior, hasSpellBehavior } from '../spells/SpellBehavior.ts';
+import { DECK_ORDER } from '../spells/SpellTypes';
 import type { DeckId } from '../spells/SpellTypes';
 import { DELUGE_SITES, ROYAL_DELUGE } from '../spells/gateOfBabylon/RoyalDelugePlan';
 import { RoyalDeluge } from './RoyalDeluge';
@@ -51,6 +52,14 @@ import type { DelugeSwordImpact, DelugeSwordTargetMotion } from './DelugeSwordFa
 import type { FlightTarget } from './HomingFlight';
 import type { LimitlessPayload, RedPayload } from './LimitlessSystem';
 import type { LimitlessCastResult } from '../spells/LimitlessConfig';
+import type { StarMagicSystem } from './StarMagicSystem';
+import { STAR_MAGIC } from '../spells/StarMagicConfig';
+import type {
+  StarCastPayload,
+  StarChargePayload,
+  StarCastResult,
+  StarConjunctionResult,
+} from '../spells/StarMagicConfig';
 
 const ROYAL_GATE_FIRE_INTERVAL = GATE_OF_BABYLON.fireInterval;
 
@@ -204,6 +213,20 @@ export interface PlayerCombatHooks {
     dt: number
   ) => void;
   onLimitlessPurple: (payload: LimitlessPayload) => LimitlessCastResult;
+  /** Yuno Star Magic family: the system owns stars, cooldowns and Scutum. */
+  onStarPrimary: (payload: StarCastPayload) => StarCastResult;
+  canStarHasta: (atrum: boolean) => boolean;
+  onStarHastaReject: (atrum: boolean) => void;
+  onStarHastaCharge: (
+    visible: boolean,
+    ratio: number,
+    atrum: boolean,
+    aimPoint: THREE.Vector3,
+    dt: number
+  ) => void;
+  onStarHastaFire: (payload: StarChargePayload) => StarCastResult;
+  onStarFlagellum: (payload: StarCastPayload) => StarCastResult;
+  onStarConjunction: (payload: StarCastPayload) => StarConjunctionResult;
 }
 
 interface DeckCooldownState {
@@ -295,6 +318,18 @@ export class PlayerController {
       shrineCurrentMaxCd: 16.0,
     },
     C: {
+      salvoCooldown: 0,
+      salvoCurrentMaxCd: 5.0,
+      blinkCharges: 2,
+      blinkRechargeTimer: 0,
+      rctCooldown: 0,
+      rctCurrentMaxCd: 5.5,
+      airStepCharges: 3,
+      airStepRechargeTimer: 0,
+      shrineCooldown: 0,
+      shrineCurrentMaxCd: 16.0,
+    },
+    D: {
       salvoCooldown: 0,
       salvoCurrentMaxCd: 5.0,
       blinkCharges: 2,
@@ -428,6 +463,11 @@ export class PlayerController {
   private isChargingRed = false;
   private redCharge = 0;
   private redChargeFullyCued = false;
+  // Yuno Star Magic: Heavy Hasta hold-charge state.
+  public starMagic?: StarMagicSystem;
+  private isChargingStarHasta = false;
+  private starHastaCharge = 0;
+  private starHastaFullyCued = false;
   /** Shared crosshair solution for Limitless steering / Purple aim; updated once per frame. */
   public readonly limitlessAimPoint = new THREE.Vector3();
 
@@ -659,7 +699,7 @@ export class PlayerController {
     this.gateReadyRatio = 1;
     this.gateOfBabylonVfx.reset();
     this.royalDeluge.reset();
-    for (const id of ['A', 'B', 'C'] as const) {
+    for (const id of DECK_ORDER) {
       this.deckCd[id].salvoCooldown = 0;
       this.deckCd[id].salvoCurrentMaxCd = this.salvoMaxCooldown;
       this.deckCd[id].blinkCharges = this.blinkMaxCharges;
@@ -807,6 +847,35 @@ export class PlayerController {
       this.redChargeFullyCued = false;
       this.hooks.onLimitlessRedCharge(false, this.pos, new THREE.Vector3(0, 0, -1), 0, this.fpVisualActive, 0);
     }
+    if (this.isChargingStarHasta && newHeavyBehavior !== 'star_hasta' && newHeavyBehavior !== 'star_hasta_atrum') {
+      this.isChargingStarHasta = false;
+      this.starHastaCharge = 0;
+      this.starHastaFullyCued = false;
+      this.hooks.onStarHastaCharge(false, 0, false, this.pos, 0);
+    }
+  }
+
+  /** GameEngine registers the Star Magic system after construction (boss-order safe). */
+  public setStarMagicSystem(system: StarMagicSystem): void {
+    this.starMagic = system;
+  }
+
+  public isStarScutumActive(): boolean {
+    return this.starMagic?.isScutumActive() ?? false;
+  }
+
+  /** Activating Scutum cancels a queued/active launch while the barrier holds. */
+  public onStarScutumActivated(): void {
+    if (!this.isStarScutumActive()) return;
+    if (this.launchTimer > 0 || this.pendingLaunchVel !== null || this.ragdollBlend > 0) {
+      this.pendingLaunchVel = null;
+      this.launchTimer = 0;
+      this.launchElapsed = 0;
+      this.launchHeavy = false;
+      this.ragdollBlend = 0;
+      this.ragdollAngVel?.set(0, 0, 0);
+      this.vel?.set(0, 0, 0);
+    }
   }
 
   /** True while RED is compressed at the palm, so the blue ghost target hides. */
@@ -894,14 +963,53 @@ export class PlayerController {
   }
 
   /**
+   * Scutum beam gate: truncate a hostile beam on the rectangular barrier and
+   * drain its integrity. Returns false once the barrier breaks (beam resumes).
+   */
+  private interceptStarBeam(beam: MagicBeam, dt: number): boolean {
+    const star = this.starMagic;
+    if (!star?.isScutumActive() || beam.team !== 'boss' || beam.inClash) return false;
+    star.syncScutum(this.pos, this.getCameraForward());
+    const hit = star.interceptRay(beam.origin, beam.dir, beam.fullLength, beam.radius);
+    if (!hit) return false;
+    const dps = beam.weakenScaled ? beam.damagePerSecond : beam.damagePerSecond * this.bossAttackDamageMult;
+    const stillHolding = star.absorbBeamTick(hit.point, dps * dt, beam.massive);
+    if (stillHolding) {
+      this.projectiles.truncateBeamAtShield(beam, Math.max(0.5, hit.distance), hit.point);
+      if (this.beamShieldTick <= 0) {
+        this.beamShieldTick = 0.16;
+        this.autoDeflectCount++;
+        this.energyStripFlash = 1.0;
+        this.hooks.onCameraShake(beam.massive ? 0.3 : 0.14);
+      }
+      return true;
+    }
+    beam.blockedByShield = false;
+    beam.length = beam.fullLength;
+    beam.shieldBlockAge = 0;
+    return false;
+  }
+
+  /**
    * Nullify a hostile area effect only when its sphere touches the active veil.
    * Returns true when the caller must skip damage, knockback, and impact VFX.
    */
   public nullifyHostileArea(center: THREE.Vector3, attackRadius = 0): boolean {
     const veil = this.infinityVeil;
-    if (!veil?.active) return false;
-    veil.sync(this.pos);
-    return veil.interceptArea(center, attackRadius) !== null;
+    if (veil?.active) {
+      veil.sync(this.pos);
+      if (veil.interceptArea(center, attackRadius) !== null) return true;
+    }
+    const star = this.starMagic;
+    if (star?.isScutumActive()) {
+      star.syncScutum(this.pos, this.getCameraForward());
+      const hit = star.interceptArea(center, attackRadius);
+      if (hit) {
+        star.absorbHit(hit.point, 16 + attackRadius * 9);
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -918,7 +1026,7 @@ export class PlayerController {
     const domainAmpActive = this.isDomainAmpActive();
     const chainsawActive = this.chainsawTimer > 0;
     const guardSuppressed = sandbox.autoDefense === false || domainAmpActive || chainsawActive;
-    this.hexShields.setTeamSuppressed('player', guardSuppressed);
+    this.hexShields.setTeamSuppressed('player', guardSuppressed ?? false);
     if (this.projectiles.areBossProjectilesFrozen || guardSuppressed) return;
 
     for (const beam of this.projectiles.beams) {
@@ -1323,7 +1431,7 @@ export class PlayerController {
     }
 
     // INDEPENDENT PER-DECK COOLDOWN & CHARGE TICKING (Deck A & Deck B tick simultaneously in background!)
-    for (const id of ['A', 'B', 'C'] as const) {
+    for (const id of DECK_ORDER) {
       const cd = this.deckCd[id];
       cd.salvoCooldown = Math.max(0, cd.salvoCooldown - dt * cdMult);
       cd.rctCooldown = Math.max(0, cd.rctCooldown - dt * cdMult);
@@ -1528,6 +1636,83 @@ export class PlayerController {
       }
     } else {
       this.hooks.onBlinkPreview(false, this.pos, this.pos, 'warp');
+    }
+
+    // =========================================================================
+    // STAR MAGIC · CONJUNCTION (星魔法「結合」) — teleport beneath a living star.
+    // Canon gesture: star overhead, two fingers raised, circle drawn — then Yuno
+    // is simply *beneath* another star. Target = star nearest the crosshair aim.
+    // =========================================================================
+    if (utilityBehavior === 'star_conjunction' && blinkPressed && !inBeamClash && this.starMagic) {
+      const conjunctionAim = this.computeAimPoint(camera, bossPos, sandbox.targetLock, input);
+      const threatBefore = this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat();
+      const result = this.hooks.onStarConjunction({
+        origin: this.pos.clone(),
+        direction: forward.clone(),
+        aimPoint: conjunctionAim,
+        mana: this.mana,
+        infiniteMana: sandbox.infiniteMana,
+        atrum: false,
+      });
+      if (result.accepted && result.dest) {
+        if (!sandbox.infiniteMana && result.manaCost > 0) {
+          this.mana = Math.max(0, this.mana - result.manaCost);
+        }
+        const wasLaunched = this.launchTimer > 0;
+        this.pos.copy(result.dest);
+        this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
+        this.launchTimer = 0;
+        this.pendingLaunchVel = null;
+        this.wasWallSlammed = false;
+        this.ragdollBlend = 0;
+        this.ragdollAngVel.set(0, 0, 0);
+        if (wasLaunched) {
+          this.vel.copy(forward).multiplyScalar(26);
+          this.vel.y = Math.max(this.vel.y, 10);
+        } else {
+          this.vel.multiplyScalar(0.4);
+        }
+        if (this.pos.y > 14) this.movementMode = 'flight';
+        this.hurtInvuln = Math.max(this.hurtInvuln, 0.4);
+        this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.9);
+        this.energyStripFlash = 1.0;
+        this.castSigil.setPalette((result.starIndex ?? 0) >= 4 ? 'violet' : 'gold');
+        this.castSigil.setOpacity(0.95);
+        this.castSigil.setCharge(0.7);
+        this.castSigil.mesh.scale.setScalar(1.05);
+
+        // Arrival parry: hostile bolts around the destination star shatter.
+        const parried = this.projectiles.deflectEnemyProjectilesInSphere(
+          this.pos, STAR_MAGIC.conjunction.parryRadius,
+        );
+        if (parried > 0) {
+          this.mana = Math.min(this.maxMana, this.mana + parried * 8);
+          this.autoDeflectCount += parried;
+        }
+
+        if (bossAlive) {
+          const toBoss = bossPos.clone().sub(this.pos);
+          const horiz = Math.hypot(toBoss.x, toBoss.z);
+          if (horiz > 0.5) {
+            this.yaw = Math.atan2(-toBoss.x, -toBoss.z);
+            this.pitch = THREE.MathUtils.clamp(Math.atan2(toBoss.y - 0.6, horiz), -1.1, 1.1);
+          }
+        }
+
+        if (threatBefore) {
+          this.perfectDodgeTimer = 3.4;
+          this.perfectDodgeCooldown = 1.25;
+          this.mana = Math.min(this.maxMana, this.mana + 24);
+          this.perfectDodgeCount++;
+          this.audio.playPerfectDodge();
+          this.hooks.onPerfectDodge(this.pos.clone());
+          this.hooks.onEpicNotice('CONJUNCTION PERFECT ESCAPE!', 'gold');
+        } else if (parried > 0) {
+          this.hooks.onEpicNotice(`CONJUNCTION PARRY ×${parried}!`, 'gold');
+        } else {
+          this.hooks.onEpicNotice('「結合」 CONJUNCTION!', (result.starIndex ?? 0) >= 4 ? 'violet' : 'gold');
+        }
+      }
     }
 
     // =========================================================================
@@ -2473,6 +2658,35 @@ export class PlayerController {
       }
     }
 
+    // STAR MAGIC · FLAGELLUM (星鞭) — instant starlight whip from the hand through the stars.
+    if (
+      (signatureBehavior === 'star_flagellum' || signatureBehavior === 'star_flagellum_atrum') &&
+      canCast && input.wasSalvoPressed()
+    ) {
+      const atrumFlag = signatureBehavior === 'star_flagellum_atrum';
+      const result = this.hooks.onStarFlagellum({
+        origin: castOrigin,
+        direction: aimDir,
+        aimPoint: aimPoint.clone(),
+        mana: this.mana,
+        infiniteMana: sandbox.infiniteMana,
+        atrum: atrumFlag,
+      });
+      if (result.accepted) {
+        if (!sandbox.infiniteMana && result.manaCost > 0) {
+          this.mana = Math.max(0, this.mana - result.manaCost);
+        }
+        this.energyStripFlash = 1;
+        this.fpRightRecoil = 1.65;
+        this.fpPitchKick = Math.min(0.09, this.fpPitchKick + 0.05);
+        this.vel.addScaledVector(aimDir, -16);
+        this.castSigil.setPalette(atrumFlag ? 'violet' : 'gold');
+        this.castSigil.setOpacity(1);
+        this.castSigil.setCharge(1);
+        this.castSigil.mesh.scale.setScalar(1.35);
+      }
+    }
+
     // 2A: SIGNATURE SLOT (Key E / 3 or mobile)
     const fugaManaCost = this.perfectDodgeTimer > 0 ? 18 : 34;
     if (signatureBehavior === 'fuga_arrow') {
@@ -2784,6 +2998,42 @@ export class PlayerController {
 
     const royalGateEquipped = primaryBehavior === 'royal_armory';
 
+    // STAR MAGIC · PRIMARY — living stars fire individual beams in rotation.
+    if (
+      primaryBehavior === 'star_primary' &&
+      canCast &&
+      input.isFireHeld() &&
+      !holdsHeavyCharge &&
+      !this.isChargingBeam &&
+      !this.isChargingDismantle &&
+      !this.isChargingStarHasta &&
+      this.boltFireTimer <= 0
+    ) {
+      const result = this.hooks.onStarPrimary({
+        origin: castOrigin,
+        direction: aimDir,
+        aimPoint: aimPoint.clone(),
+        mana: this.mana,
+        infiniteMana: sandbox.infiniteMana,
+        atrum: false,
+      });
+      if (result.accepted) {
+        if (!sandbox.infiniteMana && result.manaCost > 0) {
+          this.mana = Math.max(0, this.mana - result.manaCost);
+        }
+        this.boltFireTimer = STAR_MAGIC.primary.fireInterval;
+        this.fpRightRecoil = Math.min(1.1, this.fpRightRecoil + 0.55);
+        this.fpPitchKick = Math.min(0.04, this.fpPitchKick + 0.012);
+        this.castSigil.setPalette('gold');
+        this.castSigil.setOpacity(0.8);
+        this.castSigil.setCharge(0.4);
+        this.castSigil.mesh.scale.setScalar(0.58);
+      } else {
+        // Gated by star regeneration: retry soon instead of every frame.
+        this.boltFireTimer = 0.16;
+      }
+    }
+
     // Rapid Zoltraak Bolts OR Hybrid Adaptive CLEAVE (LMB / Mobile FIRE) — data-driven via Grimoire Primary slot!
     if (
       primaryBehavior === 'cleave' &&
@@ -3068,6 +3318,67 @@ export class PlayerController {
       this.hooks.onLimitlessRedCharge(false, this.pos, aimDir, 0, this.fpVisualActive, dt);
     }
 
+    // STAR MAGIC · HASTA (星槍) — hold to converge starlight, release to fire.
+    const hastaBehavior = heavyBehavior === 'star_hasta' || heavyBehavior === 'star_hasta_atrum';
+    const hastaAtrum = heavyBehavior === 'star_hasta_atrum';
+    const hastaTapCost = STAR_MAGIC.hasta.manaCost + (hastaAtrum ? 6 : 0);
+    const hastaCanAfford = sandbox.infiniteMana || this.mana >= hastaTapCost;
+    const wantsHastaCharge =
+      hastaBehavior && canCast && input.isBeamChargeHeld() &&
+      (this.isChargingStarHasta || (hastaCanAfford && this.hooks.canStarHasta(hastaAtrum)));
+    if (wantsHastaCharge) {
+      if (!this.isChargingStarHasta) {
+        this.isChargingStarHasta = true;
+        this.starHastaCharge = 0;
+        this.starHastaFullyCued = false;
+        this.audio.playStarMagic('hastaCharge', hastaAtrum);
+      }
+      this.starHastaCharge = Math.min(1, this.starHastaCharge + dt / STAR_MAGIC.hasta.chargeTime);
+      if (this.starHastaCharge >= 1 && !this.starHastaFullyCued) {
+        this.starHastaFullyCued = true;
+        this.hooks.onChroma(0.35);
+        this.hooks.onCameraShake(0.18);
+      }
+      this.hooks.onStarHastaCharge(true, this.starHastaCharge, hastaAtrum, aimPoint, dt);
+      this.castSigil.setPalette(hastaAtrum ? 'violet' : 'gold');
+      this.castSigil.setOpacity(0.75 + this.starHastaCharge * 0.25);
+      this.castSigil.setCharge(this.starHastaCharge);
+      this.castSigil.mesh.scale.setScalar(0.6 + this.starHastaCharge * 1.25);
+    } else if (this.isChargingStarHasta) {
+      const ratio = this.starHastaCharge;
+      this.isChargingStarHasta = false;
+      this.starHastaCharge = 0;
+      this.starHastaFullyCued = false;
+      this.hooks.onStarHastaCharge(false, 0, hastaAtrum, aimPoint, dt);
+      if (canCast && hastaBehavior) {
+        const result = this.hooks.onStarHastaFire({
+          origin: castOrigin,
+          direction: aimDir,
+          aimPoint: aimPoint.clone(),
+          mana: this.mana,
+          infiniteMana: sandbox.infiniteMana,
+          atrum: hastaAtrum,
+          ratio,
+        });
+        if (result.accepted) {
+          if (!sandbox.infiniteMana && result.manaCost > 0) {
+            this.mana = Math.max(0, this.mana - result.manaCost);
+          }
+          const chargedHasta = ratio >= 0.55;
+          this.fpRightRecoil = chargedHasta ? 1.8 : 1.1;
+          this.fpPitchKick = Math.min(0.095, this.fpPitchKick + (chargedHasta ? 0.055 : 0.03));
+          if (!this.isGrounded) this.vel.addScaledVector(aimDir, chargedHasta ? -18 : -8);
+          this.energyStripFlash = Math.max(this.energyStripFlash, chargedHasta ? 0.9 : 0.55);
+        }
+      }
+    } else {
+      this.hooks.onStarHastaCharge(false, 0, hastaAtrum, aimPoint, dt);
+      if (hastaBehavior && canCast && input.wasHeavyPressed()) {
+        if (!hastaCanAfford) this.hooks.onEpicNotice('MANA TIDAK CUKUP', 'gold');
+        else this.hooks.onStarHastaReject(hastaAtrum);
+      }
+    }
+
     // HEAVY: One fresh press commits the score in world space. The shower keeps
     // firing while the caster moves, lets go, swaps decks, or uses Primary.
     const startedDeluge = this.royalDeluge.update(
@@ -3245,20 +3556,22 @@ export class PlayerController {
     }
 
     const deckSigilPalette =
-      primaryBehavior === 'royal_armory' || delugeGesture > 0
+      primaryBehavior === 'royal_armory' || primaryBehavior === 'star_primary' || delugeGesture > 0
         ? 'gold'
         : primaryBehavior === 'cleave'
           ? 'crimson'
           : this.grimoire.getActiveDeckId() === 'B'
             ? 'violet'
-            : 'cyan';
+            : this.grimoire.getActiveDeckId() === 'D'
+              ? 'gold'
+              : 'cyan';
     if (this.fpVisualActive) {
       // First-Person Mode: replace bulky 3rd-person cast sigil with sleek Dual Arcane Hand-Sigil Viewmodel!
       this.castSigil.setOpacity(0);
       this.castSigil.mesh.visible = false;
 
       const chargeT = this.getHeavyChargeRatio();
-      const isAnyHeavyCharge = this.isChargingBeam || this.isChargingDismantle || this.isChargingRed;
+      const isAnyHeavyCharge = this.isChargingBeam || this.isChargingDismantle || this.isChargingRed || this.isChargingStarHasta;
       const handClearance = isAnyHeavyCharge ? 0 : this.royalDeluge.viewmodelClearance;
       const handSpan = Math.min(1, camera.aspect / .90);
       const idleBobY = Math.sin(this.energyPulseTime * 3.2) * 0.032;
@@ -3685,7 +3998,7 @@ export class PlayerController {
     }
     const domainAmpActive = this.isDomainAmpActive();
     const chainsawActive = this.chainsawTimer > 0;
-    const guardSuppressed = sandbox.autoDefense === false || domainAmpActive || chainsawActive;
+    const guardSuppressed = sandbox.autoDefense === false || domainAmpActive || chainsawActive || (this.starMagic?.isScutumSelected() ?? false);
     this.hexShields.setTeamSuppressed('player', guardSuppressed);
     if (this.projectiles.areBossProjectilesFrozen) return;
 
@@ -3721,6 +4034,9 @@ export class PlayerController {
           continue;
         }
       }
+
+      // 0b. STAR SCUTUM: rectangular barrier truncates the beam and absorbs its pressure.
+      if (this.interceptStarBeam(bm, dt)) continue;
 
       // 1. Predict the moving Player's future crossing point; reserve three sacrificial layers for a well-funded Massive Beam.
       const emergencyBeam = bm.massive || bm.damagePerSecond * 0.28 >= this.hp * 0.42;
@@ -4099,6 +4415,10 @@ export class PlayerController {
       }
       const hitDir = b.vel.clone().normalize();
       const boltDmg = b.weakenScaled ? b.damage : b.damage * this.bossAttackDamageMult;
+      if (this.starMagic?.isScutumActive() && this.starMagic.interceptArea(point, b.explosiveScale)) {
+        this.starMagic.absorbHit(point, boltDmg);
+        return { kind: 'nullify', point };
+      }
       if (b.heavyOrb) {
         // Iconic reference2.mp4 @ 10.01s -> 11.63s sequence!
         // Shatter shield -> Colossal Cel Explosion -> True Freeze Hit-Pause + 4-Stage Impact Frame -> Instant 200 m/s Snap-Launch!
@@ -4297,6 +4617,11 @@ export class PlayerController {
       // No clash outcome—including a draw recoil or a boss-win launch—can move
       // or damage the player while the veil is active.
       this.infinityVeil!.nullifyAt(clashPoint.clone(), awayFromBoss.clone().negate());
+      return;
+    }
+    if (this.isStarScutumActive()) {
+      this.starMagic!.syncScutum(this.pos, this.getCameraForward());
+      this.starMagic!.absorbHit(clashPoint.clone(), outcome === 'boss_win' ? 30 : 14);
       return;
     }
 

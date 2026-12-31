@@ -101,6 +101,46 @@
         <div class="lm-chain-status" id="lm-chain-status"><i></i><span>PLACE BLUE · FEED RED</span></div>
       </section>
 
+
+      <!-- Star Magic readout (Deck D / Yuno): living stars, Hasta, Flagellum, Conjunction, Scutum -->
+      <section id="star-hud" class="star-hud hidden" aria-label="Star Magic · Yuno">
+        <div class="lm-head">
+          <span class="lm-seal" aria-hidden="true">✦</span>
+          <span class="lm-heading"><span class="lm-title">STAR MAGIC</span><span class="lm-sub">YUNO · HOSHI MAHŌ</span></span>
+        </div>
+        <div class="sm-stars" id="sm-stars" aria-label="Living stars">
+          <span class="sm-star" id="sm-star-0">✦</span>
+          <span class="sm-star" id="sm-star-1">✦</span>
+          <span class="sm-star" id="sm-star-2">✦</span>
+          <span class="sm-star" id="sm-star-3">✦</span>
+          <span class="sm-star sm-star-atrum" id="sm-star-4">✦</span>
+        </div>
+        <div class="lm-node sm-gold" id="sm-node-hasta">
+          <span class="lm-orb" aria-hidden="true"></span>
+          <span class="lm-copy"><b>HASTA</b><small id="sm-hasta-state">READY</small></span>
+          <span class="lm-key">RMB</span>
+          <i class="lm-fill" id="sm-hasta-fill"></i>
+        </div>
+        <div class="lm-node sm-gold" id="sm-node-flagellum">
+          <span class="lm-orb" aria-hidden="true"></span>
+          <span class="lm-copy"><b>FLAGELLUM</b><small id="sm-flag-state">READY</small></span>
+          <span class="lm-key">E</span>
+          <i class="lm-fill" id="sm-flag-fill"></i>
+        </div>
+        <div class="lm-node sm-gold" id="sm-node-conjunction">
+          <span class="lm-orb" aria-hidden="true"></span>
+          <span class="lm-copy"><b>CONJUNCTION</b><small id="sm-conj-state">READY</small></span>
+          <span class="lm-key">X</span>
+          <i class="lm-fill" id="sm-conj-fill"></i>
+        </div>
+        <div class="lm-node sm-scutum" id="sm-node-scutum">
+          <span class="lm-orb" aria-hidden="true"></span>
+          <span class="lm-copy"><b>SCUTUM</b><small id="sm-scutum-state">—</small></span>
+          <span class="lm-key">DEF</span>
+          <i class="lm-fill" id="sm-scutum-fill"></i>
+        </div>
+      </section>
+
       <!-- Top-Right Clean Quick Actions -->
       <div class="hud-top-actions">
         <button id="btn-hud-infinity" class="hud-chip infinity-chip" type="button" title="Toggle Infinity Veil (I) · no cooldown">∞ OFF</button>
@@ -425,11 +465,11 @@
             <h3>KONTROL HP (TOUCH) &amp; PC</h3>
             <ul class="controls-list">
               <li><kbd>GROUND ↔ FLY</kbd> <span>Jalan/Lari <strong>WASD</strong> (tahan <strong>Shift</strong> = Super-Sprint), <strong>Space</strong> = Lompat / Wall-Jump, <strong>Double-Tap Space</strong> (atau tahan ▲ di udara) = <strong>Terbang 360°</strong>, <strong>C / Ctrl</strong> = Power Slide / Mendarat!</span></li>
-              <li><kbd>DECK A/B/C</kbd> <span><strong>Quick-Swap 3 Deck Grimoire · A → B → C</strong> di tengah duel (PC: Z / 1 / Scroll)</span></li>
+              <li><kbd>DECK A/B/C</kbd> <span><strong>Quick-Swap 4 Deck Grimoire · A → B → C → D (Yuno Star Magic)</strong> di tengah duel (PC: Z / 1 / Scroll)</span></li>
               <li><kbd>LIMITLESS</kbd> <span><strong>Deck C</strong> · <strong>FIRE</strong> tanam/sapu Blue, tahan <strong>HEAVY</strong> lalu lepas untuk Red, tembak Red ke Blue lalu <strong>SALVO</strong> untuk Hollow Purple.</span></li>
               <li><kbd>1ST / 3RD</kbd> <span>Toggle kamera <strong>First-Person</strong> ↔ <strong>Third-Person</strong> (PC: V)</span></li>
               <li><kbd>FIRE / HEAVY</kbd> <span>Tembak Primary (LMB) · Heavy (RMB / F / Q): tahan atau tekan sekali sesuai spell di Grimoire</span></li>
-              <li><kbd>DEFENCE</kbd> <span>Pilih <strong>Hex Aegis</strong> atau <strong>Infinity Veil</strong> di <strong>Grimoire → Kategori Defence</strong> (juga tersedia di Kontrol &amp; Sandbox). Hanya satu defence aktif pada satu waktu.</span></li>
+              <li><kbd>DEFENCE</kbd> <span>Pilih <strong>Hex Aegis</strong>, <strong>Infinity Veil</strong>, atau <strong>Scutum</strong> (Quartile / Quintile Atrum) di <strong>Grimoire → Kategori Defence</strong> (juga tersedia di Kontrol &amp; Sandbox). Hanya satu defence aktif pada satu waktu.</span></li>
               <li><kbd>INFINITY VEIL</kbd> <span>Tekan <strong>I</strong> atau tombol <strong>∞</strong> untuk toggle Infinity. Mematikan Infinity kembali ke Hex Aegis. Tanpa cooldown; serangan musuh yang menyentuh bubble dinetralkan.</span></li>
               <li><kbd>SALVO</kbd> <span><strong>Homing Zoltraak Barrage</strong> — 8 lingkaran sihir + 12 tombak pelacak (PC: E / 3)</span></li>
               <li><kbd>JUGON</kbd> <span><strong>Cursed Speech</strong> — pilih empat dari enam belas titah di Grimoire → Deck Jugon. Saat duel, ketuk kartu (PC: 4–7), ulangi dengan JUGON (E / 3), dan ganti preset dengan J1 / J2 (J). Jangkauan 190 m; cooldown tetap per titah.</span></li>
@@ -458,6 +498,14 @@
               <label class="toggle-item defense-option">
                 <input type="radio" name="defense" id="opt-infinity" value="infinity_veil" />
                 <span>Infinity Veil · Tanpa cooldown</span>
+              </label>
+              <label class="toggle-item defense-option">
+                <input type="radio" name="defense" id="opt-scutum" value="quartile_scutum" />
+                <span>Quartile Scutum · Star barrier (integrity)</span>
+              </label>
+              <label class="toggle-item defense-option">
+                <input type="radio" name="defense" id="opt-atrum-scutum" value="quintile_atrum_scutum" />
+                <span>Quintile Atrum Scutum · Black-star barrier</span>
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-infmana" />

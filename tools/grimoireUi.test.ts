@@ -118,7 +118,7 @@ test('Grimoire defence category selects one defense and stays synchronized', () 
   try {
     assert.match(container.innerHTML, /KATEGORI GRIMOIRE/);
     let cards = container.innerHTML.match(/<button[^>]*data-g-action="select-defense"[\s\S]*?<\/button>/g) ?? [];
-    assert.equal(cards.length, 2);
+    assert.equal(cards.length, 4);
     assert.equal(cards.filter(card => card.includes('aria-pressed="true"')).length, 1);
 
     container.emit('click', { target: action({ gAction: 'select-defense', defense: 'infinity_veil' }) });

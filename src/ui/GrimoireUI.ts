@@ -399,16 +399,23 @@ export class GrimoireUI {
     const cards = DEFENSE_LIST.map(defense => {
       const selected = this.activeDefense === defense.id;
       const isHex = defense.id === 'hex_aegis';
+      const isScutum = defense.id === 'quartile_scutum' || defense.id === 'quintile_atrum_scutum';
+      const glyph = isHex ? '⬡' : isScutum ? '✦' : '∞';
+      const meta = isHex
+        ? 'AUTONOMOUS HEX FORMATION'
+        : isScutum
+          ? (defense.id === 'quintile_atrum_scutum' ? 'BLACK-STAR BARRIER · INTEGRITY' : 'FOUR-STAR BARRIER · INTEGRITY')
+          : 'NULLIFICATION BUBBLE · NO COOLDOWN';
       return `
         <button type="button" class="g-defense-card defense-${defense.id} ${selected ? 'selected' : ''}"
           data-g-action="select-defense" data-focus-key="defense-${defense.id}" data-defense="${defense.id}" aria-pressed="${selected}">
           <span class="g-defense-card-top">
-            <span class="g-defense-glyph" aria-hidden="true">${isHex ? '⬡' : '∞'}</span>
+            <span class="g-defense-glyph" aria-hidden="true">${glyph}</span>
             <span class="g-defense-card-name">${escapeHtml(defense.name)}</span>
             <span class="g-defense-card-status" data-defense-status>${selected ? '● AKTIF' : 'PILIH'}</span>
           </span>
           <span class="g-defense-card-description">${escapeHtml(defense.description)}</span>
-          <span class="g-defense-card-meta">${isHex ? 'AUTONOMOUS HEX FORMATION' : 'NULLIFICATION BUBBLE · NO COOLDOWN'}</span>
+          <span class="g-defense-card-meta">${meta}</span>
         </button>`;
     }).join('');
     return `
@@ -417,7 +424,7 @@ export class GrimoireUI {
           <div><span class="g-defense-kicker">KATEGORI GRIMOIRE</span><h3 id="g-defense-title">DEFENCE</h3></div>
           <span class="g-defense-category-note">SATU AKTIF · GANTI KAPAN SAJA</span>
         </div>
-        <p class="g-defense-category-desc">Pilih defense aktif tanpa mengubah Deck sihir A/B/C.</p>
+        <p class="g-defense-category-desc">Pilih defense aktif tanpa mengubah Deck sihir A/B/C/D.</p>
         <div class="g-defense-cards" role="group" aria-label="Pilih defense aktif">${cards}</div>
       </section>`;
   }
@@ -448,7 +455,7 @@ export class GrimoireUI {
             <span class="g-deck-name">${deck.name}</span>
             <span class="g-deck-badges">${isLive ? '<span class="g-live-badge">● AKTIF</span>' : '<span class="g-standby-badge">QUICK-SWAP</span>'}${isEdit ? '<span class="g-editing-badge">EDIT</span>' : ''}</span>
           </span>
-          <span class="g-deck-tab-sub"><span>${filledCount}/4 Slot Terisi</span><span class="g-deck-swap-hint">${deckId === 'A' ? 'Cyan Resonance' : deckId === 'B' ? 'Eclipse Resonance' : 'Limitless Void'}</span></span>
+          <span class="g-deck-tab-sub"><span>${filledCount}/4 Slot Terisi</span><span class="g-deck-swap-hint">${deckId === 'A' ? 'Cyan Resonance' : deckId === 'B' ? 'Eclipse Resonance' : deckId === 'D' ? 'Starlight Resonance' : 'Limitless Void'}</span></span>
         </button>`;
     }).join('');
 

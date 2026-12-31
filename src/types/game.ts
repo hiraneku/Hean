@@ -7,6 +7,7 @@ import type { BoogieStatus } from '../spells/BoogieWoogieConfig';
 import type { RoyalAimMode } from '../spells/gateOfBabylon/RoyalGuidance';
 import type { JugonPreset } from '../spells/JugonDeck';
 import type { LimitlessHud } from '../spells/LimitlessConfig';
+import type { StarMagicHud } from '../spells/StarMagicConfig';
 import type { DefenseId } from '../defense/DefenseCatalog';
 
 export type Team = 'player' | 'boss';
@@ -166,4 +167,5 @@ export interface HudState {
   epicNotice: EpicNotice | null;
   grimoire: ActiveGrimoireHud;
   limitless: LimitlessHud;
+  starMagic: StarMagicHud;
 }

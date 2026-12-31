@@ -64,6 +64,8 @@ import { DECK_ORDER } from '../spells/SpellTypes.ts';
 import type { DeckId } from '../spells/SpellTypes';
 import { LimitlessSystem } from '../combat/LimitlessSystem';
 import { LimitlessVFX } from '../vfx/LimitlessVFX';
+import { StarMagicSystem } from '../combat/StarMagicSystem';
+import { StarMagicVFX } from '../vfx/StarMagicVFX';
 
 const SPEECH_UP = new THREE.Vector3(0, 1, 0);
 const SPEECH_DOWN = new THREE.Vector3(0, -1, 0);
@@ -118,6 +120,8 @@ export class GameEngine {
   private player: PlayerController;
   private boss: BossAI;
   private limitlessVfx: LimitlessVFX;
+  private starMagicVfx: StarMagicVFX;
+  public readonly starMagic: StarMagicSystem;
   public readonly limitless: LimitlessSystem;
 
   public readonly isMobile: boolean;
@@ -449,6 +453,15 @@ export class GameEngine {
           this.limitless.updateRedCharge(visible ? anchorPos : null, direction, ratio, this.camera, dt, this.player.limitlessAimPoint);
         },
         onLimitlessPurple: (payload) => this.limitless.tryPurple(payload),
+        onStarPrimary: (payload) => this.starMagic.tryPrimary(payload),
+        canStarHasta: (atrum) => this.starMagic.canStartHasta(atrum),
+        onStarHastaReject: (atrum) => this.starMagic.rejectHasta(atrum),
+        onStarHastaCharge: (visible, ratio, atrum, aimPoint) => {
+          this.starMagic.updateHastaCharge(visible, ratio, atrum, aimPoint);
+        },
+        onStarHastaFire: (payload) => this.starMagic.tryHasta(payload),
+        onStarFlagellum: (payload) => this.starMagic.tryFlagellum(payload),
+        onStarConjunction: (payload) => this.starMagic.tryConjunction(payload),
       },
       this.infinityVeil
     );
@@ -502,6 +515,26 @@ export class GameEngine {
         onSpendMana: (amount) => this.player.trySpendLimitlessMana(amount, this.sandbox),
       },
     );
+    this.starMagicVfx = new StarMagicVFX(this.scene, this.isMobile);
+    this.starMagic = new StarMagicSystem(
+      this.world, this.projectiles, this.destruction, this.boss, this.starMagicVfx, this.audio,
+      {
+        onNotice: (text, tone, seconds) => this.pushEpicNotice(text, tone, seconds),
+        onImpactFrame: (style, dur, pos) => this.triggerImpactFrame(style, dur, pos),
+        onHitstop: (dur) => this.triggerHitstop(dur),
+        onCameraShake: (amount) => this.addCameraShake(amount),
+        onChroma: (amount) => this.post.addChromaPunch(amount),
+        onFlash: (amount) => this.post.addFlash(amount * this.effectFlashScale),
+        onFovPunch: (degrees) => {
+          this.blinkFovPunch = Math.max(this.blinkFovPunch, degrees * this.effectFovScale);
+        },
+        onSlowMo: (seconds, scale) => {
+          this.limitlessSlowMoTimer = Math.max(this.limitlessSlowMoTimer, seconds);
+          this.limitlessSlowMoScale = scale;
+        },
+      },
+    );
+    this.player.setStarMagicSystem(this.starMagic);
     this.projectiles.bossTarget = () => this.matchStatus === 'playing' && !this.boss.isDefeated() ? this.boss : null;
     this.projectiles.aegisFunnelTargets = () =>
       this.matchStatus === 'playing' ? this.boss.collectAegisCounterFunnels() : [];
@@ -553,6 +586,7 @@ export class GameEngine {
     this.airStepVfx.reset();
     this.shrineVfx.reset();
     this.limitless.reset();
+    this.starMagic.reset();
     this.post.clearGravityLens();
     this.audio.setLimitlessBlueLoop(false, 0);
     this.enkidu.reset();
@@ -720,33 +754,41 @@ export class GameEngine {
   private applyDefense(id: DefenseId, notice: 'defense' | 'infinity' | null): void {
     const previous = this.activeDefense ?? 'hex_aegis';
     const infinity = id === 'infinity_veil';
+    const starScutum = id === 'quartile_scutum' || id === 'quintile_atrum_scutum';
+    const nonHex = id !== 'hex_aegis';
     const selectionChanged = previous !== id;
     const veilChanged = this.infinityVeil.active !== infinity;
+    const starChanged = starScutum && (previous !== id || !this.starMagic?.isScutumSelected());
 
     this.activeDefense = id;
-    if (this.sandbox) this.sandbox.autoDefense = !infinity;
-    this.hexShields?.setTeamSuppressed('player', infinity);
-    if (infinity && previous === 'hex_aegis') this.hexShields?.quenchTeam('player');
+    if (this.sandbox) this.sandbox.autoDefense = !nonHex;
+    this.hexShields?.setTeamSuppressed('player', nonHex);
+    if (nonHex && previous === 'hex_aegis') this.hexShields?.quenchTeam('player');
 
     this.infinityVeil.setActive(infinity);
     this.infinityVeil.sync(this.player.pos);
+    this.starMagic?.setScutumDefense(starScutum ? id : null);
     if (infinity && veilChanged) this.player.onInfinityActivated();
-    if (selectionChanged || veilChanged) {
+    if (starScutum && starChanged) this.player.onStarScutumActivated();
+    if (selectionChanged || veilChanged || starChanged) {
       for (const listener of this.defenseListeners ?? []) listener(id);
     }
 
-    if (notice && (selectionChanged || veilChanged)) {
-      this.audio.playHexDeflect(infinity);
+    if (notice && (selectionChanged || veilChanged || starChanged)) {
+      if (!starScutum) this.audio.playHexDeflect(infinity);
+      const label = id === 'hex_aegis' ? 'HEX AEGIS'
+        : id === 'infinity_veil' ? 'INFINITY VEIL'
+          : id === 'quartile_scutum' ? 'QUARTILE SCUTUM'
+            : 'QUINTILE ATRUM SCUTUM';
+      const tone = id === 'hex_aegis' ? 'cyan'
+        : id === 'quartile_scutum' ? 'gold'
+          : 'violet';
       if (notice === 'defense') {
-        this.pushEpicNotice(
-          infinity ? 'DEFENCE · INFINITY VEIL · ON' : 'DEFENCE · HEX AEGIS · ACTIVE',
-          infinity ? 'violet' : 'cyan',
-          1.35,
-        );
+        this.pushEpicNotice(`DEFENCE · ${label} · ACTIVE`, tone, 1.35);
       } else {
         this.pushEpicNotice(
           infinity ? 'INFINITY VEIL · ON · ALL ATTACKS NULLIFIED' : 'INFINITY VEIL · OFF',
-          infinity ? 'violet' : 'cyan',
+          'violet',
           1.35,
         );
       }
@@ -774,14 +816,19 @@ export class GameEngine {
     return this.setInfinityVeilActive(!this.infinityVeil.active);
   }
 
+  private deckNoticeTone(deckId: DeckId): 'cyan' | 'crimson' | 'violet' | 'gold' {
+    return deckId === 'A' ? 'cyan' : deckId === 'B' ? 'crimson' : deckId === 'D' ? 'gold' : 'violet';
+  }
+
   public swapGrimoireDeck(): DeckId {
     const next = this.grimoire.swapActiveDeck();
     const deck = this.grimoire.getDeck(next);
     this.limitless.onDeckChanged();
+    this.starMagic.onDeckChanged();
     this.player.triggerGrimoireSwapVfx(next);
     this.audio.playGrimoireSwap(next !== 'A');
     this.post.addChromaPunch(0.45);
-    this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, next === 'A' ? 'cyan' : next === 'B' ? 'crimson' : 'violet', 1.35);
+    this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, this.deckNoticeTone(next), 1.35);
     return next;
   }
 
@@ -790,10 +837,11 @@ export class GameEngine {
     if (!changed) return;
     const deck = this.grimoire.getDeck(deckId);
     this.limitless.onDeckChanged();
+    this.starMagic.onDeckChanged();
     this.player.triggerGrimoireSwapVfx(deckId);
     this.audio.playGrimoireSwap(deckId !== 'A');
     this.post.addChromaPunch(0.45);
-    this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, deckId === 'A' ? 'cyan' : deckId === 'B' ? 'crimson' : 'violet', 1.35);
+    this.pushEpicNotice(`GRIMOIRE · ${deck.name}`, this.deckNoticeTone(deckId), 1.35);
   }
 
   private resolveDelugeSwordImpact(impact: DelugeSwordImpact): void {
@@ -1762,6 +1810,27 @@ export class GameEngine {
     });
   };
 
+  private hasActiveStarSpell(): boolean {
+    return (['primary', 'heavy', 'signature', 'utility'] as const).some(slot => {
+      const behavior = getSpellBehavior(this.grimoire.getActiveSlotSpellId(slot));
+      return behavior === 'star_primary' || behavior === 'star_hasta' || behavior === 'star_hasta_atrum' ||
+        behavior === 'star_flagellum' || behavior === 'star_flagellum_atrum' || behavior === 'star_conjunction';
+    });
+  }
+
+  private hasAtrumStarActive(): boolean {
+    if (this.getActiveDefense() === 'quintile_atrum_scutum') return true;
+    return (['primary', 'heavy', 'signature', 'utility'] as const).some(slot => {
+      const behavior = getSpellBehavior(this.grimoire.getActiveSlotSpellId(slot));
+      return behavior === 'star_hasta_atrum' || behavior === 'star_flagellum_atrum';
+    });
+  }
+
+  private starSystemsVisible(): boolean {
+    const defense = this.getActiveDefense();
+    return this.hasActiveStarSpell() || defense === 'quartile_scutum' || defense === 'quintile_atrum_scutum';
+  }
+
   private hasActiveLimitlessSpell(): boolean {
     return LIMITLESS_SLOTS.some(slot => {
       const behavior = getSpellBehavior(this.grimoire.getActiveSlotSpellId(slot));
@@ -2480,6 +2549,10 @@ export class GameEngine {
           this.bossFlight.vel.subVectors(this.boss.pos, this.bossFlight.pos).multiplyScalar(1 / simDt);
           this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos, this.showBluePreview());
           this.syncLimitlessLens();
+          this.starMagic.update(
+            simDt, this.camera, this.player.pos, this.player.limitlessAimPoint,
+            this.player.getCameraForward(), this.starSystemsVisible(), this.hasAtrumStarActive(),
+          );
           this.stepSpeech(simDt);
           const postZone = this.speech.freezeZone;
           this.boss.setTimeFreezeZone(postZone);
@@ -2625,6 +2698,10 @@ export class GameEngine {
         this.player.settleRoyalDeluge(simDt);
         this.limitless.update(simDt, this.camera, this.player.limitlessAimPoint, this.player.pos, this.showBluePreview());
         this.syncLimitlessLens();
+        this.starMagic.update(
+          simDt, this.camera, this.player.pos, this.player.limitlessAimPoint,
+          this.player.getCameraForward(), this.starSystemsVisible(), this.hasAtrumStarActive(),
+        );
         this.audio.setLimitlessBlueLoop(false, 0);
         this.enkidu.update(simDt);
         this.boss.settleEnkiduSeal(simDt);
@@ -2818,6 +2895,7 @@ export class GameEngine {
       epicNotice: this.epicNotice,
       grimoire: this.grimoire.buildActiveHudSnapshot(),
       limitless: this.limitless.getHud(this.hasActiveLimitlessSpell()),
+      starMagic: this.starMagic.getHud(this.starSystemsVisible()),
     });
   };
 

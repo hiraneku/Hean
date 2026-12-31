@@ -37,6 +37,20 @@ const reticleChargeEl = document.getElementById('reticle-charge')!;
 const reticleEl = document.getElementById('reticle')!;
 const reticleGateEl = document.getElementById('reticle-gate')!;
 const limitlessHudEl = document.getElementById('limitless-hud')!;
+const starHudEl = document.getElementById('star-hud')!;
+const smStarEls = [0, 1, 2, 3, 4].map(i => document.getElementById(`sm-star-${i}`)!);
+const smNodeHasta = document.getElementById('sm-node-hasta')!;
+const smHastaState = document.getElementById('sm-hasta-state')!;
+const smHastaFill = document.getElementById('sm-hasta-fill')!;
+const smNodeFlagellum = document.getElementById('sm-node-flagellum')!;
+const smFlagState = document.getElementById('sm-flag-state')!;
+const smFlagFill = document.getElementById('sm-flag-fill')!;
+const smNodeConjunction = document.getElementById('sm-node-conjunction')!;
+const smConjState = document.getElementById('sm-conj-state')!;
+const smConjFill = document.getElementById('sm-conj-fill')!;
+const smNodeScutum = document.getElementById('sm-node-scutum')!;
+const smScutumState = document.getElementById('sm-scutum-state')!;
+const smScutumFill = document.getElementById('sm-scutum-fill')!;
 const lmNodeBlue = document.getElementById('lm-node-blue')!;
 const lmNodeRed = document.getElementById('lm-node-red')!;
 const lmNodePurple = document.getElementById('lm-node-purple')!;
@@ -165,6 +179,8 @@ const optRagdoll = document.getElementById('opt-ragdoll') as HTMLInputElement;
 const optLock = document.getElementById('opt-lock') as HTMLInputElement;
 const optAutoDef = document.getElementById('opt-autodef') as HTMLInputElement;
 const optInfinity = document.getElementById('opt-infinity') as HTMLInputElement;
+const optScutum = document.getElementById('opt-scutum') as HTMLInputElement;
+const optAtrumScutum = document.getElementById('opt-atrum-scutum') as HTMLInputElement;
 const optInfMana = document.getElementById('opt-infmana') as HTMLInputElement;
 const optGodMode = document.getElementById('opt-godmode') as HTMLInputElement;
 const optBoss = document.getElementById('opt-boss') as HTMLInputElement;
@@ -181,6 +197,8 @@ let lastEpicNoticeId = 0;
 function syncDefenseControls(activeDefense: HudState['activeDefense'], infinityActive: boolean): void {
   setChecked(optAutoDef, activeDefense === 'hex_aegis');
   setChecked(optInfinity, activeDefense === 'infinity_veil');
+  setChecked(optScutum, activeDefense === 'quartile_scutum');
+  setChecked(optAtrumScutum, activeDefense === 'quintile_atrum_scutum');
   setClass(btnHudInfinity, 'active', infinityActive);
   setText(btnHudInfinity, infinityActive ? '∞ ON' : '∞ OFF');
   btnHudInfinity.setAttribute('aria-pressed', String(infinityActive));
@@ -268,6 +286,73 @@ function syncLimitlessHud(state: HudState): void {
   );
   setClass(lmLinkA, 'lit', lm.chain.blue || lm.chain.red);
   setClass(lmLinkB, 'lit', lm.chain.purple);
+}
+
+
+/** Compact Star Magic readout (Deck D · Yuno): living stars + Hasta/Flagellum/Conjunction/Scutum. */
+function syncStarHud(state: HudState): void {
+  const sm = state.starMagic;
+  const show = sm.visible && state.locked && state.matchStatus === 'playing';
+  setClass(starHudEl, 'hidden', !show);
+  if (!show) return;
+
+  for (let i = 0; i < 4; i++) {
+    const alive = i < sm.goldAlive;
+    setClass(smStarEls[i], 'alive', alive);
+    setClass(smStarEls[i], 'dead', !alive);
+  }
+  setClass(smStarEls[4], 'alive', sm.atrumAlive);
+  setClass(smStarEls[4], 'dead', !sm.atrumAlive);
+  setClass(smStarEls[4], 'atrum-live', sm.atrumActive && sm.atrumAlive);
+
+  const hastaCharging = sm.hastaChargeRatio > 0.01;
+  const hastaReady = sm.hastaCooldownRatio <= 0.01 && sm.goldAlive >= 4;
+  setClass(smNodeHasta, 'active', hastaCharging);
+  setClass(smNodeHasta, 'ready', hastaChargedReady(sm));
+  setText(
+    smHastaState,
+    hastaCharging ? `${Math.round(sm.hastaChargeRatio * 100)}% ${sm.hastaCharged ? 'MAX' : 'CHARGE'}`
+      : sm.goldAlive < 4 ? `STARS ${sm.goldAlive}/4`
+        : hastaReady ? 'READY'
+          : 'RECHARGING',
+  );
+  setFill(smHastaFill, hastaCharging ? sm.hastaChargeRatio : hastaReady ? 1 : 1 - sm.hastaCooldownRatio);
+
+  const flagReady = sm.flagellumCooldownRatio <= 0.01;
+  setClass(smNodeFlagellum, 'ready', flagReady && sm.goldAlive > 0);
+  setText(
+    smFlagState,
+    sm.goldAlive <= 0 ? 'NO STARS'
+      : flagReady ? 'READY'
+        : `${Math.ceil(sm.flagellumCooldownRatio * 7.6)}s`,
+  );
+  setFill(smFlagFill, 1 - sm.flagellumCooldownRatio);
+
+  const conjReady = sm.conjunctionCooldownRatio <= 0.01;
+  setClass(smNodeConjunction, 'ready', conjReady && (sm.goldAlive > 0 || sm.atrumAlive));
+  setText(
+    smConjState,
+    sm.goldAlive <= 0 && !sm.atrumAlive ? 'NO STAR'
+      : conjReady ? 'READY'
+        : `${Math.ceil(sm.conjunctionCooldownRatio * 2.4)}s`,
+  );
+  setFill(smConjFill, 1 - sm.conjunctionCooldownRatio);
+
+  const sc = sm.scutum;
+  setClass(smNodeScutum, 'active', sc.active);
+  setClass(smNodeScutum, 'ready', sc.selected && !sc.broken);
+  setText(
+    smScutumState,
+    !sc.selected ? 'NOT EQUIPPED'
+      : sc.broken ? `REFORM ${Math.ceil(sc.reformIn)}s`
+        : sc.active ? `${Math.round(sc.integrityRatio * 100)}% INTEGRITY`
+          : 'FORMING…',
+  );
+  setFill(smScutumFill, sc.broken ? 0 : sc.integrityRatio);
+}
+
+function hastaChargedReady(sm: HudState['starMagic']): boolean {
+  return sm.hastaCharged && sm.goldAlive >= 4;
 }
 
 function updateHud(state: HudState): void {
@@ -444,11 +529,12 @@ function updateHud(state: HudState): void {
   setChecked(optLock, state.targetLock);
 
   syncLimitlessHud(state);
+  syncStarHud(state);
 
   // Active Grimoire 3-Deck HUD Synchronization (Unified Desktop Dock & Mobile Action Buttons!)
   const gHud = state.grimoire;
   const deckKey = gHud.activeDeck.toLowerCase();
-  for (const key of ['a', 'b', 'c']) {
+  for (const key of ['a', 'b', 'c', 'd']) {
     setClass(hudDockDeckBtn, `deck-${key}`, deckKey === key);
     setClass(tbtnDeck, `deck-${key}`, deckKey === key);
   }
@@ -807,6 +893,8 @@ optRagdoll.checked = engine.sandbox.ragdollCamera;
 optLock.checked = engine.sandbox.targetLock;
 optAutoDef.checked = engine.getActiveDefense() === 'hex_aegis';
 optInfinity.checked = engine.getActiveDefense() === 'infinity_veil';
+optScutum.checked = engine.getActiveDefense() === 'quartile_scutum';
+optAtrumScutum.checked = engine.getActiveDefense() === 'quintile_atrum_scutum';
 
 // A phone/tablet without a precise pointer cannot aim with the mouse. Keep its
 // touch controls on instead of letting the sandbox switch hand it pointer-lock
@@ -989,6 +1077,12 @@ optAutoDef.addEventListener('change', () => {
 });
 optInfinity.addEventListener('change', () => {
   if (optInfinity.checked) engine.setActiveDefense('infinity_veil');
+});
+optScutum.addEventListener('change', () => {
+  if (optScutum.checked) engine.setActiveDefense('quartile_scutum');
+});
+optAtrumScutum.addEventListener('change', () => {
+  if (optAtrumScutum.checked) engine.setActiveDefense('quintile_atrum_scutum');
 });
 optInfMana.addEventListener('change', () => {
   engine.sandbox.infiniteMana = optInfMana.checked;

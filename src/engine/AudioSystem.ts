@@ -2904,7 +2904,7 @@ export class AudioSystem {
       gain.gain.setValueAtTime(0.0001, t);
       gain.gain.exponentialRampToValueAtTime(0.038, t + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-      osc.connect(gain); gain.connect(this.masterGain);
+      osc.connect(gain); if (this.masterGain) gain.connect(this.masterGain);
       osc.start(t); osc.stop(t + decay + .02);
     }
   }
@@ -3069,7 +3069,7 @@ export class AudioSystem {
       gain.gain.setValueAtTime(0.0001, t + delay);
       gain.gain.exponentialRampToValueAtTime(0.028, t + delay + 0.12);
       gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + 1.8);
-      osc.connect(gain); gain.connect(this.masterGain);
+      osc.connect(gain); if (this.masterGain) gain.connect(this.masterGain);
       osc.start(t + delay); osc.stop(t + delay + 1.85);
     }
   }
@@ -3104,6 +3104,155 @@ export class AudioSystem {
     sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
     shard.connect(sf); sf.connect(sg); sg.connect(panner);
     shard.start(t); shard.stop(t + 0.24);
+  }
+
+  /**
+   * Yuno's Star Magic — crystalline chimes, converging light-tears and the
+   * whip-crack of a starlight line. Atrum cues drop a minor-second shadow.
+   */
+  public playStarMagic(
+    cue: 'primary' | 'hastaCharge' | 'hasta' | 'flagellum' | 'conjunction' | 'starDown' | 'starForm' | 'scutumHit' | 'scutumBreak' | 'scutumForm',
+    atrum = false,
+  ): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const root = atrum ? 0.82 : 1;
+
+    const chime = (freq: number, delay: number, level: number, decay: number): void => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * root, t + delay);
+      osc.frequency.exponentialRampToValueAtTime(freq * root * 1.02, t + delay + decay);
+      gain.gain.setValueAtTime(0.0001, t + delay);
+      gain.gain.exponentialRampToValueAtTime(level, t + delay + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + decay);
+      osc.connect(gain); if (this.masterGain) gain.connect(this.masterGain);
+      osc.start(t + delay); osc.stop(t + delay + decay + 0.03);
+    };
+    const noiseBurst = (
+      from: number, to: number, level: number, dur: number, q = 1.4, delay = 0, type: BiquadFilterType = 'bandpass',
+    ): void => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.Q.value = q;
+      filter.frequency.setValueAtTime(from, t + delay);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + delay + dur);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t + delay);
+      gain.gain.exponentialRampToValueAtTime(level, t + delay + dur * 0.25);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + dur);
+      src.connect(filter); filter.connect(gain); if (this.masterGain) gain.connect(this.masterGain);
+      src.start(t + delay); src.stop(t + delay + dur + 0.03);
+    };
+    const subThump = (from: number, to: number, level: number, dur: number, delay = 0): void => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(from, t + delay);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(16, to), t + delay + dur);
+      gain.gain.setValueAtTime(0.0001, t + delay);
+      gain.gain.exponentialRampToValueAtTime(level, t + delay + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + delay + dur);
+      osc.connect(gain); if (this.masterGain) gain.connect(this.masterGain);
+      osc.start(t + delay); osc.stop(t + delay + dur + 0.03);
+    };
+
+    switch (cue) {
+      case 'primary': {
+        // One star's beam: glassy zap with a falling shimmer tail.
+        chime(2093, 0, 0.05, 0.16);
+        chime(3136, 0.01, 0.035, 0.12);
+        noiseBurst(3600, 700, 0.07, 0.14, 1.1);
+        break;
+      }
+      case 'hastaCharge': {
+        // Rising convergence whine as the stars draw their lines together.
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const filter = ctx.createBiquadFilter();
+        osc.type = 'sawtooth';
+        filter.type = 'lowpass';
+        osc.frequency.setValueAtTime(120 * root, t);
+        osc.frequency.exponentialRampToValueAtTime(880 * root, t + 0.62);
+        filter.frequency.setValueAtTime(300, t);
+        filter.frequency.exponentialRampToValueAtTime(3200, t + 0.62);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.045, t + 0.1);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+        osc.connect(filter); filter.connect(gain); gain.connect(this.masterGain);
+        osc.start(t); osc.stop(t + 0.72);
+        chime(1568, 0.05, 0.03, 0.4);
+        chime(2349, 0.18, 0.026, 0.36);
+        break;
+      }
+      case 'hasta': {
+        // Converged lance: hush, then a four-part light detonation.
+        noiseBurst(2400, 4200, 0.05, 0.1, 2.2, 0, 'highpass');
+        subThump(atrum ? 96 : 118, 30, atrum ? 0.42 : 0.34, 0.55, 0.04);
+        noiseBurst(atrum ? 1500 : 2400, 180, atrum ? 0.2 : 0.15, 0.42, 0.9, 0.04);
+        chime(1319 * root, 0.05, 0.07, 0.5);
+        chime(1976 * root, 0.09, 0.055, 0.44);
+        chime(2637 * root, 0.13, 0.04, 0.38);
+        if (atrum) chime(1047, 0.16, 0.05, 0.5);
+        break;
+      }
+      case 'flagellum': {
+        // Whip crack: supersonic snap, then a star-chime after-ring.
+        noiseBurst(5200, 900, 0.22, 0.16, 0.7);
+        noiseBurst(900, 3400, 0.1, 0.22, 1.6, 0.03);
+        subThump(150, 48, 0.16, 0.3, 0.02);
+        chime(atrum ? 1175 : 1568, 0.1, 0.05, 0.34);
+        chime(atrum ? 1760 : 2349, 0.16, 0.035, 0.28);
+        break;
+      }
+      case 'conjunction': {
+        // Two-finger circle gesture: reverse shimmer out, star-chime arrival.
+        noiseBurst(300, 3200, 0.1, 0.26, 2.6);
+        chime(1760 * root, 0.02, 0.045, 0.3);
+        chime(2637 * root, 0.12, 0.05, 0.38);
+        subThump(220, 72, 0.12, 0.3, 0.1);
+        break;
+      }
+      case 'starDown': {
+        // Crystal shatter: bright fragments raining down.
+        noiseBurst(4200, 1600, 0.14, 0.3, 1.2);
+        chime((atrum ? 988 : 1319), 0, 0.07, 0.28);
+        chime((atrum ? 740 : 987), 0.05, 0.05, 0.32);
+        break;
+      }
+      case 'starForm': {
+        // A new star condenses: soft bell + glint.
+        chime(atrum ? 1175 : 1568, 0, 0.055, 0.42);
+        chime(atrum ? 2349 : 3136, 0.07, 0.04, 0.3);
+        noiseBurst(2600, 4200, 0.03, 0.18, 2.4);
+        break;
+      }
+      case 'scutumHit': {
+        // Dull absorbed impact behind glassy light.
+        subThump(atrum ? 132 : 168, 52, 0.14, 0.2);
+        chime(atrum ? 880 : 1175, 0, 0.04, 0.18);
+        noiseBurst(1800, 700, 0.05, 0.12, 1.2);
+        break;
+      }
+      case 'scutumBreak': {
+        noiseBurst(3600, 500, 0.2, 0.4, 0.9);
+        subThump(180, 34, 0.3, 0.5);
+        chime(atrum ? 659 : 880, 0.02, 0.06, 0.4);
+        break;
+      }
+      case 'scutumForm': {
+        // Rectangle of light snaps shut around the caster.
+        chime(1047 * root, 0, 0.05, 0.34);
+        chime(1568 * root, 0.06, 0.045, 0.32);
+        chime(2093 * root, 0.12, 0.04, 0.3);
+        noiseBurst(1200, 2600, 0.035, 0.2, 2);
+        break;
+      }
+    }
   }
 
   /** Subtle cobalt cursed-energy focus hum when holding CLAP for Tactical Pair selection. */

@@ -4,10 +4,10 @@
  * Each defense owns its behavior and tuning data. Hex Aegis is implemented by
  * HexShieldSystem; Infinity Veil has its own toggleable bubble system.
  */
-export const DEFENSE_ORDER = ['hex_aegis', 'infinity_veil'] as const;
+export const DEFENSE_ORDER = ['hex_aegis', 'infinity_veil', 'quartile_scutum', 'quintile_atrum_scutum'] as const;
 
 export type DefenseId = typeof DEFENSE_ORDER[number];
-export type DefenseBehavior = 'hex_aegis' | 'infinity_veil';
+export type DefenseBehavior = 'hex_aegis' | 'infinity_veil' | 'quartile_scutum' | 'quintile_atrum_scutum';
 
 export interface DefenseMetadata {
   readonly id: DefenseId;
@@ -44,11 +44,31 @@ export interface InfinityVeilDefinition extends DefenseMetadata {
   readonly accentColor: number;
 }
 
-export type DefenseDefinition = HexAegisDefinition | InfinityVeilDefinition;
+export interface StarScutumDefinition extends DefenseMetadata {
+  readonly id: 'quartile_scutum' | 'quintile_atrum_scutum';
+  readonly behavior: 'quartile_scutum' | 'quintile_atrum_scutum';
+  /** Number of living stars the barrier needs (4 gold, or 4 gold + 1 black). */
+  readonly starCount: number;
+  readonly atrum: boolean;
+  /** Barrier integrity pool; absorbs damage until it shatters, then reforms. */
+  readonly integrity: number;
+  /** Fraction of incoming damage actually paid into the integrity pool. */
+  readonly absorbFactor: number;
+  /** Oriented-box half extents around the caster, in world units. */
+  readonly halfExtents: { readonly x: number; readonly y: number; readonly z: number };
+  readonly accentColor: number;
+}
+
+export type DefenseDefinition =
+  | HexAegisDefinition
+  | InfinityVeilDefinition
+  | StarScutumDefinition;
 
 export interface DefenseCatalogMap {
   readonly hex_aegis: HexAegisDefinition;
   readonly infinity_veil: InfinityVeilDefinition;
+  readonly quartile_scutum: StarScutumDefinition;
+  readonly quintile_atrum_scutum: StarScutumDefinition;
 }
 
 export const DEFENSE_CATALOG: DefenseCatalogMap = {
@@ -80,6 +100,32 @@ export const DEFENSE_CATALOG: DefenseCatalogMap = {
     color: 0x9f7cff,
     radius: 4.2,
     accentColor: 0xb8f6ff,
+  },
+  quartile_scutum: {
+    id: 'quartile_scutum',
+    name: 'Quartile Scutum',
+    behavior: 'quartile_scutum',
+    description: 'Yuno\'s Star Magic defence: four living stars form a rectangular light barrier around the caster. It absorbs attacks into its integrity pool and shatters under sustained pressure before reforming.',
+    color: 0xffd76a,
+    starCount: 4,
+    atrum: false,
+    integrity: 240,
+    absorbFactor: 0.62,
+    halfExtents: { x: 4.8, y: 3.9, z: 4.8 },
+    accentColor: 0xfff3b0,
+  },
+  quintile_atrum_scutum: {
+    id: 'quintile_atrum_scutum',
+    name: 'Quintile Atrum Scutum',
+    behavior: 'quintile_atrum_scutum',
+    description: 'Five-star Anti-Magic variant: a black rectangular barrier whose fifth black star swallows attacks. Much tougher than Quartile Scutum, but it needs the black star alive.',
+    color: 0x8b6cff,
+    starCount: 5,
+    atrum: true,
+    integrity: 360,
+    absorbFactor: 0.45,
+    halfExtents: { x: 5.3, y: 4.2, z: 5.3 },
+    accentColor: 0xd9ccff,
   },
 };
 

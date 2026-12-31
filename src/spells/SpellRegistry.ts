@@ -733,6 +733,186 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
         'Fusion tidak butuh jarak dekat. Tanam BLUE di depan, tembak RED dari jauh, lalu biarkan tarikan BLUE yang menangkap RED. Gunakan jeda slow-motion untuk mengarahkan ulang beam sebelum melepas E.',
     },
   },
+
+  starlight_barrage: {
+    id: 'starlight_barrage',
+    name: 'STARLIGHT BARRAGE',
+    arcaneTitle: '星魔法 · 個々の星光',
+    shortLabel: 'STAR',
+    slot: 'primary',
+    element: 'Star Magic · Yuno',
+    castType: 'Hold · Cycling Star Beams',
+    manaCostLabel: '4 MP / tembakan',
+    cooldownLabel: '0.3 dtk',
+    colorHex: '#ffd76a',
+    accentHex: '#fff6d8',
+    sigilPalette: 'gold',
+    sigilVariant: 'star',
+    stats: { power: 62, speed: 78, control: 84, impact: 52 },
+    summary:
+      'Empat bintang beton cahaya Yuno melayang sebagai jangkar abadi. Tahan FIRE: bintang-bintang menembakkan beam cahaya satu per satu bergantian, seperti hujan tembakan laser dari konstelasi.',
+    guide: {
+      pc: 'Tahan klik kiri. Setiap bintang yang hidup menembak bergantian ke bidikanmu — gerakkan kursor untuk menyapu beam antar bintang.',
+      mobile: 'Tahan tombol FIRE untuk barrage bintang bergantian. Geser layar saat menahan untuk mengarahkan beam-nya.',
+      mechanics: [
+        'BINTANG JANGKAR: 4 bintang runcing bercahaya melayang di depanmu sebagai konstelasi permanen. Beam individual keluar dari posisi bintang sungguhan, bukan dari tangan.',
+        'BERGANTIAN: Satu bintang menembak tiap 0.3 detik. Jika satu bintang dihancurkan Boss, barrage berlanjut dari bintang yang tersisa — tetapi total output turun.',
+        'BINTANG BISA HANCUR: Proyektil & beam Boss yang menyentuh bintang menghancurkannya. Bintang yang pecah tidak langsung beregenerasi (6 detik) — canon weakness Yuno.',
+      ],
+      proTip:
+        'Posisikan konstelasi dengan menggerakkan bidikan: bintang-bintang mengikuti titik bidikmu. Tembak dari sudut berbeda agar beam yang bergantian menyulitkan Boss membaca arah datangnya.',
+    },
+  },
+
+  quartile_hasta: {
+    id: 'quartile_hasta',
+    name: 'QUARTILE HASTA',
+    arcaneTitle: '四天・星槍',
+    shortLabel: 'HASTA',
+    slot: 'heavy',
+    element: 'Star Magic · Quartile',
+    castType: 'Hold · Charge / Release · Converge',
+    manaCostLabel: '24–34 MP',
+    cooldownLabel: '5.2–7.0 dtk',
+    colorHex: '#ffd76a',
+    accentHex: '#fff6d8',
+    sigilPalette: 'gold',
+    sigilVariant: 'star',
+    stats: { power: 88, speed: 74, control: 80, impact: 92 },
+    summary:
+      '四天 (empat bintang) menyatu: cahaya dari keempat bintang dikonvergensikan menjadi satu badai beam menusuk ke satu titik. Hasta adalah bahasa Latin untuk “tombak”.',
+    guide: {
+      pc: 'Tahan klik kanan / F untuk mengisi konvergensi — garis cahaya dari 4 bintang menuju titik bidikmu. Lepaskan untuk meledakkan empat beam sekaligus.',
+      mobile: 'Tahan HEAVY sampai reticle penuh, lalu lepas. Tap singkat tetap menembak dengan daya lebih kecil.',
+      mechanics: [
+        'KONVERGENSI 4 BINTANG: Keempat bintang menembak serentak ke titik bidik. Charge penuh = empat beam sekaligus menghantam satu titik dengan damage total terbesar.',
+        'GARIS BIDIK: Saat mengisi, beam cahaya tipis menghubungkan bintang ke titik konvergensi — pembaca serangan jelas, jadi bidiklah dengan teliti sebelum lepas.',
+        'JUMLAH BINTANG HIDUP: Beam hanya keluar dari bintang yang hidup. Bintang yang hancur mengurangi jumlah beam sampai ia beregenerasi.',
+      ],
+      proTip:
+        'Bidik titik di dada Boss, bukan tepi tubuhnya: keempat beam menyatu di titik bidik, jadi satu meleset pun tetap mengenai jika titiknya di inti.',
+    },
+  },
+
+  quintile_atrum_hasta: {
+    id: 'quintile_atrum_hasta',
+    name: 'QUINTILE ATRUM HASTA',
+    arcaneTitle: '五天・黒槍',
+    shortLabel: 'A.HASTA',
+    slot: 'heavy',
+    element: 'Star Magic · Anti Magic',
+    castType: 'Hold · Charge / Release · Converge',
+    manaCostLabel: '28–38 MP',
+    cooldownLabel: '7.5–9.5 dtk',
+    colorHex: '#8b6cff',
+    accentHex: '#d9ccff',
+    sigilPalette: 'violet',
+    sigilVariant: 'star_atrum',
+    stats: { power: 96, speed: 78, control: 78, impact: 98 },
+    summary:
+      '五天・黒槍: varian Anti Magic dengan bintang kelima yang hitam. Cahaya hitam dari lima bintang — termasuk bintang Anti Magic milik Asta — menyatu menjadi satu beam kehampaan raksasa.',
+    guide: {
+      pc: 'Tahan klik kanan / F untuk mengisi. Bintang hitam kelima bergabung ke konstelasi. Lepaskan untuk lima beam hitam yang konvergen.',
+      mobile: 'Tahan HEAVY hingga penuh lalu lepas — lima beam hitam menembak serentak ke titik bidik.',
+      mechanics: [
+        'BINTANG KELIMA: Bintang hitam Anti Magic muncul di puncak konstelasi. Wajib hidup — jika hancur, varian ini tidak bisa dilepas sampai ia beregenerasi (8.5 detik).',
+        'CAHAYA HITAM: Lima beam hitam dengan damage & radius lebih besar dari Quartile Hasta, ditukar cooldown lebih panjang.',
+        'ANTI MAGIC: Beam hitam menelan sihir di jalurnya — bukan sekadar damage, ia adalah versi “pembatal” dari Hasta biasa.',
+      ],
+      proTip:
+        'Jaga bintang hitam tetap hidup: jangan biarkan konstelasi berada di jalur barrage Boss saat mengisi daya. Lepaskan dari posisi aman dengan bidikan terkunci ke Boss.',
+    },
+  },
+
+  quartile_flagellum: {
+    id: 'quartile_flagellum',
+    name: 'QUARTILE FLAGELLUM',
+    arcaneTitle: '四天・星鞭',
+    shortLabel: 'FLAGEL',
+    slot: 'signature',
+    element: 'Star Magic · Quartile',
+    castType: 'Press · Starlight Whip',
+    manaCostLabel: '30 MP',
+    cooldownLabel: '7.6 dtk',
+    colorHex: '#ffd76a',
+    accentHex: '#fff6d8',
+    sigilPalette: 'gold',
+    sigilVariant: 'star_whip',
+    stats: { power: 84, speed: 92, control: 76, impact: 88 },
+    summary:
+      '四天・星鞭: garis cahaya bintang dari tangan Yuno menghubungkan keempat bintang menjadi cemeti cahaya yang tajam — cukup tipis untuk memotong manusia dan dinding. Flagellum = Latin untuk “cambuk”.',
+    guide: {
+      pc: 'Tekan E / 3. Garis cahaya melesat dari tanganmu, mengikat keempat bintang, lalu menyabet melintasi titik bidik dalam satu sapuan.',
+      mobile: 'Ketuk SIGNATURE: cemeti cahaya menyapu dari tangan melewati bintang ke arah bidikmu.',
+      mechanics: [
+        'CEMETI EMPAT BINTANG: Jalur cambuk melewati setiap bintang yang hidup sebelum menyabet target — semakin banyak bintang hidup, semakin panjang & kuat sapuannya.',
+        'SAYAT BERSIH: Jika simpul cambuk menyentuh Boss, ia menerima sayatan besar + stagger. Ujung cambuk juga mengikis dinding/monolit yang dilewatinya.',
+        'INSTAN: Tanpa chant. Kecepatan cahaya anime Yuno dipertahankan — jawabannya adalah posisi, bukan waktu.',
+      ],
+      proTip:
+        'Bidik menembus Boss dari samping agar simpul cambuk menyapunya sepanjang jalur, bukan hanya di ujung. Sapuan melintang menghasilkan kontak sayat terpanjang.',
+    },
+  },
+
+  quintile_atrum_flagellum: {
+    id: 'quintile_atrum_flagellum',
+    name: 'QUINTILE ATRUM FLAGELLUM',
+    arcaneTitle: '五天・黒鞭',
+    shortLabel: 'A.FLAGEL',
+    slot: 'signature',
+    element: 'Star Magic · Anti Magic',
+    castType: 'Press · Starlight Whip',
+    manaCostLabel: '38 MP',
+    cooldownLabel: '10.5 dtk',
+    colorHex: '#8b6cff',
+    accentHex: '#d9ccff',
+    sigilPalette: 'violet',
+    sigilVariant: 'star_atrum',
+    stats: { power: 95, speed: 94, control: 74, impact: 96 },
+    summary:
+      '五天・黒鞭: garis cahaya hitam dari ujung pedang memotong struktur sihir raksasa. Varian Anti Magic di mana bintang kelima yang hitam membelah apa pun yang dilalui cambuknya.',
+    guide: {
+      pc: 'Tekan E / 3. Cemeti hitam melesat melewati kelima bintang — termasuk bintang hitam — dan membelah titik bidikmu.',
+      mobile: 'Ketuk SIGNATURE: cambuk cahaya hitam menyapu melewati lima bintang ke arah bidik.',
+      mechanics: [
+        'SAYATAN ANTI MAGIC: Damage & stagger jauh di atas Quartile Flagellum; cocok memotong Boss yang dilindungi mantra.',
+        'BINTANG KELIMA WAJIB: Jika bintang hitam hancur, varian ini menolak dilepas sampai beregenerasi — kelemahan canon yang harus dijaga.',
+        'LEBIH PANJANG: Lintasan cambuk hitam menjangkau lebih jauh melewati titik bidik, memberi jendela sayat yang lebih lebar.',
+      ],
+      proTip:
+        'Gunakan sebagai eksekutor setelah Quartile Hasta membuka celah: damage sayat Atrum Flagellum adalah strike penutup paling keras di set bintang ini.',
+    },
+  },
+
+  star_conjunction: {
+    id: 'star_conjunction',
+    name: 'CONJUNCTION',
+    arcaneTitle: '星魔法 · 結合',
+    shortLabel: 'CONJUNC',
+    slot: 'utility',
+    element: 'Star Magic · Supplementary',
+    castType: 'Tap · Teleport Beneath Star',
+    manaCostLabel: '14 MP',
+    cooldownLabel: '2.4 dtk',
+    colorHex: '#ffd76a',
+    accentHex: '#fff6d8',
+    sigilPalette: 'gold',
+    sigilVariant: 'star_conjunction',
+    stats: { power: 40, speed: 100, control: 88, impact: 44 },
+    summary:
+      'Yuno mengangkat dua jari, membentuk lingkaran, lalu berpindah ke bawah bintang mana pun. Di HEAN: teleport instan ke bawah bintang yang paling dekat dengan titik bidikmu — melarikan diri dari jebakan sihir mana pun.',
+    guide: {
+      pc: 'Tekan X / 2 / B. Arahkan reticle ke bintang tujuan, lalu teleport seketika ke bawah bintang itu dengan momentum yang terjaga.',
+      mobile: 'Arahkan bidik ke bintang tujuan lalu ketuk tombol UTILITY untuk berpindah ke bawahnya.',
+      mechanics: [
+        'BAWAH BINTANG: Kamu muncul tepat di bawah bintang terpilih — gestur dua jari & lingkaran cahaya menandai perpindahan, persis seperti anime.',
+        'PILIH DENGAN BIDIKAN: Bintang yang paling dekat dengan titik bidikmu selalu menjadi tujuan. Arahkan reticle untuk memilih di antara 4 (atau 5) bintang.',
+        'BEBAS DARI JEBAKAN: Perpindahan instan membebaskanmu dari knockback dan kurungan spasial — proyektil di titik tujuan ditangkis.',
+      ],
+      proTip:
+        'Tempatkan konstelasi di sekitar Boss lalu Conjunction ke bintang terdekatnya untuk ambush instan, atau pilih bintang di belakangmu untuk kabur total dari barrage.',
+    },
+  },
 };
 
 /** Catalog order is derived once, so adding a spell cannot desynchronize the list. */
@@ -788,6 +968,19 @@ export function createDefaultDecks(): Record<DeckId, GrimoireDeck> {
         heavy: 'red_reversal',
         signature: 'hollow_purple',
         utility: 'arcane_blink',
+      },
+    },
+    D: {
+      id: 'D',
+      name: 'DECK D · YUNO — STAR MAGIC',
+      subtitle: 'Hoshi Mahō · Starlight Barrage + Quartile Hasta/Flagellum + Conjunction',
+      accentHex: '#ffd76a',
+      sigilPalette: 'gold',
+      slots: {
+        primary: 'starlight_barrage',
+        heavy: 'quartile_hasta',
+        signature: 'quartile_flagellum',
+        utility: 'star_conjunction',
       },
     },
   };
@@ -1103,6 +1296,59 @@ export function renderSpellSigilSvg(
       <path d="M50 14l-4 7h8zM50 86l-4-7h8z" fill="${accentHex}"/>
       <path d="M24 50h8M68 50h8" stroke="${colorHex}" stroke-width="1.6" opacity=".8"/>
       <circle cx="50" cy="50" r="31" fill="none" stroke="#ffffff" stroke-width=".65" opacity=".3"/>
+    </svg>`;
+  }
+
+  if (variant === 'star') {
+    const starAt = (x: number, y: number, s: number, fill: string) =>
+      `<path transform="translate(${x} ${y}) scale(${s})" d="M0-9 L2.2-2.2 L9 0 L2.2 2.2 L0 9 L-2.2 2.2 L-9 0 L-2.2-2.2 Z" fill="${fill}" stroke="${accentHex}" stroke-width="0.7"/>`;
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="rgba(32,22,2,0.82)" stroke="${colorHex}" stroke-width="1.8"/>
+      <circle cx="50" cy="50" r="38" fill="none" stroke="${accentHex}" stroke-width="1" stroke-dasharray="2 5" opacity=".75"/>
+      <rect x="28" y="28" width="44" height="44" fill="none" stroke="${colorHex}" stroke-width="1.2" opacity=".8"/>
+      <path d="M28 28L50 50M72 28L50 50M72 72L50 50M28 72L50 50" stroke="${accentHex}" stroke-width="1" opacity=".65"/>
+      ${starAt(28, 28, 1.15, colorHex)}${starAt(72, 28, 1.15, colorHex)}${starAt(72, 72, 1.15, colorHex)}${starAt(28, 72, 1.15, colorHex)}
+      <circle cx="50" cy="50" r="5" fill="#ffffff"/>
+      <path d="M50 34v8M50 58v8M34 50h8M58 50h8" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>
+    </svg>`;
+  }
+
+  if (variant === 'star_whip') {
+    const starAt = (x: number, y: number, s: number, fill: string) =>
+      `<path transform="translate(${x} ${y}) scale(${s})" d="M0-9 L2.2-2.2 L9 0 L2.2 2.2 L0 9 L-2.2 2.2 L-9 0 L-2.2-2.2 Z" fill="${fill}" stroke="${accentHex}" stroke-width="0.7"/>`;
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="rgba(32,22,2,0.82)" stroke="${colorHex}" stroke-width="1.8"/>
+      <circle cx="50" cy="50" r="38" fill="none" stroke="${accentHex}" stroke-width="1" stroke-dasharray="2 5" opacity=".7"/>
+      <path d="M24 78 Q34 48 22 30 Q44 40 50 50 Q64 58 76 44 Q82 34 90 22" fill="none" stroke="${accentHex}" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M24 78 Q34 48 22 30 Q44 40 50 50 Q64 58 76 44 Q82 34 90 22" fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round"/>
+      ${starAt(22, 30, 1.1, colorHex)}${starAt(50, 38, 1.25, '#ffffff')}${starAt(76, 44, 1.1, colorHex)}${starAt(38, 66, 0.95, colorHex)}
+      <path d="M18 84l6-6M24 90l4-10" stroke="${accentHex}" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="24" cy="78" r="3.4" fill="#ffffff"/>
+    </svg>`;
+  }
+
+  if (variant === 'star_conjunction') {
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="rgba(32,22,2,0.82)" stroke="${colorHex}" stroke-width="1.8"/>
+      <path transform="translate(50 26) scale(1.5)" d="M0-9 L2.2-2.2 L9 0 L2.2 2.2 L0 9 L-2.2 2.2 L-9 0 L-2.2-2.2 Z" fill="${colorHex}" stroke="${accentHex}" stroke-width="0.6"/>
+      <path d="M50 40v14M42 48l8 8 8-8" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M28 62a24 24 0 1 1 30 22" fill="none" stroke="${accentHex}" stroke-width="2" stroke-linecap="round"/>
+      <polygon points="58,88 50,76 66,74" fill="${accentHex}"/>
+      <path d="M36 70l6 4M64 70l-6 4" stroke="${colorHex}" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="50" cy="50" r="38" fill="none" stroke="${accentHex}" stroke-width="1" stroke-dasharray="2 5" opacity=".7"/>
+    </svg>`;
+  }
+
+  if (variant === 'star_atrum') {
+    const starAt = (x: number, y: number, s: number) =>
+      `<path transform="translate(${x} ${y}) scale(${s})" d="M0-9 L2.2-2.2 L9 0 L2.2 2.2 L0 9 L-2.2 2.2 L-9 0 L-2.2-2.2 Z" fill="#17102e" stroke="${colorHex}" stroke-width="1"/>`;
+    return `<svg viewBox="0 0 100 100" class="grimoire-sigil-svg" aria-hidden="true">
+      <circle cx="50" cy="50" r="45" fill="rgba(10,6,26,0.92)" stroke="${colorHex}" stroke-width="1.9"/>
+      <path d="M50 14L82 40L68 78L32 78L18 40Z" fill="none" stroke="${accentHex}" stroke-width="1.1" opacity=".8"/>
+      <path d="M50 14L50 50M82 40L50 50M68 78L50 50M32 78L50 50M18 40L50 50" stroke="${colorHex}" stroke-width="1" opacity=".65"/>
+      ${starAt(50, 14, 1.2)}${starAt(82, 40, 1.2)}${starAt(68, 78, 1.2)}${starAt(32, 78, 1.2)}${starAt(18, 40, 1.2)}
+      <circle cx="50" cy="50" r="6.5" fill="#000000" stroke="${accentHex}" stroke-width="1.6"/>
+      <circle cx="50" cy="50" r="2.4" fill="${accentHex}"/>
     </svg>`;
   }
 

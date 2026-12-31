@@ -1,10 +1,10 @@
 export const SPELL_SLOT_ORDER = ['primary', 'heavy', 'signature', 'utility'] as const;
 export type SpellSlot = typeof SPELL_SLOT_ORDER[number];
 
-export type DeckId = 'A' | 'B' | 'C';
+export type DeckId = 'A' | 'B' | 'C' | 'D';
 
 /** Cycle order for the grimoire quick-swap and deck tabs. */
-export const DECK_ORDER: readonly DeckId[] = ['A', 'B', 'C'] as const;
+export const DECK_ORDER: readonly DeckId[] = ['A', 'B', 'C', 'D'] as const;
 
 export function isDeckId(value: unknown): value is DeckId {
   return typeof value === 'string' && (DECK_ORDER as readonly string[]).includes(value);
@@ -39,6 +39,12 @@ export const SPELL_ORDER = [
   'blue_lapse',
   'red_reversal',
   'hollow_purple',
+  'starlight_barrage',
+  'quartile_hasta',
+  'quintile_atrum_hasta',
+  'quartile_flagellum',
+  'quintile_atrum_flagellum',
+  'star_conjunction',
 ] as const;
 
 export type SpellId = typeof SPELL_ORDER[number];
@@ -94,7 +100,11 @@ export interface SpellDefinition {
     | 'shrine'
     | 'blue'
     | 'red'
-    | 'purple';
+    | 'purple'
+    | 'star'
+    | 'star_whip'
+    | 'star_conjunction'
+    | 'star_atrum';
   stats: SpellStats;
   summary: string;
   guide: SpellGuide;
@@ -105,7 +115,7 @@ export interface GrimoireDeck {
   name: string;
   subtitle: string;
   accentHex: string;
-  sigilPalette: 'cyan' | 'violet';
+  sigilPalette: 'cyan' | 'gold' | 'crimson' | 'violet';
   slots: Record<SpellSlot, SpellId | null>;
 }
 
