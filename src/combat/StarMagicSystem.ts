@@ -8,7 +8,6 @@ import {
   STAR_COLORS,
   STAR_MAGIC,
   buildLashPath,
-  constellationSlots,
   conjunctionDestination,
   pointBoxDistance,
   segmentBoxHit,
@@ -175,7 +174,15 @@ export class StarMagicSystem {
   private scutumSinceHit = 0;
   private scutumPulse = 0;
   private scutumAudioCd = 0;
-  private scutumFormPending = false;
+  private scutumDeployed = false;
+  private scutumDeploy = 0;
+  private scutumThreatTimer = 0;
+  private scutumCornerStars: StarAnchor[] = [];
+  private scutumAtrumNode: StarAnchor | null = null;
+  private readonly cornerTargets = new Map<StarAnchor, THREE.Vector3>();
+  private readonly scutumDesiredCenter = new THREE.Vector3();
+  private readonly scutumDesiredBack = new THREE.Vector3(0, 0, 1);
+  private readonly scutumBackSmooth = new THREE.Vector3(0, 0, 1);
   private readonly scutumCenter = new THREE.Vector3();
   private readonly scutumRight = new THREE.Vector3(1, 0, 0);
   private readonly scutumUp = new THREE.Vector3(0, 1, 0);
@@ -224,6 +231,12 @@ export class StarMagicSystem {
     this.scutumIntegrity = this.scutumDef.integrity;
     this.scutumBroken = false;
     this.scutumReformTimer = 0;
+    this.scutumDeployed = false;
+    this.scutumDeploy = 0;
+    this.scutumThreatTimer = 0;
+    this.scutumCornerStars = [];
+    this.scutumAtrumNode = null;
+    this.cornerTargets.clear();
     this.vfx.reset();
     for (const star of this.stars) {
       star.alive = true;
@@ -302,6 +315,15 @@ export class StarMagicSystem {
   private atrumStar(): StarAnchor | undefined {
     const star = this.stars[this.stars.length - 1];
     return star && star.mode !== 'transit' && star.mode !== 'return' ? star : undefined;
+  }
+
+  private isScutumCorner(star: StarAnchor): boolean {
+    return this.scutumAtrumNode === star || this.scutumCornerStars.includes(star);
+  }
+
+  /** Azure stars free to cast — deployed barrier corners are holding the wall. */
+  private freeAzureStars(): StarAnchor[] {
+    return this.azureAliveStars().filter(st => !this.isScutumCorner(st));
   }
 
   /** Clamp a designated Conjunction destination into legal, readable space. */
@@ -399,13 +421,9 @@ export class StarMagicSystem {
       star.atrum ? 'violet' : 'cyan',
       1.5,
     );
-    if (this.scutumEnabled && !this.scutumBroken && this.scutumNeedsStar(star)) {
-      this.breakScutum(star.pos);
+    if (this.scutumEnabled && this.scutumDeployed && !this.scutumBroken) {
+      this.replaceScutumCorner(star);
     }
-  }
-
-  private scutumNeedsStar(star: StarAnchor): boolean {
-    return !star.atrum || this.scutumDef.atrum;
   }
 
   private notice(text: string, tone: StarTone, seconds = 1.2): void {
@@ -431,12 +449,34 @@ export class StarMagicSystem {
     if (this.primaryCd > 0) return this.reject('cooldown');
     const cost = STAR_MAGIC.primary.manaCost;
     if (!payload.infiniteMana && payload.mana < cost) return this.reject('mana');
-    const alive = this.azureAliveStars();
+    const alive = this.freeAzureStars();
     if (!alive.length) return this.reject('not-ready');
-
-    const star = alive[this.primaryCycle % alive.length];
-    this.primaryCycle++;
     const cfg = STAR_MAGIC.primary;
+
+    // Smart pick: cycle order, but skip stars whose shot at the boss is walled off.
+    const bossTarget = !this.boss.isDefeated()
+      ? this.boss.pos.clone().addScaledVector(
+          this.bossVel,
+          THREE.MathUtils.clamp(payload.origin.distanceTo(this.boss.pos) / 300, 0, 1),
+        )
+      : payload.aimPoint;
+    let star = alive[this.primaryCycle % alive.length];
+    for (let k = 0; k < alive.length; k++) {
+      const cand = alive[(this.primaryCycle + k) % alive.length];
+      const toTarget = bossTarget.clone().sub(cand.pos);
+      const d = toTarget.length();
+      if (d < 0.5) continue;
+      const wall = this.world.raycast(cand.pos, toTarget.divideScalar(d), d);
+      if (!wall || cand.pos.distanceTo(wall.point) >= d - 3) {
+        star = cand;
+        this.primaryCycle += k + 1;
+        break;
+      }
+      if (k === alive.length - 1) {
+        star = cand;
+        this.primaryCycle += k + 1;
+      }
+    }
     // Smart targeting: lead a moving boss and spread fire across its body.
     let targetPoint = payload.aimPoint;
     if (!this.boss.isDefeated()
@@ -478,7 +518,7 @@ export class StarMagicSystem {
   public canStartHasta(atrum: boolean): boolean {
     if (this.hastaCd > 0) return false;
     if (atrum) return this.atrumStar()?.alive ?? false;
-    return this.azureAliveStars().length >= 2;
+    return this.freeAzureStars().length >= 2;
   }
 
   public rejectHasta(atrum: boolean): void {
@@ -500,13 +540,16 @@ export class StarMagicSystem {
 
   public tryHasta(payload: StarChargePayload): StarCastResult {
     const atrum = payload.atrum;
-    const azure = this.azureAliveStars();
+    const azure = this.freeAzureStars();
     const black = this.atrumStar();
     if (atrum && !black?.alive) {
       this.notice('BINTANG HITAM HANCUR — QUINTILE BUTUH 5 BINTANG', 'violet', 1.4);
       return this.reject('not-ready');
     }
-    const shooters = atrum && black ? [...azure, black] : azure;
+    const azureShooters = [...azure]
+      .sort((a, b) => a.pos.distanceToSquared(payload.aimPoint) - b.pos.distanceToSquared(payload.aimPoint))
+      .slice(0, STAR_MAGIC.hasta.maxShooters);
+    const shooters = atrum && black ? [...azureShooters, black] : azureShooters;
     if (shooters.length < 2) return this.reject('not-ready');
     if (this.hastaCd > 0) return this.reject('cooldown');
 
@@ -517,7 +560,10 @@ export class StarMagicSystem {
     if (!payload.infiniteMana && payload.mana < cost) return this.reject('mana');
 
     const power = 0.55 + 0.45 * Math.max(ratio, cfg.minRatio);
-    const dps = (atrum ? cfg.atrumDamagePerSecond : cfg.damagePerSecond) * power;
+    // Six nearest stars carry the barrage; per-beam output scales so total
+    // convergence stays in its tuned band no matter how deep the constellation is.
+    const dpsMult = THREE.MathUtils.clamp(4 / Math.max(1, azureShooters.length), 0.5, 1);
+    const dps = (atrum ? cfg.atrumDamagePerSecond : cfg.damagePerSecond) * power * dpsMult;
     const duration = atrum ? cfg.atrumDuration : cfg.duration;
     const radius = atrum ? cfg.atrumRadius : cfg.radius;
     for (const star of shooters) {
@@ -611,7 +657,7 @@ export class StarMagicSystem {
   public tryFlagellum(payload: StarChargePayload): StarCastResult {
     const atrum = payload.atrum;
     const cfg = STAR_MAGIC.flagellum;
-    const azure = this.azureAliveStars();
+    const azure = this.freeAzureStars();
     const black = this.atrumStar();
     if (atrum && !black?.alive) {
       this.notice('BINTANG HITAM HANCUR — QUINTILE BUTUH 5 BINTANG', 'violet', 1.4);
@@ -876,7 +922,7 @@ export class StarMagicSystem {
     if (!chainActive && this.conjunctionCd > 0) return this.reject('cooldown');
     const cost = Math.max(1, Math.round(cfg.manaCost * (chainActive ? cfg.chainCostFactor : 1)));
     if (!payload.infiniteMana && payload.mana < cost) return this.reject('mana');
-    const alive = this.stars.filter(s => s.alive && s.mode !== 'transit' && s.mode !== 'return' && (!s.atrum || payload.atrum || this.scutumDef.atrum));
+    const alive = this.stars.filter(s => s.alive && s.mode !== 'transit' && s.mode !== 'return' && (!s.atrum || payload.atrum || this.scutumDef.atrum) && !this.isScutumCorner(s));
     const azure = alive.filter(s => !s.atrum);
     const pool = azure.length ? azure : alive;
     if (!pool.length) return this.reject('not-ready');
@@ -956,6 +1002,12 @@ export class StarMagicSystem {
   }
 
   // --------------------------------------------------------------- scutum
+  //
+  // Reactive barrier: dormant while the caster is safe. When a boss strike is
+  // inbound, the nearest living stars abandon their formation slots, rush to
+  // the intercept point, and weave the box there — wherever the attack comes
+  // from. Corner stars are committed while deployed (they hold the wall and
+  // cannot cast); a fallen corner is taken over by the nearest reserve star.
 
   public setScutumDefense(id: DefenseId | null): void {
     const def = id === 'quartile_scutum' || id === 'quintile_atrum_scutum'
@@ -963,6 +1015,7 @@ export class StarMagicSystem {
       : null;
     if (!def) {
       this.scutumEnabled = false;
+      this.undeployScutum();
       return;
     }
     const wasEnabled = this.scutumEnabled;
@@ -973,7 +1026,6 @@ export class StarMagicSystem {
       this.scutumIntegrity = def.integrity;
       this.scutumBroken = false;
       this.scutumReformTimer = 0;
-      this.scutumFormPending = true;
     } else {
       this.scutumIntegrity = Math.max(0, def.integrity * ratio);
     }
@@ -983,10 +1035,15 @@ export class StarMagicSystem {
     return this.scutumEnabled;
   }
 
+  public isScutumDeployed(): boolean {
+    return this.scutumEnabled && this.scutumDeployed && !this.scutumBroken;
+  }
+
   public isScutumActive(): boolean {
-    if (!this.scutumEnabled || this.scutumBroken || this.scutumIntegrity <= 0) return false;
-    if (this.azureAliveStars().length < 4) return false;
-    if (this.scutumDef.atrum && !(this.atrumStar()?.alive)) return false;
+    if (!this.scutumEnabled || !this.scutumDeployed || this.scutumBroken) return false;
+    if (this.scutumDeploy <= 0.35 || this.scutumIntegrity <= 0) return false;
+    if (this.scutumCornerStars.length < 4 || !this.scutumCornerStars.every(st => st.alive)) return false;
+    if (this.scutumDef.atrum && !(this.scutumAtrumNode?.alive ?? false)) return false;
     return true;
   }
 
@@ -994,10 +1051,39 @@ export class StarMagicSystem {
     return this.scutumEnabled && this.scutumBroken;
   }
 
-  /** Keep the barrier frame glued to the caster's view direction. */
+  /** Live corner-star positions for the VFX nodes (front corners + atrum crown). */
+  public scutumCornerView(): THREE.Vector3[] {
+    const out: THREE.Vector3[] = [];
+    for (const star of this.scutumCornerStars) {
+      const t = this.cornerTargets.get(star);
+      if (t) out.push(t);
+    }
+    if (this.scutumAtrumNode) {
+      const t = this.cornerTargets.get(this.scutumAtrumNode);
+      if (t) out.push(t);
+    }
+    return out;
+  }
+
+  /** Set the barrier frame directly (center + direction the front face looks toward). */
   public syncScutum(center: THREE.Vector3, viewDir: THREE.Vector3): void {
     this.scutumCenter.copy(center);
     const fwd = viewDir.clone();
+    if (fwd.lengthSq() < 1e-8) fwd.set(0, 0, -1);
+    fwd.normalize();
+    this.scutumBack.copy(fwd).negate();
+    this.scutumBackSmooth.copy(this.scutumBack);
+    this.scutumDesiredBack.copy(this.scutumBack);
+    this.scutumDesiredCenter.copy(center);
+    const right = new THREE.Vector3().crossVectors(fwd, WORLD_UP);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    this.scutumRight.copy(right);
+    this.scutumUp.crossVectors(this.scutumBack, right).normalize();
+  }
+
+  private applyScutumFrame(): void {
+    const fwd = this.scutumBackSmooth.clone().negate();
     if (fwd.lengthSq() < 1e-8) fwd.set(0, 0, -1);
     fwd.normalize();
     this.scutumBack.copy(fwd).negate();
@@ -1095,6 +1181,11 @@ export class StarMagicSystem {
     if (this.scutumBroken) return;
     this.scutumBroken = true;
     this.scutumIntegrity = 0;
+    this.scutumDeployed = false;
+    this.scutumDeploy = 0;
+    this.scutumCornerStars = [];
+    this.scutumAtrumNode = null;
+    this.cornerTargets.clear();
     const timing = this.scutumDef.atrum ? STAR_MAGIC.scutum.quintile : STAR_MAGIC.scutum.quartile;
     this.scutumReformTimer = timing.reformDelay;
     this.audio.playStarMagic('scutumBreak', this.scutumDef.atrum);
@@ -1104,21 +1195,171 @@ export class StarMagicSystem {
     this.hooks.onNotice('SCUTUM PECAH — MENUNGGU REFORMASI BINTANG', 'cyan', 1.6);
   }
 
-  private stepScutum(dt: number): void {
+  /**
+   * Inbound-strike scan: the nearest boss beam crossing near the caster wins
+   * outright (near-hitscan); otherwise the most imminent predicted bolt hit.
+   * The returned frame centers the box between caster and strike, with the
+   * back vector pointing along the attack's travel direction.
+   */
+  private scanScutumThreat(
+    playerPos: THREE.Vector3,
+  ): { center: THREE.Vector3; back: THREE.Vector3 } | null {
+    const reactive = STAR_MAGIC.scutum.reactive;
+    let beamHit: { center: THREE.Vector3; back: THREE.Vector3; dist: number } | null = null;
+    for (const beam of this.projectiles.beams) {
+      if (!beam.active || beam.team !== 'boss' || beam.inClash) continue;
+      const end = beam.origin.clone().addScaledVector(beam.dir, beam.length);
+      const { dist, point } = segmentPointDistance(beam.origin, end, playerPos);
+      if (dist >= reactive.beamRange) continue;
+      if (!beamHit || dist < beamHit.dist) {
+        beamHit = {
+          center: playerPos.clone().lerp(point, 0.38),
+          back: beam.dir.clone(),
+          dist,
+        };
+      }
+    }
+    if (beamHit) return beamHit;
+    let boltHit: { center: THREE.Vector3; back: THREE.Vector3; tStar: number } | null = null;
+    for (const bolt of this.projectiles.bolts) {
+      if (!bolt.active || bolt.team !== 'boss' || bolt.stagedReveal || bolt.dispersed) continue;
+      const velSq = bolt.vel.lengthSq();
+      if (velSq < 1) continue;
+      const tStar = THREE.MathUtils.clamp(
+        playerPos.clone().sub(bolt.pos).dot(bolt.vel) / velSq, 0, reactive.boltLeadTime,
+      );
+      const closest = bolt.pos.clone().addScaledVector(bolt.vel, tStar);
+      if (closest.distanceTo(playerPos) > reactive.boltMissRadius) continue;
+      if (!boltHit || tStar < boltHit.tStar) {
+        boltHit = {
+          center: playerPos.clone().lerp(closest, 0.3),
+          back: bolt.vel.clone().normalize(),
+          tStar,
+        };
+      }
+    }
+    return boltHit;
+  }
+
+  private tryDeployScutum(threat: { center: THREE.Vector3; back: THREE.Vector3 }): boolean {
+    const reactive = STAR_MAGIC.scutum.reactive;
+    const candidates = this.azureAliveStars()
+      .filter(st => st.mode === 'slot' && !this.isScutumCorner(st))
+      .sort((a, b) => a.pos.distanceToSquared(threat.center) - b.pos.distanceToSquared(threat.center));
+    if (candidates.length < reactive.minStars) {
+      this.notice('BINTANG TIDAK CUKUP — SCUTUM TAK BISA TERBENTUK', 'cyan', 1.2);
+      return false;
+    }
+    let atrumNode: StarAnchor | null = null;
+    if (this.scutumDef.atrum) {
+      const black = this.atrumStar();
+      if (!black?.alive || black.mode !== 'slot') {
+        this.notice('BINTANG HITAM HANCUR — QUINTILE SCUTUM TAK BISA TERBENTUK', 'violet', 1.2);
+        return false;
+      }
+      atrumNode = black;
+    }
+    this.scutumCornerStars = candidates.slice(0, reactive.minStars);
+    this.scutumAtrumNode = atrumNode;
+    this.scutumDeployed = true;
+    this.scutumDeploy = 0;
+    this.scutumThreatTimer = 0;
+    this.scutumCenter.copy(threat.center);
+    this.scutumDesiredCenter.copy(threat.center);
+    this.scutumDesiredBack.copy(threat.back);
+    this.scutumBackSmooth.copy(threat.back);
+    this.applyScutumFrame();
+    this.computeCornerTargets();
+    this.audio.playStarMagic('scutumForm', this.scutumDef.atrum);
+    this.vfx.spawnBurst(threat.center, this.scutumDef.atrum, 1.6, 36);
+    this.vfx.spawnRing(
+      threat.center, WORLD_UP, 9, 0.5,
+      this.scutumDef.atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow,
+    );
+    this.notice(
+      this.scutumDef.atrum ? '五天・星盾 · PERISAI BINTANG HITAM TERBENTUK!' : '四天・星盾 · PERISAI BINTANG TERBENTUK!',
+      this.scutumDef.atrum ? 'violet' : 'cyan', 1.2,
+    );
+    return true;
+  }
+
+  private undeployScutum(): void {
+    if (!this.scutumDeployed && this.scutumCornerStars.length === 0) return;
+    this.scutumDeployed = false;
+    this.scutumDeploy = 0;
+    this.scutumCornerStars = [];
+    this.scutumAtrumNode = null;
+    this.cornerTargets.clear();
+  }
+
+  private computeCornerTargets(): void {
+    const h = this.scutumDef.halfExtents;
+    const combos: Array<[number, number]> = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
+    this.scutumCornerStars.forEach((star, i) => {
+      const combo = combos[Math.min(i, combos.length - 1)];
+      const target = this.scutumCenter.clone()
+        .addScaledVector(this.scutumRight, combo[0] * h.x)
+        .addScaledVector(this.scutumUp, combo[1] * h.y)
+        .addScaledVector(this.scutumBack, -h.z * 0.8);
+      this.cornerTargets.set(star, target);
+    });
+    if (this.scutumAtrumNode) {
+      const target = this.scutumCenter.clone()
+        .addScaledVector(this.scutumUp, h.y * 1.4)
+        .addScaledVector(this.scutumBack, -h.z * 0.8);
+      this.cornerTargets.set(this.scutumAtrumNode, target);
+    }
+  }
+
+  /** A fallen corner is taken over by the nearest reserve star, at a cost. */
+  private replaceScutumCorner(dead: StarAnchor): void {
+    if (this.scutumAtrumNode === dead) {
+      this.notice('BINTANG HITAM PENJAGA PERISAI HANCUR — SCUTUM PECAH!', 'violet', 1.5);
+      this.breakScutum(dead.pos);
+      return;
+    }
+    const idx = this.scutumCornerStars.indexOf(dead);
+    if (idx < 0) return;
+    const target = this.cornerTargets.get(dead) ?? dead.pos.clone();
+    const replacement = this.azureAliveStars()
+      .filter(st => st.mode === 'slot' && st !== dead && !this.isScutumCorner(st))
+      .sort((a, b) => a.pos.distanceToSquared(target) - b.pos.distanceToSquared(target))[0];
+    if (!replacement) {
+      this.breakScutum(target);
+      return;
+    }
+    this.scutumCornerStars[idx] = replacement;
+    this.cornerTargets.delete(dead);
+    this.cornerTargets.set(replacement, target);
+    this.scutumIntegrity *= STAR_MAGIC.scutum.reactive.cornerReplaceFactor;
+    if (this.scutumIntegrity <= 0) {
+      this.breakScutum(target);
+      return;
+    }
+    this.vfx.spawnBurst(target, this.scutumDef.atrum, 1.2, 24);
+    this.notice('BINTANG LAIN MENGAMBIL SISI PERISAI!', this.scutumDef.atrum ? 'violet' : 'cyan', 1.3);
+  }
+
+  private stepScutum(dt: number, playerPos: THREE.Vector3, visible: boolean): void {
     this.scutumSinceHit += dt;
     this.scutumPulse = Math.max(0, this.scutumPulse - dt * 2.6);
     this.scutumAudioCd = Math.max(0, this.scutumAudioCd - dt);
-    if (!this.scutumEnabled) return;
+    if (!this.scutumEnabled) {
+      this.undeployScutum();
+      return;
+    }
     const timing = this.scutumDef.atrum ? STAR_MAGIC.scutum.quintile : STAR_MAGIC.scutum.quartile;
+    const reactive = STAR_MAGIC.scutum.reactive;
     if (this.scutumBroken) {
       this.scutumReformTimer -= dt;
-      // Reform only once the reform beat elapsed AND the required stars live.
-      const starsReady = this.azureAliveStars().length >= 4
+      // Reform only once the reform beat elapsed AND the corner stars live.
+      const starsReady = this.azureAliveStars().length >= reactive.minStars
         && (!this.scutumDef.atrum || (this.atrumStar()?.alive ?? false));
       if (this.scutumReformTimer <= 0 && starsReady) {
         this.scutumBroken = false;
         this.scutumIntegrity = this.scutumDef.integrity * timing.reformRatio;
-        this.scutumFormPending = true;
+        this.vfx.spawnBurst(playerPos, this.scutumDef.atrum, 1.3, 26);
+        this.notice('SCUTUM REFORMASI — SIAGA LAGI', this.scutumDef.atrum ? 'violet' : 'cyan', 1.2);
       }
       return;
     }
@@ -1127,6 +1368,30 @@ export class StarMagicSystem {
         this.scutumDef.integrity,
         this.scutumIntegrity + timing.regenRate * dt,
       );
+    }
+    const threat = visible ? this.scanScutumThreat(playerPos) : null;
+    if (!this.scutumDeployed) {
+      if (threat) this.tryDeployScutum(threat);
+      return;
+    }
+    this.scutumDeploy = Math.min(1, this.scutumDeploy + dt / reactive.deployTime);
+    if (threat) {
+      this.scutumThreatTimer = 0;
+      this.scutumDesiredCenter.copy(threat.center);
+      this.scutumDesiredBack.copy(threat.back);
+    } else {
+      this.scutumThreatTimer += dt;
+    }
+    // The wall slides to stay between the caster and the strike.
+    const followK = 1 - Math.exp(-9 * dt);
+    this.scutumCenter.lerp(this.scutumDesiredCenter, followK);
+    this.scutumBackSmooth.lerp(this.scutumDesiredBack, followK);
+    if (this.scutumBackSmooth.lengthSq() > 1e-8) this.scutumBackSmooth.normalize();
+    this.applyScutumFrame();
+    this.computeCornerTargets();
+    if (this.scutumThreatTimer >= reactive.undeployDelay) {
+      this.vfx.spawnBurst(this.scutumCenter, this.scutumDef.atrum, 0.9, 18);
+      this.undeployScutum();
     }
   }
 
@@ -1155,7 +1420,7 @@ export class StarMagicSystem {
   private updateStarDodges(dt: number): void {
     const radius = STAR_MAGIC.stars.collisionRadius;
     for (const star of this.stars) {
-      if (!star.alive || star.mode !== 'slot') {
+      if (!star.alive || star.mode !== 'slot' || this.isScutumCorner(star)) {
         this.dodgeOffsets.delete(star);
         continue;
       }
@@ -1226,7 +1491,7 @@ export class StarMagicSystem {
   ): THREE.Vector3[] {
     const cfg = STAR_MAGIC.stars;
     const out: THREE.Vector3[] = this.stars.map(s => s.pos.clone());
-    const present = this.stars.filter(s => s.alive && (s.mode === 'slot' || s.mode === 'return'));
+    const present = this.stars.filter(s => s.alive && (s.mode === 'slot' || s.mode === 'return') && !this.isScutumCorner(s));
     const azurePresent = present.filter(s => !s.atrum);
     const atrumPresent = showFive ? present.find(s => s.atrum) : undefined;
     const assign = new Map<StarAnchor, THREE.Vector3>();
@@ -1238,7 +1503,7 @@ export class StarMagicSystem {
       present.forEach((star, rank) => {
         const side = rank % 2 === 0 ? -1 : 1;
         assign.set(star, playerPos.clone()
-          .addScaledVector(velDir, -(7 + rank * 4.2))
+          .addScaledVector(velDir, -(7 + rank * (present.length > 6 ? 3.4 : 4.2)))
           .addScaledVector(right, side * 2.8)
           .addScaledVector(up2, 1.2 + (rank % 3) * 0.9));
       });
@@ -1258,7 +1523,7 @@ export class StarMagicSystem {
       const n = azurePresent.length;
       azurePresent.forEach((star, j) => {
         assign.set(star, center.clone()
-          .addScaledVector(right, (j - (n - 1) / 2) * 6)
+          .addScaledVector(right, (j - (n - 1) / 2) * THREE.MathUtils.clamp(40 / Math.max(1, n), 3, 6))
           .addScaledVector(up2, (j % 2) * 2.2 - 0.6));
       });
       if (atrumPresent) assign.set(atrumPresent, center.clone().addScaledVector(up2, 3.6));
@@ -1275,13 +1540,20 @@ export class StarMagicSystem {
         rx *= 1.7;
         ry *= 1.3;
       }
-      const offsets: Array<[number, number]> = azurePresent.length >= 4
-        ? [[-1, 1], [1, 1], [1, -1], [-1, -1]]
-        : azurePresent.length === 3
-          ? [[-1, 0.85], [1, 0.85], [0, -1]]
-          : azurePresent.length === 2
-            ? [[-0.95, 0], [0.95, 0]]
-            : [[0, 1.15]];
+      // Nine-star constellation: corners first, then edge midpoints, then the crown.
+      const GRID: Array<[number, number]> = [
+        [-1, 1], [1, 1], [1, -1], [-1, -1],
+        [0, 1], [0, -1], [-1, 0], [1, 0],
+        [0, 1.45],
+      ];
+      const trio: Array<[number, number]> = [[-1, 0.85], [1, 0.85], [0, -1]];
+      const duo: Array<[number, number]> = [[-0.95, 0], [0.95, 0]];
+      const solo: Array<[number, number]> = [[0, 1.15]];
+      const offsets = azurePresent.length >= 4
+        ? GRID.slice(0, Math.min(GRID.length, azurePresent.length))
+        : azurePresent.length === 3 ? trio
+          : azurePresent.length === 2 ? duo
+            : solo;
       azurePresent.forEach((star, j) => {
         const [ox, oy] = offsets[Math.min(j, offsets.length - 1)];
         const p = base.clone().addScaledVector(right, ox * rx).addScaledVector(up2, oy * ry);
@@ -1369,7 +1641,7 @@ export class StarMagicSystem {
       this.conjChainTimer -= dt;
       if (this.conjChainTimer <= 0) this.conjChainCount = 0;
     }
-    this.stepScutum(dt);
+    this.stepScutum(dt, playerPos, visible);
 
     // Basis toward the aim for the free constellation.
     const aimDir = aimPoint.clone().sub(playerPos);
@@ -1380,23 +1652,10 @@ export class StarMagicSystem {
     right.normalize();
     const up2 = new THREE.Vector3().crossVectors(right, aimDir).normalize();
 
-    this.syncScutum(playerPos, playerForward);
-
-    if (this.scutumFormPending) {
-      this.scutumFormPending = false;
-      this.audio.playStarMagic('scutumForm', this.scutumDef.atrum);
-      this.vfx.spawnBurst(playerPos, this.scutumDef.atrum, 1.3, 26);
-      this.hooks.onNotice(
-        this.scutumDef.atrum ? '五天・黒盾 · QUINTILE ATRUM SCUTUM!' : '四天・星盾 · QUARTILE SCUTUM!',
-        this.scutumDef.atrum ? 'violet' : 'cyan',
-        1.5,
-      );
-    }
-
     // --- Smart formation brain: threat scan, mode pick (hysteresis), dodges ---
     this.threatNearPlayer = this.detectThreatNearPlayer(playerPos);
     let desiredFormation: StarFormationMode = 'constellation';
-    if (this.hastaPreview && !this.scutumEnabled) desiredFormation = 'battery';
+    if (this.hastaPreview && !this.scutumDeployed) desiredFormation = 'battery';
     else if (this.threatNearPlayer || this.playerVel.length() > 48) desiredFormation = 'scatter';
     else if (this.vengeanceTimer > 0) desiredFormation = 'duel';
     else if (this.bossHpFraction() < 0.3 && !this.boss.isDefeated()) desiredFormation = 'duel';
@@ -1413,13 +1672,15 @@ export class StarMagicSystem {
     }
     this.updateStarDodges(dt);
     // Idle syphon: a calm constellation trickles mana back to the caster.
-    this.syphonActive = visible && !this.scutumEnabled && this.formationMode === 'constellation'
+    this.syphonActive = visible && !this.scutumDeployed && this.formationMode === 'constellation'
       && this.playerVel.length() < 3 && !this.threatNearPlayer;
     if (this.syphonActive) {
-      this.syphonAcc += dt;
+      // Deeper constellation, richer trickle — still a trickle, never a refill.
+      const syphonRate = Math.min(2.5, 0.25 * this.azureAliveStars().length);
+      this.syphonAcc += dt * syphonRate;
       while (this.syphonAcc >= 1) {
         this.syphonAcc -= 1;
-        this.hooks.onStarIdleMana(2);
+        this.hooks.onStarIdleMana(1);
       }
     } else {
       this.syphonAcc = 0;
@@ -1428,15 +1689,8 @@ export class StarMagicSystem {
     // Desired constellation slots.
     const showFive = atrumActive || (this.scutumEnabled && this.scutumDef.atrum);
     const slotCount = showFive ? STAR_MAGIC.stars.totalCount : STAR_MAGIC.stars.azureCount;
-    let slots: THREE.Vector3[];
-    if (this.scutumEnabled) {
-      const h = this.scutumDef.halfExtents;
-      slots = constellationSlots(
-        playerPos, this.scutumRight, this.scutumUp, h.x, h.y, this.scutumDef.atrum,
-      );
-    } else {
-      slots = this.computeSmartSlots(playerPos, aimPoint, right, up2, aimDir, showFive);
-    }
+    // Formation always governs free stars; deployed barrier corners override below.
+    const slots = this.computeSmartSlots(playerPos, aimPoint, right, up2, aimDir, showFive);
 
     const follow = 1 - Math.exp(-3.4 * dt);
     const views: StarView[] = [];
@@ -1484,7 +1738,12 @@ export class StarMagicSystem {
             star.pos.addScaledVector(toSlot.divideScalar(dist), step);
           }
         } else {
-          star.pos.lerp(slot, follow);
+          const cornerTarget = this.scutumDeployed ? this.cornerTargets.get(star) : undefined;
+          if (cornerTarget) {
+            star.pos.lerp(cornerTarget, 1 - Math.exp(-14 * dt));
+          } else {
+            star.pos.lerp(slot, follow);
+          }
         }
       }
       const grow = THREE.MathUtils.clamp(star.age / STAR_MAGIC.stars.growInTime, 0, 1);
@@ -1496,7 +1755,7 @@ export class StarMagicSystem {
           : 0;
       const conjCharge = this.conjChannel?.target === star ? this.conjChannel.ratio : 0;
       const travelCharge = star.mode === 'slot' ? 0 : star.mode === 'anchored' ? 0.75 : 1;
-      const charge = Math.max(hastaCharge, conjCharge, travelCharge, this.syphonActive ? 0.35 : 0, this.vengeanceTimer > 0 ? 0.3 : 0, this.flagellumPreview ? 0.75 : 0);
+      const charge = Math.max(hastaCharge, conjCharge, travelCharge, this.syphonActive ? 0.35 : 0, this.vengeanceTimer > 0 ? 0.3 : 0, this.flagellumPreview ? 0.75 : 0, this.isScutumCorner(star) ? 0.85 : 0);
       views.push({
         pos: star.pos, atrum: star.atrum, alive: star.alive && inUse,
         scale: grow, charge,
@@ -1539,8 +1798,8 @@ export class StarMagicSystem {
       this.vfx.setLashPreview([], null, null, 0, false);
     }
 
-    // Scutum barrier view.
-    if (this.scutumEnabled) {
+    // Scutum barrier view — only while reactively deployed at the intercept.
+    if (this.scutumEnabled && this.scutumDeployed) {
       this.vfx.setScutum({
         center: this.scutumCenter,
         right: this.scutumRight,
@@ -1551,6 +1810,8 @@ export class StarMagicSystem {
         ratio: THREE.MathUtils.clamp(this.scutumIntegrity / this.scutumDef.integrity, 0, 1),
         broken: this.scutumBroken,
         pulse: this.scutumPulse,
+        deploy: this.scutumDeploy,
+        corners: this.scutumCornerView(),
       });
     } else {
       this.vfx.setScutum(null);

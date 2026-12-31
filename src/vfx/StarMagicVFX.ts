@@ -28,6 +28,10 @@ export interface ScutumView {
   half: BoxHalfExtents;
   atrum: boolean;
   ratio: number;
+  /** 0..1 phase-in while corner stars rush into place. */
+  deploy: number;
+  /** Live corner-star positions (front corners + optional atrum crown). */
+  corners?: readonly THREE.Vector3[];
   broken: boolean;
   pulse: number;
 }
@@ -428,8 +432,9 @@ export class StarMagicVFX {
     const gemWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const gemAtrum = new THREE.MeshBasicMaterial({ color: 0xe9deff });
 
-    for (let i = 0; i < 5; i++) {
-      const atrum = i === 4;
+    // Rig count tracks STAR_MAGIC.stars.totalCount (9 azure + 1 atrum).
+    for (let i = 0; i < 10; i++) {
+      const atrum = i === 9;
       const group = new THREE.Group();
 
       const body = new THREE.Mesh(starGeo, atrum ? atrumBody : azureBody);
@@ -624,21 +629,21 @@ export class StarMagicVFX {
 
     // ---- Flagellum whip: hot core cylinders + camera-facing shader ribbon ----
     const segGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
-    for (let i = 0; i < 130; i++) {
+    for (let i = 0; i < 190; i++) {
       const core = new THREE.Mesh(segGeo, this.azureCoreMat);
       core.visible = false;
       core.renderOrder = 22;
       scene.add(core);
       this.whipCore.push(core);
     }
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 14; i++) {
       const seg = new THREE.Mesh(segGeo, this.previewMatAzure);
       seg.visible = false;
       seg.renderOrder = 20;
       scene.add(seg);
       this.previewSegs.push(seg);
     }
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 14; i++) {
       const seg = new THREE.Mesh(segGeo, this.previewMatAzure);
       seg.visible = false;
       seg.renderOrder = 20;
@@ -662,7 +667,7 @@ export class StarMagicVFX {
     });
     this.whipRibbonMatAzure = makeRibbonMat(STAR_COLORS.azureDeep, STAR_COLORS.azureGlow);
     this.whipRibbonMatAtrum = makeRibbonMat(STAR_COLORS.atrumDeep, STAR_COLORS.atrumGlow);
-    for (let l = 0; l < 5; l++) {
+    for (let l = 0; l < 7; l++) {
       const geo = new THREE.BufferGeometry();
       const pos = new Float32Array(MAX_WHIP_POINTS * 2 * 3);
       const uv = new Float32Array(MAX_WHIP_POINTS * 2 * 2);
@@ -706,7 +711,7 @@ export class StarMagicVFX {
       return [sprite, mat];
     };
     [this.convergenceFlare, this.convergenceFlareMat] = makeFlare(STAR_COLORS.azureGlow, 6);
-    for (let l = 0; l < 5; l++) {
+    for (let l = 0; l < 7; l++) {
       const [sprite, mat] = makeFlare(STAR_COLORS.azureGlow, 7);
       this.lashTipFlares.push({ sprite, mat });
     }
@@ -943,7 +948,9 @@ export class StarMagicVFX {
     this.scutumGroup.position.copy(view.center);
     this.tmpMat.makeBasis(view.right, view.up, view.forward);
     this.scutumGroup.quaternion.setFromRotationMatrix(this.tmpMat);
-    this.scutumGroup.scale.set(view.half.x, view.half.y, view.half.z);
+    const deployK = THREE.MathUtils.clamp(view.deploy, 0, 1);
+    const growK = 0.82 + 0.18 * deployK;
+    this.scutumGroup.scale.set(view.half.x * growK, view.half.y * growK, view.half.z * growK);
     if (this.scutumAtrum !== view.atrum) {
       this.scutumAtrum = view.atrum;
       const fill = view.atrum ? STAR_COLORS.scutumAtrumFill : STAR_COLORS.scutumFill;
@@ -953,16 +960,30 @@ export class StarMagicVFX {
     }
     const flicker = view.broken ? 0.5 + Math.sin(this.scutumTime * 31) * 0.3 : 0;
     const u = this.scutumFillMat.uniforms;
-    (u.uOpacity.value as number) = (0.17 + view.pulse * 0.1 + (1 - view.ratio) * 0.06) * (view.broken ? 0.55 : 1) * (1 - flicker * 0.4);
+    (u.uOpacity.value as number) = (0.17 + view.pulse * 0.1 + (1 - view.ratio) * 0.06) * (view.broken ? 0.55 : 1) * (1 - flicker * 0.4) * deployK;
     (u.uPulse.value as number) = view.pulse;
     (u.uBroken.value as number) = view.broken ? 1 : 0;
-    this.scutumEdgeMat.opacity = (0.65 + view.pulse * 0.35) * (view.broken ? 0.45 : 1) * (1 - flicker * 0.4);
+    this.scutumEdgeMat.opacity = (0.65 + view.pulse * 0.35) * (view.broken ? 0.45 : 1) * (1 - flicker * 0.4) * deployK;
     const nodeScale = (1 + view.pulse * 1.6 + Math.sin(this.scutumTime * 3.2) * 0.15) * (view.broken ? 0.5 : 1);
-    for (const node of this.scutumCorners) {
+    // Front nodes ride their living corner stars; the crown node rides the atrum star.
+    const frontNodeIdx = [3, 2, 1, 0]; // system TL,TR,BR,BL -> construction front nodes
+    this.scutumCorners.forEach((node, ni) => {
       node.scale.setScalar(nodeScale);
       node.rotation.y = this.scutumTime * 2.4;
       node.rotation.x = this.scutumTime * 1.3;
-    }
+      if (view.corners) {
+        const ci = frontNodeIdx.indexOf(ni);
+        const world = ci >= 0 ? view.corners[ci] : ni === 6 ? view.corners[4] : undefined;
+        if (world) {
+          this.tmpA.copy(world).sub(view.center);
+          node.position.set(
+            this.tmpA.dot(view.right) / Math.max(0.001, view.half.x * growK),
+            this.tmpA.dot(view.up) / Math.max(0.001, view.half.y * growK),
+            this.tmpA.dot(view.forward) / Math.max(0.001, view.half.z * growK),
+          );
+        }
+      }
+    });
   }
 
   /** Draw every living Flagellum lash: shader ribbon + hot core + tip flare. */
@@ -1073,7 +1094,7 @@ export class StarMagicVFX {
       }
     }
     // The caster's own thread to the nearest ready star rides the last slot.
-    const handSeg = this.lashPreviewSegs[5];
+    const handSeg = this.lashPreviewSegs[this.lashPreviewSegs.length - 1];
     if (handSeg && target && playerPos && starPositions.length > 0) {
       handSeg.material = mat;
       handSeg.visible = true;

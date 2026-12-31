@@ -165,8 +165,6 @@ const optRagdoll = document.getElementById('opt-ragdoll') as HTMLInputElement;
 const optLock = document.getElementById('opt-lock') as HTMLInputElement;
 const optAutoDef = document.getElementById('opt-autodef') as HTMLInputElement;
 const optInfinity = document.getElementById('opt-infinity') as HTMLInputElement;
-const optScutum = document.getElementById('opt-scutum') as HTMLInputElement;
-const optAtrumScutum = document.getElementById('opt-atrum-scutum') as HTMLInputElement;
 const optInfMana = document.getElementById('opt-infmana') as HTMLInputElement;
 const optGodMode = document.getElementById('opt-godmode') as HTMLInputElement;
 const optBoss = document.getElementById('opt-boss') as HTMLInputElement;
@@ -183,8 +181,6 @@ let lastEpicNoticeId = 0;
 function syncDefenseControls(activeDefense: HudState['activeDefense'], infinityActive: boolean): void {
   setChecked(optAutoDef, activeDefense === 'hex_aegis');
   setChecked(optInfinity, activeDefense === 'infinity_veil');
-  setChecked(optScutum, activeDefense === 'quartile_scutum');
-  setChecked(optAtrumScutum, activeDefense === 'quintile_atrum_scutum');
   setClass(btnHudInfinity, 'active', infinityActive);
   setText(btnHudInfinity, infinityActive ? '∞ ON' : '∞ OFF');
   btnHudInfinity.setAttribute('aria-pressed', String(infinityActive));
@@ -812,8 +808,6 @@ optRagdoll.checked = engine.sandbox.ragdollCamera;
 optLock.checked = engine.sandbox.targetLock;
 optAutoDef.checked = engine.getActiveDefense() === 'hex_aegis';
 optInfinity.checked = engine.getActiveDefense() === 'infinity_veil';
-optScutum.checked = engine.getActiveDefense() === 'quartile_scutum';
-optAtrumScutum.checked = engine.getActiveDefense() === 'quintile_atrum_scutum';
 
 // A phone/tablet without a precise pointer cannot aim with the mouse. Keep its
 // touch controls on instead of letting the sandbox switch hand it pointer-lock
@@ -996,12 +990,6 @@ optAutoDef.addEventListener('change', () => {
 });
 optInfinity.addEventListener('change', () => {
   if (optInfinity.checked) engine.setActiveDefense('infinity_veil');
-});
-optScutum.addEventListener('change', () => {
-  if (optScutum.checked) engine.setActiveDefense('quartile_scutum');
-});
-optAtrumScutum.addEventListener('change', () => {
-  if (optAtrumScutum.checked) engine.setActiveDefense('quintile_atrum_scutum');
 });
 optInfMana.addEventListener('change', () => {
   engine.sandbox.infiniteMana = optInfMana.checked;

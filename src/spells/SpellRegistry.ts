@@ -755,7 +755,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
       pc: 'Tahan klik kiri. Setiap bintang yang hidup menembak bergantian ke bidikanmu — gerakkan kursor untuk menyapu beam antar bintang.',
       mobile: 'Tahan tombol FIRE untuk barrage bintang bergantian. Geser layar saat menahan untuk mengarahkan beam-nya.',
       mechanics: [
-        'BINTANG JANGKAR: 4 bintang runcing bercahaya melayang di depanmu sebagai konstelasi permanen. Beam individual keluar dari posisi bintang sungguhan, bukan dari tangan.',
+        'BINTANG JANGKAR: 9 bintang runcing bercahaya melayang di depanmu sebagai konstelasi hidup. Beam individual keluar dari posisi bintang sungguhan, bukan dari tangan.',
         'BERGANTIAN: Satu bintang menembak tiap 0.3 detik. Jika satu bintang dihancurkan Boss, barrage berlanjut dari bintang yang tersisa — tetapi total output turun.',
         'BINTANG BISA HANCUR: Proyektil & beam Boss yang menyentuh bintang menghancurkannya. Bintang yang pecah tidak langsung beregenerasi (6 detik) — canon weakness Yuno.',
       ],
@@ -780,17 +780,17 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'star',
     stats: { power: 88, speed: 74, control: 80, impact: 92 },
     summary:
-      '四天 (empat bintang) menyatu: cahaya dari keempat bintang dikonvergensikan menjadi satu badai beam menusuk ke satu titik. Hasta adalah bahasa Latin untuk “tombak”.',
+      '星槍: sembilan bintang berkonstelasi — enam terdekat menyatukan cahayanya menjadi satu badai beam menusuk ke satu titik. Hasta adalah bahasa Latin untuk “tombak”.',
     guide: {
-      pc: 'Tahan klik kanan / F untuk mengisi konvergensi — garis cahaya dari 4 bintang menuju titik bidikmu. Lepaskan untuk meledakkan empat beam sekaligus.',
+      pc: 'Tahan klik kanan / F untuk mengisi konvergensi — garis cahaya dari 6 bintang terdekatmu menuju titik bidikmu. Lepaskan untuk meledakkan keenam beam sekaligus.',
       mobile: 'Tahan HEAVY sampai reticle penuh, lalu lepas. Tap singkat tetap menembak dengan daya lebih kecil.',
       mechanics: [
-        'KONVERGENSI 4 BINTANG: Keempat bintang menembak serentak ke titik bidik. Charge penuh = empat beam sekaligus menghantam satu titik dengan damage total terbesar.',
+        'KONVERGENSI BINTANG: Enam bintang terdekat menembak serentak ke titik bidik; sisanya siaga di reserve. Charge penuh = keenam beam menghantam satu titik dengan damage total terbesar.',
         'GARIS BIDIK: Saat mengisi, beam cahaya tipis menghubungkan bintang ke titik konvergensi — pembaca serangan jelas, jadi bidiklah dengan teliti sebelum lepas.',
         'JUMLAH BINTANG HIDUP: Beam hanya keluar dari bintang yang hidup. Bintang yang hancur mengurangi jumlah beam sampai ia beregenerasi.',
       ],
       proTip:
-        'Bidik titik di dada Boss, bukan tepi tubuhnya: keempat beam menyatu di titik bidik, jadi satu meleset pun tetap mengenai jika titiknya di inti.',
+        'Bidik titik di dada Boss, bukan tepi tubuhnya: beam-beam itu menyatu di titik bidik, jadi satu meleset pun tetap mengenai jika titiknya di inti.',
     },
   },
 
@@ -810,10 +810,10 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'star_atrum',
     stats: { power: 96, speed: 78, control: 78, impact: 98 },
     summary:
-      '五天・黒槍: varian Anti Magic dengan bintang kelima yang hitam. Cahaya hitam dari lima bintang — termasuk bintang Anti Magic milik Asta — menyatu menjadi satu beam kehampaan raksasa.',
+      '五天・黒槍: varian Anti Magic dengan satu bintang hitam. Cahaya hitam bintang Anti Magic milik Asta menyatu dengan beam azure menjadi badai kehampaan raksasa.',
     guide: {
-      pc: 'Tahan klik kanan / F untuk mengisi. Bintang hitam kelima bergabung ke konstelasi. Lepaskan untuk lima beam hitam yang konvergen.',
-      mobile: 'Tahan HEAVY hingga penuh lalu lepas — lima beam hitam menembak serentak ke titik bidik.',
+      pc: 'Tahan klik kanan / F untuk mengisi. Bintang hitam bergabung ke konstelasi. Lepaskan untuk enam beam azure + satu beam hitam yang konvergen.',
+      mobile: 'Tahan HEAVY hingga penuh lalu lepas — tujuh beam menembak serentak ke titik bidik.',
       mechanics: [
         'BINTANG KELIMA: Bintang hitam Anti Magic muncul di puncak konstelasi. Wajib hidup — jika hancur, varian ini tidak bisa dilepas sampai ia beregenerasi (8.5 detik).',
         'CAHAYA HITAM: Lima beam hitam dengan damage & radius lebih besar dari Quartile Hasta, ditukar cooldown lebih panjang.',
@@ -832,7 +832,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     slot: 'signature',
     element: 'Star Magic · Quartile',
     castType: 'Hold to Charge · Starlight Lashes',
-    manaCostLabel: '16 MP / Lilitan',
+    manaCostLabel: '13 MP / Lilitan',
     cooldownLabel: '6.5 dtk',
     colorHex: '#6ecbff',
     accentHex: '#fff6d8',
@@ -842,10 +842,10 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     summary:
       '四天・星鞭: setiap bintang Yuno adalah cambuknya sendiri. Tahan SIGNATURE untuk memanggil lilitan cahaya dari konstelasi — cambuk melilit spiral mengelilingi Boss, mengencang, lalu menyentak (snap). Flagellum = Latin untuk “cambuk”.',
     guide: {
-      pc: 'TAHAN E / 3 untuk mengisi daya: bintang-bintang hidupmu melesat dan melilitkan satu lilitan cahaya per bintang mengelilingi Boss. LEPAS untuk mengencangkan jeratan & menyentak. Charge penuh = 4 lilitan.',
+      pc: 'TAHAN E / 3 untuk mengisi daya: bintang-bintang hidupmu melesat dan melilitkan satu lilitan cahaya per bintang mengelilingi Boss. LEPAS untuk mengencangkan jeratan & menyentak. Charge penuh = 6 lilitan.',
       mobile: 'TAHAN SIGNATURE: semua bintang melilitkan cambuknya ke Boss; lepas untuk mengencangkan & menyentak.',
       mechanics: [
-        'SATU BINTANG, SATU CAMBUK: Jumlah lilitan = jumlah bintang azure yang hidup (maks 4). Satu bintang hancur = satu cambuk hilang — jaga konstelasi tetap utuh.',
+        'SATU BINTANG, SATU CAMBUK: Jumlah lilitan = jumlah bintang azure yang hidup (maks 6). Satu bintang hancur = satu cambuk hilang — jaga konstelasi tetap utuh.',
         'LILITAN & SENTAKAN: Setelah melilit, jeratan mengencang dengan damage per lilitan, lalu SNAP memberi damage bonus bila ≥3 lilitan mendarat.',
         'PIN PENUH: Charge ≥75% (4 lilitan) mengunci Boss 1,6 detik — tidak bisa menyerang sama sekali. Jendela gratis untuk Hasta penuh atau kabur.',
       ],
@@ -862,7 +862,7 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     slot: 'signature',
     element: 'Star Magic · Anti Magic',
     castType: 'Hold to Charge · Starlight Lashes',
-    manaCostLabel: '16–22 MP / Lilitan',
+    manaCostLabel: '13–18 MP / Lilitan',
     cooldownLabel: '8.5 dtk',
     colorHex: '#8b6cff',
     accentHex: '#d9ccff',
@@ -870,12 +870,12 @@ export const SPELL_CATALOG: Record<SpellId, SpellDefinition> = {
     sigilVariant: 'star_atrum',
     stats: { power: 95, speed: 94, control: 74, impact: 96 },
     summary:
-      '五天・黒鞭: bintang kelima yang hitam ikut melilit — cambuk ungu Anti Magic selalu menjadi lilitan terakhir dan terkeras, lalu seluruh jeratan menyentak sekaligus.',
+      '五天・黒鞭: bintang hitam ikut melilit terakhir — cambuk ungu Anti Magic selalu menjadi lilitan terkeras, lalu seluruh jeratan menyentak sekaligus.',
     guide: {
-      pc: 'TAHAN E / 3: kelima bintang (termasuk bintang hitam) melilitkan cambuknya mengelilingi Boss. Lepas untuk jeratan + snap pamungkas.',
-      mobile: 'TAHAN SIGNATURE: lima cambuk bintang melilit & menyentak Boss.',
+      pc: 'TAHAN E / 3: bintang-bintang terdekatmu (6 azure + bintang hitam) melilitkan cambuknya mengelilingi Boss. Lepas untuk jeratan + snap pamungkas.',
+      mobile: 'TAHAN SIGNATURE: tujuh cambuk bintang melilit & menyentak Boss.',
       mechanics: [
-        'LILITAN KELIMA HITAM: Bintang hitam selalu mencambuk terakhir dengan damage & stagger terbesar — varian ini butuh bintang kelima hidup.',
+        'LILITAN HITAM TERAKHIR: Bintang hitam selalu mencambuk terakhir dengan damage & stagger terbesar — varian ini butuh bintang hitam hidup.',
         'SNAP ANTI MAGIC: Bonus sentakan & pin lebih kuat dari Quartile; cocok menembus perlindungan Boss yang sedang aktif.',
         'PIN PENUH: 4+ lilitan mengunci Boss total — damage eksekusi selama pin tidak diganggu sama sekali.',
       ],

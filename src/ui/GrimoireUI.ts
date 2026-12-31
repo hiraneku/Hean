@@ -194,6 +194,8 @@ export class GrimoireUI {
       if (!isDefenseId(defenseId)) return;
       this.onSelectDefense(defenseId);
       this.activeDefense = defenseId;
+      // Exclusive by construction: sync paints exactly this one card active.
+      this.syncDefense(defenseId);
       this.dropMessage = `${DEFENSE_LIST.find(defense => defense.id === defenseId)?.name ?? defenseId} dipilih sebagai defence aktif. Hanya satu defence yang berjalan.`;
       this.render();
       return;
@@ -404,7 +406,7 @@ export class GrimoireUI {
       const meta = isHex
         ? 'AUTONOMOUS HEX FORMATION'
         : isScutum
-          ? (defense.id === 'quintile_atrum_scutum' ? 'BLACK-STAR BARRIER · INTEGRITY' : 'FOUR-STAR BARRIER · INTEGRITY')
+          ? (defense.id === 'quintile_atrum_scutum' ? 'BLACK-STAR BARRIER · REACTIVE INTEGRITY' : 'REACTIVE STAR BARRIER · INTEGRITY')
           : 'NULLIFICATION BUBBLE · NO COOLDOWN';
       return `
         <button type="button" class="g-defense-card defense-${defense.id} ${selected ? 'selected' : ''}"

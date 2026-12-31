@@ -54,7 +54,7 @@ export interface StarScutumDefinition extends DefenseMetadata {
   readonly integrity: number;
   /** Fraction of incoming damage actually paid into the integrity pool. */
   readonly absorbFactor: number;
-  /** Oriented-box half extents around the caster, in world units. */
+  /** Oriented-box half extents around the intercept point, in world units. */
   readonly halfExtents: { readonly x: number; readonly y: number; readonly z: number };
   readonly accentColor: number;
 }
@@ -105,7 +105,7 @@ export const DEFENSE_CATALOG: DefenseCatalogMap = {
     id: 'quartile_scutum',
     name: 'Quartile Scutum',
     behavior: 'quartile_scutum',
-    description: 'Yuno\'s Star Magic defence: four living stars form a rectangular light barrier around the caster. It absorbs attacks into its integrity pool and shatters under sustained pressure before reforming.',
+    description: 'Yuno\'s Star Magic defence: when a strike is inbound, living stars rush to the intercept point and weave a rectangular light barrier wherever the attack comes from — front, back, or above. Dormant while you are safe; absorbs into its integrity pool and shatters under sustained pressure before reforming.',
     color: 0x6ecbff,
     starCount: 4,
     atrum: false,
@@ -118,7 +118,7 @@ export const DEFENSE_CATALOG: DefenseCatalogMap = {
     id: 'quintile_atrum_scutum',
     name: 'Quintile Atrum Scutum',
     behavior: 'quintile_atrum_scutum',
-    description: 'Five-star Anti-Magic variant: a black rectangular barrier whose fifth black star swallows attacks. Much tougher than Quartile Scutum, but it needs the black star alive.',
+    description: 'Five-star Anti-Magic variant: the same reactive star barrier, crowned by the black star. Much tougher than Quartile Scutum, but it needs the black star alive to form at all.',
     color: 0x8b6cff,
     starCount: 5,
     atrum: true,

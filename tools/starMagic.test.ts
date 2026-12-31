@@ -252,7 +252,7 @@ test('hasta needs a full constellation, charges, and converges beams', () => {
   system.updateHastaCharge(true, 1, false, new THREE.Vector3(0, 34, -52));
   const result = system.tryHasta({ ...payload(), ratio: 1 });
   assert.equal(result.accepted, true);
-  assert.equal(beams.length, 4, 'four gold stars converge');
+  assert.equal(beams.length, STAR_MAGIC.hasta.maxShooters, 'six nearest azure stars converge');
   assert.equal(system.canStartHasta(false), false, 'hasta cooldown engaged');
 
   // Atrum Hasta needs the black star alive and fires five beams.
@@ -261,7 +261,7 @@ test('hasta needs a full constellation, charges, and converges beams', () => {
   assert.equal(fresh.system.canStartHasta(true), true);
   const atrum = fresh.system.tryHasta({ ...payload({ atrum: true }), ratio: 0.8 });
   assert.equal(atrum.accepted, true);
-  assert.equal(fresh.beams.length, 5);
+  assert.equal(fresh.beams.length, STAR_MAGIC.hasta.maxShooters + 1, 'atrum star joins the barrage');
 });
 
 test('flagellum: full charge wraps one lash per star, snaps, pins, and cools down', () => {
@@ -273,17 +273,17 @@ test('flagellum: full charge wraps one lash per star, snaps, pins, and cools dow
 
   const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1 }));
   assert.equal(cast.accepted, true);
-  assert.equal(cast.manaCost, 4 * cfg.manaCostPerCoil);
+  assert.equal(cast.manaCost, (cfg.maxCoils - 1) * cfg.manaCostPerCoil);
   const recast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1 }));
   assert.equal(recast.accepted, false, 'cooldown gates the next cast');
 
   for (let i = 0; i < 80; i++) {
     system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
   }
-  // 4 azure coils slice in during the constrict, then the snap finisher lands.
-  assert.equal(starHits.length, 5, `expected 4 coils + snap, got ${starHits.length}`);
+  // 6 azure coils slice in during the constrict, then the snap finisher lands.
+  assert.equal(starHits.length, cfg.maxCoils, `expected 6 coils + snap, got ${starHits.length}`);
   const total = starHits.reduce((acc, h) => acc + h.damage, 0);
-  assert.equal(total, 4 * cfg.damagePerCoil + cfg.snapBonusDamage);
+  assert.equal(total, (cfg.maxCoils - 1) * cfg.damagePerCoil + cfg.snapBonusDamage);
   assert.equal(starPins.length, 1, 'full wrap pinned the boss');
   assert.equal(starPins[0], cfg.pinDuration);
 });
@@ -330,9 +330,8 @@ test('flagellum: destroyed stars take their lashes with them', () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sysAny = system as any;
   const azureStars = sysAny.stars.filter((st: { atrum: boolean; alive: boolean }) => !st.atrum && st.alive);
-  assert.equal(azureStars.length, 4);
-  sysAny.destroyStar(azureStars[0]);
-  sysAny.destroyStar(azureStars[1]);
+  assert.equal(azureStars.length, STAR_MAGIC.stars.azureCount);
+  for (let i = 0; i < azureStars.length - 2; i++) sysAny.destroyStar(azureStars[i]);
 
   const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1 }));
   assert.equal(cast.accepted, true);
@@ -352,15 +351,18 @@ test('flagellum: atrum cast whips all five stars, violet coil last and hardest',
   }
   const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1, atrum: true }));
   assert.equal(cast.accepted, true);
-  assert.equal(cast.manaCost, 4 * cfg.manaCostPerCoil + cfg.atrumManaCostPerCoil);
+  assert.equal(cast.manaCost, (cfg.maxCoils - 1) * cfg.manaCostPerCoil + cfg.atrumManaCostPerCoil);
   for (let i = 0; i < 80; i++) {
     system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
   }
-  assert.equal(starHits.length, 6, '4 azure coils + atrum coil + snap');
+  assert.equal(starHits.length, cfg.maxCoils + 1, '6 azure coils + atrum coil + snap');
   const damages = starHits.map(h => h.damage);
-  assert.deepEqual(damages.slice(0, 4), [cfg.damagePerCoil, cfg.damagePerCoil, cfg.damagePerCoil, cfg.damagePerCoil]);
-  assert.equal(damages[4], cfg.atrumDamagePerCoil, 'atrum coil lands last among coils');
-  assert.equal(damages[5], cfg.atrumSnapBonusDamage, 'snap finisher closes the cast');
+  assert.deepEqual(
+    damages.slice(0, cfg.maxCoils - 1),
+    Array.from({ length: cfg.maxCoils - 1 }, () => cfg.damagePerCoil),
+  );
+  assert.equal(damages[cfg.maxCoils - 1], cfg.atrumDamagePerCoil, 'atrum coil lands last among coils');
+  assert.equal(damages[cfg.maxCoils], cfg.atrumSnapBonusDamage, 'snap finisher closes the cast');
   assert.equal(starPins.length, 1);
 });
 
@@ -453,7 +455,7 @@ test('boss beam fire can destroy a living star, which then reforms', () => {
   for (let i = 0; i < 40; i++) {
     system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
   }
-  assert.equal(system.getHud(true).azureAlive, 4);
+  assert.equal(system.getHud(true).azureAlive, STAR_MAGIC.stars.azureCount);
 
   const conj = system.tryConjunction(payload());
   assert.equal(conj.accepted, true);
@@ -472,45 +474,115 @@ test('boss beam fire can destroy a living star, which then reforms', () => {
     radius: 2,
     inClash: false,
   });
-  for (let i = 0; i < 40 && system.getHud(true).azureAlive === 4; i++) {
+  for (let i = 0; i < 40 && system.getHud(true).azureAlive === STAR_MAGIC.stars.azureCount; i++) {
     system.update(0.1, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
   }
-  assert.equal(system.getHud(true).azureAlive, 3, 'star shattered under boss fire');
+  assert.equal(system.getHud(true).azureAlive, STAR_MAGIC.stars.azureCount - 1, 'star shattered under boss fire');
 
   fakeProjectiles.beams.length = 0;
-  for (let i = 0; i < 200 && system.getHud(true).azureAlive === 3; i++) {
+  for (let i = 0; i < 200 && system.getHud(true).azureAlive === STAR_MAGIC.stars.azureCount - 1; i++) {
     system.update(0.1, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
   }
-  assert.equal(system.getHud(true).azureAlive, 4, 'star reforms after its delay');
+  assert.equal(system.getHud(true).azureAlive, STAR_MAGIC.stars.azureCount, 'star reforms after its delay');
 });
 
-test('scutum forms a rectangular barrier that absorbs until integrity breaks', () => {
-  const { system } = makeSystem();
+test('scutum stays dormant until a strike is inbound, then stars weave the box at the intercept', () => {
+  const { system, fakeProjectiles } = makeSystem();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  const aimBoss = new THREE.Vector3(0, 34, -52);
   system.setScutumDefense('quartile_scutum');
   assert.equal(system.isScutumSelected(), true);
-  system.syncScutum(playerPos, forward);
-  system.update(0.3, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
-  assert.equal(system.isScutumActive(), true);
+  system.update(0.05, camera, playerPos, aimBoss, forward, true, false);
+  assert.equal(system.isScutumActive(), false, 'no threat, no barrier');
+  assert.equal(system.getHud(true).scutum.active, false);
+  assert.equal(system.getHud(true).scutum.selected, true, 'equipped but dormant');
 
-  const attackerPos = playerPos.clone().add(new THREE.Vector3(0, 0, -30));
-  const hit = system.interceptRay(attackerPos, forward.clone().negate(), 60, 1);
-  assert.ok(hit, 'frontal ray stopped by the barrier');
-  assert.ok(hit.point.z < playerPos.z, 'barrier face sits in front of the caster');
+  // Inbound boss bolt aimed at the caster.
+  fakeProjectiles.bolts.push({
+    active: true,
+    team: 'boss',
+    pos: playerPos.clone().add(new THREE.Vector3(0, 2, -30)),
+    vel: new THREE.Vector3(0, 0, 40),
+    radius: 1,
+    stagedReveal: false,
+    dispersed: false,
+  });
+  for (let i = 0; i < 12; i++) {
+    system.update(0.05, camera, playerPos, aimBoss, forward, true, false);
+  }
+  assert.equal(sysAny.scutumDeployed, true, 'stars rush to weave the barrier at the intercept');
+  assert.equal(system.isScutumActive(), true, 'membrane phased in');
+  assert.equal(sysAny.scutumCornerStars.length, 4, 'four corner stars hold the wall');
 
-  const behind = system.interceptRay(
-    playerPos.clone().add(new THREE.Vector3(0, 0, 30)),
-    forward.clone(), 60, 1,
-  );
-  assert.ok(behind, 'barrier is a full rectangle, not a frontal fan');
+  const attackerPos = playerPos.clone().add(new THREE.Vector3(0, 2, -30));
+  const hit = system.interceptRay(attackerPos, new THREE.Vector3(0, 0, 1), 60, 1);
+  assert.ok(hit, 'frontal bolt stopped by the woven box');
+  assert.ok(hit.point.z < playerPos.z, 'barrier face sits between caster and strike');
 
   const stillHolding = system.absorbBeamTick(hit.point, 10, false);
   assert.equal(stillHolding, true);
-  const hud = system.getHud(true);
-  assert.ok(hud.scutum.integrityRatio < 1, 'integrity drains under fire');
+  assert.ok(system.getHud(true).scutum.integrityRatio < 1, 'integrity drains under fire');
 
+  // A fallen corner is taken over by a reserve star instead of shattering the wall.
+  const integrityBefore = sysAny.scutumIntegrity as number;
+  const fallen = sysAny.scutumCornerStars[0];
+  sysAny.destroyStar(fallen);
+  assert.equal(sysAny.scutumCornerStars.length, 4, 'corner taken over');
+  assert.ok(!sysAny.scutumCornerStars.includes(fallen), 'replacement holds the post');
+  assert.ok(sysAny.scutumIntegrity < integrityBefore, 'replacement costs integrity');
+  assert.equal(system.getHud(true).scutum.broken, false);
+
+  // Shatter under overwhelming damage, then reform once the beat elapses.
   system.absorbHit(hit.point, 100000);
-  assert.equal(system.isScutumActive(), false, 'barrier shatters when integrity empties');
   assert.equal(system.getHud(true).scutum.broken, true);
+  sysAny.scutumReformTimer = 0.01;
+  system.update(0.05, camera, playerPos, aimBoss, forward, true, false);
+  assert.equal(system.getHud(true).scutum.broken, false, 'barrier reforms with living stars');
+
+  // Threat gone: the wall dissolves after the calm beat.
+  fakeProjectiles.bolts.length = 0;
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, aimBoss, forward, true, false);
+  }
+  assert.equal(sysAny.scutumDeployed, false, 'barrier dissolves when the duel calms');
+  assert.equal(system.isScutumActive(), false);
+});
+
+test('scutum selection is exclusive: exactly one barrier definition at a time', () => {
+  const { system } = makeSystem();
+  system.setScutumDefense('quartile_scutum');
+  assert.equal(system.isScutumSelected(), true);
+  assert.equal(system.getHud(true).scutum.atrum, false);
+  system.setScutumDefense('quintile_atrum_scutum');
+  assert.equal(system.isScutumSelected(), true);
+  assert.equal(system.getHud(true).scutum.atrum, true, 'quintile replaced quartile outright');
+  system.setScutumDefense(null);
+  assert.equal(system.isScutumSelected(), false);
+  assert.equal(system.isScutumDeployed(), false);
+});
+
+test('quintile scutum cannot form while the black star is shattered', () => {
+  const { system, fakeProjectiles } = makeSystem();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  const aimBoss = new THREE.Vector3(0, 34, -52);
+  system.setScutumDefense('quintile_atrum_scutum');
+  const black = sysAny.stars[sysAny.stars.length - 1];
+  sysAny.destroyStar(black);
+  fakeProjectiles.bolts.push({
+    active: true,
+    team: 'boss',
+    pos: playerPos.clone().add(new THREE.Vector3(0, 2, -30)),
+    vel: new THREE.Vector3(0, 0, 40),
+    radius: 1,
+    stagedReveal: false,
+    dispersed: false,
+  });
+  for (let i = 0; i < 10; i++) {
+    system.update(0.05, camera, playerPos, aimBoss, forward, true, false);
+  }
+  assert.equal(sysAny.scutumDeployed, false, 'no crown star, no wall');
 });
 
 test('smart stars pick formations from the duel state', () => {
@@ -564,7 +636,7 @@ test('smart stars sidestep a boss beam that would otherwise shatter them', () =>
   for (let i = 0; i < 40; i++) {
     system.update(0.05, camera, playerPos, aim, forward, true, false);
   }
-  assert.equal(system.getHud(true).azureAlive, 4);
+  assert.equal(system.getHud(true).azureAlive, STAR_MAGIC.stars.azureCount);
 
   // Predict star #1's constellation slot exactly as the brain deals it.
   const aimDir = aim.clone().sub(playerPos).normalize();
@@ -590,7 +662,7 @@ test('smart stars sidestep a boss beam that would otherwise shatter them', () =>
   for (let i = 0; i < 24; i++) {
     system.update(0.05, camera, playerPos, aim, forward, true, false);
   }
-  assert.equal(system.getHud(true).azureAlive, 4, 'star dodged out of the beam path');
+  assert.equal(system.getHud(true).azureAlive, STAR_MAGIC.stars.azureCount, 'star dodged out of the beam path');
 });
 
 test('calm constellation syphons mana; sprinting stops the trickle', () => {

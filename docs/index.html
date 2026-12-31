@@ -10,7 +10,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#1b2a40" />
     <title>HEAN — Arcane Aerial Magic Duel</title>
-    <script type="module" crossorigin src="./assets/index-C2_s7PEK.js"></script>
+    <script type="module" crossorigin src="./assets/index-DXOswaPm.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/three-D5btsWTd.js">
     <link rel="stylesheet" crossorigin href="./assets/index-BKbuzePJ.css">
   </head>
@@ -433,7 +433,7 @@
               <li><kbd>LIMITLESS</kbd> <span><strong>Deck C</strong> · <strong>FIRE</strong> tanam/sapu Blue, tahan <strong>HEAVY</strong> lalu lepas untuk Red, tembak Red ke Blue lalu <strong>SALVO</strong> untuk Hollow Purple.</span></li>
               <li><kbd>1ST / 3RD</kbd> <span>Toggle kamera <strong>First-Person</strong> ↔ <strong>Third-Person</strong> (PC: V)</span></li>
               <li><kbd>FIRE / HEAVY</kbd> <span>Tembak Primary (LMB) · Heavy (RMB / F / Q): tahan atau tekan sekali sesuai spell di Grimoire</span></li>
-              <li><kbd>DEFENCE</kbd> <span>Pilih <strong>Hex Aegis</strong>, <strong>Infinity Veil</strong>, atau <strong>Scutum</strong> (Quartile / Quintile Atrum) di <strong>Grimoire → Kategori Defence</strong> (juga tersedia di Kontrol &amp; Sandbox). Hanya satu defence aktif pada satu waktu.</span></li>
+              <li><kbd>DEFENCE</kbd> <span>Pilih <strong>Hex Aegis</strong>, <strong>Infinity Veil</strong>, atau <strong>Scutum</strong> di <strong>Grimoire → Kategori Defence</strong>. Hanya satu defence aktif pada satu waktu — barrier Scutum pun hanya satu: Quartile ATAU Quintile Atrum.</span></li>
               <li><kbd>INFINITY VEIL</kbd> <span>Tekan <strong>I</strong> atau tombol <strong>∞</strong> untuk toggle Infinity. Mematikan Infinity kembali ke Hex Aegis. Tanpa cooldown; serangan musuh yang menyentuh bubble dinetralkan.</span></li>
               <li><kbd>SALVO</kbd> <span><strong>Homing Zoltraak Barrage</strong> — 8 lingkaran sihir + 12 tombak pelacak (PC: E / 3)</span></li>
               <li><kbd>JUGON</kbd> <span><strong>Cursed Speech</strong> — pilih empat dari enam belas titah di Grimoire → Deck Jugon. Saat duel, ketuk kartu (PC: 4–7), ulangi dengan JUGON (E / 3), dan ganti preset dengan J1 / J2 (J). Jangkauan 190 m; cooldown tetap per titah.</span></li>
@@ -463,14 +463,7 @@
                 <input type="radio" name="defense" id="opt-infinity" value="infinity_veil" />
                 <span>Infinity Veil · Tanpa cooldown</span>
               </label>
-              <label class="toggle-item defense-option">
-                <input type="radio" name="defense" id="opt-scutum" value="quartile_scutum" />
-                <span>Quartile Scutum · Star barrier (integrity)</span>
-              </label>
-              <label class="toggle-item defense-option">
-                <input type="radio" name="defense" id="opt-atrum-scutum" value="quintile_atrum_scutum" />
-                <span>Quintile Atrum Scutum · Black-star barrier</span>
-              </label>
+              <div class="defense-picker-note">SCUTUM DIPILIH DI GRIMOIRE · HANYA SATU BARRIER</div>
               <label class="toggle-item">
                 <input type="checkbox" id="opt-infmana" />
                 <span>Infinite Barrier Mana</span>

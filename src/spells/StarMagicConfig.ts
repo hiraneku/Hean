@@ -51,17 +51,19 @@ export const STAR_MAGIC = {
     radius: 2.6,
     atrumRadius: 3.0,
     knockbackForce: 150,
+    /** Nearest azure stars that actually fire a converged beam; the rest hold reserve. */
+    maxShooters: 6,
   },
   flagellum: {
     /** Star Magic · Flagellum rework: one lash per living star, bought by charge. */
-    manaCostPerCoil: 16,
+    manaCostPerCoil: 13,
     /** The atrum star's coil always whips last and costs this much. */
-    atrumManaCostPerCoil: 22,
+    atrumManaCostPerCoil: 18,
     cooldown: 6.5,
     atrumCooldown: 8.5,
     /** Hold time to reach full charge (all living stars whip). */
     chargeTime: 0.85,
-    maxCoils: 5,
+    maxCoils: 7,
     damagePerCoil: 32,
     atrumDamagePerCoil: 38,
     staggerPerCoil: 9,
@@ -75,7 +77,7 @@ export const STAR_MAGIC = {
     pinDuration: 1.6,
     extendDuration: 0.42,
     /** Wrap phase lasts 0.30s + this per coil. */
-    wrapExtraPerCoil: 0.12,
+    wrapExtraPerCoil: 0.09,
     constrictDuration: 0.5,
     retractDuration: 0.45,
     /** Helix clearance beyond the boss radius while wrapping. */
@@ -109,16 +111,17 @@ export const STAR_MAGIC = {
     parryRadius: 12,
   },
   stars: {
-    azureCount: 4,
-    totalCount: 5,
+    /** Yuno's constellation is a host, not a handful: nine azure stars + the black star. */
+    azureCount: 9,
+    totalCount: 10,
     collisionRadius: 2.7,
     /** Canon weakness: a shattered star needs a long beat to reform. */
     regenDelay: 6.0,
     atrumRegenDelay: 8.5,
     anchorBlend: 0.45,
     anchorMaxDistance: 72,
-    slotRadiusX: 11,
-    slotRadiusY: 7,
+    slotRadiusX: 13,
+    slotRadiusY: 8.5,
     growInTime: 0.55,
   },
   scutum: {
@@ -139,6 +142,23 @@ export const STAR_MAGIC = {
       regenDelay: 3.0,
       reformRatio: 0.38,
       reformDelay: 4.5,
+    },
+    /** Reactive deployment: the barrier exists only while a strike is inbound. */
+    reactive: {
+      /** Boss beams closer than this to the caster trigger deployment. */
+      beamRange: 13,
+      /** Bolts predicted to reach the caster within this window trigger deployment. */
+      boltLeadTime: 1.0,
+      /** A bolt counts as inbound when its closest approach misses by less than this. */
+      boltMissRadius: 5.5,
+      /** Seconds without a threat before the stars let the barrier dissolve. */
+      undeployDelay: 1.3,
+      /** Seconds for corner stars to fly into place and the membrane to phase in. */
+      deployTime: 0.22,
+      /** Integrity kept when a replacement star takes over a fallen corner. */
+      cornerReplaceFactor: 0.75,
+      /** Azure corner stars the barrier needs to form at all. */
+      minStars: 4,
     },
   },
 } as const;
@@ -207,11 +227,13 @@ export interface StarMagicHud {
 
 /** Total Hasta output when every beam connects for its full duration (balance guardrail). */
 export function hastaTotalDamage(atrum: boolean, fullCharge: boolean): number {
-  const count = atrum ? STAR_MAGIC.stars.totalCount : STAR_MAGIC.stars.azureCount;
-  const dps = atrum ? STAR_MAGIC.hasta.atrumDamagePerSecond : STAR_MAGIC.hasta.damagePerSecond;
+  const shooters = Math.min(STAR_MAGIC.stars.azureCount, STAR_MAGIC.hasta.maxShooters);
+  const mult = THREE.MathUtils.clamp(4 / Math.max(1, shooters), 0.5, 1);
+  const totalDps = shooters * STAR_MAGIC.hasta.damagePerSecond * mult
+    + (atrum ? STAR_MAGIC.hasta.atrumDamagePerSecond * mult : 0);
   const duration = atrum ? STAR_MAGIC.hasta.atrumDuration : STAR_MAGIC.hasta.duration;
   const ratio = fullCharge ? 1 : STAR_MAGIC.hasta.minRatio;
-  return Math.round(count * dps * duration * (0.55 + 0.45 * ratio));
+  return Math.round(totalDps * duration * (0.55 + 0.45 * ratio));
 }
 
 /** Conjunction destination: directly beneath the chosen star, clamped above the floor. */
