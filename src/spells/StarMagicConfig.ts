@@ -70,6 +70,15 @@ export const STAR_MAGIC = {
   conjunction: {
     manaCost: 14,
     cooldown: 2.4,
+    /** Hold-to-draw time for the two-finger circle ritual (canon gesture). */
+    chargeTime: 0.45,
+    /** Chained casts (inside the chain window) draw almost instantly. */
+    chainChargeTime: 0.22,
+    /** Window after arrival where the next Conjunction chains (bypasses cooldown). */
+    chainWindow: 1.4,
+    chainCostFactor: 0.6,
+    /** Releasing below this charge (outside a chain) fizzles the ritual. */
+    minRatio: 0.12,
     /** Player centre sits this far below the chosen star (star over the head). */
     belowOffset: 4.4,
     parryRadius: 12,
@@ -118,6 +127,8 @@ export interface StarCastPayload {
   mana: number;
   infiniteMana: boolean;
   atrum: boolean;
+  /** Conjunction channel progress 0..1 (defaults to a full draw). */
+  ratio?: number;
 }
 
 export interface StarChargePayload extends StarCastPayload {
@@ -135,6 +146,8 @@ export interface StarConjunctionResult extends StarCastResult {
   dest?: THREE.Vector3;
   starPos?: THREE.Vector3;
   starIndex?: number;
+  /** 1 for a lone cast; 2+ when chained inside the chain window. */
+  chainCount?: number;
 }
 
 export interface StarMagicHud {

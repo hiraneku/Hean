@@ -276,8 +276,54 @@ test('conjunction teleports beneath the living star nearest the aim', () => {
   assert.ok(Math.abs(result.dest.z - result.starPos.z) < 0.01);
   assert.ok(result.dest.distanceTo(result.starPos) < STAR_MAGIC.conjunction.belowOffset + 1);
 
+  // A recast inside the chain window bypasses cooldown and counts as a chain.
   const again = system.tryConjunction(payload());
-  assert.equal(again.accepted, false, 'conjunction cooldown engaged');
+  assert.equal(again.accepted, true, 'chain window bypasses cooldown');
+  assert.equal(again.chainCount, 2);
+  assert.equal(
+    again.manaCost,
+    Math.round(STAR_MAGIC.conjunction.manaCost * STAR_MAGIC.conjunction.chainCostFactor),
+  );
+
+  // Once the chain window expires, the normal cooldown gates again.
+  for (let i = 0; i < 16; i++) {
+    system.update(0.1, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
+  }
+  const late = system.tryConjunction(payload());
+  assert.equal(late.accepted, false, 'cooldown gates after the chain window closes');
+});
+
+test('conjunction channel locks the targeted star; weak release fizzles', () => {
+  const { system } = makeSystem();
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
+  }
+  assert.equal(system.conjunctionChargeTime(), STAR_MAGIC.conjunction.chargeTime);
+
+  // Learn one star's identity/position via a plain fallback cast.
+  const first = system.tryConjunction(payload());
+  assert.equal(first.accepted, true);
+  const starIndex = first.starIndex;
+  const starPos = first.starPos!;
+  // Inside the chain window the draw is faster.
+  assert.equal(system.conjunctionChargeTime(), STAR_MAGIC.conjunction.chainChargeTime);
+
+  // Let cooldown and chain window both expire.
+  for (let i = 0; i < 50; i++) {
+    system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
+  }
+  assert.equal(system.conjunctionChargeTime(), STAR_MAGIC.conjunction.chargeTime);
+
+  // Releasing a barely-started circle fizzles the ritual.
+  const weak = system.tryConjunction({ ...payload(), ratio: 0.05 });
+  assert.equal(weak.accepted, false);
+
+  // Channel with the crosshair on the learned star locks it as the target,
+  // even with the cast aim point elsewhere.
+  system.updateConjunctionChannel(true, 0.6, playerPos, starPos.clone());
+  const locked = system.tryConjunction({ ...payload(), ratio: 0.6 });
+  assert.equal(locked.accepted, true);
+  assert.equal(locked.starIndex, starIndex, 'channel target wins over aim-nearest');
 });
 
 test('boss beam fire can destroy a living star, which then reforms', () => {

@@ -462,6 +462,9 @@ export class GameEngine {
         onStarHastaFire: (payload) => this.starMagic.tryHasta(payload),
         onStarFlagellum: (payload) => this.starMagic.tryFlagellum(payload),
         onStarConjunction: (payload) => this.starMagic.tryConjunction(payload),
+        onStarConjunctionChannel: (visible, ratio, playerPos, aimPoint) => {
+          this.starMagic.updateConjunctionChannel(visible, ratio, playerPos, aimPoint);
+        },
       },
       this.infinityVeil
     );

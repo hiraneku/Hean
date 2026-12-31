@@ -94,6 +94,9 @@ export class StarMagicSystem {
   private flagellumCd = 0;
   private flagellumCdMax: number = STAR_MAGIC.flagellum.cooldown;
   private conjunctionCd = 0;
+  private conjChannel: { ratio: number; target: StarAnchor | null } | null = null;
+  private conjChainTimer = 0;
+  private conjChainCount = 0;
   private rejectCd = 0;
   private whip: WhipState | null = null;
   private readonly lastCameraPos = new THREE.Vector3(0, 20, 30);
@@ -137,6 +140,9 @@ export class StarMagicSystem {
   }
 
   public reset(): void {
+    this.conjChannel = null;
+    this.conjChainTimer = 0;
+    this.conjChainCount = 0;
     this.primaryCd = 0;
     this.hastaCd = 0;
     this.hastaChargeRatio = 0;
@@ -161,6 +167,51 @@ export class StarMagicSystem {
   public onDeckChanged(): void {
     this.hastaPreview = null;
     this.hastaChargeRatio = 0;
+    this.conjChannel = null;
+    this.conjChainTimer = 0;
+    this.conjChainCount = 0;
+  }
+
+  /** Seconds needed to draw the Conjunction circle (faster while chaining). */
+  public conjunctionChargeTime(): number {
+    return this.conjChainTimer > 0
+      ? STAR_MAGIC.conjunction.chainChargeTime
+      : STAR_MAGIC.conjunction.chargeTime;
+  }
+
+  /**
+   * Hold-to-draw channel: every frame while Utility is held, lock the living
+   * star nearest the crosshair aim (canon: the drawn circle chooses the star).
+   */
+  public updateConjunctionChannel(
+    visible: boolean, ratio: number, playerPos: THREE.Vector3, aimPoint: THREE.Vector3,
+  ): void {
+    if (!visible) {
+      this.conjChannel = null;
+      return;
+    }
+    const pool = this.stars.filter(s => s.alive && (!s.atrum || this.scutumDef.atrum));
+    const azure = pool.filter(s => !s.atrum);
+    const candidates = azure.length ? azure : pool;
+    const aimDir = aimPoint.clone().sub(playerPos);
+    if (aimDir.lengthSq() < 0.01) aimDir.set(0, 0, -1);
+    aimDir.normalize();
+    let best: StarAnchor | null = null;
+    let bestScore = Infinity;
+    for (const star of candidates) {
+      const toStar = star.pos.clone().sub(playerPos);
+      const dist = toStar.length();
+      if (dist < 0.5) continue;
+      const angle = Math.acos(THREE.MathUtils.clamp(
+        toStar.divideScalar(dist).dot(aimDir), -1, 1,
+      ));
+      const score = angle + dist * 0.0015;
+      if (score < bestScore) {
+        bestScore = score;
+        best = star;
+      }
+    }
+    this.conjChannel = { ratio: THREE.MathUtils.clamp(ratio, 0, 1), target: best };
   }
 
   // ---------------------------------------------------------------- stars
@@ -460,21 +511,33 @@ export class StarMagicSystem {
 
   /** Teleport targeting: the living star nearest the aim point. */
   public tryConjunction(payload: StarCastPayload): StarConjunctionResult {
-    if (this.conjunctionCd > 0) return this.reject('cooldown');
-    const cost = STAR_MAGIC.conjunction.manaCost;
+    const cfg = STAR_MAGIC.conjunction;
+    const ratio = THREE.MathUtils.clamp(payload.ratio ?? 1, 0, 1);
+    const chainActive = this.conjChainTimer > 0;
+    if (!chainActive && ratio < cfg.minRatio) {
+      this.notice('LINGKARAN SIHIR TERPUTUS — TAHAN SEBENTAR', 'cyan', 0.9);
+      return { accepted: false, manaCost: 0, reason: 'busy' };
+    }
+    if (!chainActive && this.conjunctionCd > 0) return this.reject('cooldown');
+    const cost = Math.max(1, Math.round(cfg.manaCost * (chainActive ? cfg.chainCostFactor : 1)));
     if (!payload.infiniteMana && payload.mana < cost) return this.reject('mana');
     const alive = this.stars.filter(s => s.alive && (!s.atrum || payload.atrum || this.scutumDef.atrum));
     const azure = alive.filter(s => !s.atrum);
     const pool = azure.length ? azure : alive;
     if (!pool.length) return this.reject('not-ready');
 
+    // The channel-locked star wins; otherwise nearest star to the aim point.
     let best: StarAnchor | null = null;
-    let bestDist = Infinity;
-    for (const star of pool) {
-      const d = star.pos.distanceToSquared(payload.aimPoint);
-      if (d < bestDist) {
-        bestDist = d;
-        best = star;
+    if (this.conjChannel?.target?.alive && pool.includes(this.conjChannel.target)) {
+      best = this.conjChannel.target;
+    } else {
+      let bestDist = Infinity;
+      for (const star of pool) {
+        const d = star.pos.distanceToSquared(payload.aimPoint);
+        if (d < bestDist) {
+          bestDist = d;
+          best = star;
+        }
       }
     }
     if (!best) return this.reject('not-ready');
@@ -485,7 +548,10 @@ export class StarMagicSystem {
     dest.z = THREE.MathUtils.clamp(dest.z, -half + 4, half - 4);
     dest.y = THREE.MathUtils.clamp(dest.y, 1.7, this.world.maxAltitude - 4);
 
-    this.conjunctionCd = STAR_MAGIC.conjunction.cooldown;
+    this.conjChainCount = chainActive ? this.conjChainCount + 1 : 1;
+    this.conjChainTimer = cfg.chainWindow;
+    this.conjunctionCd = cfg.cooldown;
+    this.conjChannel = null;
     this.audio.playStarMagic('conjunction', best.atrum);
     this.vfx.spawnTeleport(payload.origin, dest, best.pos, best.atrum);
     this.hooks.onCameraShake(0.5);
@@ -498,6 +564,7 @@ export class StarMagicSystem {
       dest,
       starPos: best.pos.clone(),
       starIndex: this.stars.indexOf(best),
+      chainCount: this.conjChainCount,
     };
   }
 
@@ -695,6 +762,10 @@ export class StarMagicSystem {
     this.conjunctionCd = Math.max(0, this.conjunctionCd - dt);
     this.rejectCd = Math.max(0, this.rejectCd - dt);
     this.noticeCd = Math.max(0, this.noticeCd - dt);
+    if (this.conjChainTimer > 0) {
+      this.conjChainTimer -= dt;
+      if (this.conjChainTimer <= 0) this.conjChainCount = 0;
+    }
     this.stepScutum(dt);
 
     // Basis toward the aim for the free constellation.
@@ -757,11 +828,13 @@ export class StarMagicSystem {
       }
       const grow = THREE.MathUtils.clamp(star.age / STAR_MAGIC.stars.growInTime, 0, 1);
       const inUse = i < slotCount;
-      const charge = this.hastaPreview && inUse && !star.atrum
+      const hastaCharge = this.hastaPreview && inUse && !star.atrum
         ? this.hastaPreview.ratio
         : this.hastaPreview && inUse && star.atrum && this.hastaPreview.atrum
           ? this.hastaPreview.ratio
           : 0;
+      const conjCharge = this.conjChannel?.target === star ? this.conjChannel.ratio : 0;
+      const charge = Math.max(hastaCharge, conjCharge);
       views.push({
         pos: star.pos, atrum: star.atrum, alive: star.alive && inUse,
         scale: grow, charge,
@@ -773,6 +846,15 @@ export class StarMagicSystem {
       this.vfx.setStars(views, dt, camera.position);
     } else {
       this.vfx.setStars([], dt, camera.position);
+    }
+
+    // Conjunction channel: light thread + drawn circle at the targeted star.
+    if (this.conjChannel?.target?.alive) {
+      this.vfx.setConjunctionChannel(
+        playerPos, this.conjChannel.target.pos, this.conjChannel.ratio, this.conjChannel.target.atrum,
+      );
+    } else {
+      this.vfx.setConjunctionChannel(null, null, 0, false);
     }
 
     // Hasta preview lines.

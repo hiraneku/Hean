@@ -186,6 +186,8 @@ interface BurstPillar {
   innerMat: THREE.MeshBasicMaterial;
   age: number;
   life: number;
+  /** Column length (star-to-destination light pillar). */
+  len: number;
   active: boolean;
 }
 
@@ -348,6 +350,30 @@ export class StarMagicVFX {
   private readonly scutumFillMat: THREE.ShaderMaterial;
   private readonly scutumEdgeMat: THREE.MeshBasicMaterial;
   private readonly scutumCorners: THREE.Mesh[] = [];
+
+  // Conjunction channel rig: light thread + drawn-circle rings at the star.
+  private readonly conjThread: THREE.Mesh;
+  private readonly conjThreadMat = new THREE.MeshBasicMaterial({
+    color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.5,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  private readonly conjRingGroup = new THREE.Group();
+  private readonly conjRingA: THREE.Mesh;
+  private readonly conjRingB: THREE.Mesh;
+  private readonly conjRingMatA = new THREE.MeshBasicMaterial({
+    color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.8,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  private readonly conjRingMatB = new THREE.MeshBasicMaterial({
+    color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.8,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  private readonly conjShards = new THREE.Group();
+  private readonly conjPlayerRing: THREE.Mesh;
+  private readonly conjPlayerRingMat = new THREE.MeshBasicMaterial({
+    color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.8,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
   private scutumAtrum: boolean | null = null;
   private scutumTime = 0;
 
@@ -537,7 +563,7 @@ export class StarMagicVFX {
       outer.renderOrder = 22;
       inner.renderOrder = 23;
       scene.add(outer, inner);
-      this.pillars.push({ outer, outerMat, inner, innerMat, age: 0, life: 1, active: false });
+      this.pillars.push({ outer, outerMat, inner, innerMat, age: 0, life: 1, len: 19, active: false });
     }
 
     // ---- Hasta spearheads (travelling light spears) ----
@@ -651,6 +677,32 @@ export class StarMagicVFX {
     [this.whipRootFlare, this.whipRootFlareMat] = makeFlare(STAR_COLORS.azureGlow, 5);
     [this.whipTipFlare, this.whipTipFlareMat] = makeFlare(STAR_COLORS.azureGlow, 7);
     [this.convergenceFlare, this.convergenceFlareMat] = makeFlare(STAR_COLORS.azureGlow, 6);
+
+    // ---- Conjunction channel rig ----
+    const threadGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
+    this.conjThread = new THREE.Mesh(threadGeo, this.conjThreadMat);
+    this.conjThread.visible = false;
+    this.conjThread.renderOrder = 21;
+    scene.add(this.conjThread);
+    this.conjRingA = new THREE.Mesh(new THREE.RingGeometry(2.7, 3.05, 48), this.conjRingMatA);
+    this.conjRingB = new THREE.Mesh(new THREE.RingGeometry(1.95, 2.2, 40), this.conjRingMatB);
+    this.conjRingA.renderOrder = 21;
+    this.conjRingB.renderOrder = 21;
+    const conjShardGeo = new THREE.TetrahedronGeometry(0.3, 0);
+    for (let s = 0; s < 6; s++) {
+      const shard = new THREE.Mesh(conjShardGeo, this.conjRingMatB);
+      const ang = (s / 6) * Math.PI * 2;
+      shard.position.set(Math.cos(ang) * 2.38, Math.sin(ang) * 2.38, 0);
+      shard.rotation.set(s, s * 1.7, 0);
+      this.conjShards.add(shard);
+    }
+    this.conjRingGroup.add(this.conjRingA, this.conjRingB, this.conjShards);
+    this.conjRingGroup.visible = false;
+    scene.add(this.conjRingGroup);
+    this.conjPlayerRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.12, 40), this.conjPlayerRingMat);
+    this.conjPlayerRing.visible = false;
+    this.conjPlayerRing.renderOrder = 21;
+    scene.add(this.conjPlayerRing);
 
     // ---- Scutum barrier (fresnel + constellation shader over a unit box) ----
     this.scutumFillMat = new THREE.ShaderMaterial({
@@ -984,6 +1036,47 @@ export class StarMagicVFX {
     }
   }
 
+  /** Drawn-circle channel: thread player→star plus counter-rotating rings. */
+  public setConjunctionChannel(
+    playerPos: THREE.Vector3 | null, starPos: THREE.Vector3 | null, ratio: number, atrum: boolean,
+  ): void {
+    if (!playerPos || !starPos) {
+      this.conjThread.visible = false;
+      this.conjRingGroup.visible = false;
+      this.conjPlayerRing.visible = false;
+      return;
+    }
+    const color = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
+    const t = this.scutumTime;
+    this.conjThreadMat.color.setHex(color);
+    this.conjThreadMat.opacity = 0.3 + ratio * 0.55;
+    this.conjThread.visible = true;
+    this.tmpC.copy(playerPos);
+    this.tmpC.y += 1.3;
+    this.setSegment(this.conjThread, this.tmpC, starPos, 0.05 + ratio * 0.09);
+
+    this.conjRingGroup.visible = true;
+    this.conjRingGroup.position.copy(starPos);
+    this.conjRingGroup.lookAt(playerPos);
+    this.conjRingGroup.scale.setScalar(0.75 + ratio * 0.5);
+    this.conjRingA.rotation.z = t * 2.2;
+    this.conjRingB.rotation.z = -t * 3.1;
+    this.conjShards.rotation.z = t * 1.6;
+    this.conjRingMatA.color.setHex(color);
+    this.conjRingMatA.opacity = 0.45 + ratio * 0.5;
+    this.conjRingMatB.color.setHex(color);
+    this.conjRingMatB.opacity = 0.45 + ratio * 0.5;
+
+    this.conjPlayerRing.visible = true;
+    this.conjPlayerRing.position.copy(playerPos);
+    this.conjPlayerRing.position.y += 1.3;
+    this.conjPlayerRing.lookAt(starPos);
+    this.conjPlayerRing.rotateZ(-t * 2.6);
+    this.conjPlayerRing.scale.setScalar(0.8 + ratio * 0.5);
+    this.conjPlayerRingMat.color.setHex(color);
+    this.conjPlayerRingMat.opacity = 0.5 + ratio * 0.5;
+  }
+
   /** Travelling Hasta light-spear visual (damage still comes from the beams). */
   public spawnSpear(from: THREE.Vector3, to: THREE.Vector3, atrum: boolean): void {
     const spear = this.spears.find(s => !s.active) ?? this.spears[0];
@@ -1073,8 +1166,10 @@ export class StarMagicVFX {
     pillar.inner.visible = true;
     pillar.outer.position.copy(dest).add(new THREE.Vector3(0, -2, 0));
     pillar.inner.position.copy(dest).add(new THREE.Vector3(0, -2, 0));
-    pillar.outer.scale.set(2.6, 24, 2.6);
-    pillar.inner.scale.set(0.95, 27, 0.95);
+    const columnLen = THREE.MathUtils.clamp(starPos.distanceTo(dest) + 6, 14, 64);
+    pillar.len = columnLen;
+    pillar.outer.scale.set(2.6, columnLen, 2.6);
+    pillar.inner.scale.set(0.95, columnLen * 1.12, 0.95);
     pillar.outerMat.color.setHex(color);
     pillar.innerMat.color.setHex(0xffffff);
     pillar.outerMat.opacity = 0.45;
@@ -1191,8 +1286,8 @@ export class StarMagicVFX {
       pillar.innerMat.opacity = 0.85 * (1 - k);
       const ro = 2.6 * (1 + k * 0.7);
       const ri = 0.95 * (1 + k * 0.35);
-      pillar.outer.scale.set(ro, 24, ro);
-      pillar.inner.scale.set(ri, 27, ri);
+      pillar.outer.scale.set(ro, pillar.len, ro);
+      pillar.inner.scale.set(ri, pillar.len * 1.12, ri);
     }
   }
 
@@ -1220,6 +1315,9 @@ export class StarMagicVFX {
     this.whipRootFlare.visible = false;
     this.whipTipFlare.visible = false;
     this.convergenceFlare.visible = false;
+    this.conjThread.visible = false;
+    this.conjRingGroup.visible = false;
+    this.conjPlayerRing.visible = false;
     this.skyGroup.visible = false;
     this.starLight.intensity = 0;
     this.impactLight.intensity = 0;

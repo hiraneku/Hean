@@ -227,6 +227,12 @@ export interface PlayerCombatHooks {
   onStarHastaFire: (payload: StarChargePayload) => StarCastResult;
   onStarFlagellum: (payload: StarCastPayload) => StarCastResult;
   onStarConjunction: (payload: StarCastPayload) => StarConjunctionResult;
+  onStarConjunctionChannel: (
+    visible: boolean,
+    ratio: number,
+    playerPos: THREE.Vector3,
+    aimPoint: THREE.Vector3
+  ) => void;
 }
 
 interface DeckCooldownState {
@@ -468,6 +474,9 @@ export class PlayerController {
   private isChargingStarHasta = false;
   private starHastaCharge = 0;
   private starHastaFullyCued = false;
+  // Yuno Star Magic: Conjunction hold-to-draw channel state.
+  private isChargingConjunction = false;
+  private conjCharge = 0;
   /** Shared crosshair solution for Limitless steering / Purple aim; updated once per frame. */
   public readonly limitlessAimPoint = new THREE.Vector3();
 
@@ -662,6 +671,8 @@ export class PlayerController {
   }
 
   public reset(): void {
+    this.isChargingConjunction = false;
+    this.conjCharge = 0;
     // Start duel planted firmly on the arena floor in Ground Mode (Double-Tap Space / hold UP to take off!)
     this.pos.set(0, this.radius, 76);
     this.vel.set(0, 0, 0);
@@ -852,6 +863,11 @@ export class PlayerController {
       this.starHastaCharge = 0;
       this.starHastaFullyCued = false;
       this.hooks.onStarHastaCharge(false, 0, false, this.pos, 0);
+    }
+    if (this.isChargingConjunction) {
+      this.isChargingConjunction = false;
+      this.conjCharge = 0;
+      this.hooks.onStarConjunctionChannel(false, 0, this.pos, this.pos);
     }
   }
 
@@ -1643,78 +1659,106 @@ export class PlayerController {
     // Canon gesture: star overhead, two fingers raised, circle drawn — then Yuno
     // is simply *beneath* another star. Target = star nearest the crosshair aim.
     // =========================================================================
-    if (utilityBehavior === 'star_conjunction' && blinkPressed && !inBeamClash && this.starMagic) {
-      const conjunctionAim = this.computeAimPoint(camera, bossPos, sandbox.targetLock, input);
-      const threatBefore = this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat();
-      const result = this.hooks.onStarConjunction({
-        origin: this.pos.clone(),
-        direction: forward.clone(),
-        aimPoint: conjunctionAim,
-        mana: this.mana,
-        infiniteMana: sandbox.infiniteMana,
-        atrum: false,
-      });
-      if (result.accepted && result.dest) {
-        if (!sandbox.infiniteMana && result.manaCost > 0) {
-          this.mana = Math.max(0, this.mana - result.manaCost);
-        }
-        const wasLaunched = this.launchTimer > 0;
-        this.pos.copy(result.dest);
-        this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
-        this.launchTimer = 0;
-        this.pendingLaunchVel = null;
-        this.wasWallSlammed = false;
-        this.ragdollBlend = 0;
-        this.ragdollAngVel.set(0, 0, 0);
-        if (wasLaunched) {
-          this.vel.copy(forward).multiplyScalar(26);
-          this.vel.y = Math.max(this.vel.y, 10);
-        } else {
-          this.vel.multiplyScalar(0.4);
-        }
-        if (this.pos.y > 14) this.movementMode = 'flight';
-        this.hurtInvuln = Math.max(this.hurtInvuln, 0.4);
-        this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.9);
-        this.energyStripFlash = 1.0;
-        this.castSigil.setPalette((result.starIndex ?? 0) >= 4 ? 'violet' : 'cyan');
-        this.castSigil.setOpacity(0.95);
-        this.castSigil.setCharge(0.7);
-        this.castSigil.mesh.scale.setScalar(1.05);
+    const conjHeld = blinkHeld;
+    if (
+      utilityBehavior === 'star_conjunction' && !this.isChargingConjunction &&
+      (blinkPressed || conjHeld) && !inBeamClash && this.starMagic
+    ) {
+      this.isChargingConjunction = true;
+      this.conjCharge = 0;
+    }
+    if (this.isChargingConjunction) {
+      if (utilityBehavior !== 'star_conjunction' || inBeamClash || !this.starMagic) {
+        this.isChargingConjunction = false;
+        this.conjCharge = 0;
+        this.hooks.onStarConjunctionChannel(false, 0, this.pos, this.pos);
+      } else {
+        const conjAim = this.computeAimPoint(camera, bossPos, sandbox.targetLock, input);
+        this.conjCharge = Math.min(1, this.conjCharge + rawDt / this.starMagic.conjunctionChargeTime());
+        this.hooks.onStarConjunctionChannel(true, this.conjCharge, this.pos, conjAim);
+        this.castSigil.setPalette('cyan');
+        this.castSigil.setOpacity(0.6 + this.conjCharge * 0.4);
+        this.castSigil.setCharge(this.conjCharge);
+        this.castSigil.mesh.scale.setScalar(0.7 + this.conjCharge * 0.8);
+        if (!conjHeld) {
+          this.isChargingConjunction = false;
+          const conjRatio = this.conjCharge;
+          this.conjCharge = 0;
+          const threatBefore = this.perfectDodgeCooldown <= 0 && this.checkPerfectDodgeThreat();
+          const result = this.hooks.onStarConjunction({
+            origin: this.pos.clone(),
+            direction: forward.clone(),
+            aimPoint: conjAim,
+            mana: this.mana,
+            infiniteMana: sandbox.infiniteMana,
+            atrum: false,
+            ratio: conjRatio,
+          });
+          this.hooks.onStarConjunctionChannel(false, 0, this.pos, conjAim);
+          if (result.accepted && result.dest) {
+            if (!sandbox.infiniteMana && result.manaCost > 0) {
+              this.mana = Math.max(0, this.mana - result.manaCost);
+            }
+            const wasLaunched = this.launchTimer > 0;
+            this.pos.copy(result.dest);
+            this.world.resolveSphereCollision(this.pos, this.vel, this.radius);
+            this.launchTimer = 0;
+            this.pendingLaunchVel = null;
+            this.wasWallSlammed = false;
+            this.ragdollBlend = 0;
+            this.ragdollAngVel.set(0, 0, 0);
+            if (wasLaunched) {
+              this.vel.copy(forward).multiplyScalar(26);
+              this.vel.y = Math.max(this.vel.y, 10);
+            } else {
+              this.vel.multiplyScalar(0.65).addScaledVector(forward, 6);
+            }
+            if (this.pos.y > 14) this.movementMode = 'flight';
+            this.hurtInvuln = Math.max(this.hurtInvuln, 0.4);
+            this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.9);
+            this.energyStripFlash = 1.0;
+            this.castSigil.setPalette((result.starIndex ?? 0) >= 4 ? 'violet' : 'cyan');
+            this.castSigil.setOpacity(0.95);
+            this.castSigil.setCharge(0.7);
+            this.castSigil.mesh.scale.setScalar(1.05);
 
-        // Arrival parry: hostile bolts around the destination star shatter.
-        const parried = this.projectiles.deflectEnemyProjectilesInSphere(
-          this.pos, STAR_MAGIC.conjunction.parryRadius,
-        );
-        if (parried > 0) {
-          this.mana = Math.min(this.maxMana, this.mana + parried * 8);
-          this.autoDeflectCount += parried;
-        }
+            // Arrival parry: hostile bolts around the destination star shatter.
+            const parried = this.projectiles.deflectEnemyProjectilesInSphere(
+              this.pos, STAR_MAGIC.conjunction.parryRadius,
+            );
+            if (parried > 0) {
+              this.mana = Math.min(this.maxMana, this.mana + parried * 8);
+              this.autoDeflectCount += parried;
+            }
 
-        if (bossAlive) {
-          const toBoss = bossPos.clone().sub(this.pos);
-          const horiz = Math.hypot(toBoss.x, toBoss.z);
-          if (horiz > 0.5) {
-            this.yaw = Math.atan2(-toBoss.x, -toBoss.z);
-            this.pitch = THREE.MathUtils.clamp(Math.atan2(toBoss.y - 0.6, horiz), -1.1, 1.1);
+            if (bossAlive) {
+              const toBoss = bossPos.clone().sub(this.pos);
+              const horiz = Math.hypot(toBoss.x, toBoss.z);
+              if (horiz > 0.5) {
+                this.yaw = Math.atan2(-toBoss.x, -toBoss.z);
+                this.pitch = THREE.MathUtils.clamp(Math.atan2(toBoss.y - 0.6, horiz), -1.1, 1.1);
+              }
+            }
+
+            if (threatBefore) {
+              this.perfectDodgeTimer = 3.4;
+              this.perfectDodgeCooldown = 1.25;
+              this.mana = Math.min(this.maxMana, this.mana + 24);
+              this.perfectDodgeCount++;
+              this.audio.playPerfectDodge();
+              this.hooks.onPerfectDodge(this.pos.clone());
+              this.hooks.onEpicNotice('CONJUNCTION PERFECT ESCAPE!', 'cyan');
+            } else if ((result.chainCount ?? 1) >= 2) {
+              this.hooks.onEpicNotice(`「結合」 CONJUNCTION CHAIN ×${result.chainCount}!`, (result.starIndex ?? 0) >= 4 ? 'violet' : 'cyan');
+            } else if (parried > 0) {
+              this.hooks.onEpicNotice(`CONJUNCTION PARRY ×${parried}!`, 'cyan');
+            } else {
+              this.hooks.onEpicNotice('「結合」 CONJUNCTION!', (result.starIndex ?? 0) >= 4 ? 'violet' : 'cyan');
+            }
           }
-        }
-
-        if (threatBefore) {
-          this.perfectDodgeTimer = 3.4;
-          this.perfectDodgeCooldown = 1.25;
-          this.mana = Math.min(this.maxMana, this.mana + 24);
-          this.perfectDodgeCount++;
-          this.audio.playPerfectDodge();
-          this.hooks.onPerfectDodge(this.pos.clone());
-          this.hooks.onEpicNotice('CONJUNCTION PERFECT ESCAPE!', 'cyan');
-        } else if (parried > 0) {
-          this.hooks.onEpicNotice(`CONJUNCTION PARRY ×${parried}!`, 'cyan');
-        } else {
-          this.hooks.onEpicNotice('「結合」 CONJUNCTION!', (result.starIndex ?? 0) >= 4 ? 'violet' : 'cyan');
         }
       }
     }
-
     // =========================================================================
     // UTILITY #3: REVERSE CURSED TECHNIQUE (反転術式) + DOMAIN AMPLIFICATION (領域展延)
     // - TAP (< 0.16s): Instant RCT Steam Burst (+34 HP + 12 HoT, Ukemi escape!) + 0.42s Flash-Guard Counter Window!
