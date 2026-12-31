@@ -23,7 +23,7 @@ import {
 import { DEFENSE_CATALOG, type DefenseId, type StarScutumDefinition } from '../defense/DefenseCatalog';
 import type { StarMagicVFX, StarView } from '../vfx/StarMagicVFX';
 
-export type StarTone = 'cyan' | 'gold' | 'crimson' | 'violet';
+export type StarTone = 'cyan' | 'crimson' | 'violet';
 
 export interface StarMagicHooks {
   onNotice: (text: string, tone: StarTone, seconds?: number) => void;
@@ -164,7 +164,7 @@ export class StarMagicSystem {
 
   // ---------------------------------------------------------------- stars
 
-  private goldAliveStars(): StarAnchor[] {
+  private azureAliveStars(): StarAnchor[] {
     return this.stars.filter(s => !s.atrum && s.alive);
   }
 
@@ -173,7 +173,7 @@ export class StarMagicSystem {
   }
 
   private aliveStarPositions(atrum: boolean): THREE.Vector3[] {
-    const out = this.goldAliveStars().map(s => s.pos);
+    const out = this.azureAliveStars().map(s => s.pos);
     if (atrum) {
       const black = this.atrumStar();
       if (black?.alive) out.push(black.pos);
@@ -190,7 +190,7 @@ export class StarMagicSystem {
     this.hooks.onCameraShake(0.32);
     this.notice(
       star.atrum ? 'BINTANG HITAM HANCUR — TUNGGU REGENERASI' : 'BINTANG HANCUR — TIDAK BISA LANGSUNG BEREGENERASI',
-      star.atrum ? 'violet' : 'gold',
+      star.atrum ? 'violet' : 'cyan',
       1.5,
     );
     if (this.scutumEnabled && !this.scutumBroken && this.scutumNeedsStar(star)) {
@@ -211,9 +211,9 @@ export class StarMagicSystem {
   private reject(reason: NonNullable<StarCastResult['reason']>): StarCastResult {
     if (this.rejectCd <= 0) {
       this.rejectCd = 1.1;
-      if (reason === 'cooldown') this.hooks.onNotice('STAR MAGIC · COOLDOWN', 'gold', 0.9);
-      else if (reason === 'mana') this.hooks.onNotice('MANA TIDAK CUKUP', 'gold', 0.9);
-      else if (reason === 'not-ready') this.hooks.onNotice('BINTANG TIDAK CUKUP — TUNGGU REGENERASI', 'gold', 1.2);
+      if (reason === 'cooldown') this.hooks.onNotice('STAR MAGIC · COOLDOWN', 'cyan', 0.9);
+      else if (reason === 'mana') this.hooks.onNotice('MANA TIDAK CUKUP', 'cyan', 0.9);
+      else if (reason === 'not-ready') this.hooks.onNotice('BINTANG TIDAK CUKUP — TUNGGU REGENERASI', 'cyan', 1.2);
     }
     return { accepted: false, manaCost: 0, reason };
   }
@@ -225,7 +225,7 @@ export class StarMagicSystem {
     if (this.primaryCd > 0) return this.reject('cooldown');
     const cost = STAR_MAGIC.primary.manaCost;
     if (!payload.infiniteMana && payload.mana < cost) return this.reject('mana');
-    const alive = this.goldAliveStars();
+    const alive = this.azureAliveStars();
     if (!alive.length) return this.reject('not-ready');
 
     const star = alive[this.primaryCycle % alive.length];
@@ -245,10 +245,10 @@ export class StarMagicSystem {
       damagePerSecond: cfg.damagePerSecond,
       knockbackForce: cfg.knockbackForce,
       colorCore: 0xffffff,
-      colorOuter: STAR_COLORS.goldGlow,
+      colorOuter: STAR_COLORS.azureGlow,
     });
     this.audio.playStarMagic('primary', false);
-    this.vfx.spawnFlash(star.pos, STAR_COLORS.goldGlow, 5, 0.18);
+    this.vfx.spawnBurst(star.pos, false, 0.5, 8);
     this.primaryCd = cfg.fireInterval;
     return { accepted: true, manaCost: cost };
   }
@@ -258,7 +258,7 @@ export class StarMagicSystem {
   public canStartHasta(atrum: boolean): boolean {
     if (this.hastaCd > 0) return false;
     if (atrum) return this.atrumStar()?.alive ?? false;
-    return this.goldAliveStars().length >= 2;
+    return this.azureAliveStars().length >= 2;
   }
 
   public rejectHasta(atrum: boolean): void {
@@ -267,7 +267,7 @@ export class StarMagicSystem {
     } else if (this.hastaCd > 0) {
       this.reject('cooldown');
     } else {
-      this.notice('BINTANG TIDAK CUKUP — TUNGGU REGENERASI', 'gold', 1.2);
+      this.notice('BINTANG TIDAK CUKUP — TUNGGU REGENERASI', 'cyan', 1.2);
     }
   }
 
@@ -280,13 +280,13 @@ export class StarMagicSystem {
 
   public tryHasta(payload: StarChargePayload): StarCastResult {
     const atrum = payload.atrum;
-    const gold = this.goldAliveStars();
+    const azure = this.azureAliveStars();
     const black = this.atrumStar();
     if (atrum && !black?.alive) {
       this.notice('BINTANG HITAM HANCUR — QUINTILE BUTUH 5 BINTANG', 'violet', 1.4);
       return this.reject('not-ready');
     }
-    const shooters = atrum && black ? [...gold, black] : gold;
+    const shooters = atrum && black ? [...azure, black] : azure;
     if (shooters.length < 2) return this.reject('not-ready');
     if (this.hastaCd > 0) return this.reject('cooldown');
 
@@ -316,8 +316,9 @@ export class StarMagicSystem {
         knockbackForce: cfg.knockbackForce,
         massive: charged || atrum,
         colorCore: 0xffffff,
-        colorOuter: atrum ? 0x8b6cff : STAR_COLORS.goldGlow,
+        colorOuter: atrum ? 0x8b6cff : STAR_COLORS.azureGlow,
       });
+      this.vfx.spawnBurst(star.pos, atrum, 0.65, 9);
     }
     this.hastaCdMax = charged
       ? (atrum ? cfg.atrumChargedCooldown : cfg.chargedCooldown)
@@ -333,7 +334,7 @@ export class StarMagicSystem {
     this.hooks.onFlash(charged ? 0.22 : 0.13);
     this.hooks.onFovPunch(charged ? 10 : 6);
     if (charged && atrum) this.hooks.onSlowMo(0.4, 0.35);
-    this.hooks.onNotice(atrum ? '五天・黒槍 · QUINTILE ATRUM HASTA!' : '四天・星槍 · QUARTILE HASTA!', atrum ? 'violet' : 'gold', 1.7);
+    this.hooks.onNotice(atrum ? '五天・黒槍 · QUINTILE ATRUM HASTA!' : '四天・星槍 · QUARTILE HASTA!', atrum ? 'violet' : 'cyan', 1.7);
     return { accepted: true, manaCost: cost };
   }
 
@@ -342,13 +343,13 @@ export class StarMagicSystem {
   public tryFlagellum(payload: StarCastPayload): StarCastResult {
     const atrum = payload.atrum;
     const cfg = STAR_MAGIC.flagellum;
-    const gold = this.goldAliveStars();
+    const azure = this.azureAliveStars();
     const black = this.atrumStar();
     if (atrum && !black?.alive) {
       this.notice('BINTANG HITAM HANCUR — QUINTILE BUTUH 5 BINTANG', 'violet', 1.4);
       return this.reject('not-ready');
     }
-    const linked = atrum && black ? [...gold, black] : gold;
+    const linked = atrum && black ? [...azure, black] : azure;
     if (linked.length < 2) return this.reject('not-ready');
     if (this.flagellumCd > 0) return this.reject('cooldown');
     const cost = atrum ? cfg.atrumManaCost : cfg.manaCost;
@@ -380,7 +381,7 @@ export class StarMagicSystem {
     this.hooks.onChroma(atrum ? 0.9 : 0.6);
     this.hooks.onFlash(0.08);
     this.hooks.onHitstop(0.035);
-    this.hooks.onNotice(atrum ? '五天・黒鞭 · QUINTILE ATRUM FLAGELLUM!' : '四天・星鞭 · QUARTILE FLAGELLUM!', atrum ? 'violet' : 'gold', 1.6);
+    this.hooks.onNotice(atrum ? '五天・黒鞭 · QUINTILE ATRUM FLAGELLUM!' : '四天・星鞭 · QUARTILE FLAGELLUM!', atrum ? 'violet' : 'cyan', 1.6);
     return { accepted: true, manaCost: cost };
   }
 
@@ -451,8 +452,8 @@ export class StarMagicSystem {
     const cost = STAR_MAGIC.conjunction.manaCost;
     if (!payload.infiniteMana && payload.mana < cost) return this.reject('mana');
     const alive = this.stars.filter(s => s.alive && (!s.atrum || payload.atrum || this.scutumDef.atrum));
-    const gold = alive.filter(s => !s.atrum);
-    const pool = gold.length ? gold : alive;
+    const azure = alive.filter(s => !s.atrum);
+    const pool = azure.length ? azure : alive;
     if (!pool.length) return this.reject('not-ready');
 
     let best: StarAnchor | null = null;
@@ -518,7 +519,7 @@ export class StarMagicSystem {
 
   public isScutumActive(): boolean {
     if (!this.scutumEnabled || this.scutumBroken || this.scutumIntegrity <= 0) return false;
-    if (this.goldAliveStars().length < 4) return false;
+    if (this.azureAliveStars().length < 4) return false;
     if (this.scutumDef.atrum && !(this.atrumStar()?.alive)) return false;
     return true;
   }
@@ -634,7 +635,7 @@ export class StarMagicSystem {
     this.vfx.spawnBurst(at.clone().lerp(this.scutumCenter, 0.4), this.scutumDef.atrum, 2.2, 46);
     this.hooks.onCameraShake(0.85);
     this.hooks.onChroma(0.7);
-    this.hooks.onNotice('SCUTUM PECAH — MENUNGGU REFORMASI BINTANG', 'gold', 1.6);
+    this.hooks.onNotice('SCUTUM PECAH — MENUNGGU REFORMASI BINTANG', 'cyan', 1.6);
   }
 
   private stepScutum(dt: number): void {
@@ -646,7 +647,7 @@ export class StarMagicSystem {
     if (this.scutumBroken) {
       this.scutumReformTimer -= dt;
       // Reform only once the reform beat elapsed AND the required stars live.
-      const starsReady = this.goldAliveStars().length >= 4
+      const starsReady = this.azureAliveStars().length >= 4
         && (!this.scutumDef.atrum || (this.atrumStar()?.alive ?? false));
       if (this.scutumReformTimer <= 0 && starsReady) {
         this.scutumBroken = false;
@@ -700,14 +701,14 @@ export class StarMagicSystem {
       this.vfx.spawnBurst(playerPos, this.scutumDef.atrum, 1.3, 26);
       this.hooks.onNotice(
         this.scutumDef.atrum ? '五天・黒盾 · QUINTILE ATRUM SCUTUM!' : '四天・星盾 · QUARTILE SCUTUM!',
-        this.scutumDef.atrum ? 'violet' : 'gold',
+        this.scutumDef.atrum ? 'violet' : 'cyan',
         1.5,
       );
     }
 
     // Desired constellation slots.
     const showFive = atrumActive || (this.scutumEnabled && this.scutumDef.atrum);
-    const slotCount = showFive ? STAR_MAGIC.stars.totalCount : STAR_MAGIC.stars.goldCount;
+    const slotCount = showFive ? STAR_MAGIC.stars.totalCount : STAR_MAGIC.stars.azureCount;
     let slots: THREE.Vector3[];
     if (this.scutumEnabled) {
       const h = this.scutumDef.halfExtents;
@@ -735,7 +736,7 @@ export class StarMagicSystem {
           star.pos.copy(slot);
           this.vfx.spawnBurst(slot, star.atrum, 1.1, 24);
           this.audio.playStarMagic('starForm', star.atrum);
-          this.notice(star.atrum ? 'BINTANG HITAM BEREGENERASI' : 'BINTANG BEREGENERASI', star.atrum ? 'violet' : 'gold', 1.1);
+          this.notice(star.atrum ? 'BINTANG HITAM BEREGENERASI' : 'BINTANG BEREGENERASI', star.atrum ? 'violet' : 'cyan', 1.1);
         }
       } else {
         star.age += dt;
@@ -825,11 +826,11 @@ export class StarMagicSystem {
   public getHud(visible: boolean): StarMagicHud {
     return {
       visible,
-      goldAlive: this.goldAliveStars().length,
-      goldTotal: STAR_MAGIC.stars.goldCount,
+      azureAlive: this.azureAliveStars().length,
+      azureTotal: STAR_MAGIC.stars.azureCount,
       atrumAlive: this.atrumStar()?.alive ?? false,
       atrumActive: this.scutumEnabled && this.scutumDef.atrum,
-      primaryReady: this.primaryCd <= 0 && this.goldAliveStars().length > 0,
+      primaryReady: this.primaryCd <= 0 && this.azureAliveStars().length > 0,
       hastaCooldownRatio: this.hastaCdMax > 0 ? this.hastaCd / this.hastaCdMax : 0,
       hastaChargeRatio: this.hastaChargeRatio,
       hastaCharged: this.hastaChargeRatio >= 0.55,

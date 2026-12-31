@@ -23,7 +23,7 @@ export interface ScutumView {
   pulse: number;
 }
 
-const PARTICLE_COUNT = 720;
+const PARTICLE_COUNT = 900;
 const UP = new THREE.Vector3(0, 1, 0);
 
 function makeGlowTexture(): THREE.Texture {
@@ -34,11 +34,57 @@ function makeGlowTexture(): THREE.Texture {
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
   grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.25, 'rgba(255,255,255,0.55)');
-  grad.addColorStop(0.6, 'rgba(255,255,255,0.16)');
+  grad.addColorStop(0.18, 'rgba(255,255,255,0.75)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.22)');
   grad.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Anime four-point sparkle: hot core + long horizontal/vertical diffraction spikes. */
+function makeStarFlareTexture(): THREE.Texture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const c = size / 2;
+  ctx.globalCompositeOperation = 'lighter';
+  const core = ctx.createRadialGradient(c, c, 0, c, c, c * 0.42);
+  core.addColorStop(0, 'rgba(255,255,255,1)');
+  core.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+  core.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, size, size);
+
+  const spike = (angle: number, len: number, width: number, alpha: number): void => {
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.rotate(angle);
+    const g = ctx.createLinearGradient(0, 0, len, 0);
+    g.addColorStop(0, `rgba(255,255,255,${alpha})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0, -width);
+    ctx.lineTo(len, 0);
+    ctx.lineTo(0, width);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+  spike(0, c, 7, 0.95);
+  spike(Math.PI, c, 7, 0.95);
+  spike(Math.PI / 2, c, 7, 0.95);
+  spike(-Math.PI / 2, c, 7, 0.95);
+  spike(Math.PI / 4, c * 0.55, 4, 0.5);
+  spike((5 * Math.PI) / 4, c * 0.55, 4, 0.5);
+  spike((-3 * Math.PI) / 4, c * 0.55, 4, 0.5);
+  spike((3 * Math.PI) / 4, c * 0.55, 4, 0.5);
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -74,24 +120,78 @@ interface BurstFlash {
 }
 
 interface BurstPillar {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+  outer: THREE.Mesh;
+  outerMat: THREE.MeshBasicMaterial;
+  inner: THREE.Mesh;
+  innerMat: THREE.MeshBasicMaterial;
   age: number;
   life: number;
   active: boolean;
 }
 
+interface StarRig {
+  group: THREE.Group;
+  spin: THREE.Group;
+  spikesLong: THREE.Group;
+  spikesShort: THREE.Group;
+  ring: THREE.Mesh;
+  shardOrbit: THREE.Group;
+  flare: THREE.Sprite;
+  flareMat: THREE.SpriteMaterial;
+  halo: THREE.Sprite;
+  haloMat: THREE.SpriteMaterial;
+}
+
+const SCUTUM_FILL_VERT = /* glsl */`
+  varying vec3 vNormal;
+  varying vec3 vWorldPos;
+  varying vec3 vLocal;
+  void main() {
+    vLocal = position;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    vNormal = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const SCUTUM_FILL_FRAG = /* glsl */`
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  uniform float uTime;
+  uniform float uPulse;
+  uniform float uBroken;
+  varying vec3 vNormal;
+  varying vec3 vWorldPos;
+  varying vec3 vLocal;
+  void main() {
+    vec3 viewDir = normalize(cameraPosition - vWorldPos);
+    float fresnel = pow(1.0 - abs(dot(normalize(vNormal), viewDir)), 2.1);
+    float scanA = 0.5 + 0.5 * sin(vLocal.y * 30.0 - uTime * 2.8);
+    float scanB = 0.5 + 0.5 * sin(vLocal.x * 24.0 + vLocal.z * 19.0 + uTime * 1.9);
+    float shimmer = scanA * scanB;
+    float a = uOpacity * (0.32 + fresnel * 1.25 + shimmer * 0.38 + uPulse * 0.7);
+    if (uBroken > 0.5) {
+      a *= 0.55 + 0.45 * sin(uTime * 42.0 + vLocal.x * 34.0 + vLocal.y * 27.0);
+      a *= 0.45;
+    }
+    gl_FragColor = vec4(uColor, a);
+  }
+`;
+
 /**
- * Yuno Star Magic visuals: five spiky crystal-star anchors (four gold, one
- * black Anti-Magic), rectangular Scutum barrier, Flagellum whip tube, Hasta
- * convergence preview lines, teleport pillars and crystal burst particles.
+ * Yuno Star Magic visuals (revamped): five layered crystal-star anchors
+ * (four azure-blue, one black Anti-Magic) with sparkle flares, orbital rings
+ * and charge-reactive spikes; a three-layer Flagellum whip with tip flare and
+ * spark shedding; Hasta convergence preview with energy streams; a fresnel
+ * shader Scutum barrier with glowing corner nodes; twin-pillar Conjunction
+ * teleport columns and drifting crystal-dust particles.
  */
 export class StarMagicVFX {
   private readonly scene: THREE.Scene;
   private readonly glowTex: THREE.Texture;
-  private readonly starGroups: THREE.Group[] = [];
-  private readonly starGlows: THREE.Sprite[] = [];
-  private readonly starSpin: THREE.Group[] = [];
+  private readonly flareTex: THREE.Texture;
+  private readonly stars: StarRig[] = [];
   private burstScale = 1;
 
   // Particle pool (single Points draw).
@@ -113,76 +213,133 @@ export class StarMagicVFX {
   private readonly whipCore: THREE.Mesh[] = [];
   private readonly whipGlow: THREE.Mesh[] = [];
   private readonly previewSegs: THREE.Mesh[] = [];
-  private readonly goldCoreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
-  private readonly goldGlowMat = new THREE.MeshBasicMaterial({ color: STAR_COLORS.goldGlow, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
-  private readonly atrumCoreMat = new THREE.MeshBasicMaterial({ color: 0xd9ccff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
-  private readonly atrumGlowMat = new THREE.MeshBasicMaterial({ color: STAR_COLORS.atrumGlow, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+  private readonly azureCoreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false });
+  private readonly azureGlowMat = new THREE.MeshBasicMaterial({ color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+  private readonly atrumCoreMat = new THREE.MeshBasicMaterial({ color: 0xd9ccff, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false });
+  private readonly atrumGlowMat = new THREE.MeshBasicMaterial({ color: STAR_COLORS.atrumGlow, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+  private readonly previewMatAzure = new THREE.MeshBasicMaterial({ color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+  private readonly previewMatAtrum = new THREE.MeshBasicMaterial({ color: STAR_COLORS.atrumGlow, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+
+  // Whip root/tip flares + Hasta convergence flare.
+  private readonly whipRootFlare: THREE.Sprite;
+  private readonly whipRootFlareMat: THREE.SpriteMaterial;
+  private readonly whipTipFlare: THREE.Sprite;
+  private readonly whipTipFlareMat: THREE.SpriteMaterial;
+  private readonly convergenceFlare: THREE.Sprite;
+  private readonly convergenceFlareMat: THREE.SpriteMaterial;
 
   // Scutum barrier.
   private readonly scutumGroup = new THREE.Group();
-  private readonly scutumFillMat: THREE.MeshBasicMaterial;
+  private readonly scutumFillMat: THREE.ShaderMaterial;
   private readonly scutumEdgeMat: THREE.MeshBasicMaterial;
+  private readonly scutumCorners: THREE.Mesh[] = [];
   private scutumAtrum: boolean | null = null;
   private scutumTime = 0;
 
   private readonly tmpA = new THREE.Vector3();
+  private readonly tmpB = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpMat = new THREE.Matrix4();
+  private readonly tmpColor = new THREE.Color();
 
   constructor(scene: THREE.Scene, isMobile = false) {
     this.scene = scene;
     this.glowTex = makeGlowTexture();
+    this.flareTex = makeStarFlareTexture();
 
-    // ---- Star clusters ----
-    const coreGeo = new THREE.OctahedronGeometry(0.62, 0);
-    const spikeGeo = new THREE.ConeGeometry(0.17, 1.55, 4);
+    // ---- Star clusters (layered crystal stars) ----
+    const crystalGeo = new THREE.OctahedronGeometry(0.8, 0);
+    const hotCoreGeo = new THREE.SphereGeometry(0.36, 12, 10);
+    const longSpikeGeo = new THREE.ConeGeometry(0.17, 1.75, 4);
+    const shortSpikeGeo = new THREE.ConeGeometry(0.22, 0.75, 4);
     const shardGeo = new THREE.TetrahedronGeometry(0.34, 0);
-    const goldCore = new THREE.MeshBasicMaterial({ color: STAR_COLORS.goldCore });
-    const goldSpike = new THREE.MeshBasicMaterial({ color: STAR_COLORS.goldGlow });
-    const atrumCore = new THREE.MeshBasicMaterial({ color: STAR_COLORS.atrumCore });
+    const ringGeo = new THREE.TorusGeometry(1.6, 0.045, 6, 44);
+
+    const azureCrystal = new THREE.MeshBasicMaterial({ color: STAR_COLORS.azureCore });
+    const azureSpike = new THREE.MeshBasicMaterial({ color: STAR_COLORS.azureGlow });
+    const azureDeep = new THREE.MeshBasicMaterial({ color: STAR_COLORS.azureDeep });
+    const atrumCrystal = new THREE.MeshBasicMaterial({ color: STAR_COLORS.atrumCore });
     const atrumSpike = new THREE.MeshBasicMaterial({ color: STAR_COLORS.atrumGlow });
+    const atrumDeep = new THREE.MeshBasicMaterial({ color: STAR_COLORS.atrumDeep });
+    const hotWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const hotAtrum = new THREE.MeshBasicMaterial({ color: 0xe9deff });
 
     for (let i = 0; i < 5; i++) {
       const atrum = i === 4;
       const group = new THREE.Group();
       const spin = new THREE.Group();
       group.add(spin);
-      const core = new THREE.Mesh(coreGeo, atrum ? atrumCore : goldCore);
-      core.scale.set(1, 1.5, 1);
-      spin.add(core);
+
+      // White-hot heart so the star reads as a light source, not a rock.
+      const hot = new THREE.Mesh(hotCoreGeo, atrum ? hotAtrum : hotWhite);
+      spin.add(hot);
+
+      const crystal = new THREE.Mesh(crystalGeo, atrum ? atrumCrystal : azureCrystal);
+      crystal.scale.set(1, 1.45, 1);
+      spin.add(crystal);
+
+      const spikesLong = new THREE.Group();
+      const spikesShort = new THREE.Group();
       SPIKE_DIRS.forEach((dir, idx) => {
-        const spike = new THREE.Mesh(spikeGeo, atrum ? atrumSpike : goldSpike);
-        const len = 0.85 + ((idx * 37 + i * 11) % 5) * 0.16;
-        spike.position.copy(dir).multiplyScalar(0.72);
-        spike.quaternion.setFromUnitVectors(UP, dir);
-        spike.scale.set(1, len, 1);
-        spin.add(spike);
+        const long = new THREE.Mesh(longSpikeGeo, atrum ? atrumSpike : azureSpike);
+        const len = 0.85 + ((idx * 37 + i * 11) % 5) * 0.17;
+        long.position.copy(dir).multiplyScalar(0.78);
+        long.quaternion.setFromUnitVectors(UP, dir);
+        long.scale.set(1, len, 1);
+        spikesLong.add(long);
+
+        const short = new THREE.Mesh(shortSpikeGeo, atrum ? atrumDeep : azureDeep);
+        short.position.copy(dir).multiplyScalar(0.5);
+        short.quaternion.setFromUnitVectors(UP, dir);
+        spikesShort.add(short);
       });
-      // Orbiting crystal shards give the cluster its tumbling anime sparkle.
+      spin.add(spikesLong, spikesShort);
+
+      // Equatorial orbit ring — counter-rotates against the star spin.
+      const ring = new THREE.Mesh(
+        ringGeo,
+        new THREE.MeshBasicMaterial({
+          color: atrum ? STAR_COLORS.atrumDeep : STAR_COLORS.azureDeep,
+          transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false,
+        }),
+      );
+      ring.rotation.x = 1.1;
+      spin.add(ring);
+
+      // Orbiting crystal shards.
+      const shardOrbit = new THREE.Group();
       for (let s = 0; s < 3; s++) {
-        const shard = new THREE.Mesh(shardGeo, atrum ? atrumSpike : goldCore);
+        const shard = new THREE.Mesh(shardGeo, atrum ? atrumDeep : azureDeep);
         const ang = (s / 3) * Math.PI * 2 + i;
-        shard.position.set(Math.cos(ang) * 1.5, (s - 1) * 0.55, Math.sin(ang) * 1.5);
+        shard.position.set(Math.cos(ang) * 1.65, (s - 1) * 0.55, Math.sin(ang) * 1.65);
         shard.rotation.set(s * 1.3, i + s, s * 0.7);
-        spin.add(shard);
+        shardOrbit.add(shard);
       }
-      const glowMat = new THREE.SpriteMaterial({
-        map: this.glowTex,
-        color: atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.goldGlow,
-        transparent: true,
-        opacity: 0.85,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
+      spin.add(shardOrbit);
+
+      // Diffraction flare + soft halo sprites.
+      const flareMat = new THREE.SpriteMaterial({
+        map: this.flareTex,
+        color: atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow,
+        transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false,
       });
-      const glow = new THREE.Sprite(glowMat);
-      glow.scale.setScalar(7);
-      group.add(glow);
+      const flare = new THREE.Sprite(flareMat);
+      flare.scale.setScalar(5.2);
+      group.add(flare);
+
+      const haloMat = new THREE.SpriteMaterial({
+        map: this.glowTex,
+        color: atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow,
+        transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      const halo = new THREE.Sprite(haloMat);
+      halo.scale.setScalar(8.5);
+      group.add(halo);
+
       group.visible = false;
       group.renderOrder = 18;
       scene.add(group);
-      this.starGroups.push(group);
-      this.starGlows.push(glow);
-      this.starSpin.push(spin);
+      this.stars.push({ group, spin, spikesLong, spikesShort, ring, shardOrbit, flare, flareMat, halo, haloMat });
     }
 
     // ---- Particles ----
@@ -207,10 +364,10 @@ export class StarMagicVFX {
     scene.add(points);
 
     // ---- Rings / flashes / pillars ----
-    const ringGeo = new THREE.RingGeometry(0.85, 1, 48);
+    const ringGeo2 = new THREE.RingGeometry(0.85, 1, 48);
     for (let i = 0; i < 12; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-      const mesh = new THREE.Mesh(ringGeo, mat);
+      const mesh = new THREE.Mesh(ringGeo2, mat);
       mesh.visible = false;
       mesh.renderOrder = 23;
       scene.add(mesh);
@@ -227,19 +384,23 @@ export class StarMagicVFX {
     const pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);
     pillarGeo.translate(0, 0.5, 0);
     for (let i = 0; i < 5; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-      const mesh = new THREE.Mesh(pillarGeo, mat);
-      mesh.visible = false;
-      mesh.renderOrder = 22;
-      scene.add(mesh);
-      this.pillars.push({ mesh, mat, age: 0, life: 1, active: false });
+      const outerMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const innerMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const outer = new THREE.Mesh(pillarGeo, outerMat);
+      const inner = new THREE.Mesh(pillarGeo, innerMat);
+      outer.visible = false;
+      inner.visible = false;
+      outer.renderOrder = 22;
+      inner.renderOrder = 23;
+      scene.add(outer, inner);
+      this.pillars.push({ outer, outerMat, inner, innerMat, age: 0, life: 1, active: false });
     }
 
     // ---- Whip + preview segments ----
     const segGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
     for (let i = 0; i < 30; i++) {
-      const glow = new THREE.Mesh(segGeo, this.goldGlowMat);
-      const core = new THREE.Mesh(segGeo, this.goldCoreMat);
+      const glow = new THREE.Mesh(segGeo, this.azureGlowMat);
+      const core = new THREE.Mesh(segGeo, this.azureCoreMat);
       glow.visible = false;
       core.visible = false;
       glow.renderOrder = 21;
@@ -249,20 +410,48 @@ export class StarMagicVFX {
       this.whipCore.push(core);
     }
     for (let i = 0; i < 6; i++) {
-      const seg = new THREE.Mesh(segGeo, this.goldGlowMat);
+      const seg = new THREE.Mesh(segGeo, this.previewMatAzure);
       seg.visible = false;
       seg.renderOrder = 20;
       scene.add(seg);
       this.previewSegs.push(seg);
     }
 
-    // ---- Scutum barrier (unit box scaled by half extents) ----
-    this.scutumFillMat = new THREE.MeshBasicMaterial({
-      color: STAR_COLORS.scutumFill, transparent: true, opacity: 0.09,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    // Whip root/tip + convergence flares.
+    const makeFlare = (color: number, scale: number): [THREE.Sprite, THREE.SpriteMaterial] => {
+      const mat = new THREE.SpriteMaterial({
+        map: this.flareTex, color, transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.setScalar(scale);
+      sprite.visible = false;
+      sprite.renderOrder = 25;
+      scene.add(sprite);
+      return [sprite, mat];
+    };
+    [this.whipRootFlare, this.whipRootFlareMat] = makeFlare(STAR_COLORS.azureGlow, 3.4);
+    [this.whipTipFlare, this.whipTipFlareMat] = makeFlare(STAR_COLORS.azureGlow, 4.6);
+    [this.convergenceFlare, this.convergenceFlareMat] = makeFlare(STAR_COLORS.azureGlow, 4);
+
+    // ---- Scutum barrier (unit box scaled by half extents, fresnel shader) ----
+    this.scutumFillMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(STAR_COLORS.scutumFill) },
+        uOpacity: { value: 0.12 },
+        uTime: { value: 0 },
+        uPulse: { value: 0 },
+        uBroken: { value: 0 },
+      },
+      vertexShader: SCUTUM_FILL_VERT,
+      fragmentShader: SCUTUM_FILL_FRAG,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
     });
     this.scutumEdgeMat = new THREE.MeshBasicMaterial({
-      color: STAR_COLORS.goldGlow, transparent: true, opacity: 0.8,
+      color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.85,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const fill = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), this.scutumFillMat);
@@ -270,7 +459,7 @@ export class StarMagicVFX {
     this.scutumGroup.add(fill);
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(2.004, 2.004, 2.004)),
-      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     edges.renderOrder = 20;
     this.scutumGroup.add(edges);
@@ -293,9 +482,18 @@ export class StarMagicVFX {
       const len = dir.length();
       mesh.position.copy(pa).lerp(pb, 0.5);
       mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
-      mesh.scale.set(0.02, len, 0.02);
+      mesh.scale.set(0.022, len, 0.022);
       mesh.renderOrder = 20;
       this.scutumGroup.add(mesh);
+    }
+    // Glowing corner nodes where the stars anchor the rectangle.
+    const nodeGeo = new THREE.OctahedronGeometry(0.075, 0);
+    for (const c of corners) {
+      const node = new THREE.Mesh(nodeGeo, this.scutumEdgeMat);
+      node.position.set(c[0], c[1], c[2]);
+      node.renderOrder = 21;
+      this.scutumGroup.add(node);
+      this.scutumCorners.push(node);
     }
     this.scutumGroup.visible = false;
     scene.add(this.scutumGroup);
@@ -315,25 +513,72 @@ export class StarMagicVFX {
     mesh.scale.set(radius, len, radius);
   }
 
+  private emitParticle(
+    pos: THREE.Vector3, vel: THREE.Vector3, color: THREE.Color, life: number,
+  ): void {
+    const i = this.particleCursor;
+    this.particleCursor = (this.particleCursor + 1) % PARTICLE_COUNT;
+    this.particlePos[i * 3] = pos.x;
+    this.particlePos[i * 3 + 1] = pos.y;
+    this.particlePos[i * 3 + 2] = pos.z;
+    this.particleVel[i * 3] = vel.x;
+    this.particleVel[i * 3 + 1] = vel.y;
+    this.particleVel[i * 3 + 2] = vel.z;
+    this.particleBaseCol[i * 3] = color.r;
+    this.particleBaseCol[i * 3 + 1] = color.g;
+    this.particleBaseCol[i * 3 + 2] = color.b;
+    this.particleLife[i] = 0;
+    this.particleMaxLife[i] = Math.max(0.05, life);
+  }
+
   public setStars(views: readonly StarView[], dt: number): void {
-    for (let i = 0; i < this.starGroups.length; i++) {
-      const group = this.starGroups[i];
+    const t = this.scutumTime;
+    for (let i = 0; i < this.stars.length; i++) {
+      const rig = this.stars[i];
       const view = views[i];
       if (!view || !view.alive) {
-        group.visible = false;
+        rig.group.visible = false;
         continue;
       }
-      group.visible = true;
-      group.position.copy(view.pos);
-      const pulse = 1 + Math.sin(this.scutumTime * 5 + i * 1.7) * 0.07;
-      const s = Math.max(0.001, view.scale) * pulse * (1 + view.charge * 0.35);
-      group.scale.setScalar(s);
-      const spin = this.starSpin[i];
-      spin.rotation.y += dt * (view.atrum ? -1.1 : 1.35) * (1 + view.charge * 1.6);
-      spin.rotation.x += dt * 0.45;
-      const glow = this.starGlows[i];
-      glow.scale.setScalar(7 * (1 + view.charge * 0.8));
-      (glow.material as THREE.SpriteMaterial).opacity = 0.65 + view.charge * 0.35;
+      rig.group.visible = true;
+      // Gentle living drift so the constellation breathes around its anchor.
+      rig.group.position.set(
+        view.pos.x + Math.sin(t * 1.25 + i * 2.1) * 0.32,
+        view.pos.y + Math.sin(t * 1.65 + i * 1.35) * 0.3,
+        view.pos.z + Math.cos(t * 1.05 + i * 1.7) * 0.32,
+      );
+      const pulse = 1 + Math.sin(t * 4.6 + i * 1.7) * 0.06;
+      const s = Math.max(0.001, view.scale) * pulse * (1 + view.charge * 0.3);
+      rig.group.scale.setScalar(s);
+      rig.spin.rotation.y += dt * (view.atrum ? -1.15 : 1.4) * (1 + view.charge * 1.7);
+      rig.spin.rotation.x = Math.sin(t * 0.7 + i * 1.3) * 0.38;
+      // Charge stretches the crystal spikes toward the converged spear.
+      rig.spikesLong.scale.setScalar(1 + view.charge * 0.55);
+      rig.spikesShort.scale.setScalar(1 + view.charge * 0.3);
+      rig.ring.rotation.z -= dt * (view.atrum ? -2.1 : 2.5) * (1 + view.charge * 0.8);
+      rig.ring.rotation.x = 1.1 + Math.sin(t * 0.9 + i) * 0.3;
+      rig.shardOrbit.rotation.y += dt * (view.atrum ? -1.7 : 2.0) * (1 + view.charge);
+      const flarePulse = 0.85 + Math.sin(t * 3.6 + i * 2.3) * 0.15;
+      rig.flare.scale.setScalar(5.2 * flarePulse * (1 + view.charge * 0.9));
+      rig.flareMat.opacity = (0.62 + view.charge * 0.38) * flarePulse;
+      rig.flareMat.rotation = t * (view.atrum ? -0.5 : 0.65) + i;
+      rig.halo.scale.setScalar(8.5 * (1 + view.charge * 0.55));
+      rig.haloMat.opacity = 0.4 + view.charge * 0.35;
+      // Idle sparkle trail: living stars shed drifting crystal dust.
+      if (Math.random() < dt * (15 + view.charge * 34) * this.burstScale) {
+        this.tmpA.set(
+          view.pos.x + (Math.random() - 0.5) * 1.8,
+          view.pos.y + (Math.random() - 0.5) * 1.8,
+          view.pos.z + (Math.random() - 0.5) * 1.8,
+        );
+        this.tmpB.set(
+          (Math.random() - 0.5) * 1.6,
+          0.6 + Math.random() * 1.4,
+          (Math.random() - 0.5) * 1.6,
+        );
+        this.tmpColor.setHex(view.atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow);
+        this.emitParticle(this.tmpA, this.tmpB, this.tmpColor, 0.5 + Math.random() * 0.55);
+      }
     }
   }
 
@@ -351,21 +596,35 @@ export class StarMagicVFX {
     if (this.scutumAtrum !== view.atrum) {
       this.scutumAtrum = view.atrum;
       const fill = view.atrum ? STAR_COLORS.scutumAtrumFill : STAR_COLORS.scutumFill;
-      const edge = view.atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.goldGlow;
-      this.scutumFillMat.color.setHex(fill);
+      const edge = view.atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
+      (this.scutumFillMat.uniforms.uColor.value as THREE.Color).setHex(fill);
       this.scutumEdgeMat.color.setHex(edge);
     }
     const flicker = view.broken ? 0.5 + Math.sin(this.scutumTime * 31) * 0.3 : 0;
-    this.scutumFillMat.opacity = (0.055 + view.pulse * 0.13 + (1 - view.ratio) * 0.05) * (view.broken ? 0.4 : 1) * (1 - flicker * 0.5);
-    this.scutumEdgeMat.opacity = (0.55 + view.pulse * 0.4) * (view.broken ? 0.45 : 1) * (1 - flicker * 0.45);
+    const u = this.scutumFillMat.uniforms;
+    (u.uOpacity.value as number) = (0.1 + view.pulse * 0.09 + (1 - view.ratio) * 0.05) * (view.broken ? 0.5 : 1) * (1 - flicker * 0.4);
+    (u.uPulse.value as number) = view.pulse;
+    (u.uBroken.value as number) = view.broken ? 1 : 0;
+    this.scutumEdgeMat.opacity = (0.6 + view.pulse * 0.4) * (view.broken ? 0.45 : 1) * (1 - flicker * 0.4);
+    // Corner nodes swell with each absorbed hit and counter-scale the box squash.
+    const nodeScale = (1 + view.pulse * 1.3 + Math.sin(this.scutumTime * 3.2) * 0.12) * (view.broken ? 0.5 : 1);
+    for (const node of this.scutumCorners) {
+      node.scale.set(
+        nodeScale / Math.max(0.001, view.half.x),
+        nodeScale / Math.max(0.001, view.half.y),
+        nodeScale / Math.max(0.001, view.half.z),
+      );
+      node.rotation.y = this.scutumTime * 2.2;
+    }
   }
 
   /** Draw the Flagellum whip polyline; `progress` reveals it from hand to tip. */
   public setWhip(points: readonly THREE.Vector3[] | null, atrum: boolean, progress: number): void {
-    const glowMat = atrum ? this.atrumGlowMat : this.goldGlowMat;
-    const coreMat = atrum ? this.atrumCoreMat : this.goldCoreMat;
+    const glowMat = atrum ? this.atrumGlowMat : this.azureGlowMat;
+    const coreMat = atrum ? this.atrumCoreMat : this.azureCoreMat;
     const segCount = points ? points.length - 1 : 0;
     const revealed = Math.floor(segCount * THREE.MathUtils.clamp(progress, 0, 1));
+    const glowColor = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
     for (let i = 0; i < this.whipCore.length; i++) {
       const glow = this.whipGlow[i];
       const core = this.whipCore[i];
@@ -376,13 +635,45 @@ export class StarMagicVFX {
       }
       const a = points[i];
       const b = points[i + 1];
-      const taper = 1 - (i / Math.max(1, segCount)) * 0.55;
+      const taper = Math.max(0.35, 1 - (i / Math.max(1, segCount)) * 0.55);
       glow.material = glowMat;
       core.material = coreMat;
       glow.visible = true;
       core.visible = true;
-      this.setSegment(glow, a, b, 0.34 * taper);
-      this.setSegment(core, a, b, 0.15 * taper);
+      this.setSegment(glow, a, b, 0.44 * taper);
+      this.setSegment(core, a, b, 0.19 * taper);
+    }
+    // Root + tip sparkle flares, and crystal dust shed along the revealed whip.
+    if (points && revealed > 0) {
+      const tipIdx = Math.min(revealed, segCount);
+      const tipPoint = points[tipIdx];
+      this.whipRootFlare.visible = true;
+      this.whipRootFlare.position.copy(points[0]);
+      this.whipRootFlareMat.color.setHex(glowColor);
+      this.whipRootFlareMat.opacity = 0.85;
+      this.whipRootFlareMat.rotation = this.scutumTime * 1.8;
+      this.whipTipFlare.visible = true;
+      this.whipTipFlare.position.copy(tipPoint);
+      this.whipTipFlare.scale.setScalar(4.6 * (0.9 + Math.sin(this.scutumTime * 22) * 0.18));
+      this.whipTipFlareMat.color.setHex(glowColor);
+      this.whipTipFlareMat.opacity = 0.95;
+      this.whipTipFlareMat.rotation = -this.scutumTime * 2.6;
+      for (let k = 0; k < 2; k++) {
+        const si = 1 + Math.floor(Math.random() * Math.max(1, tipIdx));
+        const p0 = points[Math.min(si, segCount)];
+        const p1 = points[Math.min(si + 1, segCount)];
+        this.tmpA.copy(p0).lerp(p1, Math.random());
+        this.tmpB.set(
+          (Math.random() - 0.5) * 3.2,
+          (Math.random() - 0.5) * 3.2 + 0.8,
+          (Math.random() - 0.5) * 3.2,
+        );
+        this.tmpColor.setHex(glowColor);
+        this.emitParticle(this.tmpA, this.tmpB, this.tmpColor, 0.3 + Math.random() * 0.35);
+      }
+    } else {
+      this.whipRootFlare.visible = false;
+      this.whipTipFlare.visible = false;
     }
   }
 
@@ -392,7 +683,10 @@ export class StarMagicVFX {
     atrum: boolean,
     ratio: number,
   ): void {
-    const mat = atrum ? this.atrumGlowMat : this.goldGlowMat;
+    const mat = atrum ? this.previewMatAtrum : this.previewMatAzure;
+    mat.opacity = 0.3 + ratio * 0.65;
+    const glowColor = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
+    this.tmpColor.setHex(glowColor);
     for (let i = 0; i < this.previewSegs.length; i++) {
       const seg = this.previewSegs[i];
       if (!convergence || i >= starPositions.length) {
@@ -401,35 +695,60 @@ export class StarMagicVFX {
       }
       seg.material = mat;
       seg.visible = true;
-      this.setSegment(seg, starPositions[i], convergence, 0.05 + ratio * 0.12);
+      const from = starPositions[i];
+      this.setSegment(seg, from, convergence, 0.06 + ratio * 0.15);
+      // Energy streams from each star into the convergence point.
+      if (Math.random() < 0.25 + ratio * 0.75) {
+        const dist = from.distanceTo(convergence);
+        const speed = 11 + ratio * 16;
+        this.tmpA.copy(from).add(this.tmpB.set(
+          (Math.random() - 0.5) * 2.4,
+          (Math.random() - 0.5) * 2.4,
+          (Math.random() - 0.5) * 2.4,
+        ));
+        this.tmpB.copy(convergence).sub(from).normalize().multiplyScalar(speed);
+        this.emitParticle(
+          this.tmpA, this.tmpB, this.tmpColor,
+          THREE.MathUtils.clamp(dist / speed, 0.25, 0.9),
+        );
+      }
+    }
+    if (convergence) {
+      this.convergenceFlare.visible = true;
+      this.convergenceFlare.position.copy(convergence);
+      this.convergenceFlare.scale.setScalar(
+        (3 + ratio * 4.5) * (1 + Math.sin(this.scutumTime * 16) * 0.12),
+      );
+      this.convergenceFlareMat.color.setHex(glowColor);
+      this.convergenceFlareMat.opacity = 0.45 + ratio * 0.5;
+      this.convergenceFlareMat.rotation = this.scutumTime * 2.2;
+    } else {
+      this.convergenceFlare.visible = false;
     }
   }
 
   public spawnBurst(pos: THREE.Vector3, atrum: boolean, scale = 1, count = 26): void {
-    const colA = new THREE.Color(atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.goldGlow);
-    const colB = new THREE.Color(atrum ? 0xd9ccff : 0xffffff);
+    const colA = this.tmpColor.clone().setHex(atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow);
+    const colB = new THREE.Color(atrum ? 0xe9deff : 0xffffff);
     const n = Math.max(4, Math.round(count * this.burstScale));
     for (let k = 0; k < n; k++) {
-      const i = this.particleCursor;
-      this.particleCursor = (this.particleCursor + 1) % PARTICLE_COUNT;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
-      const speed = (4 + Math.random() * 13) * scale;
-      this.particlePos[i * 3] = pos.x;
-      this.particlePos[i * 3 + 1] = pos.y;
-      this.particlePos[i * 3 + 2] = pos.z;
-      this.particleVel[i * 3] = Math.sin(phi) * Math.cos(theta) * speed;
-      this.particleVel[i * 3 + 1] = Math.cos(phi) * speed + 2.5 * scale;
-      this.particleVel[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * speed;
-      const c = Math.random() < 0.55 ? colA : colB;
-      this.particleBaseCol[i * 3] = c.r;
-      this.particleBaseCol[i * 3 + 1] = c.g;
-      this.particleBaseCol[i * 3 + 2] = c.b;
-      this.particleLife[i] = 0;
-      this.particleMaxLife[i] = (0.35 + Math.random() * 0.5) * (0.7 + scale * 0.3);
+      const fast = Math.random() < 0.4;
+      const speed = (fast ? 8 + Math.random() * 10 : 2 + Math.random() * 4.5) * scale;
+      this.tmpB.set(
+        Math.sin(phi) * Math.cos(theta) * speed,
+        Math.cos(phi) * speed + (fast ? 1.5 : 3.2) * scale,
+        Math.sin(phi) * Math.sin(theta) * speed,
+      );
+      const c = Math.random() < 0.6 ? colA : colB;
+      this.emitParticle(
+        pos, this.tmpB, c,
+        (0.4 + Math.random() * 0.55) * (0.7 + scale * 0.3) * (fast ? 0.55 : 1.25),
+      );
     }
-    this.spawnFlash(pos, atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.goldGlow, 6.5 * scale, 0.28);
-    this.spawnRing(pos, UP, 7.5 * scale, 0.42, atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.goldGlow);
+    this.spawnFlash(pos, atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow, 6.5 * scale, 0.28);
+    this.spawnRing(pos, UP, 7.5 * scale, 0.42, atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow);
   }
 
   public spawnRing(pos: THREE.Vector3, normal: THREE.Vector3, maxRadius: number, life: number, color: number): void {
@@ -460,43 +779,66 @@ export class StarMagicVFX {
   }
 
   public spawnTeleport(origin: THREE.Vector3, dest: THREE.Vector3, starPos: THREE.Vector3, atrum: boolean): void {
-    const color = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.goldGlow;
+    const color = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
     this.spawnBurst(origin, atrum, 0.9, 22);
     this.spawnBurst(dest, atrum, 1.15, 30);
-    this.spawnFlash(starPos, color, 11, 0.4);
+    this.spawnFlash(starPos, color, 13, 0.45);
     this.spawnRing(dest, UP, 11, 0.55, color);
+    this.spawnRing(starPos, UP, 6.5, 0.5, color);
+    // Twin pillar: wide faint outer column + narrow brilliant inner core.
     const pillar = this.pillars.find(p => !p.active) ?? this.pillars[0];
     pillar.active = true;
     pillar.age = 0;
     pillar.life = 0.55;
-    pillar.mesh.visible = true;
-    pillar.mesh.position.copy(dest).add(new THREE.Vector3(0, -2, 0));
-    pillar.mesh.scale.set(1.7, 20, 1.7);
-    pillar.mat.color.setHex(color);
-    pillar.mat.opacity = 0.5;
+    pillar.outer.visible = true;
+    pillar.inner.visible = true;
+    pillar.outer.position.copy(dest).add(new THREE.Vector3(0, -2, 0));
+    pillar.inner.position.copy(dest).add(new THREE.Vector3(0, -2, 0));
+    pillar.outer.scale.set(2.3, 19, 2.3);
+    pillar.inner.scale.set(0.85, 22, 0.85);
+    pillar.outerMat.color.setHex(color);
+    pillar.innerMat.color.setHex(0xffffff);
+    pillar.outerMat.opacity = 0.42;
+    pillar.innerMat.opacity = 0.8;
+    // Rising crystal dust inside the column.
+    this.tmpColor.setHex(color);
+    for (let k = 0; k < 16; k++) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = Math.random() * 1.6;
+      this.tmpA.set(dest.x + Math.cos(ang) * rad, dest.y - 1 + Math.random() * 3, dest.z + Math.sin(ang) * rad);
+      this.tmpB.set((Math.random() - 0.5) * 1.2, 6 + Math.random() * 7, (Math.random() - 0.5) * 1.2);
+      this.emitParticle(this.tmpA, this.tmpB, this.tmpColor, 0.5 + Math.random() * 0.4);
+    }
   }
 
   public spawnScutumHit(point: THREE.Vector3, atrum: boolean): void {
-    this.spawnRing(point, this.tmpA.copy(point).sub(this.scutumGroup.position), 4.2, 0.3, atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.scutumFill);
-    this.spawnFlash(point, atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.goldGlow, 4.5, 0.2);
+    this.spawnRing(point, this.tmpA.copy(point).sub(this.scutumGroup.position), 4.4, 0.32, atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.scutumFill);
+    this.spawnFlash(point, atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow, 5, 0.22);
+    this.spawnBurst(point, atrum, 0.5, 7);
   }
 
   public update(dt: number): void {
     this.scutumTime += dt;
-    // Particles.
+    (this.scutumFillMat.uniforms.uTime.value as number) = this.scutumTime;
+    // Particles: gentle star-dust drift (light gravity + drag + twinkle).
     let any = false;
+    const drag = Math.max(0, 1 - 1.7 * dt);
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       if (this.particleLife[i] >= this.particleMaxLife[i]) continue;
       any = true;
       this.particleLife[i] += dt;
       const lifeRatio = Math.max(0, 1 - this.particleLife[i] / Math.max(0.01, this.particleMaxLife[i]));
-      this.particleVel[i * 3 + 1] -= 7.5 * dt;
+      this.particleVel[i * 3] *= drag;
+      this.particleVel[i * 3 + 2] *= drag;
+      this.particleVel[i * 3 + 1] = this.particleVel[i * 3 + 1] * drag - 2.3 * dt;
       this.particlePos[i * 3] += this.particleVel[i * 3] * dt;
       this.particlePos[i * 3 + 1] += this.particleVel[i * 3 + 1] * dt;
       this.particlePos[i * 3 + 2] += this.particleVel[i * 3 + 2] * dt;
-      this.particleCol[i * 3] = this.particleBaseCol[i * 3] * lifeRatio;
-      this.particleCol[i * 3 + 1] = this.particleBaseCol[i * 3 + 1] * lifeRatio;
-      this.particleCol[i * 3 + 2] = this.particleBaseCol[i * 3 + 2] * lifeRatio;
+      const twinkle = 0.78 + 0.22 * Math.sin(this.scutumTime * 23 + i * 1.71);
+      const fade = lifeRatio * twinkle;
+      this.particleCol[i * 3] = this.particleBaseCol[i * 3] * fade;
+      this.particleCol[i * 3 + 1] = this.particleBaseCol[i * 3 + 1] * fade;
+      this.particleCol[i * 3 + 2] = this.particleBaseCol[i * 3 + 2] * fade;
       if (lifeRatio <= 0) this.particlePos[i * 3 + 1] = -999;
     }
     if (any) {
@@ -529,24 +871,28 @@ export class StarMagicVFX {
       flash.sprite.scale.setScalar(flash.maxScale * (0.35 + 0.65 * t));
       flash.mat.opacity = 0.95 * (1 - t);
     }
-    // Pillars.
+    // Pillars (twin columns).
     for (const pillar of this.pillars) {
       if (!pillar.active) continue;
       pillar.age += dt;
       const t = pillar.age / pillar.life;
       if (t >= 1) {
         pillar.active = false;
-        pillar.mesh.visible = false;
+        pillar.outer.visible = false;
+        pillar.inner.visible = false;
         continue;
       }
-      pillar.mat.opacity = 0.5 * (1 - t);
-      const r = 1.7 * (1 + t * 0.5);
-      pillar.mesh.scale.set(r, 20, r);
+      pillar.outerMat.opacity = 0.42 * (1 - t);
+      pillar.innerMat.opacity = 0.8 * (1 - t);
+      const ro = 2.3 * (1 + t * 0.7);
+      const ri = 0.85 * (1 + t * 0.35);
+      pillar.outer.scale.set(ro, 19, ro);
+      pillar.inner.scale.set(ri, 22, ri);
     }
   }
 
   public reset(): void {
-    for (const group of this.starGroups) group.visible = false;
+    for (const rig of this.stars) rig.group.visible = false;
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       this.particleLife[i] = 1;
       this.particleMaxLife[i] = 0;
@@ -557,12 +903,20 @@ export class StarMagicVFX {
     (this.particleGeo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
     for (const ring of this.rings) { ring.active = false; ring.mesh.visible = false; }
     for (const flash of this.flashes) { flash.active = false; flash.sprite.visible = false; }
-    for (const pillar of this.pillars) { pillar.active = false; pillar.mesh.visible = false; }
+    for (const pillar of this.pillars) {
+      pillar.active = false;
+      pillar.outer.visible = false;
+      pillar.inner.visible = false;
+    }
     for (const m of this.whipCore) m.visible = false;
     for (const m of this.whipGlow) m.visible = false;
     for (const m of this.previewSegs) m.visible = false;
+    this.whipRootFlare.visible = false;
+    this.whipTipFlare.visible = false;
+    this.convergenceFlare.visible = false;
     this.scutumGroup.visible = false;
     this.scutumAtrum = null;
+    (this.scutumFillMat.uniforms.uBroken.value as number) = 0;
   }
 
   public dispose(): void {
@@ -577,5 +931,6 @@ export class StarMagicVFX {
       }
     });
     this.glowTex.dispose();
+    this.flareTex.dispose();
   }
 }

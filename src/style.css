@@ -324,7 +324,7 @@ body,
 .pill-slide {
   background: rgba(255, 194, 72, 0.24);
   border-color: rgba(255, 214, 112, 0.72);
-  color: #fff0b8;
+  color: #d6f1ff;
 }
 
 .pill-cyan {
@@ -969,10 +969,10 @@ body,
 }
 
 .tbtn-deck.deck-d {
-  border-color: rgba(255, 215, 106, 0.95);
-  background: radial-gradient(circle, rgba(255, 200, 60, 0.42), rgba(54, 40, 8, 0.88));
-  color: #fff3c4;
-  box-shadow: 0 0 20px rgba(255, 200, 60, 0.42);
+  border-color: rgba(110, 203, 255, 0.95);
+  background: radial-gradient(circle, rgba(80, 170, 255, 0.42), rgba(10, 26, 54, 0.88));
+  color: #d6f1ff;
+  box-shadow: 0 0 20px rgba(80, 170, 255, 0.42);
 }
 
 .tbtn.sealed {
@@ -1029,10 +1029,10 @@ body,
 }
 
 .hud-chip-deck.deck-d {
-  border-color: rgba(255, 215, 106, 0.8);
-  color: #fff3c4;
-  background: linear-gradient(135deg, rgba(255, 200, 60, 0.28), rgba(46, 34, 8, 0.86));
-  box-shadow: 0 0 12px rgba(255, 200, 60, 0.3);
+  border-color: rgba(110, 203, 255, 0.8);
+  color: #d6f1ff;
+  background: linear-gradient(135deg, rgba(80, 170, 255, 0.28), rgba(10, 26, 54, 0.86));
+  box-shadow: 0 0 12px rgba(80, 170, 255, 0.3);
 }
 
 /* Desktop Unified Slim Bottom-Center Grimoire & Cooldown Dock */
@@ -1089,10 +1089,10 @@ body,
 }
 
 .gdock-deck-pill.deck-d {
-  border-color: rgba(255, 215, 106, 0.8);
-  background: linear-gradient(135deg, rgba(255, 200, 60, 0.3), rgba(52, 38, 8, 0.9));
-  color: #fff3c4;
-  box-shadow: 0 0 16px rgba(255, 200, 60, 0.34);
+  border-color: rgba(110, 203, 255, 0.8);
+  background: linear-gradient(135deg, rgba(80, 170, 255, 0.3), rgba(10, 26, 54, 0.9));
+  color: #d6f1ff;
+  box-shadow: 0 0 16px rgba(80, 170, 255, 0.34);
 }
 
 .gdock-deck-rune {
@@ -1229,9 +1229,9 @@ body,
 }
 
 .g-deck-tab.deck-d.editing {
-  border-color: rgba(255, 215, 106, 0.92);
-  background: linear-gradient(135deg, rgba(255, 200, 60, 0.26), rgba(48, 36, 8, 0.94));
-  box-shadow: 0 0 20px rgba(255, 200, 60, 0.3);
+  border-color: rgba(110, 203, 255, 0.92);
+  background: linear-gradient(135deg, rgba(255, 200, 60, 0.26), rgba(10, 26, 54, 0.94));
+  box-shadow: 0 0 20px rgba(80, 170, 255, 0.3);
 }
 
 .g-deck-tab-top {
@@ -1924,16 +1924,16 @@ body,
 }
 
 .g-equip-btn.deck-d {
-  border: 1px solid rgba(255, 215, 106, 0.7);
-  background: rgba(255, 200, 60, 0.14);
-  color: #fff0b8;
+  border: 1px solid rgba(110, 203, 255, 0.7);
+  background: rgba(80, 170, 255, 0.14);
+  color: #d6f1ff;
 }
 
 .g-equip-btn.deck-d.equipped {
-  background: linear-gradient(135deg, rgba(255, 214, 96, 0.42), rgba(196, 150, 34, 0.4));
-  border-color: #ffe08a;
+  background: linear-gradient(135deg, rgba(140, 215, 255, 0.42), rgba(46, 123, 255, 0.4));
+  border-color: #9fdcff;
   color: #ffffff;
-  box-shadow: 0 0 20px rgba(255, 200, 60, 0.34);
+  box-shadow: 0 0 20px rgba(80, 170, 255, 0.34);
 }
 
 @media (max-width: 820px) {
@@ -3429,99 +3429,6 @@ body,
 .limitless-hud.hidden {
   display: none;
 }
-.star-hud {
-  position: fixed;
-  left: 22px;
-  top: 150px;
-  width: 214px;
-  padding: 11px 12px 10px;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 215, 106, 0.38);
-  background:
-    linear-gradient(180deg, rgba(46, 36, 10, 0.92), rgba(14, 12, 20, 0.9)),
-    radial-gradient(120% 90% at 0% 0%, rgba(255, 215, 106, 0.16), transparent 60%);
-  box-shadow:
-    0 18px 46px rgba(0, 0, 0, 0.46),
-    inset 0 1px 0 rgba(255, 243, 176, 0.1),
-    inset 0 0 26px rgba(255, 200, 60, 0.08);
-  pointer-events: none;
-  z-index: 13;
-  opacity: 0;
-  transform: translateX(-10px) scale(0.98);
-  transition: opacity 0.24s ease, transform 0.24s ease;
-  overflow: hidden;
-}
-.star-hud::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, #ffd76a 30%, #fff3b0 70%, transparent);
-  opacity: 0.85;
-}
-.star-hud:not(.hidden) {
-  opacity: 1;
-  transform: translateX(0) scale(1);
-}
-.star-hud.hidden {
-  display: none;
-}
-#hud:has(.limitless-hud:not(.hidden)) .star-hud {
-  top: 428px;
-}
-.sm-stars {
-  display: flex;
-  gap: 6px;
-  padding: 2px 2px 9px;
-}
-.sm-star {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 215, 106, 0.22);
-  background: rgba(255, 215, 106, 0.06);
-  font-size: 17px;
-  line-height: 1;
-  color: #8a7134;
-  opacity: 0.45;
-  transition: color 0.25s ease, opacity 0.25s ease, text-shadow 0.25s ease;
-}
-.sm-star.alive {
-  color: #ffd76a;
-  opacity: 1;
-  text-shadow: 0 0 12px rgba(255, 215, 106, 0.95);
-  animation: sm-star-pulse 2.2s ease-in-out infinite;
-}
-.sm-star.dead {
-  color: #6e5a44;
-  opacity: 0.3;
-  text-shadow: none;
-  animation: none;
-}
-.sm-star-atrum.alive {
-  color: #b9a5ff;
-  border-color: rgba(139, 108, 255, 0.45);
-  background: rgba(139, 108, 255, 0.1);
-  text-shadow: 0 0 12px rgba(168, 130, 255, 0.95);
-}
-@keyframes sm-star-pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.12); }
-}
-.star-hud .lm-seal {
-  color: #ffe9a8;
-  background: linear-gradient(135deg, rgba(180, 140, 30, 0.5), rgba(90, 70, 14, 0.55));
-  border-color: rgba(255, 215, 106, 0.5);
-  text-shadow: 0 0 10px rgba(255, 215, 106, 0.95);
-}
-.sm-gold .lm-orb { color: #ffd76a; }
-.sm-gold .lm-fill { color: #ffd76a; }
-.sm-gold.active { color: #ffe08a; }
-.sm-scutum .lm-orb { color: #fff3b0; }
-.sm-scutum .lm-fill { color: #fff3b0; }
-.sm-scutum.active { color: #fff3b0; }
 
 .lm-head {
   display: flex;
@@ -4252,9 +4159,9 @@ body,
 }
 
 .g-deck-status-pip.deck-d.equipped {
-  border-color: rgba(255, 215, 106, 0.66);
-  background: rgba(255, 200, 60, 0.15);
-  color: #ffedb0;
+  border-color: rgba(110, 203, 255, 0.66);
+  background: rgba(80, 170, 255, 0.15);
+  color: #cfeeff;
 }
 
 .g-equip-hint {

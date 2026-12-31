@@ -14,13 +14,13 @@ import * as THREE from 'three';
  *    absorbs attacks into the black star.
  */
 export const STAR_COLORS = {
-  goldCore: 0xfff3b0,
-  goldGlow: 0xffd76a,
-  goldDeep: 0xff9d2e,
+  azureCore: 0xeaf7ff,
+  azureGlow: 0x6ecbff,
+  azureDeep: 0x2e7bff,
   atrumCore: 0x2a1b52,
   atrumGlow: 0x8b6cff,
   atrumDeep: 0x4b2ea6,
-  scutumFill: 0xffe9a3,
+  scutumFill: 0x5db9ff,
   scutumAtrumFill: 0x9a7bff,
 } as const;
 
@@ -75,7 +75,7 @@ export const STAR_MAGIC = {
     parryRadius: 12,
   },
   stars: {
-    goldCount: 4,
+    azureCount: 4,
     totalCount: 5,
     collisionRadius: 2.7,
     /** Canon weakness: a shattered star needs a long beat to reform. */
@@ -139,8 +139,8 @@ export interface StarConjunctionResult extends StarCastResult {
 
 export interface StarMagicHud {
   visible: boolean;
-  goldAlive: number;
-  goldTotal: number;
+  azureAlive: number;
+  azureTotal: number;
   atrumAlive: boolean;
   atrumActive: boolean;
   primaryReady: boolean;
@@ -161,7 +161,7 @@ export interface StarMagicHud {
 
 /** Total Hasta output when every beam connects for its full duration (balance guardrail). */
 export function hastaTotalDamage(atrum: boolean, fullCharge: boolean): number {
-  const count = atrum ? STAR_MAGIC.stars.totalCount : STAR_MAGIC.stars.goldCount;
+  const count = atrum ? STAR_MAGIC.stars.totalCount : STAR_MAGIC.stars.azureCount;
   const dps = atrum ? STAR_MAGIC.hasta.atrumDamagePerSecond : STAR_MAGIC.hasta.damagePerSecond;
   const duration = atrum ? STAR_MAGIC.hasta.atrumDuration : STAR_MAGIC.hasta.duration;
   const ratio = fullCharge ? 1 : STAR_MAGIC.hasta.minRatio;

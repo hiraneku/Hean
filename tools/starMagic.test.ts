@@ -31,16 +31,20 @@ const [
     .map((path) => vite.ssrLoadModule(`/src/${path}.ts`))
 ).finally(() => vite.close());
 
-// StarMagicVFX builds its glow sprite from a 2D canvas; stub the minimum DOM surface for node.
+// StarMagicVFX builds its glow/flare sprites from a 2D canvas; stub the DOM surface for node.
 const g = globalThis as unknown as { document?: unknown };
 g.document ??= {
   createElement: () => ({
     width: 0,
     height: 0,
-    getContext: () => ({
-      createRadialGradient: () => ({ addColorStop: () => {} }),
-      fillStyle: '',
-      fillRect: () => {},
+    getContext: () => new Proxy({}, {
+      get: (_target, prop) => {
+        if (prop === 'createRadialGradient' || prop === 'createLinearGradient') {
+          return () => ({ addColorStop: () => {} });
+        }
+        return () => {};
+      },
+      set: () => true,
     }),
   }),
 };
@@ -281,7 +285,7 @@ test('boss beam fire can destroy a living star, which then reforms', () => {
   for (let i = 0; i < 40; i++) {
     system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
   }
-  assert.equal(system.getHud(true).goldAlive, 4);
+  assert.equal(system.getHud(true).azureAlive, 4);
 
   const conj = system.tryConjunction(payload());
   assert.equal(conj.accepted, true);
@@ -297,16 +301,16 @@ test('boss beam fire can destroy a living star, which then reforms', () => {
     radius: 2,
     inClash: false,
   });
-  for (let i = 0; i < 40 && system.getHud(true).goldAlive === 4; i++) {
+  for (let i = 0; i < 40 && system.getHud(true).azureAlive === 4; i++) {
     system.update(0.1, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
   }
-  assert.equal(system.getHud(true).goldAlive, 3, 'star shattered under boss fire');
+  assert.equal(system.getHud(true).azureAlive, 3, 'star shattered under boss fire');
 
   fakeProjectiles.beams.length = 0;
-  for (let i = 0; i < 200 && system.getHud(true).goldAlive === 3; i++) {
+  for (let i = 0; i < 200 && system.getHud(true).azureAlive === 3; i++) {
     system.update(0.1, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
   }
-  assert.equal(system.getHud(true).goldAlive, 4, 'star reforms after its delay');
+  assert.equal(system.getHud(true).azureAlive, 4, 'star reforms after its delay');
 });
 
 test('scutum forms a rectangular barrier that absorbs until integrity breaks', () => {

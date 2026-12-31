@@ -825,7 +825,7 @@ export class PlayerController {
   public triggerGrimoireSwapVfx(deckId: DeckId): void {
     this.grimoireSwapDeck = deckId;
     this.grimoireSwapTimer = this.grimoireSwapDur;
-    this.grimoireSwapSigil.setPalette(deckId === 'A' ? 'cyan' : deckId === 'B' ? 'crimson' : 'violet');
+    this.grimoireSwapSigil.setPalette(deckId === 'A' || deckId === 'D' ? 'cyan' : deckId === 'B' ? 'crimson' : 'violet');
     this.grimoireSwapSigil.mesh.visible = true;
     this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.72);
     // Cancel active heavy charge cleanly if the newly active deck changes heavy spell
@@ -1676,7 +1676,7 @@ export class PlayerController {
         this.hurtInvuln = Math.max(this.hurtInvuln, 0.4);
         this.fpRightRecoil = Math.max(this.fpRightRecoil, 0.9);
         this.energyStripFlash = 1.0;
-        this.castSigil.setPalette((result.starIndex ?? 0) >= 4 ? 'violet' : 'gold');
+        this.castSigil.setPalette((result.starIndex ?? 0) >= 4 ? 'violet' : 'cyan');
         this.castSigil.setOpacity(0.95);
         this.castSigil.setCharge(0.7);
         this.castSigil.mesh.scale.setScalar(1.05);
@@ -1706,11 +1706,11 @@ export class PlayerController {
           this.perfectDodgeCount++;
           this.audio.playPerfectDodge();
           this.hooks.onPerfectDodge(this.pos.clone());
-          this.hooks.onEpicNotice('CONJUNCTION PERFECT ESCAPE!', 'gold');
+          this.hooks.onEpicNotice('CONJUNCTION PERFECT ESCAPE!', 'cyan');
         } else if (parried > 0) {
-          this.hooks.onEpicNotice(`CONJUNCTION PARRY ×${parried}!`, 'gold');
+          this.hooks.onEpicNotice(`CONJUNCTION PARRY ×${parried}!`, 'cyan');
         } else {
-          this.hooks.onEpicNotice('「結合」 CONJUNCTION!', (result.starIndex ?? 0) >= 4 ? 'violet' : 'gold');
+          this.hooks.onEpicNotice('「結合」 CONJUNCTION!', (result.starIndex ?? 0) >= 4 ? 'violet' : 'cyan');
         }
       }
     }
@@ -2680,7 +2680,7 @@ export class PlayerController {
         this.fpRightRecoil = 1.65;
         this.fpPitchKick = Math.min(0.09, this.fpPitchKick + 0.05);
         this.vel.addScaledVector(aimDir, -16);
-        this.castSigil.setPalette(atrumFlag ? 'violet' : 'gold');
+        this.castSigil.setPalette(atrumFlag ? 'violet' : 'cyan');
         this.castSigil.setOpacity(1);
         this.castSigil.setCharge(1);
         this.castSigil.mesh.scale.setScalar(1.35);
@@ -3024,7 +3024,7 @@ export class PlayerController {
         this.boltFireTimer = STAR_MAGIC.primary.fireInterval;
         this.fpRightRecoil = Math.min(1.1, this.fpRightRecoil + 0.55);
         this.fpPitchKick = Math.min(0.04, this.fpPitchKick + 0.012);
-        this.castSigil.setPalette('gold');
+        this.castSigil.setPalette('cyan');
         this.castSigil.setOpacity(0.8);
         this.castSigil.setCharge(0.4);
         this.castSigil.mesh.scale.setScalar(0.58);
@@ -3340,7 +3340,7 @@ export class PlayerController {
         this.hooks.onCameraShake(0.18);
       }
       this.hooks.onStarHastaCharge(true, this.starHastaCharge, hastaAtrum, aimPoint, dt);
-      this.castSigil.setPalette(hastaAtrum ? 'violet' : 'gold');
+      this.castSigil.setPalette(hastaAtrum ? 'violet' : 'cyan');
       this.castSigil.setOpacity(0.75 + this.starHastaCharge * 0.25);
       this.castSigil.setCharge(this.starHastaCharge);
       this.castSigil.mesh.scale.setScalar(0.6 + this.starHastaCharge * 1.25);
@@ -3556,14 +3556,14 @@ export class PlayerController {
     }
 
     const deckSigilPalette =
-      primaryBehavior === 'royal_armory' || primaryBehavior === 'star_primary' || delugeGesture > 0
-        ? 'gold'
-        : primaryBehavior === 'cleave'
-          ? 'crimson'
-          : this.grimoire.getActiveDeckId() === 'B'
-            ? 'violet'
-            : this.grimoire.getActiveDeckId() === 'D'
-              ? 'gold'
+      primaryBehavior === 'star_primary' || this.grimoire.getActiveDeckId() === 'D'
+        ? 'cyan'
+        : primaryBehavior === 'royal_armory' || delugeGesture > 0
+          ? 'gold'
+          : primaryBehavior === 'cleave'
+            ? 'crimson'
+            : this.grimoire.getActiveDeckId() === 'B'
+              ? 'violet'
               : 'cyan';
     if (this.fpVisualActive) {
       // First-Person Mode: replace bulky 3rd-person cast sigil with sleek Dual Arcane Hand-Sigil Viewmodel!
