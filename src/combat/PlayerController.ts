@@ -225,7 +225,15 @@ export interface PlayerCombatHooks {
     dt: number
   ) => void;
   onStarHastaFire: (payload: StarChargePayload) => StarCastResult;
-  onStarFlagellum: (payload: StarCastPayload) => StarCastResult;
+  canStarFlagellum: (atrum: boolean) => boolean;
+  onStarFlagellumReject: (atrum: boolean) => void;
+  onStarFlagellumCharge: (
+    visible: boolean,
+    ratio: number,
+    atrum: boolean,
+    aimPoint: THREE.Vector3
+  ) => void;
+  onStarFlagellum: (payload: StarChargePayload) => StarCastResult;
   onStarConjunction: (payload: StarCastPayload) => StarConjunctionResult;
   onStarConjunctionChannel: (
     visible: boolean,
@@ -474,6 +482,9 @@ export class PlayerController {
   private isChargingStarHasta = false;
   private starHastaCharge = 0;
   private starHastaFullyCued = false;
+  private isChargingFlagellum = false;
+  private starFlagellumCharge = 0;
+  private starFlagellumFullyCued = false;
   // Yuno Star Magic: Conjunction hold-to-draw channel state.
   private isChargingConjunction = false;
   private conjCharge = 0;
@@ -863,6 +874,15 @@ export class PlayerController {
       this.starHastaCharge = 0;
       this.starHastaFullyCued = false;
       this.hooks.onStarHastaCharge(false, 0, false, this.pos, 0);
+    }
+    {
+      const newSignatureBehavior = getSpellBehavior(this.grimoire.getActiveSlotSpellId('signature'));
+      if (this.isChargingFlagellum && newSignatureBehavior !== 'star_flagellum' && newSignatureBehavior !== 'star_flagellum_atrum') {
+        this.isChargingFlagellum = false;
+        this.starFlagellumCharge = 0;
+        this.starFlagellumFullyCued = false;
+        this.hooks.onStarFlagellumCharge(false, 0, false, this.pos);
+      }
     }
     if (this.isChargingConjunction) {
       this.isChargingConjunction = false;
@@ -2737,32 +2757,70 @@ export class PlayerController {
       }
     }
 
-    // STAR MAGIC · FLAGELLUM (星鞭) — instant starlight whip from the hand through the stars.
-    if (
-      (signatureBehavior === 'star_flagellum' || signatureBehavior === 'star_flagellum_atrum') &&
-      canCast && input.wasSalvoPressed()
-    ) {
-      const atrumFlag = signatureBehavior === 'star_flagellum_atrum';
-      const result = this.hooks.onStarFlagellum({
-        origin: castOrigin,
-        direction: aimDir,
-        aimPoint: aimPoint.clone(),
-        mana: this.mana,
-        infiniteMana: sandbox.infiniteMana,
-        atrum: atrumFlag,
-      });
-      if (result.accepted) {
-        if (!sandbox.infiniteMana && result.manaCost > 0) {
-          this.mana = Math.max(0, this.mana - result.manaCost);
+    // STAR MAGIC · FLAGELLUM (星鞭) — hold to call every star's lash, release to wrap & snap.
+    const flagellumBehavior = signatureBehavior === 'star_flagellum' || signatureBehavior === 'star_flagellum_atrum';
+    const flagellumAtrum = signatureBehavior === 'star_flagellum_atrum';
+    const flagellumTapCost = flagellumAtrum
+      ? STAR_MAGIC.flagellum.atrumManaCostPerCoil
+      : STAR_MAGIC.flagellum.manaCostPerCoil;
+    const flagellumCanAfford = sandbox.infiniteMana || this.mana >= flagellumTapCost;
+    const wantsFlagellumCharge =
+      flagellumBehavior && canCast && input.isSalvoHeld() &&
+      (this.isChargingFlagellum || (flagellumCanAfford && this.hooks.canStarFlagellum(flagellumAtrum)));
+    if (wantsFlagellumCharge) {
+      if (!this.isChargingFlagellum) {
+        this.isChargingFlagellum = true;
+        this.starFlagellumCharge = 0;
+        this.starFlagellumFullyCued = false;
+        this.audio.playStarMagic('hastaCharge', flagellumAtrum);
+      }
+      this.starFlagellumCharge = Math.min(1, this.starFlagellumCharge + dt / STAR_MAGIC.flagellum.chargeTime);
+      if (this.starFlagellumCharge >= 1 && !this.starFlagellumFullyCued) {
+        this.starFlagellumFullyCued = true;
+        this.hooks.onChroma(0.35);
+        this.hooks.onCameraShake(0.18);
+      }
+      this.hooks.onStarFlagellumCharge(true, this.starFlagellumCharge, flagellumAtrum, aimPoint);
+      this.castSigil.setPalette(flagellumAtrum ? 'violet' : 'cyan');
+      this.castSigil.setOpacity(0.75 + this.starFlagellumCharge * 0.25);
+      this.castSigil.setCharge(this.starFlagellumCharge);
+      this.castSigil.mesh.scale.setScalar(0.6 + this.starFlagellumCharge * 1.25);
+    } else if (this.isChargingFlagellum) {
+      const ratio = this.starFlagellumCharge;
+      this.isChargingFlagellum = false;
+      this.starFlagellumCharge = 0;
+      this.starFlagellumFullyCued = false;
+      this.hooks.onStarFlagellumCharge(false, 0, flagellumAtrum, aimPoint);
+      if (canCast && flagellumBehavior) {
+        const result = this.hooks.onStarFlagellum({
+          origin: castOrigin,
+          direction: aimDir,
+          aimPoint: aimPoint.clone(),
+          mana: this.mana,
+          infiniteMana: sandbox.infiniteMana,
+          atrum: flagellumAtrum,
+          ratio,
+        });
+        if (result.accepted) {
+          if (!sandbox.infiniteMana && result.manaCost > 0) {
+            this.mana = Math.max(0, this.mana - result.manaCost);
+          }
+          const chargedFlag = ratio >= 0.6;
+          this.energyStripFlash = Math.max(this.energyStripFlash, chargedFlag ? 0.9 : 0.55);
+          this.fpRightRecoil = chargedFlag ? 1.8 : 1.2;
+          this.fpPitchKick = Math.min(0.09, this.fpPitchKick + (chargedFlag ? 0.05 : 0.028));
+          if (!this.isGrounded) this.vel.addScaledVector(aimDir, chargedFlag ? -15 : -6);
+          this.castSigil.setPalette(flagellumAtrum ? 'violet' : 'cyan');
+          this.castSigil.setOpacity(1);
+          this.castSigil.setCharge(1);
+          this.castSigil.mesh.scale.setScalar(1.35);
         }
-        this.energyStripFlash = 1;
-        this.fpRightRecoil = 1.65;
-        this.fpPitchKick = Math.min(0.09, this.fpPitchKick + 0.05);
-        this.vel.addScaledVector(aimDir, -16);
-        this.castSigil.setPalette(atrumFlag ? 'violet' : 'cyan');
-        this.castSigil.setOpacity(1);
-        this.castSigil.setCharge(1);
-        this.castSigil.mesh.scale.setScalar(1.35);
+      }
+    } else {
+      this.hooks.onStarFlagellumCharge(false, 0, flagellumAtrum, aimPoint);
+      if (flagellumBehavior && canCast && input.wasSalvoPressed()) {
+        if (!flagellumCanAfford) this.hooks.onEpicNotice('MANA TIDAK CUKUP', 'gold');
+        else this.hooks.onStarFlagellumReject(flagellumAtrum);
       }
     }
 

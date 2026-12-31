@@ -64,14 +64,24 @@ function makeSystem() {
   const idleMana = { total: 0 };
 
   const bossPos = new THREE.Vector3(0, 34, -52);
+  const starPins: number[] = [];
+  let pinLeft = 0;
   const fakeBoss = {
     pos: bossPos,
     radius: 3.2,
+    hp: 2400,
+    maxHp: 2400,
     isDefeated: () => false,
     takeStarHit(damage: number, _dir: THREE.Vector3, _stagger: number, point: THREE.Vector3) {
       starHits.push({ damage, point: point.clone() });
       return true;
     },
+    pinByStars(duration: number) {
+      starPins.push(duration);
+      pinLeft = duration;
+    },
+    isStarPinned: () => pinLeft > 0,
+    starPinTimeLeft: () => pinLeft,
   };
   const fakeWorld = {
     arenaHalfSize: 560,
@@ -112,7 +122,7 @@ function makeSystem() {
   const system = new (StarMagicSystem as any)(
     fakeWorld, fakeProjectiles, fakeDestruction, fakeBoss, vfx, fakeAudio, hooks,
   );
-  return { system, beams, starHits, notices, bossPos, fakeProjectiles, arrivals, idleMana };
+  return { system, beams, starHits, notices, bossPos, fakeProjectiles, arrivals, idleMana, starPins, fakeBoss };
 }
 
 const playerPos = new THREE.Vector3(0, 20, 0);
@@ -254,20 +264,104 @@ test('hasta needs a full constellation, charges, and converges beams', () => {
   assert.equal(fresh.beams.length, 5);
 });
 
-test('flagellum whip slashes the boss and engages its cooldown', () => {
-  const { system, starHits, bossPos } = makeSystem();
-  system.update(0.016, camera, playerPos, bossPos, forward, true, false);
-
-  const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone() }));
-  assert.equal(cast.accepted, true);
-  const recast = system.tryFlagellum(payload({ aimPoint: bossPos.clone() }));
-  assert.equal(recast.accepted, false);
-
+test('flagellum: full charge wraps one lash per star, snaps, pins, and cools down', () => {
+  const { system, starHits, bossPos, starPins } = makeSystem();
+  const cfg = STAR_MAGIC.flagellum;
   for (let i = 0; i < 40; i++) {
-    system.update(0.05, camera, playerPos, bossPos, forward, true, false);
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
   }
-  assert.ok(starHits.length >= 1, 'whip sweep connected with the boss');
-  assert.ok(starHits[0].damage > 0);
+
+  const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1 }));
+  assert.equal(cast.accepted, true);
+  assert.equal(cast.manaCost, 4 * cfg.manaCostPerCoil);
+  const recast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1 }));
+  assert.equal(recast.accepted, false, 'cooldown gates the next cast');
+
+  for (let i = 0; i < 80; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  // 4 azure coils slice in during the constrict, then the snap finisher lands.
+  assert.equal(starHits.length, 5, `expected 4 coils + snap, got ${starHits.length}`);
+  const total = starHits.reduce((acc, h) => acc + h.damage, 0);
+  assert.equal(total, 4 * cfg.damagePerCoil + cfg.snapBonusDamage);
+  assert.equal(starPins.length, 1, 'full wrap pinned the boss');
+  assert.equal(starPins[0], cfg.pinDuration);
+});
+
+test('flagellum: a tap cast is a single coil — no snap, no pin', () => {
+  const { system, starHits, bossPos, starPins } = makeSystem();
+  const cfg = STAR_MAGIC.flagellum;
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 0 }));
+  assert.equal(cast.accepted, true);
+  assert.equal(cast.manaCost, cfg.manaCostPerCoil);
+  for (let i = 0; i < 80; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  assert.equal(starHits.length, 1);
+  assert.equal(starHits[0].damage, cfg.damagePerCoil);
+  assert.equal(starPins.length, 0);
+});
+
+test('flagellum: mana trims the coil count instead of fizzling the cast', () => {
+  const { system, starHits, bossPos } = makeSystem();
+  const cfg = STAR_MAGIC.flagellum;
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  // Full charge wants 4 coils (64 MP); 20 MP only buys one.
+  const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1, mana: 20 }));
+  assert.equal(cast.accepted, true);
+  assert.equal(cast.manaCost, cfg.manaCostPerCoil);
+  for (let i = 0; i < 80; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  assert.equal(starHits.length, 1, 'only the affordable coil landed');
+});
+
+test('flagellum: destroyed stars take their lashes with them', () => {
+  const { system, starHits, bossPos, starPins } = makeSystem();
+  const cfg = STAR_MAGIC.flagellum;
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  const azureStars = sysAny.stars.filter((st: { atrum: boolean; alive: boolean }) => !st.atrum && st.alive);
+  assert.equal(azureStars.length, 4);
+  sysAny.destroyStar(azureStars[0]);
+  sysAny.destroyStar(azureStars[1]);
+
+  const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1 }));
+  assert.equal(cast.accepted, true);
+  assert.equal(cast.manaCost, 2 * cfg.manaCostPerCoil, 'only living stars whip');
+  for (let i = 0; i < 80; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  assert.equal(starHits.length, 2, 'two surviving coils, no snap bonus below 3 coils');
+  assert.equal(starPins.length, 0, 'two coils cannot pin');
+});
+
+test('flagellum: atrum cast whips all five stars, violet coil last and hardest', () => {
+  const { system, starHits, bossPos, starPins } = makeSystem();
+  const cfg = STAR_MAGIC.flagellum;
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  const cast = system.tryFlagellum(payload({ aimPoint: bossPos.clone(), ratio: 1, atrum: true }));
+  assert.equal(cast.accepted, true);
+  assert.equal(cast.manaCost, 4 * cfg.manaCostPerCoil + cfg.atrumManaCostPerCoil);
+  for (let i = 0; i < 80; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  assert.equal(starHits.length, 6, '4 azure coils + atrum coil + snap');
+  const damages = starHits.map(h => h.damage);
+  assert.deepEqual(damages.slice(0, 4), [cfg.damagePerCoil, cfg.damagePerCoil, cfg.damagePerCoil, cfg.damagePerCoil]);
+  assert.equal(damages[4], cfg.atrumDamagePerCoil, 'atrum coil lands last among coils');
+  assert.equal(damages[5], cfg.atrumSnapBonusDamage, 'snap finisher closes the cast');
+  assert.equal(starPins.length, 1);
 });
 
 test('conjunction sends a beacon star to the point, then teleports beneath it', () => {
@@ -536,5 +630,91 @@ test('primary fire leads a moving boss instead of aiming at its current position
   assert.ok(
     beams[0].direction.x > noLeadDir.x + 0.04,
     `beam should lead the boss motion (dir.x=${beams[0].direction.x}, noLead.x=${noLeadDir.x})`,
+  );
+});
+
+test('smart stars never slot inside the boss body, even at knife range', () => {
+  const { system, bossPos } = makeSystem();
+  // Hover close beside the boss — constellation slots would land inside it.
+  const near = bossPos.clone().add(new THREE.Vector3(14, -4, 16));
+  for (let i = 0; i < 50; i++) {
+    system.update(0.05, camera, near, bossPos.clone(), forward, true, false);
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const stars = (system as any).stars;
+  for (const star of stars) {
+    if (!star.alive || star.atrum) continue;
+    const d = star.pos.distanceTo(bossPos);
+    assert.ok(d > bossPos.distanceTo(bossPos) + 3.2 + 2, `star kept clear of the body (d=${d.toFixed(1)})`);
+  }
+});
+
+test('smart stars turn executioner: low-hp boss pulls the duel formation at range', () => {
+  const { system, bossPos, fakeBoss } = makeSystem();
+  fakeBoss.hp = 400; // < 20% of 2400
+  for (let i = 0; i < 30; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  assert.equal(system.getHud(true).formation, 'duel', 'dying boss gets the aggressive close formation');
+});
+
+test('a fallen star enrages the constellation: vengeance speeds up primary fire', () => {
+  const { system, bossPos } = makeSystem();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, bossPos.clone(), forward, true, false);
+  }
+  const before = system.tryPrimary(payload({ aimPoint: bossPos.clone() }));
+  assert.equal(before.accepted, true);
+  const cdBefore = sysAny.primaryCd as number;
+  assert.ok(cdBefore > 0);
+
+  const victim = sysAny.stars.find((st: { atrum: boolean; alive: boolean }) => !st.atrum && st.alive);
+  sysAny.destroyStar(victim);
+  assert.ok(sysAny.vengeanceTimer > 0, 'vengeance window opened');
+
+  sysAny.primaryCd = 0;
+  const after = system.tryPrimary(payload({ aimPoint: bossPos.clone() }));
+  assert.equal(after.accepted, true);
+  const cdAfter = sysAny.primaryCd as number;
+  assert.ok(cdAfter < cdBefore, `vengeance interval should shrink (${cdAfter} !< ${cdBefore})`);
+});
+
+test('hasta battery aims at the predicted boss position, not the current one', () => {
+  const { system, bossPos } = makeSystem();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  const aim = bossPos.clone();
+  for (let i = 0; i < 45; i++) {
+    // Hold a strong sideways boss velocity in the brain while it stands still,
+    // so the battery center must shift toward the intercept point.
+    sysAny.bossVel.set(40, 0, 0);
+    system.updateHastaCharge(true, 0.6, false, aim);
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  assert.equal(system.getHud(true).formation, 'battery');
+
+  // Reference centers: naive aim-line battery vs predicted-intercept battery.
+  const aimDir = aim.clone().sub(playerPos).normalize();
+  const right = new THREE.Vector3().crossVectors(aimDir, new THREE.Vector3(0, 1, 0)).normalize();
+  const up2 = new THREE.Vector3().crossVectors(right, aimDir).normalize();
+  const naiveCenter = playerPos.clone().addScaledVector(aimDir, 11).addScaledVector(up2, 5.5);
+  const distB = playerPos.distanceTo(bossPos);
+  const predictedBoss = bossPos.clone().addScaledVector(
+    new THREE.Vector3(40 * 0.65, 0, 0),
+    THREE.MathUtils.clamp(distB / 260, 0, 0.85),
+  );
+  const predDir = predictedBoss.sub(playerPos).normalize();
+  const predCenter = playerPos.clone().addScaledVector(predDir, 11).addScaledVector(up2, 5.5);
+
+  const azureStars = sysAny.stars.filter((st: { atrum: boolean; alive: boolean }) => !st.atrum && st.alive);
+  const mean = azureStars.reduce(
+    (acc: THREE.Vector3, st: { pos: THREE.Vector3 }) => acc.add(st.pos),
+    new THREE.Vector3(),
+  ).divideScalar(azureStars.length);
+  assert.ok(
+    mean.distanceTo(predCenter) < mean.distanceTo(naiveCenter),
+    `battery should hug the intercept (toPred=${mean.distanceTo(predCenter).toFixed(2)}, toNaive=${mean.distanceTo(naiveCenter).toFixed(2)})`,
   );
 });

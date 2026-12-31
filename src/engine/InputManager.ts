@@ -347,6 +347,15 @@ export class InputManager {
     );
   }
 
+  /** Physical hold state for channeled Signature spells (Flagellum charge). */
+  public isSalvoHeld(): boolean {
+    return (
+      this.keys.has('KeyE') ||
+      this.keys.has('Digit3') ||
+      this.virtualSalvoQueued
+    );
+  }
+
   public wasBlinkPressed(): boolean {
     return (
       this.justPressedKeys.has('KeyX') ||

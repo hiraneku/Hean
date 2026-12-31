@@ -460,6 +460,11 @@ export class GameEngine {
           this.starMagic.updateHastaCharge(visible, ratio, atrum, aimPoint);
         },
         onStarHastaFire: (payload) => this.starMagic.tryHasta(payload),
+        canStarFlagellum: (atrum) => this.starMagic.canFlagellum(atrum),
+        onStarFlagellumReject: (atrum) => this.starMagic.rejectFlagellum(atrum),
+        onStarFlagellumCharge: (visible, ratio, atrum, aimPoint) => {
+          this.starMagic.updateFlagellumCharge(visible, ratio, atrum, aimPoint);
+        },
         onStarFlagellum: (payload) => this.starMagic.tryFlagellum(payload),
         onStarConjunction: (payload) => this.starMagic.tryConjunction(payload),
         onStarConjunctionChannel: (visible, ratio, playerPos, aimPoint) => {

@@ -160,6 +160,8 @@ export class BossAI implements EnkiduTarget {
   private enkiduSeal = 0;
   private readonly enkiduAnchor = new THREE.Vector3();
   private eaPinned = false;
+  private starPinTimer = 0;
+  private readonly starPinAnchor = new THREE.Vector3();
   private eaPushLeft = 0;
   private readonly eaPushAxis = new THREE.Vector3();
 
@@ -182,7 +184,7 @@ export class BossAI implements EnkiduTarget {
   private readonly collideSpeech: SpeechCollision = (pos, vel, radius, normal) =>
     this.world.resolveSphereCollision(pos, vel, radius, normal);
 
-  private get restrained(): boolean { return this.enkiduBound || this.eaPinned || this.speechBinding !== null || this.isTimeFrozen; }
+  private get restrained(): boolean { return this.enkiduBound || this.eaPinned || this.starPinTimer > 0 || this.speechBinding !== null || this.isTimeFrozen; }
   public get speechMotion(): SpeechMotion | null {
     return this.speechBinding?.command ?? (this.speechBlastLaunch && this.launchTimer > 0 ? 'blast_away' : null);
   }
@@ -555,6 +557,7 @@ export class BossAI implements EnkiduTarget {
     this.enkiduBound = false;
     this.enkiduSeal = 0;
     this.eaPinned = false;
+    this.starPinTimer = 0;
     this.eaPushLeft = 0;
     this.pos.set(0, 36, -54);
     this.vel.set(0, 0, 0);
@@ -1283,6 +1286,41 @@ export class BossAI implements EnkiduTarget {
     this.syncCombatSigilWindow();
   }
 
+  /** Flagellum full-wrap pin: coils of starlight lock the boss in place. */
+  public pinByStars(duration: number): void {
+    if (this.hp <= 0 || duration <= 0) return;
+    this.starPinAnchor.copy(this.pos);
+    this.starPinTimer = Math.max(this.starPinTimer, duration);
+    this.launchTimer = 0;
+    this.delugeSwordDrop = false;
+    this.pendingLaunchVel = null;
+    this.interruptAttack(true);
+  }
+
+  public isStarPinned(): boolean { return this.starPinTimer > 0; }
+
+  public starPinTimeLeft(): number { return this.starPinTimer; }
+
+  private releaseStarPin(): void {
+    this.starPinTimer = 0;
+    this.vel.set(0, 0, 0);
+    this.targetPos.copy(this.pos);
+    this.smoothTarget.copy(this.pos);
+    this.repositionTimer = Math.min(this.repositionTimer, .42);
+    this.stateLabel = 'ARCANE SOVEREIGN';
+    this.syncCombatSigil();
+    this.syncCombatSigilWindow();
+  }
+
+  private stepStarPin(dt: number): void {
+    this.starPinTimer = Math.max(0, this.starPinTimer - dt);
+    this.pos.copy(this.starPinAnchor);
+    this.vel.set(0, 0, 0);
+    this.stateLabel = 'FLAGELLUM · TERKUNCI';
+    this.syncCombatSigil();
+    if (this.starPinTimer <= 0) this.releaseStarPin();
+  }
+
   private stepEaPin(dt: number): void {
     if (this.eaPushLeft > 0) {
       const previous = this.pos.clone();
@@ -1381,6 +1419,8 @@ export class BossAI implements EnkiduTarget {
       this.vel.set(0, 0, 0);
       this.stateLabel = 'ENKIDU · TERIKAT';
       this.syncCombatSigil();
+    } else if (this.starPinTimer > 0) {
+      this.stepStarPin(dt);
     } else if (this.projectiles.isBeamClashActive() && !this.delugeSwordDrop && !this.speechBlastLaunch) {
       this.vel.multiplyScalar(Math.exp(-8.5 * dt));
       this.telegraphLine.visible = false;
@@ -1582,7 +1622,7 @@ export class BossAI implements EnkiduTarget {
     this.bodyMat.emissive.setHex(
       this.speechBinding?.command === 'crush' ? 0x55195b : this.speechBinding?.command === 'launch' ? 0x5a3515 :
         this.speechBinding?.command === 'come_here' ? 0x163c55 : this.speechBinding ? (this.isSleeping ? 0x172344 : 0x492473) :
-        this.hurtFlash > 0 ? 0xffbb77 : this.eaPinned ? 0x90152d : this.enkiduBound ? 0x665025 : this.isSilenced ? 0x153d35 :
+        this.hurtFlash > 0 ? 0xffbb77 : this.eaPinned ? 0x90152d : this.starPinTimer > 0 ? 0x2e7bff : this.enkiduBound ? 0x665025 : this.isSilenced ? 0x153d35 :
         this.isWeakened ? 0x2d4a1e : this.phase === 3 ? 0x5c1808 : this.phase === 2 ? 0x421d09 : 0x2a1408
     );
 

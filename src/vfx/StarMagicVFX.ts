@@ -11,6 +11,15 @@ export interface StarView {
   charge: number;
 }
 
+export interface LashView {
+  points: readonly THREE.Vector3[];
+  atrum: boolean;
+  /** 0..1 revealed length (extend phase drives it up, retract drives it down). */
+  reveal: number;
+  /** 0..1 snap flash intensity right after the coils tighten. */
+  snap: number;
+}
+
 export interface ScutumView {
   center: THREE.Vector3;
   right: THREE.Vector3;
@@ -25,7 +34,7 @@ export interface ScutumView {
 
 const PARTICLE_COUNT = 900;
 const UP = new THREE.Vector3(0, 1, 0);
-const MAX_WHIP_POINTS = 27;
+const MAX_WHIP_POINTS = 44;
 
 function makeGlowTexture(): THREE.Texture {
   const size = 128;
@@ -331,17 +340,17 @@ export class StarMagicVFX {
   private readonly atrumCoreMat = new THREE.MeshBasicMaterial({ color: 0xd9ccff, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false });
   private readonly previewMatAzure = new THREE.MeshBasicMaterial({ color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
   private readonly previewMatAtrum = new THREE.MeshBasicMaterial({ color: STAR_COLORS.atrumGlow, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
-  private readonly whipRibbonGeo = new THREE.BufferGeometry();
-  private readonly whipRibbonPos = new Float32Array(MAX_WHIP_POINTS * 2 * 3);
   private readonly whipRibbonMatAzure: THREE.ShaderMaterial;
   private readonly whipRibbonMatAtrum: THREE.ShaderMaterial;
-  private readonly whipRibbon: THREE.Mesh;
+  /** One ribbon per simultaneous Flagellum lash (up to five stars whip). */
+  private readonly lashRibbons: Array<{ mesh: THREE.Mesh; geo: THREE.BufferGeometry; pos: Float32Array }> = [];
+  private readonly lashTipFlares: Array<{ sprite: THREE.Sprite; mat: THREE.SpriteMaterial }> = [];
+  private readonly lashPreviewSegs: THREE.Mesh[] = [];
+  /** Glowing coils locked around a Flagellum-pinned boss. */
+  private readonly pinBands: THREE.Mesh[] = [];
+  private readonly pinBandMats: THREE.MeshBasicMaterial[] = [];
 
   // Whip root/tip + Hasta convergence flares.
-  private readonly whipRootFlare: THREE.Sprite;
-  private readonly whipRootFlareMat: THREE.SpriteMaterial;
-  private readonly whipTipFlare: THREE.Sprite;
-  private readonly whipTipFlareMat: THREE.SpriteMaterial;
   private readonly convergenceFlare: THREE.Sprite;
   private readonly convergenceFlareMat: THREE.SpriteMaterial;
 
@@ -615,7 +624,7 @@ export class StarMagicVFX {
 
     // ---- Flagellum whip: hot core cylinders + camera-facing shader ribbon ----
     const segGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 130; i++) {
       const core = new THREE.Mesh(segGeo, this.azureCoreMat);
       core.visible = false;
       core.renderOrder = 22;
@@ -628,6 +637,13 @@ export class StarMagicVFX {
       seg.renderOrder = 20;
       scene.add(seg);
       this.previewSegs.push(seg);
+    }
+    for (let i = 0; i < 6; i++) {
+      const seg = new THREE.Mesh(segGeo, this.previewMatAzure);
+      seg.visible = false;
+      seg.renderOrder = 20;
+      scene.add(seg);
+      this.lashPreviewSegs.push(seg);
     }
     const makeRibbonMat = (deep: number, glow: number): THREE.ShaderMaterial => new THREE.ShaderMaterial({
       uniforms: {
@@ -646,7 +662,9 @@ export class StarMagicVFX {
     });
     this.whipRibbonMatAzure = makeRibbonMat(STAR_COLORS.azureDeep, STAR_COLORS.azureGlow);
     this.whipRibbonMatAtrum = makeRibbonMat(STAR_COLORS.atrumDeep, STAR_COLORS.atrumGlow);
-    {
+    for (let l = 0; l < 5; l++) {
+      const geo = new THREE.BufferGeometry();
+      const pos = new Float32Array(MAX_WHIP_POINTS * 2 * 3);
       const uv = new Float32Array(MAX_WHIP_POINTS * 2 * 2);
       const idx: number[] = [];
       for (let i = 0; i < MAX_WHIP_POINTS; i++) {
@@ -662,16 +680,17 @@ export class StarMagicVFX {
         const d = a + 3;
         idx.push(a, b, c, b, d, c);
       }
-      this.whipRibbonGeo.setAttribute('position', new THREE.BufferAttribute(this.whipRibbonPos, 3));
-      this.whipRibbonGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      this.whipRibbonGeo.setIndex(idx);
-      this.whipRibbonGeo.setDrawRange(0, 0);
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setIndex(idx);
+      geo.setDrawRange(0, 0);
+      const mesh = new THREE.Mesh(geo, this.whipRibbonMatAzure);
+      mesh.renderOrder = 21;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      scene.add(mesh);
+      this.lashRibbons.push({ mesh, geo, pos });
     }
-    this.whipRibbon = new THREE.Mesh(this.whipRibbonGeo, this.whipRibbonMatAzure);
-    this.whipRibbon.renderOrder = 21;
-    this.whipRibbon.frustumCulled = false;
-    this.whipRibbon.visible = false;
-    scene.add(this.whipRibbon);
 
     // Whip root/tip + convergence flares.
     const makeFlare = (color: number, scale: number): [THREE.Sprite, THREE.SpriteMaterial] => {
@@ -686,9 +705,25 @@ export class StarMagicVFX {
       scene.add(sprite);
       return [sprite, mat];
     };
-    [this.whipRootFlare, this.whipRootFlareMat] = makeFlare(STAR_COLORS.azureGlow, 5);
-    [this.whipTipFlare, this.whipTipFlareMat] = makeFlare(STAR_COLORS.azureGlow, 7);
     [this.convergenceFlare, this.convergenceFlareMat] = makeFlare(STAR_COLORS.azureGlow, 6);
+    for (let l = 0; l < 5; l++) {
+      const [sprite, mat] = makeFlare(STAR_COLORS.azureGlow, 7);
+      this.lashTipFlares.push({ sprite, mat });
+    }
+    // Flagellum pin bands: glowing coils locked around a pinned boss.
+    const bandGeo = new THREE.TorusGeometry(1, 0.045, 8, 56);
+    for (let b = 0; b < 3; b++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: STAR_COLORS.azureGlow, transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      const band = new THREE.Mesh(bandGeo, mat);
+      band.visible = false;
+      band.renderOrder = 22;
+      scene.add(band);
+      this.pinBands.push(band);
+      this.pinBandMats.push(mat);
+    }
 
     // ---- Conjunction channel rig ----
     const threadGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
@@ -930,89 +965,151 @@ export class StarMagicVFX {
     }
   }
 
-  /** Draw the Flagellum whip: shader ribbon + hot core, revealed hand→tip. */
-  public setWhip(
-    points: readonly THREE.Vector3[] | null,
-    atrum: boolean,
-    progress: number,
-    cameraPos?: THREE.Vector3,
-  ): void {
-    const coreMat = atrum ? this.atrumCoreMat : this.azureCoreMat;
-    const segCount = points ? points.length - 1 : 0;
-    const revealed = Math.floor(segCount * THREE.MathUtils.clamp(progress, 0, 1));
-    const glowColor = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
-    for (let i = 0; i < this.whipCore.length; i++) {
-      const core = this.whipCore[i];
-      if (!points || i >= revealed || i >= segCount) {
-        core.visible = false;
+  /** Draw every living Flagellum lash: shader ribbon + hot core + tip flare. */
+  public setLashes(lashes: readonly LashView[], cameraPos?: THREE.Vector3): void {
+    let coreCursor = 0;
+    for (let l = 0; l < this.lashRibbons.length; l++) {
+      const rib = this.lashRibbons[l];
+      const tip = this.lashTipFlares[l];
+      const view = lashes[l];
+      if (!view || view.points.length < 2) {
+        rib.mesh.visible = false;
+        tip.sprite.visible = false;
         continue;
       }
-      core.material = coreMat;
-      core.visible = true;
-      this.setSegment(core, points[i], points[i + 1], 0.13);
-    }
-    // Camera-facing ribbon.
-    const ribbonMat = atrum ? this.whipRibbonMatAtrum : this.whipRibbonMatAzure;
-    if (points && revealed > 0 && cameraPos) {
-      const n = Math.min(points.length, MAX_WHIP_POINTS);
-      const t = this.scutumTime;
-      for (let i = 0; i < n; i++) {
-        const p = points[i];
-        const prev = points[Math.max(0, i - 1)];
-        const next = points[Math.min(n - 1, i + 1)];
-        this.tmpDir.copy(next).sub(prev);
-        this.tmpA.copy(cameraPos).sub(p);
-        this.tmpB.crossVectors(this.tmpDir, this.tmpA);
-        if (this.tmpB.lengthSq() < 1e-6) this.tmpB.set(0, 1, 0);
-        this.tmpB.normalize();
-        const taper = THREE.MathUtils.lerp(0.85, 0.18, i / Math.max(1, n - 1));
-        const ripple = taper * (0.85 + 0.15 * Math.sin(t * 18 - i * 0.7));
-        const o = i * 6;
-        this.whipRibbonPos[o] = p.x - this.tmpB.x * ripple;
-        this.whipRibbonPos[o + 1] = p.y - this.tmpB.y * ripple;
-        this.whipRibbonPos[o + 2] = p.z - this.tmpB.z * ripple;
-        this.whipRibbonPos[o + 3] = p.x + this.tmpB.x * ripple;
-        this.whipRibbonPos[o + 4] = p.y + this.tmpB.y * ripple;
-        this.whipRibbonPos[o + 5] = p.z + this.tmpB.z * ripple;
+      const points = view.points;
+      const segCount = points.length - 1;
+      const revealed = Math.max(0, Math.min(segCount,
+        Math.floor(segCount * THREE.MathUtils.clamp(view.reveal, 0, 1))));
+      const coreMat = view.atrum ? this.atrumCoreMat : this.azureCoreMat;
+      // Hot core cylinders, strided along the revealed path.
+      const stride = Math.max(1, Math.floor(segCount / 26));
+      for (let sg = 0; sg < revealed && coreCursor < this.whipCore.length; sg += stride) {
+        const core = this.whipCore[coreCursor++];
+        core.material = coreMat;
+        core.visible = true;
+        this.setSegment(core, points[sg], points[sg + 1], 0.12 + view.snap * 0.1);
       }
-      (this.whipRibbonGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-      this.whipRibbonGeo.setDrawRange(0, Math.min(revealed, n - 1) * 6);
-      this.whipRibbon.material = ribbonMat;
-      this.whipRibbon.visible = true;
-    } else {
-      this.whipRibbon.visible = false;
+      // Camera-facing shader ribbon.
+      if (revealed > 0 && cameraPos) {
+        const n = Math.min(points.length, MAX_WHIP_POINTS);
+        const t = this.scutumTime;
+        for (let i = 0; i < n; i++) {
+          const pt = points[i];
+          const prev = points[Math.max(0, i - 1)];
+          const next = points[Math.min(n - 1, i + 1)];
+          this.tmpDir.copy(next).sub(prev);
+          this.tmpA.copy(cameraPos).sub(pt);
+          this.tmpB.crossVectors(this.tmpDir, this.tmpA);
+          if (this.tmpB.lengthSq() < 1e-6) this.tmpB.set(0, 1, 0);
+          this.tmpB.normalize();
+          const taper = THREE.MathUtils.lerp(0.8, 0.16, i / Math.max(1, n - 1));
+          const ripple = taper * (0.85 + 0.15 * Math.sin(t * 18 - i * 0.7));
+          const o = i * 6;
+          rib.pos[o] = pt.x - this.tmpB.x * ripple;
+          rib.pos[o + 1] = pt.y - this.tmpB.y * ripple;
+          rib.pos[o + 2] = pt.z - this.tmpB.z * ripple;
+          rib.pos[o + 3] = pt.x + this.tmpB.x * ripple;
+          rib.pos[o + 4] = pt.y + this.tmpB.y * ripple;
+          rib.pos[o + 5] = pt.z + this.tmpB.z * ripple;
+        }
+        (rib.geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+        rib.geo.setDrawRange(0, Math.min(revealed, n - 1) * 6);
+        rib.mesh.material = view.atrum ? this.whipRibbonMatAtrum : this.whipRibbonMatAzure;
+        rib.mesh.visible = true;
+      } else {
+        rib.mesh.visible = false;
+      }
+      // Tip flare (flares wide on snap).
+      if (revealed > 0) {
+        tip.sprite.visible = true;
+        tip.sprite.position.copy(points[Math.min(revealed, segCount)]);
+        const pulse = 1 + Math.sin(this.scutumTime * 22 + l * 1.7) * 0.15;
+        tip.sprite.scale.setScalar(6.5 * pulse * (1 + view.snap * 1.6));
+        tip.mat.color.setHex(view.atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow);
+        tip.mat.opacity = 0.85;
+        tip.mat.rotation = -this.scutumTime * 2.6 + l;
+      } else {
+        tip.sprite.visible = false;
+      }
     }
-    if (points && revealed > 0) {
-      const tipIdx = Math.min(revealed, segCount);
-      const tipPoint = points[tipIdx];
-      this.whipRootFlare.visible = true;
-      this.whipRootFlare.position.copy(points[0]);
-      this.whipRootFlare.scale.setScalar(5 * (1 + Math.sin(this.scutumTime * 14) * 0.15));
-      this.whipRootFlareMat.color.setHex(glowColor);
-      this.whipRootFlareMat.opacity = 0.9;
-      this.whipRootFlareMat.rotation = this.scutumTime * 1.8;
-      this.whipTipFlare.visible = true;
-      this.whipTipFlare.position.copy(tipPoint);
-      this.whipTipFlare.scale.setScalar(7 * (0.9 + Math.sin(this.scutumTime * 22) * 0.18));
-      this.whipTipFlareMat.color.setHex(glowColor);
-      this.whipTipFlareMat.opacity = 0.95;
-      this.whipTipFlareMat.rotation = -this.scutumTime * 2.6;
-      for (let k = 0; k < 2; k++) {
-        const si = 1 + Math.floor(Math.random() * Math.max(1, tipIdx));
-        const p0 = points[Math.min(si, segCount)];
-        const p1 = points[Math.min(si + 1, segCount)];
-        this.tmpA.copy(p0).lerp(p1, Math.random());
-        this.tmpB.set(
-          (Math.random() - 0.5) * 3.4,
-          (Math.random() - 0.5) * 3.4 + 0.9,
-          (Math.random() - 0.5) * 3.4,
+    for (let c = coreCursor; c < this.whipCore.length; c++) this.whipCore[c].visible = false;
+  }
+
+  /** Flagellum charge ritual: ready stars reaching for the wrap target. */
+  public setLashPreview(
+    starPositions: readonly THREE.Vector3[],
+    target: THREE.Vector3 | null,
+    playerPos: THREE.Vector3 | null,
+    ratio: number,
+    atrum: boolean,
+  ): void {
+    const mat = atrum ? this.previewMatAtrum : this.previewMatAzure;
+    const glowColor = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
+    this.tmpColor.setHex(glowColor);
+    for (let i = 0; i < this.lashPreviewSegs.length; i++) {
+      const seg = this.lashPreviewSegs[i];
+      if (!target || i >= starPositions.length) {
+        seg.visible = false;
+        continue;
+      }
+      seg.material = mat;
+      seg.visible = true;
+      const from = starPositions[i];
+      this.setSegment(seg, from, target, 0.07 + ratio * 0.17);
+      if (Math.random() < 0.25 + ratio * 0.65) {
+        const dist = from.distanceTo(target);
+        const speed = 14 + ratio * 20;
+        this.tmpA.copy(from).add(this.tmpB.set(
+          (Math.random() - 0.5) * 2.2,
+          (Math.random() - 0.5) * 2.2,
+          (Math.random() - 0.5) * 2.2,
+        ));
+        this.tmpB.copy(target).sub(from).normalize().multiplyScalar(speed);
+        this.emitParticle(
+          this.tmpA, this.tmpB, this.tmpColor,
+          THREE.MathUtils.clamp(dist / speed, 0.25, 0.9),
         );
-        this.tmpColor.setHex(glowColor);
-        this.emitParticle(this.tmpA, this.tmpB, this.tmpColor, 0.3 + Math.random() * 0.35);
       }
-    } else {
-      this.whipRootFlare.visible = false;
-      this.whipTipFlare.visible = false;
+    }
+    // The caster's own thread to the nearest ready star rides the last slot.
+    const handSeg = this.lashPreviewSegs[5];
+    if (handSeg && target && playerPos && starPositions.length > 0) {
+      handSeg.material = mat;
+      handSeg.visible = true;
+      this.setSegment(handSeg, playerPos, starPositions[0], 0.09 + ratio * 0.14);
+    } else if (handSeg) {
+      handSeg.visible = false;
+    }
+  }
+
+  /** Glowing coils locked around a Flagellum-pinned boss (null hides). */
+  public setPinBands(
+    center: THREE.Vector3 | null,
+    radius: number,
+    intensity: number,
+    atrum: boolean,
+  ): void {
+    const color = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
+    for (let i = 0; i < this.pinBands.length; i++) {
+      const band = this.pinBands[i];
+      const mat = this.pinBandMats[i];
+      if (!center || intensity <= 0) {
+        band.visible = false;
+        mat.opacity = 0;
+        continue;
+      }
+      band.visible = true;
+      const spread = (i - 1) * radius * 0.42;
+      band.position.set(center.x, center.y + spread * 0.6, center.z);
+      band.rotation.set(
+        Math.PI / 2 + (i - 1) * 0.22 + Math.sin(this.scutumTime * 1.7 + i * 2.1) * 0.07,
+        this.scutumTime * (0.5 + i * 0.23),
+        0,
+      );
+      band.scale.setScalar(radius * (1 + Math.sin(this.scutumTime * 3 + i * 1.9) * 0.02));
+      mat.color.setHex(color);
+      mat.opacity = (0.55 + 0.3 * Math.sin(this.scutumTime * 5 + i * 2.4)) * intensity;
     }
   }
 
@@ -1369,9 +1466,10 @@ export class StarMagicVFX {
     for (const spear of this.spears) { spear.active = false; spear.group.visible = false; }
     for (const m of this.whipCore) m.visible = false;
     for (const m of this.previewSegs) m.visible = false;
-    this.whipRibbon.visible = false;
-    this.whipRootFlare.visible = false;
-    this.whipTipFlare.visible = false;
+    for (const r of this.lashRibbons) r.mesh.visible = false;
+    for (const f of this.lashTipFlares) f.sprite.visible = false;
+    for (const sg of this.lashPreviewSegs) sg.visible = false;
+    for (const b of this.pinBands) b.visible = false;
     this.convergenceFlare.visible = false;
     this.conjThread.visible = false;
     this.conjRingGroup.visible = false;

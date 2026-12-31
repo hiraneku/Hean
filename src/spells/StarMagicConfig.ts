@@ -53,18 +53,35 @@ export const STAR_MAGIC = {
     knockbackForce: 150,
   },
   flagellum: {
-    manaCost: 30,
-    atrumManaCost: 38,
-    cooldown: 7.6,
-    atrumCooldown: 10.5,
-    damage: 158,
-    atrumDamage: 236,
-    stagger: 34,
-    atrumStagger: 44,
-    duration: 0.72,
-    atrumDuration: 0.8,
-    /** Segment-to-boss contact radius while the whip sweeps. */
-    contactRadius: 3.6,
+    /** Star Magic · Flagellum rework: one lash per living star, bought by charge. */
+    manaCostPerCoil: 16,
+    /** The atrum star's coil always whips last and costs this much. */
+    atrumManaCostPerCoil: 22,
+    cooldown: 6.5,
+    atrumCooldown: 8.5,
+    /** Hold time to reach full charge (all living stars whip). */
+    chargeTime: 0.85,
+    maxCoils: 5,
+    damagePerCoil: 32,
+    atrumDamagePerCoil: 38,
+    staggerPerCoil: 9,
+    atrumStaggerPerCoil: 12,
+    /** Finisher damage when the snap lands with at least this many coils. */
+    snapBonusDamage: 42,
+    atrumSnapBonusDamage: 58,
+    snapMinCoils: 3,
+    /** Coils dealt needed to pin the boss (no attacks at all while pinned). */
+    pinCoils: 4,
+    pinDuration: 1.6,
+    extendDuration: 0.42,
+    /** Wrap phase lasts 0.30s + this per coil. */
+    wrapExtraPerCoil: 0.12,
+    constrictDuration: 0.5,
+    retractDuration: 0.45,
+    /** Helix clearance beyond the boss radius while wrapping. */
+    wrapPad: 1.15,
+    /** Helix clearance once fully constricted. */
+    constrictPad: 0.22,
     worldScrapeDamage: 70,
   },
   conjunction: {
@@ -175,6 +192,8 @@ export interface StarMagicHud {
   hastaChargeRatio: number;
   hastaCharged: boolean;
   flagellumCooldownRatio: number;
+  flagellumChargeRatio: number;
+  flagellumCharging: boolean;
   conjunctionCooldownRatio: number;
   scutum: {
     selected: boolean;
@@ -341,6 +360,61 @@ export function buildWhipCurve(
   const control: THREE.Vector3[] = [origin.clone(), ...starPositions.map(p => p.clone()), beyond];
   const curve = new THREE.CatmullRomCurve3(control, false, 'catmullrom', 0.35);
   return curve.getPoints(samples);
+}
+
+/**
+ * One Flagellum lash path: from its star, an approach arc into a full helical
+ * coil around the boss. `pad` is the coil's clearance beyond the boss radius
+ * (tightened while constricting); `windExtra` radians of extra wind-up screw
+ * the coil tighter during wrap/constrict. Pure function of the live anchors,
+ * so the coil tracks a moving boss every frame.
+ */
+export function buildLashPath(
+  starPos: THREE.Vector3,
+  bossCenter: THREE.Vector3,
+  bossRadius: number,
+  coilIndex: number,
+  totalCoils: number,
+  pad: number,
+  windExtra: number,
+  samples = 42,
+): THREE.Vector3[] {
+  const toStar = starPos.clone().sub(bossCenter);
+  if (toStar.lengthSq() < 0.01) toStar.set(1, 0, 0);
+  toStar.normalize();
+  // Coil axis: mostly vertical, tilted toward the whipping star.
+  const axis = new THREE.Vector3(toStar.x * 0.45, 1, toStar.z * 0.45).normalize();
+  const u = new THREE.Vector3().crossVectors(axis, toStar);
+  if (u.lengthSq() < 1e-6) u.set(1, 0, 0); else u.normalize();
+  const v = new THREE.Vector3().crossVectors(axis, u).normalize();
+  const theta0 = Math.atan2(toStar.dot(v), toStar.dot(u));
+  const spacing = Math.max(2.4, bossRadius * 0.62);
+  const h = (coilIndex - (totalCoils - 1) / 2) * spacing;
+  const coilR = bossRadius + pad;
+  const helix = (theta: number, heightH: number, radius: number): THREE.Vector3 =>
+    bossCenter.clone()
+      .addScaledVector(axis, heightH)
+      .addScaledVector(u, Math.cos(theta) * radius)
+      .addScaledVector(v, Math.sin(theta) * radius);
+  const entry = helix(theta0, h, coilR);
+  const ctrl = starPos.clone().lerp(entry, 0.45);
+  ctrl.y += starPos.distanceTo(entry) * 0.12 + 2;
+  const points: THREE.Vector3[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const s = i / samples;
+    if (s < 0.3) {
+      const t = s / 0.3;
+      const a = starPos.clone().lerp(ctrl, t);
+      const b = ctrl.clone().lerp(entry, t);
+      points.push(a.lerp(b, t));
+    } else {
+      const f = (s - 0.3) / 0.7;
+      const theta = theta0 + f * (Math.PI * 2 + windExtra);
+      const tuck = f > 0.92 ? THREE.MathUtils.lerp(1, 0.82, (f - 0.92) / 0.08) : 1;
+      points.push(helix(theta, h * (1 - 0.18 * f), coilR * tuck));
+    }
+  }
+  return points;
 }
 
 /** Constellation slots: rectangle corners (+ top-centre fifth star for Atrum). */
