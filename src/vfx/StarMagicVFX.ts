@@ -773,7 +773,7 @@ export class StarMagicVFX {
     this.conjPlayerRing.renderOrder = 21;
     scene.add(this.conjPlayerRing);
 
-    // ---- Scutum barrier (fresnel + constellation shader over a unit box) ----
+    // ---- Scutum flat panel (fresnel + constellation shader sheet in a corner frame) ----
     this.scutumFillMat = new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: new THREE.Color(STAR_COLORS.scutumFill) },
@@ -794,11 +794,12 @@ export class StarMagicVFX {
       color: STAR_COLORS.azureGlow, transparent: true, opacity: 0.9,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
-    const fill = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), this.scutumFillMat);
+    // Thin sheet inside the corner frame: a flat panel, not a slab box.
+    const fill = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 0.6), this.scutumFillMat);
     fill.renderOrder = 19;
     this.scutumGroup.add(fill);
     const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(2.004, 2.004, 2.004)),
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(2.004, 2.004, 0.604)),
       new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     edges.renderOrder = 20;

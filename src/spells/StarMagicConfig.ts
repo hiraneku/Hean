@@ -138,7 +138,7 @@ export const STAR_MAGIC = {
     quartile: {
       integrity: 240,
       absorbFactor: 0.62,
-      halfExtents: { x: 4.8, y: 3.9, z: 4.8 },
+      halfExtents: { x: 4.8, y: 3.9, z: 0.45 },
       regenRate: 30,
       regenDelay: 3.5,
       reformRatio: 0.38,
@@ -147,7 +147,7 @@ export const STAR_MAGIC = {
     quintile: {
       integrity: 360,
       absorbFactor: 0.45,
-      halfExtents: { x: 5.3, y: 4.2, z: 5.3 },
+      halfExtents: { x: 5.3, y: 4.2, z: 0.5 },
       regenRate: 38,
       regenDelay: 3.0,
       reformRatio: 0.38,
@@ -166,6 +166,10 @@ export const STAR_MAGIC = {
       proximityRange: 46,
       /** Widest predicted miss that still counts at proximity range. */
       proximityMissRadius: 18,
+      /** How far in front of the caster (tow toward the attacker) the flat
+       *  panel hangs — a shield held between caster and strike, never a
+       *  box wrapped around the caster. */
+      panelStandoff: 4.4,
       /** Seconds without a threat before the stars let the barrier dissolve. */
       undeployDelay: 1.3,
       /** Seconds for corner stars to fly into place and the membrane to phase in. */

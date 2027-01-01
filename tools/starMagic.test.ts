@@ -187,14 +187,14 @@ test('Star geometry helpers: box hit, whip curve, conjunction, constellation', (
   const right = new THREE.Vector3(1, 0, 0);
   const up = new THREE.Vector3(0, 1, 0);
   const fwd = new THREE.Vector3(0, 0, -1);
-  const half = { x: 4.8, y: 3.9, z: 4.8 };
+  const half = { x: 4.8, y: 3.9, z: 0.45 };
 
   const hit = segmentBoxHit(
     new THREE.Vector3(0, 20, -30), new THREE.Vector3(0, 20, 10),
     center, right, up, fwd, half,
   );
   assert.ok(hit);
-  assert.ok(Math.abs(hit.point.z - (-4.8)) < 0.6, `front face z=${hit.point.z}`);
+  assert.ok(Math.abs(hit.point.z - (-0.45)) < 0.6, `flat panel front face z=${hit.point.z}`);
 
   const miss = segmentBoxHit(
     new THREE.Vector3(40, 60, -30), new THREE.Vector3(40, 60, 10),
@@ -677,6 +677,68 @@ test('quintile scutum cannot form while the black star is shattered', () => {
     system.update(0.05, camera, playerPos, aimBoss, forward, true, false);
   }
   assert.equal(sysAny.scutumDeployed, false, 'no crown star, no wall');
+});
+
+test('scutum is a flat panel held in front of the caster — never a box around them', () => {
+  const { system, fakeProjectiles, bossPos } = makeSystem();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  const aim = bossPos.clone();
+  const def = DEFENSE_CATALOG.quartile_scutum;
+  assert.ok(def.halfExtents.z < 0.6, 'panel is thin, not a cube');
+  system.setScutumDefense('quartile_scutum');
+  for (let i = 0; i < 30; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  fakeProjectiles.bolts.push({
+    active: true, team: 'boss',
+    pos: playerPos.clone().add(new THREE.Vector3(0, 2, -30)),
+    vel: new THREE.Vector3(0, 0, 40),
+    radius: 1, stagedReveal: false, dispersed: false,
+  });
+  for (let i = 0; i < 12; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  assert.equal(sysAny.scutumDeployed, true);
+  assert.equal(system.isScutumActive(), true);
+
+  const center = sysAny.scutumCenter as THREE.Vector3;
+  const right = sysAny.scutumRight as THREE.Vector3;
+  const up = sysAny.scutumUp as THREE.Vector3;
+  const back = sysAny.scutumBack as THREE.Vector3;
+  // The panel hangs in FRONT of the caster, toward the boss (-z here) ...
+  assert.ok(center.z < playerPos.z - 3, `panel in front of caster (z=${center.z.toFixed(1)})`);
+  const frontDist = center.distanceTo(playerPos);
+  assert.ok(frontDist > 3.5 && frontDist < 6, `standoff distance sane (${frontDist.toFixed(1)})`);
+  // ... and the caster is NOT inside it: they stand well behind the plane.
+  const bodyGap = pointBoxDistance(playerPos, center, right, up, back, def.halfExtents);
+  assert.ok(bodyGap > 2.5, `caster behind the panel, not enclosed (gap=${bodyGap.toFixed(1)})`);
+
+  // Four corner stars hold the panel ends, all in ONE plane (flat).
+  const targets = [...sysAny.cornerTargets.values()] as THREE.Vector3[];
+  assert.equal(targets.length, 4, 'four corner stars');
+  const planeOffsets = targets.map(t => t.clone().sub(center).dot(back));
+  for (const o of planeOffsets) {
+    assert.ok(Math.abs(o - planeOffsets[0]) < 0.05, 'corners are coplanar (flat panel)');
+  }
+  const rights = targets.map(t => t.clone().sub(center).dot(right));
+  const ups = targets.map(t => t.clone().sub(center).dot(up));
+  assert.ok(Math.abs((Math.max(...rights) - Math.min(...rights)) - 2 * def.halfExtents.x) < 0.3, 'panel spans corner to corner in width');
+  assert.ok(Math.abs((Math.max(...ups) - Math.min(...ups)) - 2 * def.halfExtents.y) < 0.3, 'panel spans corner to corner in height');
+
+  // Frontal strike dies on the sheet; a side strike slips past the flat panel.
+  const frontal = system.interceptRay(
+    playerPos.clone().add(new THREE.Vector3(0, 2, -30)), new THREE.Vector3(0, 0, 1), 60, 1,
+  );
+  assert.ok(frontal && frontal.point.z < center.z, 'frontal bolt stopped on the panel face');
+  const side = system.interceptRay(
+    playerPos.clone().add(new THREE.Vector3(30, 0, 0)), new THREE.Vector3(-1, 0, 0), 80, 1,
+  );
+  assert.equal(side, null, 'flat frontal panel does not block a side lane');
+
+  // Re-syncing to the caster keeps the panel in front, never on top of them.
+  system.syncScutum(playerPos, forward);
+  assert.ok(sysAny.scutumCenter.z < playerPos.z - 3, 'sync keeps the panel ahead of the caster');
 });
 
 test('scutum deploys for a bolt aimed at a sprinting caster (relative-motion prediction)', () => {

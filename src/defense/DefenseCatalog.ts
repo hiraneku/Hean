@@ -54,7 +54,7 @@ export interface StarScutumDefinition extends DefenseMetadata {
   readonly integrity: number;
   /** Fraction of incoming damage actually paid into the integrity pool. */
   readonly absorbFactor: number;
-  /** Oriented-box half extents around the intercept point, in world units. */
+  /** Flat panel half extents (x width, y height, z thickness) held at the corners by the stars. */
   readonly halfExtents: { readonly x: number; readonly y: number; readonly z: number };
   readonly accentColor: number;
 }
@@ -105,26 +105,26 @@ export const DEFENSE_CATALOG: DefenseCatalogMap = {
     id: 'quartile_scutum',
     name: 'Quartile Scutum',
     behavior: 'quartile_scutum',
-    description: 'Yuno\'s Star Magic defence: when a strike is inbound — a bolt closing on your predicted path, a near-miss orb, a beam crossing at you, or the Archmage telegraphing a heavy strike — living stars rush to the intercept point and weave a rectangular light barrier wherever the attack comes from — front, back, or above. Dormant while you are safe; absorbs into its integrity pool and shatters under sustained pressure before reforming.',
+    description: 'Yuno\'s Star Magic defence: when a strike is inbound — a bolt closing on your predicted path, a near-miss orb, a beam crossing at you, or the Archmage telegraphing a heavy strike — living stars rush to the strike lane and weave a FLAT rectangular light panel — four stars holding its corners, end to end — between the caster and the attack, wherever it comes from — front, back, or above. Dormant while you are safe; absorbs into its integrity pool and shatters under sustained pressure before reforming.',
     color: 0x6ecbff,
     starCount: 4,
     atrum: false,
     integrity: 240,
     absorbFactor: 0.62,
-    halfExtents: { x: 4.8, y: 3.9, z: 4.8 },
+    halfExtents: { x: 4.8, y: 3.9, z: 0.45 },
     accentColor: 0xbfe9ff,
   },
   quintile_atrum_scutum: {
     id: 'quintile_atrum_scutum',
     name: 'Quintile Atrum Scutum',
     behavior: 'quintile_atrum_scutum',
-    description: 'Five-star Anti-Magic variant: the same reactive star barrier, crowned by the black star. Much tougher than Quartile Scutum, but it needs the black star alive to form at all.',
+    description: 'Five-star Anti-Magic variant: the same reactive flat star panel, its top edge crowned by the black star. Much tougher than Quartile Scutum, but it needs the black star alive to form at all.',
     color: 0x8b6cff,
     starCount: 5,
     atrum: true,
     integrity: 360,
     absorbFactor: 0.45,
-    halfExtents: { x: 5.3, y: 4.2, z: 5.3 },
+    halfExtents: { x: 5.3, y: 4.2, z: 0.5 },
     accentColor: 0xd9ccff,
   },
 };

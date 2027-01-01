@@ -112,6 +112,7 @@ interface FlagellumCast {
 }
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 
 function segmentPointDistance(
   a: THREE.Vector3, b: THREE.Vector3, p: THREE.Vector3,
@@ -128,7 +129,7 @@ function segmentPointDistance(
 /**
  * Yuno's Star Magic combat system. Owns the living star anchors, every cast,
  * the Flagellum whip sweep, Conjunction teleport targeting, and — when the
- * matching defence is selected — the rectangular Scutum barrier.
+ * matching defence is selected — the flat rectangular Scutum panel.
  */
 export class StarMagicSystem {
   private readonly stars: StarAnchor[] = [];
@@ -1072,7 +1073,8 @@ export class StarMagicSystem {
   //
   // Reactive barrier: dormant while the caster is safe. When a boss strike is
   // inbound, the nearest living stars abandon their formation slots, rush to
-  // the intercept point, and weave the box there — wherever the attack comes
+  // the strike lane, and weave a flat panel there held by its four corner
+  // stars — wherever the attack comes
   // from. Corner stars are committed while deployed (they hold the wall and
   // cannot cast); a fallen corner is taken over by the nearest reserve star.
 
@@ -1132,33 +1134,73 @@ export class StarMagicSystem {
     return out;
   }
 
-  /** Set the barrier frame directly (center + direction the front face looks toward). */
+  /**
+   * Orthonormal panel axes for a travel direction `back` (attacker -> caster):
+   * right across the panel, up along it, back toward the caster. Robust even
+   * for near-vertical strikes (attack from directly overhead).
+   */
+  private scutumAxes(back: THREE.Vector3, outRight: THREE.Vector3, outUp: THREE.Vector3): void {
+    const ref = Math.abs(back.y) > 0.92 ? X_AXIS : WORLD_UP;
+    outRight.crossVectors(ref, back);
+    if (outRight.lengthSq() < 1e-8) outRight.set(1, 0, 0);
+    outRight.normalize();
+    outUp.crossVectors(back, outRight).normalize();
+  }
+
+  /**
+   * Smart flat-panel placement: the panel hangs `panelStandoff` in FRONT of
+   * the caster on the attacker's side (never wrapped around them), then
+   * slides part-way toward the predicted strike point so the lane is covered
+   * — clamped so the caster's body always stays inside the panel's span.
+   */
+  private panelCenter(
+    playerPos: THREE.Vector3, back: THREE.Vector3, aimPoint: THREE.Vector3,
+  ): THREE.Vector3 {
+    const reactive = STAR_MAGIC.scutum.reactive;
+    const h = this.scutumDef.halfExtents;
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    this.scutumAxes(back, right, up);
+    const base = playerPos.clone().addScaledVector(back, -reactive.panelStandoff);
+    const rel = aimPoint.clone().sub(base);
+    const maxX = Math.max(0, h.x - 2.0);
+    const maxY = Math.max(0, h.y - 1.6);
+    const shiftX = THREE.MathUtils.clamp(rel.dot(right) * 0.55, -maxX, maxX);
+    const shiftY = THREE.MathUtils.clamp(rel.dot(up) * 0.55, -maxY, maxY);
+    return base.addScaledVector(right, shiftX).addScaledVector(up, shiftY);
+  }
+
+  /**
+   * Re-anchor the deployed panel to the caster without surrendering its
+   * threat-facing orientation (camera-forward is only the fallback when no
+   * reactive frame exists yet). `center` is the CASTER position.
+   */
   public syncScutum(center: THREE.Vector3, viewDir: THREE.Vector3): void {
-    this.scutumCenter.copy(center);
-    const fwd = viewDir.clone();
-    if (fwd.lengthSq() < 1e-8) fwd.set(0, 0, -1);
-    fwd.normalize();
-    this.scutumBack.copy(fwd).negate();
-    this.scutumBackSmooth.copy(this.scutumBack);
-    this.scutumDesiredBack.copy(this.scutumBack);
-    this.scutumDesiredCenter.copy(center);
-    const right = new THREE.Vector3().crossVectors(fwd, WORLD_UP);
-    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
-    right.normalize();
-    this.scutumRight.copy(right);
-    this.scutumUp.crossVectors(this.scutumBack, right).normalize();
+    let back: THREE.Vector3;
+    if (this.scutumDeployed) {
+      back = this.scutumDesiredBack.clone();
+      if (back.lengthSq() < 1e-8) back.copy(this.scutumBackSmooth);
+    } else {
+      back = viewDir.clone();
+      if (back.lengthSq() < 1e-8) back.set(0, 0, 1);
+      back.normalize().negate();
+    }
+    if (back.lengthSq() < 1e-8) back.set(0, 0, 1);
+    back.normalize();
+    const panel = this.panelCenter(center, back, center);
+    this.scutumCenter.copy(panel);
+    this.scutumDesiredCenter.copy(panel);
+    this.scutumBackSmooth.copy(back);
+    this.scutumDesiredBack.copy(back);
+    this.scutumBack.copy(back);
+    this.scutumAxes(back, this.scutumRight, this.scutumUp);
   }
 
   private applyScutumFrame(): void {
-    const fwd = this.scutumBackSmooth.clone().negate();
-    if (fwd.lengthSq() < 1e-8) fwd.set(0, 0, -1);
-    fwd.normalize();
-    this.scutumBack.copy(fwd).negate();
-    const right = new THREE.Vector3().crossVectors(fwd, WORLD_UP);
-    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
-    right.normalize();
-    this.scutumRight.copy(right);
-    this.scutumUp.crossVectors(this.scutumBack, right).normalize();
+    this.scutumBack.copy(this.scutumBackSmooth);
+    if (this.scutumBack.lengthSq() < 1e-8) this.scutumBack.set(0, 0, 1);
+    this.scutumBack.normalize();
+    this.scutumAxes(this.scutumBack, this.scutumRight, this.scutumUp);
   }
 
   private expandedHalf(radius: number): BoxHalfExtents {
@@ -1272,16 +1314,8 @@ export class StarMagicSystem {
     playerPos: THREE.Vector3,
   ): { center: THREE.Vector3; back: THREE.Vector3; instant: boolean } | null {
     const reactive = STAR_MAGIC.scutum.reactive;
-    const halfZ = this.scutumDef.halfExtents.z;
-    // Anchor the box hugging the caster on the attacker's side of the path
-    // point — never floating halfway to the predicted impact.
-    const frameCenter = (toward: THREE.Vector3): THREE.Vector3 => {
-      const to = toward.clone().sub(playerPos);
-      const len = to.length();
-      if (len < 0.01) return playerPos.clone();
-      const reach = Math.min(len * 0.3, halfZ * 0.62);
-      return playerPos.clone().addScaledVector(to.divideScalar(len), reach);
-    };
+    // Every threat frames a FLAT panel held in front of the caster on the
+    // attacker's side, slid toward the predicted strike lane (panelCenter).
     let beamHit: { center: THREE.Vector3; back: THREE.Vector3; dist: number } | null = null;
     for (const beam of this.projectiles.beams) {
       if (!beam.active || beam.team !== 'boss' || beam.inClash) continue;
@@ -1289,7 +1323,7 @@ export class StarMagicSystem {
       const { dist, point } = segmentPointDistance(beam.origin, end, playerPos);
       if (dist >= reactive.beamRange) continue;
       if (!beamHit || dist < beamHit.dist) {
-        beamHit = { center: frameCenter(point), back: beam.dir.clone(), dist };
+        beamHit = { center: this.panelCenter(playerPos, beam.dir, point), back: beam.dir.clone(), dist };
       }
     }
     // Beams are near-hitscan: the membrane must already be phased in.
@@ -1331,7 +1365,7 @@ export class StarMagicSystem {
       const score = tStar + miss * 0.01;
       if (!boltHit || score < boltHit.score) {
         boltHit = {
-          center: frameCenter(closestBolt),
+          center: this.panelCenter(playerPos, bolt.vel.clone().normalize(), closestBolt),
           back: bolt.vel.clone().normalize(),
           score,
           instant: tStar < 0.4,
@@ -1341,14 +1375,14 @@ export class StarMagicSystem {
     if (boltHit) return { center: boltHit.center, back: boltHit.back, instant: boltHit.instant };
 
     // Telegraph pre-deploy: while the Archmage winds up a heavy orb or beam,
-    // the stars already weave the box on the boss side — the barrier is
+    // the stars already weave the flat panel on the boss side — the barrier is
     // visibly forming a beat before the strike launches, not after it.
     if (this.boss.isTelegraphingBigAttack && !this.boss.isDefeated()) {
       const back = playerPos.clone().sub(this.boss.pos);
       if (back.lengthSq() > 0.01) {
         back.normalize();
         return {
-          center: playerPos.clone().addScaledVector(back, -halfZ * 0.62),
+          center: this.panelCenter(playerPos, back, playerPos),
           back,
           instant: false,
         };
@@ -1427,7 +1461,7 @@ export class StarMagicSystem {
     });
     if (this.scutumAtrumNode) {
       const target = this.scutumCenter.clone()
-        .addScaledVector(this.scutumUp, h.y * 1.4)
+        .addScaledVector(this.scutumUp, h.y)
         .addScaledVector(this.scutumBack, -h.z * 0.8);
       this.cornerTargets.set(this.scutumAtrumNode, target);
     }
@@ -1503,12 +1537,13 @@ export class StarMagicSystem {
       this.scutumDesiredBack.copy(threat.back);
     } else {
       this.scutumThreatTimer += dt;
-      // Between volleys the wall stays glued to the caster's boss side,
+      // Between volleys the panel stays held in front of the caster,
       // ready for the next strike instead of stranded at the old intercept.
-      this.scutumDesiredCenter.copy(playerPos)
-        .addScaledVector(this.scutumDesiredBack, -this.scutumDef.halfExtents.z * 0.55);
+      this.scutumDesiredCenter.copy(
+        this.panelCenter(playerPos, this.scutumDesiredBack, playerPos),
+      );
     }
-    // The wall slides to stay between the caster and the strike.
+    // The panel slides and turns to stay between the caster and the strike.
     const followK = 1 - Math.exp(-9 * dt);
     this.scutumCenter.lerp(this.scutumDesiredCenter, followK);
     this.scutumBackSmooth.lerp(this.scutumDesiredBack, followK);
