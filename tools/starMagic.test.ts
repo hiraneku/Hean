@@ -6,6 +6,7 @@ import {
   STAR_MAGIC,
   buildWhipCurve,
   constellationOffsets,
+  constellationShellDirs,
   constellationSlots,
   conjunctionDestination,
   hastaTotalDamage,
@@ -251,6 +252,53 @@ test('constellation offsets form an organic spiral, never a grid', () => {
   assert.equal(constellationOffsets(3).length, 3);
 });
 
+test('constellation shell dirs spread over the whole sphere', () => {
+  const dirs = constellationShellDirs(9);
+  assert.equal(dirs.length, 9);
+  for (const d of dirs) assert.ok(Math.abs(d.length() - 1) < 0.001, 'unit direction');
+  const ys = dirs.map(d => d.y);
+  assert.ok(Math.max(...ys) > 0.9, 'a star hangs overhead');
+  assert.ok(Math.min(...ys) < -0.9, 'a star hangs below');
+  assert.ok(dirs.some(d => d.z > 0.7) && dirs.some(d => d.z < -0.7), 'front and back covered');
+  assert.ok(dirs.some(d => d.x > 0.7) && dirs.some(d => d.x < -0.7), 'both flanks covered');
+  // No two homes coincide or neighbour-clump.
+  for (let i = 0; i < dirs.length; i++) {
+    for (let j = i + 1; j < dirs.length; j++) {
+      assert.ok(dirs[i].dot(dirs[j]) < 0.85, `homes ${i}/${j} well separated`);
+    }
+  }
+});
+
+test('the living constellation surrounds the caster on all sides, never a front cluster', () => {
+  const { system, bossPos } = makeSystem();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  const aim = bossPos.clone();
+  for (let i = 0; i < 60; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  const azure = (sysAny.stars as Array<{ pos: THREE.Vector3; alive: boolean; atrum: boolean }>)
+    .filter(st => st.alive && !st.atrum);
+  assert.equal(azure.length, STAR_MAGIC.stars.azureCount);
+  const rel = azure.map(st => st.pos.clone().sub(playerPos));
+  // Spread around the caster: ahead AND behind, above AND below, both flanks.
+  assert.ok(rel.some(r => r.dot(forward) > 3), 'stars ahead of the caster');
+  assert.ok(rel.some(r => r.dot(forward) < -3), 'stars BEHIND the caster (not all in front)');
+  assert.ok(rel.some(r => r.y > 4), 'stars overhead');
+  assert.ok(rel.some(r => r.y < -4), 'stars below');
+  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+  assert.ok(rel.some(r => r.dot(right) > 4) && rel.some(r => r.dot(right) < -4), 'both flanks held');
+  // None of them camp on the caster's nose: the shell keeps its distance.
+  for (const r of rel) assert.ok(r.length() > 6, 'shell keeps clear of the caster');
+  // Alive: the shell keeps moving — positions differ after a few seconds.
+  const before = azure.map(st => st.pos.clone());
+  for (let i = 0; i < 40; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  const drift = azure.reduce((acc, st, i) => acc + st.pos.distanceTo(before[i]), 0);
+  assert.ok(drift > 2, `constellation visibly alive/drifting (total drift ${drift.toFixed(1)})`);
+});
+
 test('primary fires one cycling star beam, then respects its interval', () => {
   const { system, beams } = makeSystem();
   for (let i = 0; i < 40; i++) {
@@ -477,6 +525,10 @@ test('conjunction sends a beacon star to the point, then teleports beneath it', 
     system.update(0.05, camera, playerPos, new THREE.Vector3(0, 34, -52), forward, true, false);
   }
   assert.equal(arrivals.length, 1, 'teleport lands when the beacon touches down');
+  // Anime-true arrival: NO light pillar/beam drops onto the caster.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const pillars = ((system as any).vfx.pillars) as Array<{ active: boolean }>;
+  assert.ok(pillars.every(pill => !pill.active), 'no beam pillar on conjunction arrival');
   const arrival = arrivals[0];
   assert.equal(arrival.chainCount, 1);
   assert.ok(arrival.dest.y < arrival.starPos.y, 'caster materializes below the star');
@@ -741,6 +793,42 @@ test('scutum is a flat panel held in front of the caster — never a box around 
   assert.ok(sysAny.scutumCenter.z < playerPos.z - 3, 'sync keeps the panel ahead of the caster');
 });
 
+test('scutum panel slides onto an offset strike lane while still covering the caster', () => {
+  const { system, fakeProjectiles, bossPos } = makeSystem();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
+  const aim = bossPos.clone();
+  system.setScutumDefense('quartile_scutum');
+  for (let i = 0; i < 30; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  // Bolt aimed 6 m to the caster's left: predicted hit (miss 6 <= 10), but
+  // the strike lane is offset — the panel should slide toward that lane.
+  fakeProjectiles.bolts.push({
+    active: true, team: 'boss',
+    pos: playerPos.clone().add(new THREE.Vector3(-6, 1, -34)),
+    vel: new THREE.Vector3(0, 0, 60),
+    radius: 1, stagedReveal: false, dispersed: false,
+  });
+  for (let i = 0; i < 14; i++) {
+    system.update(0.05, camera, playerPos, aim, forward, true, false);
+  }
+  assert.equal(sysAny.scutumDeployed, true);
+  const center = sysAny.scutumCenter as THREE.Vector3;
+  const right = sysAny.scutumRight as THREE.Vector3;
+  const up = sysAny.scutumUp as THREE.Vector3;
+  const back = sysAny.scutumBack as THREE.Vector3;
+  const h = DEFENSE_CATALOG.quartile_scutum.halfExtents;
+  // Panel center shifted toward the offset lane (left = -x in this frame)...
+  assert.ok(center.x < playerPos.x - 1.2, `panel slid toward the lane (x=${center.x.toFixed(1)})`);
+  assert.ok(center.z < playerPos.z - 3, 'panel still hangs in front');
+  // ... yet the caster's body stays inside the panel span (smart clamp).
+  const rel = playerPos.clone().sub(center);
+  assert.ok(Math.abs(rel.dot(right)) <= h.x - 1.2, 'caster still covered laterally');
+  assert.ok(Math.abs(rel.dot(up)) <= h.y - 1.0, 'caster still covered vertically');
+  void back;
+});
+
 test('scutum deploys for a bolt aimed at a sprinting caster (relative-motion prediction)', () => {
   const { system, fakeProjectiles, bossPos } = makeSystem();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -870,16 +958,13 @@ test('smart stars sidestep a boss beam that would otherwise shatter them', () =>
   }
   assert.equal(system.getHud(true).azureAlive, STAR_MAGIC.stars.azureCount);
 
-  // Predict star #1's constellation slot exactly as the brain deals it.
+  // Aim at star #1's ACTUAL living shell position (the host orbits the
+  // caster now, so the beam goes through where the star truly hangs).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sysAny = system as any;
   const aimDir = aim.clone().sub(playerPos).normalize();
   const right = new THREE.Vector3().crossVectors(aimDir, new THREE.Vector3(0, 1, 0)).normalize();
-  const up2 = new THREE.Vector3().crossVectors(right, aimDir).normalize();
-  const anchor = starAnchorPoint(playerPos, aim);
-  const slots = constellationSlots(
-    anchor, right, up2,
-    STAR_MAGIC.stars.slotRadiusX, STAR_MAGIC.stars.slotRadiusY, false,
-  );
-  const slot1 = slots[1];
+  const slot1 = (sysAny.stars[1].pos as THREE.Vector3).clone();
 
   // Beam grazing straight through star #1's heart (1.2 m offset).
   fakeProjectiles.beams.push({

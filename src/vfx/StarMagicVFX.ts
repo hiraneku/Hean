@@ -1212,11 +1212,11 @@ export class StarMagicVFX {
     const color = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
     const t = this.scutumTime;
     this.conjThreadMat.color.setHex(color);
-    this.conjThreadMat.opacity = 0.3 + ratio * 0.55;
+    this.conjThreadMat.opacity = 0.16 + ratio * 0.34;
     this.conjThread.visible = true;
     this.tmpC.copy(playerPos);
     this.tmpC.y += 1.3;
-    this.setSegment(this.conjThread, this.tmpC, starPos, 0.05 + ratio * 0.09);
+    this.setSegment(this.conjThread, this.tmpC, starPos, 0.03 + ratio * 0.05);
 
     this.conjRingGroup.visible = true;
     this.conjRingGroup.position.copy(starPos);
@@ -1339,36 +1339,40 @@ export class StarMagicVFX {
     flash.mat.opacity = 0.95;
   }
 
+  /**
+   * Conjunction arrival — anime-true: Yuno simply IS beneath his star. The
+   * star flares overhead, a ring of light blooms flat at his feet, and a few
+   * star-sparks settle around him as he materializes. No beam, no pillar,
+   * no column of light dropping from the sky.
+   */
   public spawnTeleport(origin: THREE.Vector3, dest: THREE.Vector3, starPos: THREE.Vector3, atrum: boolean): void {
     const color = atrum ? STAR_COLORS.atrumGlow : STAR_COLORS.azureGlow;
-    this.spawnBurst(origin, atrum, 1.1, 26);
-    this.spawnBurst(dest, atrum, 1.4, 36);
-    this.spawnFlash(starPos, color, 16, 0.5);
-    this.spawnRing(dest, UP, 14, 0.6, color);
-    this.spawnRing(starPos, UP, 8, 0.55, color);
-    const pillar = this.pillars.find(p => !p.active) ?? this.pillars[0];
-    pillar.active = true;
-    pillar.age = 0;
-    pillar.life = 0.6;
-    pillar.outer.visible = true;
-    pillar.inner.visible = true;
-    pillar.outer.position.copy(dest).add(new THREE.Vector3(0, -2, 0));
-    pillar.inner.position.copy(dest).add(new THREE.Vector3(0, -2, 0));
-    const columnLen = THREE.MathUtils.clamp(starPos.distanceTo(dest) + 6, 14, 64);
-    pillar.len = columnLen;
-    pillar.outer.scale.set(2.6, columnLen, 2.6);
-    pillar.inner.scale.set(0.95, columnLen * 1.12, 0.95);
-    pillar.outerMat.color.setHex(color);
-    pillar.innerMat.color.setHex(0xffffff);
-    pillar.outerMat.opacity = 0.45;
-    pillar.innerMat.opacity = 0.85;
+    // Departure point: the caster dissolves into stray sparks where he was.
+    this.spawnBurst(origin, atrum, 0.9, 20);
+    // Arrival: the destination star blazes once, overhead.
+    this.spawnFlash(starPos, color, 15, 0.45);
+    this.spawnBurst(starPos, atrum, 0.8, 14);
+    // Materializing caster: a soft burst + a flat ring blooming at his feet.
+    this.spawnBurst(dest, atrum, 1.15, 28);
+    this.spawnRing(dest, UP, 6.5, 0.45, color);
+    this.spawnRing(starPos, UP, 7, 0.5, color);
+    // A handful of settling sparks drift down around the arrival point —
+    // local glitter, deliberately NOT a beam connecting star to caster.
     this.tmpColor.setHex(color);
-    for (let k = 0; k < 20; k++) {
+    for (let k = 0; k < 18; k++) {
       const ang = Math.random() * Math.PI * 2;
-      const rad = Math.random() * 1.8;
-      this.tmpA.set(dest.x + Math.cos(ang) * rad, dest.y - 1 + Math.random() * 3, dest.z + Math.sin(ang) * rad);
-      this.tmpB.set((Math.random() - 0.5) * 1.2, 6 + Math.random() * 7, (Math.random() - 0.5) * 1.2);
-      this.emitParticle(this.tmpA, this.tmpB, this.tmpColor, 0.5 + Math.random() * 0.4);
+      const rad = Math.random() * 2.3;
+      this.tmpA.set(
+        dest.x + Math.cos(ang) * rad,
+        dest.y + 0.4 + Math.random() * 3.6,
+        dest.z + Math.sin(ang) * rad,
+      );
+      this.tmpB.set(
+        Math.cos(ang) * (0.6 + Math.random()),
+        -(1.6 + Math.random() * 2.2),
+        Math.sin(ang) * (0.6 + Math.random()),
+      );
+      this.emitParticle(this.tmpA, this.tmpB, this.tmpColor, 0.45 + Math.random() * 0.45);
     }
   }
 

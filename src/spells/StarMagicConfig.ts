@@ -132,6 +132,8 @@ export const STAR_MAGIC = {
     anchorMaxDistance: 72,
     slotRadiusX: 13,
     slotRadiusY: 8.5,
+    /** Constellation shell radius: the host orbits the caster on all sides. */
+    shellRadius: 13.5,
     growInTime: 0.55,
   },
   scutum: {
@@ -475,6 +477,27 @@ export function buildLashPath(
  * so tests and the live formation brain always agree on the seed pattern
  * (the brain adds a slow per-star breathing drift on top at runtime).
  */
+/**
+ * Constellation shell directions (unit sphere): a Fibonacci lattice spreads
+ * the host over EVERY side of the caster — above, below, behind, beside —
+ * so the stars hang all around the mage (first-person included) instead of
+ * clustering in a disc in front of them. Deterministic; the runtime brain
+ * adds a slow orbital yaw and per-star wobble on top.
+ */
+export function constellationShellDirs(count: number): THREE.Vector3[] {
+  const n = Math.max(1, Math.floor(count));
+  const dirs: THREE.Vector3[] = [];
+  if (n === 1) return [new THREE.Vector3(0, 1, 0)];
+  const GOLDEN_ANGLE = 2.399963229728653;
+  for (let j = 0; j < n; j++) {
+    const y = 1 - (j / (n - 1)) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = 0.9 + j * GOLDEN_ANGLE;
+    dirs.push(new THREE.Vector3(Math.cos(theta) * r, y, Math.sin(theta) * r));
+  }
+  return dirs;
+}
+
 export function constellationOffsets(count: number): Array<[number, number]> {
   const n = Math.max(1, Math.floor(count));
   const GOLDEN_ANGLE = 2.399963229728653; // ~137.5 degrees: maximally even, never radial

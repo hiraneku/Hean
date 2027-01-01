@@ -105,7 +105,7 @@ export const DEFENSE_CATALOG: DefenseCatalogMap = {
     id: 'quartile_scutum',
     name: 'Quartile Scutum',
     behavior: 'quartile_scutum',
-    description: 'Yuno\'s Star Magic defence: when a strike is inbound — a bolt closing on your predicted path, a near-miss orb, a beam crossing at you, or the Archmage telegraphing a heavy strike — living stars rush to the strike lane and weave a FLAT rectangular light panel — four stars holding its corners, end to end — between the caster and the attack, wherever it comes from — front, back, or above. Dormant while you are safe; absorbs into its integrity pool and shatters under sustained pressure before reforming.',
+    description: 'Yuno\'s Star Magic defence: when a strike is inbound — a bolt closing on your predicted path, a near-miss orb, a beam crossing at you, or the Archmage telegraphing a heavy strike — living stars rush to the strike lane and weave a FLAT rectangular light panel — four stars holding its corners, end to end — between the caster and the attack, wherever it comes from — front, back, or above. Dormant while you are safe; absorbs into its integrity pool and shatters under sustained pressure before reforming. It only exists while a strike is inbound — and when its integrity runs low it stops chasing the strike lane and locks onto covering the caster first.',
     color: 0x6ecbff,
     starCount: 4,
     atrum: false,

@@ -9,10 +9,9 @@ import {
   STAR_MAGIC,
   buildLashPath,
   conjunctionDestination,
-  constellationOffsets,
+  constellationShellDirs,
   pointBoxDistance,
   segmentBoxHit,
-  starAnchorPoint,
   type BoxHalfExtents,
   type StarCastPayload,
   type StarChargePayload,
@@ -1047,7 +1046,7 @@ export class StarMagicSystem {
       ctrl,
       to: designated,
       t: 0,
-      dur: THREE.MathUtils.clamp(flightDist / cfg.flightSpeed, 0.15, 0.7),
+      dur: THREE.MathUtils.clamp(flightDist / cfg.flightSpeed, 0.12, 0.5),
       then: 'teleport',
       playerDest: dest,
       starIndex: this.stars.indexOf(best),
@@ -1154,19 +1153,32 @@ export class StarMagicSystem {
    * — clamped so the caster's body always stays inside the panel's span.
    */
   private panelCenter(
-    playerPos: THREE.Vector3, back: THREE.Vector3, aimPoint: THREE.Vector3,
+    playerPos: THREE.Vector3, back: THREE.Vector3, aimPoint: THREE.Vector3, speedHint = 0,
   ): THREE.Vector3 {
     const reactive = STAR_MAGIC.scutum.reactive;
     const h = this.scutumDef.halfExtents;
     const right = new THREE.Vector3();
     const up = new THREE.Vector3();
     this.scutumAxes(back, right, up);
-    const base = playerPos.clone().addScaledVector(back, -reactive.panelStandoff);
+    // Faster strikes are met a little farther out: more membrane between
+    // the impact and the caster, and the panel reads as catching it early.
+    const standoff = speedHint > 0
+      ? THREE.MathUtils.clamp(reactive.panelStandoff + (speedHint - 110) * 0.006, 3.6, 5.4)
+      : reactive.panelStandoff;
+    const base = playerPos.clone().addScaledVector(back, -standoff);
     const rel = aimPoint.clone().sub(base);
+    // Slide fully onto the predicted strike lane — clamped so the caster
+    // always stays inside the panel span. When integrity runs low the
+    // panel stops chasing the lane and locks onto the caster instead:
+    // a cracked shield protects the mage first, the lane second.
+    const integrityRatio = this.scutumDef.integrity > 0
+      ? THREE.MathUtils.clamp(this.scutumIntegrity / this.scutumDef.integrity, 0, 1)
+      : 1;
+    const laneFactor = integrityRatio < 0.35 ? 0.35 : 1;
     const maxX = Math.max(0, h.x - 2.0);
     const maxY = Math.max(0, h.y - 1.6);
-    const shiftX = THREE.MathUtils.clamp(rel.dot(right) * 0.55, -maxX, maxX);
-    const shiftY = THREE.MathUtils.clamp(rel.dot(up) * 0.55, -maxY, maxY);
+    const shiftX = THREE.MathUtils.clamp(rel.dot(right) * laneFactor, -maxX, maxX);
+    const shiftY = THREE.MathUtils.clamp(rel.dot(up) * laneFactor, -maxY, maxY);
     return base.addScaledVector(right, shiftX).addScaledVector(up, shiftY);
   }
 
@@ -1365,7 +1377,7 @@ export class StarMagicSystem {
       const score = tStar + miss * 0.01;
       if (!boltHit || score < boltHit.score) {
         boltHit = {
-          center: this.panelCenter(playerPos, bolt.vel.clone().normalize(), closestBolt),
+          center: this.panelCenter(playerPos, bolt.vel.clone().normalize(), closestBolt, bolt.vel.length()),
           back: bolt.vel.clone().normalize(),
           score,
           instant: tStar < 0.4,
@@ -1425,6 +1437,7 @@ export class StarMagicSystem {
     this.scutumDesiredBack.copy(threat.back);
     this.scutumBackSmooth.copy(threat.back);
     this.applyScutumFrame();
+    this.matchCornerStars();
     this.computeCornerTargets();
     this.audio.playStarMagic('scutumForm', this.scutumDef.atrum);
     this.vfx.spawnBurst(threat.center, this.scutumDef.atrum, 1.6, 36);
@@ -1446,6 +1459,31 @@ export class StarMagicSystem {
     this.scutumCornerStars = [];
     this.scutumAtrumNode = null;
     this.cornerTargets.clear();
+  }
+
+  /**
+   * Deal each corner star to its nearest panel corner (greedy matching), so
+   * the four stars converge without crossing each other mid-flight.
+   */
+  private matchCornerStars(): void {
+    const h = this.scutumDef.halfExtents;
+    const combos: Array<[number, number]> = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
+    const targets = combos.map(([sx, sy]) => this.scutumCenter.clone()
+      .addScaledVector(this.scutumRight, sx * h.x)
+      .addScaledVector(this.scutumUp, sy * h.y)
+      .addScaledVector(this.scutumBack, -h.z * 0.8));
+    const pool = [...this.scutumCornerStars];
+    const ordered: StarAnchor[] = [];
+    for (const t of targets) {
+      let bestI = 0;
+      let bestD = Infinity;
+      pool.forEach((st, i) => {
+        const d = st.pos.distanceToSquared(t);
+        if (d < bestD) { bestD = d; bestI = i; }
+      });
+      if (pool.length) ordered.push(pool.splice(bestI, 1)[0]);
+    }
+    if (ordered.length === this.scutumCornerStars.length) this.scutumCornerStars = ordered;
   }
 
   private computeCornerTargets(): void {
@@ -1644,7 +1682,7 @@ export class StarMagicSystem {
    */
   private computeSmartSlots(
     playerPos: THREE.Vector3,
-    aimPoint: THREE.Vector3,
+    _aimPoint: THREE.Vector3,
     right: THREE.Vector3,
     up2: THREE.Vector3,
     aimDir: THREE.Vector3,
@@ -1700,49 +1738,53 @@ export class StarMagicSystem {
           .addScaledVector(batDir, Math.sin(this.elapsed * 0.9 + atrumPresent.phase) * 2));
       }
     } else {
-      const base0 = starAnchorPoint(playerPos, aimPoint);
-      let rx = cfg.slotRadiusX;
-      let ry = cfg.slotRadiusY;
-      let base = base0;
-      if (this.formationMode === 'duel') {
-        rx *= 0.62;
-        ry *= 0.62;
-        base = base0.clone().addScaledVector(aimDir, 6);
-      } else if (this.formationMode === 'scatter') {
-        rx *= 1.7;
-        ry *= 1.3;
-      }
-      // Organic nebula: golden-angle spiral seeds (no shared rows, columns,
-      // or spacings) with a slow per-star breathing drift and depth wander,
-      // so the host hangs in a living swirl around the caster instead of
-      // standing in a grid. The atrum crown sits off-axis above the swirl.
-      const offsets = constellationOffsets(Math.max(1, azurePresent.length));
-      const depthAmp = this.formationMode === 'scatter' ? 3.6 : 2.1;
+      // Living shell: the constellation orbits the CASTER on all sides
+      // (Fibonacci-sphere homes) — above, below, behind, beside — never a
+      // disc clustered in front. A slow global yaw plus per-star lissajous
+      // wobble and radius breathing keep the host visibly alive, in third
+      // AND first person (stars drift through the periphery as you look
+      // around). Duel tightens the shell toward the prey; scatter flares it.
+      const duel = this.formationMode === 'duel';
+      const scatter = this.formationMode === 'scatter';
+      const shellR = cfg.shellRadius * (duel ? 0.62 : scatter ? 1.55 : 1);
+      const center = playerPos.clone()
+        .addScaledVector(aimDir, duel ? 5 : scatter ? 2 : 2.6)
+        .add(new THREE.Vector3(0, duel ? 1.2 : 2.1, 0));
+      const total = azurePresent.length + (atrumPresent ? 1 : 0);
+      const dirs = constellationShellDirs(Math.max(1, total));
+      const yaw = this.elapsed * 0.05;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const shellPoint = (star: StarAnchor, j: number, radiusMul: number): THREE.Vector3 => {
+        const seed = dirs[Math.min(j, dirs.length - 1)];
+        const dir = new THREE.Vector3(
+          seed.x * cosY - seed.z * sinY,
+          seed.y,
+          seed.x * sinY + seed.z * cosY,
+        );
+        // Per-star radius identity (deterministic hash of its phase).
+        const hHash = Math.sin(star.phase * 127.1) * 43758.5453;
+        const rFrac = hHash - Math.floor(hHash);
+        const radius = shellR * radiusMul * (0.78 + 0.44 * rFrac)
+          * (1 + Math.sin(this.elapsed * 0.5 + star.phase * 1.3) * 0.06);
+        // Tangents for the lissajous wobble around the home point.
+        let t1 = new THREE.Vector3().crossVectors(dir, WORLD_UP);
+        if (t1.lengthSq() < 0.01) t1.set(1, 0, 0); else t1.normalize();
+        const t2 = new THREE.Vector3().crossVectors(dir, t1).normalize();
+        const wobble = 1.15 * (scatter ? 1.7 : 1);
+        const p = center.clone()
+          .addScaledVector(dir, radius)
+          .addScaledVector(t1, Math.sin(this.elapsed * 0.62 + star.phase) * wobble)
+          .addScaledVector(t2, Math.cos(this.elapsed * 0.53 + star.phase * 1.31) * wobble);
+        p.y += Math.sin(this.elapsed * 0.85 + star.phase * 1.7) * 0.75;
+        if (p.y < 2.3) p.y = 2.3;
+        return p;
+      };
       azurePresent.forEach((star, j) => {
-        const [seedX, seedY] = offsets[Math.min(j, offsets.length - 1)];
-        const sway = Math.sin(this.elapsed * 0.55 + star.phase) * 0.1;
-        const cosS = Math.cos(sway);
-        const sinS = Math.sin(sway);
-        const breath = 1 + Math.sin(this.elapsed * 0.8 + star.phase * 1.7) * 0.07;
-        const ox = (seedX * cosS - seedY * sinS) * breath;
-        const oy = (seedX * sinS + seedY * cosS) * breath;
-        const depth = Math.sin(this.elapsed * 0.7 + star.phase * 2.3) * depthAmp;
-        const p = base.clone()
-          .addScaledVector(right, ox * rx)
-          .addScaledVector(up2, oy * ry)
-          .addScaledVector(aimDir, depth);
-        if (this.formationMode === 'scatter') {
-          const outward = p.clone().sub(base);
-          if (outward.lengthSq() > 0.01) p.addScaledVector(outward.normalize(), 2.5);
-        }
-        assign.set(star, p);
+        assign.set(star, shellPoint(star, j, 1));
       });
       if (atrumPresent) {
-        const depth = Math.sin(this.elapsed * 0.7 + atrumPresent.phase * 2.3) * depthAmp;
-        assign.set(atrumPresent, base.clone()
-          .addScaledVector(right, rx * 0.22)
-          .addScaledVector(up2, ry * 1.5)
-          .addScaledVector(aimDir, depth));
+        assign.set(atrumPresent, shellPoint(atrumPresent, azurePresent.length, 1.18));
       }
     }
 
